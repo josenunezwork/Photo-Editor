@@ -658,6 +658,227 @@ def cases(root, paths, photos=PHOTOS, *, perspective=False, default_route=False)
                 }, source_rgba, truth, asset, masks, plates)
 
 
+# ---------------------------------------------------------------------------
+# Opt-in gap families (--gaps). Separate bank id and manifest; the default bank,
+# its seeds and its packets are untouched. Pre-registered in docs/engine-loop/blend-truth.md.
+# ---------------------------------------------------------------------------
+GAP_FAMILIES = ("layer-paste-crossscene", "studio-softedge", "studio-softbase")
+GAPS_BANK = "bank-gaps-v1"
+GAPS_SCHEMA = 3
+# Donor photo for each plate photo (index into PHOTOS): same split and regime, never the same scene.
+GAP_DONORS = {0: 1, 1: 2, 2: 0, 3: 4, 4: 5, 5: 3, 6: 7, 7: 6, 8: 6, 9: 10, 10: 11, 11: 9}
+RELIGHT_RING = 24
+DONOR_PEAK = .30
+RELIGHT_GAIN_LIMITS = (1 / 16, 16.0)
+SOFT_EDGE_WIDTHS = (3.0, 4.0)
+SOFT_BASE_SIGMAS = (3.0, 4.5, 6.0, 8.0)
+DEFOCUS_RAMP = (40, 24)  # fully sharp above contact row - 40, fully defocused from contact row - 16
+
+
+def relight_gain(layer, alpha, plate):
+    """Pre-registered rule: per-channel linear gain that gives the paste's mean (alpha >= .5) the
+    mean of the plate ring (alpha == 0, within RELIGHT_RING px of the paste). Invariant to any
+    per-channel gain planted on the paste, so an unclipped planted shift is recovered exactly."""
+    core = alpha >= .5
+    ring = (alpha == 0) & (ndimage.distance_transform_edt(alpha == 0) <= RELIGHT_RING)
+    if not core.any() or not ring.any():
+        raise ValueError("Relight rule needs a pasted core and a plate ring.")
+    gain = plate[ring].mean(axis=0) / np.maximum(layer[core].mean(axis=0), 1e-6)
+    return np.clip(gain, *RELIGHT_GAIN_LIMITS).astype(np.float32)
+
+
+def crossscene_case(plate_clean, layer_clean, variant, rng):
+    centre_x = rng.integers(137, 183)
+    centre_y = rng.integers(108, 147)
+    rx, ry = rng.integers(71, 99), rng.integers(44, 70)
+    radius = ((np.abs((X - centre_x) / rx) ** 4 + np.abs((Y - centre_y) / ry) ** 4) ** .25)
+    distance = (1 - radius) * min(rx, ry)
+    alpha = np.rint(255 * np.clip((distance + 1.5) / 3, 0, 1)).astype(np.uint8) / np.float32(255)
+    plate = LINEAR[plate_clean]
+    layer = LINEAR[layer_clean]
+    # Headroom (truth-neutral: the relight rule is gain-invariant): scale the donor so its 99.5th
+    # percentile peak is at most DONOR_PEAK, keeping a +1.2 EV, +1800 K plant below clipping.
+    peak = float(np.percentile(layer[alpha > 0].max(axis=-1), 99.5))
+    donor_scale = min(1.0, DONOR_PEAK / max(peak, 1e-6))
+    layer = layer * np.float32(donor_scale)
+    signs = ((1, -1), (-1, 1), (1, 1), (-1, -1))
+    ev, cct = signs[variant][0] * 1.2, signs[variant][1] * 1800
+    shifted = shift_layer(layer, ev, cct, variant, rng)
+    gain = relight_gain(layer, alpha, plate)
+    relit = np.clip(layer * gain, 0, 1)
+    source = rgba(encode(shifted * alpha[..., None] + plate * (1 - alpha[..., None])))
+    truth = rgba(encode(relit * alpha[..., None] + plate * (1 - alpha[..., None])))
+    masks = {
+        "authorized": alpha > 0, "inside": alpha > 0, "subject": alpha,
+        "halo": np.abs(distance) < 3, "grain": distance > 5,
+        "protected": (distance <= -1.5) & (distance > -5),
+    }
+    pasted = alpha > 0
+    clipped = float(np.mean(np.max(layer[pasted] * (2 ** ev) * (illuminant(5500 + cct) / illuminant(5500)), axis=-1) > 1))
+    return source, truth, None, masks, {
+        "exposureEv": ev, "cctOffsetK": cct, "relightGain": [round(float(g), 6) for g in gain],
+        "shiftClipFraction": round(clipped, 6), "donorScale": round(donor_scale, 6),
+    }, {"foreground": rgba(encode(shifted), np.rint(alpha * 255).astype(np.uint8)),
+        "plate": rgba(plate_clean)}
+
+
+def floor_strip(contact):
+    """Floor colour and real sensor grain taken from the bottom strip of a registered contact crop."""
+    strip = contact[-16:].reshape(-1, 3)
+    colour = LINEAR[np.rint(np.percentile(strip, 80, axis=0)).astype(np.uint8)]
+    linear = LINEAR[contact[-16:]]
+    residual = np.clip(linear - lowpass(linear, 1.1), -.014, .014).astype(np.float32)
+    grain = residual[(Y % 16), X]
+    return np.clip(colour[None, None, :] + grain, 0, 1).astype(np.float32)
+
+
+def rounded_box_sdf(cx, cy, half_w, half_h, radius):
+    qx = np.abs(X + .5 - cx) - (half_w - radius)
+    qy = np.abs(Y + .5 - cy) - (half_h - radius)
+    outside = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0))
+    return (outside + np.minimum(np.maximum(qx, qy), 0) - radius).astype(np.float32)
+
+
+def studio_product(rng, dark):
+    """Synthetic product on the floor: signed distance to the hard silhouette, its colour and base row."""
+    width = int(rng.integers(110, 171))
+    height = int(rng.integers(80, 111))
+    base = int(rng.integers(150, 173))
+    cx = float(rng.integers(140, 181))
+    sdf = rounded_box_sdf(cx, base - height / 2, width / 2, height / 2, 12.0)
+    level = .035 if dark else .72
+    ramp = np.clip((Y - (base - height)) / height, 0, 1)
+    colour = np.clip(level * (1 + (.35 if dark else -.07) * ramp), .01, .98)[..., None] * np.array([1, .96, .9], dtype=np.float32)
+    return sdf, colour.astype(np.float32), base
+
+
+def floor_rows(base, lead=0):
+    """Rows that may carry a shadow: from 12 px above the contact row (plus any defocus lead) to 88 px below."""
+    return (Y > base - 12 - lead) & (Y < min(base + 88, HEIGHT - 8))
+
+
+def contact_shade(sdf, base, amplitude, sigma):
+    # Shadow strength fades in over the 8 rows above the contact row and exists only in floor_rows.
+    outward = np.maximum(sdf, 0)
+    weight = np.clip((Y - (base - 12)) / 8, 0, 1) * floor_rows(base)
+    return (1 - amplitude * weight * np.exp(-(outward / sigma) ** 2)).astype(np.float32)
+
+
+def studio_masks(alpha, input_lin, truth_lin, base, lead=0):
+    floor = (alpha < 1) & floor_rows(base, lead)
+    drop = ((input_lin - truth_lin) @ LUMA) > .009
+    shadow = floor & drop
+    hard = ndimage.distance_transform_edt(alpha >= .999) >= 5
+    return {
+        "authorized": (alpha > 0) | floor, "inside": shadow,
+        "subject": alpha, "floor": floor, "halo": (alpha > 0) & (alpha < 1),
+        "shadow": shadow, "grain": hard,
+    }
+
+
+def softedge_case(contact, variant, rng):
+    dark = bool(variant % 2)
+    width = SOFT_EDGE_WIDTHS[(variant // 2) % 2]
+    sdf, colour, base = studio_product(rng, dark)
+    amplitude, sigma = float(rng.choice((.30, .42))), float(rng.choice((10., 16.)))
+    alpha = np.rint(255 * np.clip(.5 - sdf / width, 0, 1)).astype(np.uint8) / np.float32(255)
+    plate = floor_strip(contact)
+    shaded = plate * contact_shade(sdf, base, amplitude, sigma)[..., None]
+    clean_lin = colour * alpha[..., None] + plate * (1 - alpha[..., None])
+    truth_lin = colour * alpha[..., None] + shaded * (1 - alpha[..., None])
+    masks = studio_masks(alpha, clean_lin, truth_lin, base)
+    studio = rgba(encode(clean_lin))
+    plates = {"studio": studio}
+    return studio, rgba(encode(truth_lin)), None, masks, {
+        "product": "dark" if dark else "light", "matteWidthPx": width, "contactRow": base,
+        "shadowAmplitude": amplitude, "shadowSigmaPx": sigma,
+    }, plates
+
+
+def softbase_case(contact, variant, rng):
+    dark = bool(variant % 2)
+    sigma_y = SOFT_BASE_SIGMAS[variant % len(SOFT_BASE_SIGMAS)]
+    sdf, colour, base = studio_product(rng, dark)
+    amplitude, sigma = float(rng.choice((.30, .42))), float(rng.choice((10., 16.)))
+    hard = np.clip(.5 - sdf, 0, 1).astype(np.float32)
+    plate = floor_strip(contact)
+    shaded = plate * contact_shade(sdf, base, amplitude, sigma)[..., None]
+    sharp_clean = colour * hard[..., None] + plate * (1 - hard[..., None])
+    sharp_truth = colour * hard[..., None] + shaded * (1 - hard[..., None])
+    ramp = np.clip((Y - (base - DEFOCUS_RAMP[0])) / DEFOCUS_RAMP[1], 0, 1).astype(np.float32)
+
+    def defocus(image):
+        blurred = ndimage.gaussian_filter1d(image, sigma_y, axis=0, mode="nearest")
+        weight = ramp if image.ndim == 2 else ramp[..., None]
+        return image * (1 - weight) + blurred * weight
+
+    alpha = np.rint(255 * np.clip(defocus(hard), 0, 1)).astype(np.uint8) / np.float32(255)
+    clean_lin = defocus(sharp_clean)
+    truth_lin = defocus(sharp_truth)
+    masks = studio_masks(alpha, clean_lin, truth_lin, base, int(np.ceil(4 * sigma_y)))
+    studio = rgba(encode(clean_lin))
+    return studio, rgba(encode(truth_lin)), None, masks, {
+        "product": "dark" if dark else "light", "contactRow": base, "blurSigmaY": sigma_y,
+        "defocusRamp": list(DEFOCUS_RAMP), "shadowAmplitude": amplitude, "shadowSigmaPx": sigma,
+    }, {"studio": studio}
+
+
+def gap_cases(root, paths, photos=PHOTOS, donors=GAP_DONORS):
+    root = paths.resolve(root)
+    loaded = []
+    seen = set()
+    for photo in photos:
+        relative = Path(photo.relative)
+        if relative.parent not in DEVELOPMENT_COLLECTIONS or FORBIDDEN.search(relative.name):
+            raise ValueError("Source photo is outside the named development collections.")
+        file = paths.resolve(root / relative)
+        if file != root / relative:
+            raise ValueError("Source photo escaped its registered development path.")
+        original = file.read_bytes()
+        digest = sha256(original).hexdigest()
+        if digest in seen:
+            raise ValueError("Source photo bytes must be unique.")
+        seen.add(digest)
+        with Image.open(BytesIO(original)) as image:
+            source = ImageOps.exif_transpose(image)
+            native_pixels = source.width * source.height
+            if (photo.regime == "vendor" and native_pixels != 1_000_000
+                    or photo.regime == "native" and not 12_000_000 <= native_pixels <= 16_000_000):
+                raise ValueError(f"Wrong source photo size for {photo.relative}.")
+            panel, panel_position = crop_native(source, photo.panel)
+            contact, contact_position = crop_native(source, photo.contact)
+            loaded.append((digest, list(source.size), panel, panel_position, contact, contact_position))
+    for photo_index, photo in enumerate(photos):
+        digest, size, panel, panel_position, contact, contact_position = loaded[photo_index]
+        donor_index = donors[photo_index]
+        donor = photos[donor_index]
+        if donor.split != photo.split or donor.regime != photo.regime or donor_index == photo_index:
+            raise ValueError("A donor must be another photo in the same split and size regime.")
+        for family_index, family in enumerate(GAP_FAMILIES):
+            for variant in range(photo.variants):
+                seed = 26120400 + photo_index * 1_000 + family_index * 10 + variant
+                rng = np.random.default_rng(seed)
+                extra = {}
+                if family == "layer-paste-crossscene":
+                    result = crossscene_case(panel, loaded[donor_index][2], variant, rng)
+                    position = panel_position
+                    extra = {"donorPhoto": donor.relative, "donorSha256": loaded[donor_index][0],
+                             "donorCropOrigin": loaded[donor_index][3]}
+                elif family == "studio-softedge":
+                    result = softedge_case(contact, variant, rng)
+                    position = contact_position
+                else:
+                    result = softbase_case(contact, variant, rng)
+                    position = contact_position
+                source_rgba, truth, asset, masks, parameters, plates = result
+                yield Case({
+                    "id": f"{photo_index:02d}-{family}-{variant}", "family": family, "seed": seed,
+                    "split": photo.split, "regime": photo.regime, "photo": photo.relative,
+                    "sourceSha256": digest, "sourceSize": size, "nativeCropOrigin": position,
+                    "parameters": {**parameters, **extra},
+                }, source_rgba, truth, asset, masks, plates)
+
+
 def score(case, candidate):
     if candidate.shape != case.truth.shape or candidate.dtype != np.uint8:
         raise ValueError("Candidate must use the truth bank RGBA8 grid.")
@@ -672,9 +893,9 @@ def score(case, candidate):
     }
 
 
-def build(root, destination, *, perspective=False, default_route=False):
-    if perspective and default_route:
-        raise ValueError("Choose at most one of perspective or default_route.")
+def build(root, destination, *, perspective=False, default_route=False, gaps=False):
+    if sum((perspective, default_route, gaps)) > 1:
+        raise ValueError("Choose at most one of perspective, default_route or gaps.")
     started = perf_counter()
     paths = DevelopmentPaths()
     root = paths.resolve(root)
@@ -684,7 +905,8 @@ def build(root, destination, *, perspective=False, default_route=False):
     # Each build owns a fresh directory so packets cannot overwrite an earlier receipt.
     destination.mkdir(parents=True)
     rows = []
-    for case in cases(root, paths, perspective=perspective, default_route=default_route):
+    source = gap_cases(root, paths) if gaps else cases(root, paths, perspective=perspective, default_route=default_route)
+    for case in source:
         layout, packet = case.packet()
         name = case.metadata["id"] + ".bin"
         paths.resolve(destination / name).write_bytes(packet)
@@ -692,6 +914,9 @@ def build(root, destination, *, perspective=False, default_route=False):
                      "sha256": sha256(packet).hexdigest(), "selfScore": score(case, case.truth)})
     if default_route:
         manifest = {"schema": DEFAULT_ROUTE_SCHEMA, "bank": DEFAULT_ROUTE_BANK, "width": WIDTH, "height": HEIGHT,
+                    "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
+    elif gaps:
+        manifest = {"schema": GAPS_SCHEMA, "bank": GAPS_BANK, "width": WIDTH, "height": HEIGHT,
                     "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
     else:
         manifest = {"schema": SCHEMA, "width": WIDTH, "height": HEIGHT,
@@ -710,8 +935,10 @@ def main():
     mode.add_argument("--perspective", action="store_true", help="Generate the perspective insertion extension.")
     mode.add_argument("--default-route", action="store_true",
                       help="Generate the v2 default-route bank (visible tilted panels, mark-replace with oldMark, flat controls).")
+    mode.add_argument("--gaps", action="store_true",
+                      help="Generate the opt-in gap families (cross-scene paste, soft-edge and soft-base studio shadow).")
     args = parser.parse_args()
-    build(args.photos, args.out, perspective=args.perspective, default_route=args.default_route)
+    build(args.photos, args.out, perspective=args.perspective, default_route=args.default_route, gaps=args.gaps)
 
 
 if __name__ == "__main__":

@@ -26,38 +26,64 @@ export function cutoutBorderStatistics({ width, height, data }: PixelBuffer, ins
   return sigma <= 8 && maxDeviation <= 24 ? { mean, variance, sigma } : null;
 }
 
+/** Pixels the bounded trim passes visit (keep pass plus output conversion); tests read it. */
+export const trimSpillWork = { boundedVisits: 0 };
+
 /** Recover studio white inside a broad subject matte. Only frame-connected color and proven holes count. */
 export function trimStudioWhiteMatteSpill(source: PixelBuffer, subject: Uint8Array): Uint8Array {
   const { width, height, data } = source;
   const stats = cutoutBorderStatistics(source);
   if (!stats || stats.sigma > 2 || stats.mean.some(value => value < 247) || subject.length !== width * height) return subject;
+  const m0 = stats.mean[0]!, m1 = stats.mean[1]!, m2 = stats.mean[2]!;
   const paper = new Uint8Array(subject.length);
   let spilled = false, foreground = 0;
-  const distance = (i: number) => Math.max(
-    Math.abs(data[4 * i]! - stats.mean[0]!),
-    Math.abs(data[4 * i + 1]! - stats.mean[1]!),
-    Math.abs(data[4 * i + 2]! - stats.mean[2]!),
-  );
-  for (let i = 0; i < subject.length; i++) {
-    if (data[4 * i + 3] !== 255) return subject;
-    const delta = distance(i);
-    paper[i] = delta <= 14 ? 1 : 0;
-    if (!subject[i]) continue;
-    if (paper[i]) spilled = true;
-    else if (subject[i]! >= 128 && delta >= 32) foreground++;
+  // Subject pixels' bounding box: outside it the keep pass and the output are 0, which fresh arrays already hold.
+  let minX = width, maxX = -1, minY = height, maxY = -1;
+  for (let i = 0, p = 0, x = 0, y = 0; i < subject.length; i++, p += 4) {
+    if (data[p + 3] !== 255) return subject;
+    const delta = Math.max(Math.abs(data[p]! - m0), Math.abs(data[p + 1]! - m1), Math.abs(data[p + 2]! - m2));
+    const isPaper = delta <= 14;
+    if (isPaper) paper[i] = 1;
+    const value = subject[i]!;
+    if (value) {
+      if (isPaper) spilled = true;
+      else if (value >= 128 && delta >= 32) foreground++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      maxY = y;
+    }
+    if (++x === width) { x = 0; y++; }
   }
   if (!spilled || foreground < Math.max(16, subject.length * 0.01)) return subject;
   const { components, labels } = labelComponents(paper, width, height, 4);
-  const exterior = new Set(components.filter(part => part.touchesFrame).map(part => part.id));
+  // Component ids run 1..n, so a byte per id replaces the Set lookup per pixel.
+  const exterior = new Uint8Array(components.length + 1);
+  for (const part of components) if (part.touchesFrame) exterior[part.id] = 1;
   const normalized = new Float32Array(subject.length);
   let changed = false;
-  for (let i = 0; i < subject.length; i++) {
-    const keep = subject[i] && exterior.has(labels[i]!) ? Math.max(0, (distance(i) - 6) / 8) : 1;
-    normalized[i] = subject[i]! * keep / 255;
+  for (let y = minY; y <= maxY; y++) for (let x = minX, i = y * width + minX; x <= maxX; x++, i++) {
+    trimSpillWork.boundedVisits++;
+    const value = subject[i]!;
+    if (!value) continue;
+    let keep = 1;
+    if (exterior[labels[i]!]) {
+      const p = 4 * i;
+      const delta = Math.max(Math.abs(data[p]! - m0), Math.abs(data[p + 1]! - m1), Math.abs(data[p + 2]! - m2));
+      keep = Math.max(0, (delta - 6) / 8);
+    }
+    normalized[i] = value * keep / 255;
     if (keep < 1) changed = true;
   }
   const removedHoles = removeEnclosedBackground(source, normalized, stats, { studioJpeg: true });
-  return changed || removedHoles ? Uint8Array.from(normalized, value => Math.round(value * 255)) : subject;
+  if (!changed && !removedHoles) return subject;
+  // removeEnclosedBackground only zeroes values, so everything outside the box stays 0.
+  const output = new Uint8Array(subject.length);
+  for (let y = minY; y <= maxY; y++) for (let x = minX, i = y * width + minX; x <= maxX; x++, i++) {
+    trimSpillWork.boundedVisits++;
+    output[i] = Math.round(normalized[i]! * 255);
+  }
+  return output;
 }
 
 /** Border-colour islands need a sharp enclosing contour; flat labels and gradual highlights stay opaque. */

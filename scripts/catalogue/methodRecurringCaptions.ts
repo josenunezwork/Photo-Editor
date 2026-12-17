@@ -6,7 +6,8 @@ import {
 } from '@/lib/automation/generalImage/methodBrandMarks';
 import { APPROVED_MARGIN_MARK_RULES } from '@/lib/marketplace/brandMarks';
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbCached } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile } from './methodFileIO';
 
@@ -35,7 +36,7 @@ export interface CaptionWorker {
 export async function measureCaptionPhoto(
   photo: CaptionPhoto, colorDecoder: () => Promise<BrowserColorDecoder>,
 ): Promise<CaptionPhotoMeasure> {
-  const decoded = await decodeSourceSrgb(photo.bytes, colorDecoder).catch(() => null);
+  const decoded = await decodeSourceSrgbCached(photo.bytes, colorDecoder).catch(() => null);
   if (!decoded?.ok) return { decoded: false };
   let image: BrandMarkRaster = decoded.source;
   const { width, height } = image;

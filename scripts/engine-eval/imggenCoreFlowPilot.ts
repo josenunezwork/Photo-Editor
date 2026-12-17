@@ -59,6 +59,7 @@ import {
   type GeminiFrameMapping,
 } from '../generalImageWorker/geminiFrameMapping';
 import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
+import { geminiHardMaskImageSize, geminiHardMaskRequestBody, readGeminiPngGeometry } from '../generalImageWorker/geminiHardMask';
 import { summarizeGeminiResponseEnvelope } from '../generalImageWorker/geminiImageService';
 import {
   GEMINI_SAME_PHOTO_REFERENCE_LABEL,
@@ -180,8 +181,11 @@ export const DEFAULT_MODELS: Readonly<Record<PilotProvider, string>> = Object.fr
   openai: 'gpt-image-2.6-sunburst',
 });
 
+/** Nano Banana 3 rejects max_output_tokens ("not supported for this model", live 2026-12-08); 2.1 and Lite keep the cap. */
+export const GEMINI_NANO_BANANA_3_MODEL = 'gemini-nano-banana-3';
+
 export const ADMITTED_MODELS: Readonly<Record<PilotProvider, readonly string[]>> = Object.freeze({
-  gemini: Object.freeze(['gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']),
+  gemini: Object.freeze(['gemini-nano-banana-2.1', GEMINI_NANO_BANANA_3_MODEL, 'gemini-3.1-flash-lite-image']),
   openai: Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']),
 });
 
@@ -703,6 +707,11 @@ export interface SingleCallPayload {
   readonly ratio: string;
   readonly imageSize: '1K' | '2K';
   readonly quality: 'low' | 'high';
+  /**
+   * Nano Banana 3 tagged hard mask: `sourcePngBase64` is the opaque crop at its own size (`carrierWidth` x
+   * `carrierHeight`), `maskPngBase64` the black and white mask on the same grid, and `ratio` is not sent.
+   */
+  readonly hardMask?: true;
 }
 
 export interface SingleCallReply {
@@ -1769,6 +1778,21 @@ async function runInternalSingleCall(): Promise<void> {
 export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
   const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
+  if (payload.hardMask) {
+    // The engine's own tagged body (geminiHardMaskRequestBody), so the batch translator reaches its hard-mask branch.
+    // Both pictures are PNGs of the carrier's own size, at most one megapixel, priced as the 1K image.
+    const sized = [payload.sourcePngBase64, payload.maskPngBase64].every(data => {
+      const geometry = readGeminiPngGeometry(Buffer.from(data.slice(0, 64), 'base64'));
+      return geometry?.width === payload.carrierWidth && geometry.height === payload.carrierHeight;
+    });
+    if (payload.model !== GEMINI_NANO_BANANA_3_MODEL || payload.samePhotoReference !== undefined || !sized
+      || payload.imageSize !== '1K' || geminiHardMaskImageSize(payload.carrierWidth, payload.carrierHeight) !== '1K') {
+      throw new Error('Gemini hard-mask payload is not admitted.');
+    }
+    return geminiHardMaskRequestBody({ model: payload.model, width: payload.carrierWidth, height: payload.carrierHeight,
+      basePngBase64: payload.sourcePngBase64, maskPngBase64: payload.maskPngBase64, prompt: payload.prompt, patchKind,
+      thinkingLevel, imageSize: payload.imageSize });
+  }
   let context: { type: string; text?: string; mime_type?: string; data?: string }[] | undefined;
   if (payload.samePhotoReference !== undefined) {
     const ref = payload.samePhotoReference;
@@ -1805,7 +1829,7 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
     store: false,
     tools: [],
     generation_config: {
-      max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+      ...(payload.model === GEMINI_NANO_BANANA_3_MODEL ? {} : { max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS }),
       thinking_level: thinkingLevel,
       tool_choice: 'none',
     },

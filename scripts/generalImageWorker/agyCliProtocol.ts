@@ -2,7 +2,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
-import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageModelRequest,
@@ -10,6 +10,7 @@ import {
   type GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
 import { agyWirePreview } from './agyPreviewJpeg';
+import { repairAgyJsonText, type AgyJsonRepairKind } from './agyJsonRepair';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 /** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
@@ -76,6 +77,52 @@ const ACP_OUTPUT_RULES = [
  * Images are passed inline as ACP base64 image blocks because `agy --input-format stream-json` rejects image blocks.
  */
 export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProjectedRequest {
+  try {
+    return projectAgyRequestWith(request, false);
+  } catch (error) {
+    if (!(error instanceof GeneralImageModelTurnError) || error.detail !== 'agy-cli:input-bound') throw error;
+    // Review crops travel lossless; a turn too large for the wire cap falls back to JPEG crops before it is refused.
+    return projectAgyRequestWith(request, true);
+  }
+}
+
+type AgyInputPart = ReturnType<typeof generalImageModelInputParts>[number];
+
+/** Index of the first preview whose metadata names role "source", or -1. */
+function sourcePreviewIndex(previews: readonly { readonly metadata: string }[]): number {
+  return previews.findIndex(preview => {
+    try {
+      const parsed: unknown = JSON.parse(preview.metadata);
+      return isRecord(parsed) && parsed.role === 'source';
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Orders the instructions block among the input parts. Non-layer-program turns send no instructions block here, and
+ * plan/repair/diff/point turns send it first, as before. Layer-program review (critic) turns carry round-specific review
+ * text in it, so it moves, unchanged and whole, to just after the source preview image: consecutive critic turns then
+ * share the schema, review metadata and source preview as a byte-identical prefix (es-criticorder).
+ */
+function layerProgramPartOrder(
+  request: GeneralImageModelRequest,
+  instructions: string,
+  previews: readonly { readonly metadata: string }[],
+  metadata: AgyInputPart,
+  inputParts: readonly AgyInputPart[],
+): AgyInputPart[] {
+  if (!request.layerProgram) return [metadata, ...inputParts];
+  const instructionsPart = { text: instructions };
+  const source = request.layerProgram.mode === 'review' ? sourcePreviewIndex(previews) : -1;
+  if (source < 0) return [instructionsPart, metadata, ...inputParts];
+  // inputParts opens with each preview's metadata then its image, so the source image ends at 2 * source + 2.
+  const split = 2 * source + 2;
+  return [metadata, ...inputParts.slice(0, split), instructionsPart, ...inputParts.slice(split)];
+}
+
+function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCrops: boolean): AgyCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA_BYTES) throw new GeneralImageModelTurnError('provider-refused');
@@ -91,7 +138,10 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
   const [metadata, ...inputParts] = generalImageModelInputParts(contract);
-  const parts = metadata ? [metadata, ...(request.layerProgram ? [{ text: contract.instructions }] : []), ...inputParts] : inputParts;
+  // LayerProgram turns send the instructions (task-independent up to their per-photo hints) before the per-task plan
+  // metadata, so the bytes-identical prefix every turn shares (declarations, schema, instructions) is as long as it can be;
+  // review turns, whose instructions change per round, send them after the source preview instead.
+  const parts = metadata ? layerProgramPartOrder(request, contract.instructions, contract.previews, metadata, inputParts) : inputParts;
   for (const part of parts) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);
@@ -106,7 +156,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     if (++imageCount > AGY_CLI_MAX_IMAGES) {
       throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:image-count-limit');
     }
-    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! });
+    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! }, { shrinkReviewCrops });
     const mimeType = wire.mimeType;
     const data = wire.data;
     totalBytes += Buffer.byteLength(data);
@@ -171,16 +221,82 @@ export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outpu
 }
 
 /**
- * Extracts a single raw JSON object string: accepts a bare `{...}` object or one unambiguous ` ```json ` fenced block
- * (even with brief surrounding prose) while rejecting multiple fenced blocks, unclosed fences, or competing objects.
+ * Returns the text of the only balanced top-level `{...}` in `text`, or null when there is none, more than one, a stray
+ * brace outside it, or an unclosed one. Quotes are tracked only inside an object, so prose apostrophes never open a string.
+ */
+function soleBalancedObject(text: string): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let start = -1;
+  let found: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"' && depth > 0) {
+      inString = true;
+    } else if (char === '{') {
+      if (depth === 0) {
+        if (found !== null) return null;
+        start = index;
+      }
+      depth += 1;
+    } else if (char === '}') {
+      if (depth === 0) return null;
+      depth -= 1;
+      if (depth === 0) found = text.slice(start, index + 1);
+    }
+  }
+  if (depth !== 0 || inString || found === null) return null;
+  // An object that is an element of a JSON array in the surrounding text is not a sole top-level object. A comma with
+  // no bracket in play ("Sure, {...}" or "{...}, hope that helps") is prose.
+  if (unclosedBrackets(text.slice(0, start)) > 0 || closingBrackets(text.slice(start + found.length)) > 0) return null;
+  return found;
+}
+
+/** Counts `[` still open at the end of `text`, ignoring brackets inside balanced double-quoted spans. */
+function unclosedBrackets(text: string): number {
+  let open = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']' && open > 0) open -= 1;
+  }
+  return open;
+}
+
+/** Counts `]` in `text` that close nothing opened within it, ignoring brackets inside balanced double-quoted spans. */
+function closingBrackets(text: string): number {
+  let open = 0;
+  let closing = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']') {
+      if (open > 0) open -= 1;
+      else closing += 1;
+    }
+  }
+  return closing;
+}
+
+/**
+ * Extracts a single raw JSON object string: accepts a bare `{...}` object, one unambiguous ` ```json ` fenced block
+ * (multi-line or written on one line, even with brief surrounding prose), or exactly one balanced top-level object with
+ * prose around it; rejects multiple fenced blocks, unclosed fences, an object outside the fence, or competing objects.
  */
 export function extractAgyJsonText(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) return trimmed;
   const fenceMarkers = trimmed.match(/```/g);
-  if (!fenceMarkers || fenceMarkers.length !== 2) return null;
-  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed);
+  if (!fenceMarkers) return soleBalancedObject(trimmed);
+  if (fenceMarkers.length !== 2) return null;
+  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed)
+    ?? /```(?:json)?[ \t]*(\{[^\r\n]*\})[ \t]*```/i.exec(trimmed);
   if (!fenced || fenced.index === undefined) return null;
   const candidate = fenced[1]!.trim();
   if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
@@ -209,6 +325,13 @@ export interface AgyCliStreamDiagnostic {
   readonly thoughtChunks: number;
   readonly thoughtTokens: number | null;
   readonly stopReason: string | null;
+  /**
+   * Set only when the reply parsed as JSON without a record `proposal` at its root: `host-wrapped` when the bare object,
+   * wrapped as `{"proposal": ...}`, passed the unchanged contract admission; `missing` when it did not.
+   */
+  readonly proposalEnvelope?: 'host-wrapped' | 'missing';
+  /** Set only when the strict reader refused the reply text and a syntax-only repair produced the object that was checked. */
+  readonly jsonRepairs?: readonly AgyJsonRepairKind[];
 }
 
 export type AgyCliAdmission = Readonly<{
@@ -234,6 +357,36 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
   promptId: AGY_ACP_ID_PROMPT,
 });
 
+/** What an agy failure text names: a sign-in problem, a usage limit, or a used-up quota (a kind of usage limit). */
+export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
+  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
+  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
+  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
+  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
+  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
+    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
+  return { notSignedIn, usageLimited, quotaExhausted };
+}
+
+/** The refusal cause an agy failure classification names (auth, then used-up quota, then rate limit), or null. */
+export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usageLimited?: boolean; quotaExhausted?: boolean }>): GeneralImageModelRefusalCause | null {
+  return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
+}
+
+/** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
+const MAX_REFUSAL_NOTICE_BYTES = 2048;
+/**
+ * agy's own service-notice prefixes: `AGY_ERROR`, or the warning sign agy prints before a quota or sign-in notice
+ * (2026-12-10: "⚠ Individual quota reached. … Resets in 44h9m1s." as the whole reply of a turn with no usage). A reply
+ * text is read as a refusal notice only when it starts with one of them.
+ */
+const AGY_ERROR_NOTICE = /^\s*(?:AGY_ERROR\b|\u26A0)/u;
+/**
+ * Suffix on a refusal's operator detail when the provider knows no model turn ran in that call: the first and only
+ * dispatch met agy's own refusal (an AGY_ERROR notice or a prompt JSON-RPC error), not a deadline or inactivity.
+ */
+export const AGY_REFUSED_BEFORE_ANY_TURN = ' [no-turn-ran]';
+
 /** Independently verifies the captured ACP JSON-RPC transcript and admits only tool-free, schema-valid proposals. */
 export function admitAgyStream(
   stdout: Uint8Array,
@@ -251,8 +404,12 @@ export function admitAgyStream(
   let thoughtTokens: number | null = null;
   let stopReason: string | null = null;
   let usage: GeneralImageModelUsage | null = null;
+  let jsonRepairs = null as readonly AgyJsonRepairKind[] | null;
 
-  const buildDiagnostic = (admission: AgyCliStreamDiagnostic['admission']): AgyCliStreamDiagnostic => Object.freeze({
+  const buildDiagnostic = (
+    admission: AgyCliStreamDiagnostic['admission'],
+    proposalEnvelope?: AgyCliStreamDiagnostic['proposalEnvelope'],
+  ): AgyCliStreamDiagnostic => Object.freeze({
     version: 1,
     admission,
     events,
@@ -263,14 +420,17 @@ export function admitAgyStream(
     thoughtChunks,
     thoughtTokens,
     stopReason,
+    ...(proposalEnvelope ? { proposalEnvelope } : {}),
+    ...(jsonRepairs ? { jsonRepairs } : {}),
   });
 
   const refuse = (
     admission: AgyCliStreamDiagnostic['admission'],
     reason: GeneralImageModelTurnFailureReason = 'provider-refused',
+    cause: GeneralImageModelRefusalCause | null = null,
   ): AgyCliAdmission => Object.freeze({
     proposal: null,
-    error: new GeneralImageModelTurnError(reason, null, `agy-cli:${admission}`),
+    error: new GeneralImageModelTurnError(cause ? 'provider-refused' : reason, null, `agy-cli:${admission}`, cause),
     diagnostic: buildDiagnostic(admission),
     usage,
   });
@@ -292,6 +452,7 @@ export function admitAgyStream(
   let promptResult: Record<string, unknown> | null = null;
   let promptResponses = 0;
   let protocolError = false;
+  const errorMessages: string[] = [];
   let messageBytes = 0;
   const messageParts: string[] = [];
 
@@ -359,6 +520,7 @@ export function admitAgyStream(
     const id = frame.id;
     if (frame.error !== undefined) {
       protocolError = true;
+      if (isRecord(frame.error) && typeof frame.error.message === 'string') errorMessages.push(frame.error.message.slice(0, MAX_REFUSAL_NOTICE_BYTES));
       continue;
     }
     const result = isRecord(frame.result) ? frame.result : null;
@@ -396,19 +558,37 @@ export function admitAgyStream(
   }
 
   if (permissionRequests > 0 || toolCalls > 0) return refuse('tool-refused');
-  if (protocolError) return refuse('turn-failed');
+  if (protocolError) return refuse('turn-failed', 'provider-refused', agyRefusalCause(classifyAgyFailureText(errorMessages.join(' '))));
   if (!initialized || sessionId === null || !modelSet || promptResponses !== 1 || !promptResult) {
     return refuse('stream-invalid');
   }
   if (stopReason !== 'end_turn') return refuse('output-incomplete', 'output-incomplete');
 
-  const jsonText = extractAgyJsonText(messageParts.join(''));
-  if (jsonText === null) return refuse('binding-refused', 'invalid-json');
+  const messageText = messageParts.join('');
+  // agy can end a turn with its service error (a 429 quota notice, a sign-in prompt) as the reply text. Only a short,
+  // non-JSON, AGY_ERROR- or ⚠-prefixed reply from a turn that reported no usage is read as that notice; anything else (prose
+  // that merely mentions a quota included) stays the model's reply and keeps its JSON retry.
+  const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES && AGY_ERROR_NOTICE.test(messageText)
+    ? agyRefusalCause(classifyAgyFailureText(messageText))
+    : null;
+  const jsonText = extractAgyJsonText(messageText);
   let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    return refuse('binding-refused', 'invalid-json');
+  let strictParsed = false;
+  if (jsonText !== null) {
+    try {
+      parsed = JSON.parse(jsonText);
+      strictParsed = true;
+    } catch { /* Read below as a notice or a mechanical defect. */ }
+  }
+  if (!strictParsed) {
+    // A service notice is a refusal with its cause and is never repaired; only then may a syntax-only repair read the
+    // text. A repaired object is checked by the same contract below, so a repair can change syntax, never the plan.
+    const cause = notice();
+    if (cause !== null) return refuse('binding-refused', 'invalid-json', cause);
+    const repaired = AGY_ERROR_NOTICE.test(messageText) ? null : repairAgyJsonText(messageText);
+    if (repaired === null) return refuse('binding-refused', 'invalid-json');
+    parsed = repaired.value;
+    jsonRepairs = repaired.repairs;
   }
   if (!usage) return refuse('usage-missing');
 
@@ -417,6 +597,18 @@ export function admitAgyStream(
     return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted'), usage });
   } catch (error) {
     if (!(error instanceof GeneralImageModelTurnError)) throw error;
-    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    const missingEnvelope = error.reason === 'invalid-json' && (!isRecord(parsed) || !isRecord(parsed.proposal));
+    if (!missingEnvelope) return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    // A reply that is exactly the proposal object without its `{"proposal": ...}` envelope is admitted only when the
+    // wrapped value passes the unchanged contract; otherwise the original refusal stands and the provider may retry it.
+    if (isRecord(parsed) && !Object.hasOwn(parsed, 'proposal') && typeof parsed.kind === 'string') {
+      try {
+        const proposal = validateGeneralImageModelProposal({ proposal: parsed }, request);
+        return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted', 'host-wrapped'), usage });
+      } catch (wrappedError) {
+        if (!(wrappedError instanceof GeneralImageModelTurnError)) throw wrappedError;
+      }
+    }
+    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused', 'missing'), usage });
   }
 }

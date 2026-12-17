@@ -13,7 +13,7 @@ const exportProjectName = 'Holiday / Catalogue';
 const props = {
   projectName: 'Renamed Catalogue',
   exportProjectName,
-  removal: null, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
+  removal: null, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null, onUndoFocusLost: () => undefined,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 const result: ProjectDocumentBatchResult = {
@@ -58,7 +58,7 @@ it('lets export status announce progress once and preserves progress for other o
     />
     <ProjectDocumentSelectionResults {...props} result={null} progress={progress} exportProgressShown />
   </>);
-  const deliveryProgress = screen.getByText(`${COPY.exporting} · ${COPY.deliveryProgress(1, 24, title)}`);
+  const deliveryProgress = screen.getByText(`${COPY.exporting} · ${COPY.runningLine(1, 24, undefined, title)}`);
   expect(deliveryProgress.textContent).toContain(shortenName(title, 24));
   expect(deliveryProgress.textContent).not.toContain(title);
   expect(screen.queryByText(SELECTION_COPY.progress(1, 24))).toBeNull();

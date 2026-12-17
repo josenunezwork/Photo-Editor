@@ -130,13 +130,16 @@ it.each(['missing query', 'throwing query', 'deleted file', 'placeholder', 'miss
   },
 );
 
-it.each([null, new Uint8Array(0), new Uint8Array(4)])('checks snapshot backing pixels (%j)', async data => {
-  const load = vi.spyOn(snapshots, 'loadProjectDocumentSnapshotResource').mockResolvedValue(data && { width: 1, height: 1, data });
+it.each([true, false])('checks a snapshot by its header, never its pixels (header %j)', async present => {
+  const headers = vi.spyOn(snapshots, 'loadProjectDocumentSnapshotHeaders')
+    .mockResolvedValue(new Map([['tile', present ? {} as never : null]]));
+  const pixels = vi.spyOn(snapshots, 'loadProjectDocumentSnapshotResource');
   const { job, result, resume } = setup([{ kind: 'snapshot', tileDocumentId: 'tile' }]);
   control.mockResolvedValue({ status: 'updated', job: { ...job, status: 'queued' } });
   await resume();
-  expect(load).toHaveBeenCalledExactlyOnceWith('tile', snapshots.PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
-  if (data?.length === 4) expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+  expect(headers).toHaveBeenCalledExactlyOnceWith(['tile']);
+  expect(pixels).not.toHaveBeenCalled();
+  if (present) expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
   else {
     expect(result.current.refusal).toBe(COPY.noneReadable([{ title: 'Photo 0', state: 'unreadable' }]));
     expect(control).not.toHaveBeenCalled();

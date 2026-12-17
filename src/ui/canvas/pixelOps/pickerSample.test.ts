@@ -67,8 +67,9 @@ const interactionSource = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'useCanvasInteraction.ts'),
   'utf8',
 );
+// The sample lives in `samplePickerColor`, shared by the click and the hover swatch.
 const runPickerSource = interactionSource.slice(
-  interactionSource.indexOf('const runPicker = useCallback('),
+  interactionSource.indexOf('const samplePickerColor = useCallback('),
   interactionSource.indexOf('const commitGradient = useCallback('),
 );
 
@@ -278,6 +279,9 @@ describe('bounded Color Picker wiring', () => {
     expect(runPickerSource.slice(0, boundary)).not.toContain('readLayerPixelsSrgb');
     const fallback = runPickerSource.slice(boundary);
     expect(fallback).toContain('readLayerPixelsSrgb');
-    expect(fallback).toContain("showToast('Could not sample the active layer.', 'error')");
+    expect(fallback).toContain("report?.('Could not sample the active layer.', 'error')");
+    // The hover swatch refuses the whole-layer fallback before it starts.
+    expect(fallback.indexOf('if (!fullReadback) return null;')).toBeGreaterThan(-1);
+    expect(fallback.indexOf('if (!fullReadback) return null;')).toBeLessThan(fallback.indexOf('readLayerPixelsSrgb'));
   });
 });

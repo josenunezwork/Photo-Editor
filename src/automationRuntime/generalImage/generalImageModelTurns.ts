@@ -1,4 +1,5 @@
 import { GeneralImageAllowanceMismatchError, GeneralImageModelTurnError, GeneralImageUnsentModelRequestError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import {
   generalImageModelCallCapacity,
   isModelUsageWithinPolicy,
@@ -30,11 +31,22 @@ interface ModelTurnPorts<RequestToken> {
   readonly disposed: () => boolean;
   readonly live: (run: number) => boolean;
   readonly signal: () => AbortSignal;
-  readonly beginRequest: (kind: 'critic' | 'planner', detail: { reservedMicros: number }) => RequestToken;
+  readonly beginRequest: (kind: 'critic' | 'planner', detail: { reservedMicros: number; candidateId?: string }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
   readonly applyWorkerLedger: (ledger: GeneralImageSpendLedgerSnapshot) => void;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, message: string, phase: 'failed') => void;
   readonly propose: GeneralImageWorkerPort['propose'];
+}
+
+/** A critic turn that has not answered by now is given up, so a stalled provider never leaves a draft on "Checking" until the task limit. */
+export const GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS = 90_000;
+
+/** A critic turn gave no answer in time. Its own outcome: a review that could not finish, not an unavailable provider. */
+export class GeneralImageCriticStallError extends Error {
+  constructor() {
+    super('The critic did not answer in time.');
+    this.name = 'GeneralImageCriticStallError';
+  }
 }
 
 export class ModelAdmissionError extends Error {
@@ -42,6 +54,7 @@ export class ModelAdmissionError extends Error {
     message: string,
     readonly reason: GeneralImageTaskTerminalReason,
     readonly refusalCause: GeneralImageModelRefusalCause | null = null,
+    readonly problem: GeneralImageEngineProblem | null = null,
   ) {
     super(message);
   }
@@ -152,9 +165,14 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     }
     modelReserved -= reservation.ceiling - receipt.reservedMicros;
     taskModelReserved -= reservation.ceiling - receipt.reservedMicros;
+    // The receipt records which reference previews left with this call, so a planner reference send is on the record too.
+    const referenceAssetIds = request.previews.filter(preview => preview.role === 'reference').map(preview => preview.assetId);
+    // Only the request decides this field; a worker-claimed value is dropped.
+    const { referenceAssetIds: _claimed, ...reported } = receipt;
     const retained: GeneralImageModelReceipt = Object.freeze({
-      ...receipt,
+      ...reported,
       usage: receipt.usage === null ? null : Object.freeze({ ...receipt.usage }),
+      ...(referenceAssetIds.length > 0 ? { referenceAssetIds: Object.freeze(referenceAssetIds) } : {}),
     });
     ports.set({
       modelCostMicros: modelReserved,
@@ -162,16 +180,30 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     });
   };
 
-  const proposeModelTurn = async (run: number, request: GeneralImageModelRequest): Promise<GeneralImageProposal | null> => {
+  /** `reviewedCandidateId` names the staged draft a critic turn checks; it rides on activeRequest only and never on planner turns. */
+  const proposeModelTurn = async (run: number, request: GeneralImageModelRequest, reviewedCandidateId?: string): Promise<GeneralImageProposal | null> => {
     if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
     const reservation = reserveModelCall(request);
     if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
-    const active = ports.beginRequest(request.layerProgram?.mode === 'review' ? 'critic' : 'planner', { reservedMicros: reservation.ceiling });
+    const critic = request.layerProgram?.mode === 'review';
+    const active = ports.beginRequest(critic ? 'critic' : 'planner', {
+      reservedMicros: reservation.ceiling,
+      ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
+    });
+    const taskSignal = ports.signal();
+    const stall = critic && request.role === 'critic' ? new AbortController() : null;
+    const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
+    let reconciling = false;
     try {
-      const result = await ports.propose(request, ports.signal());
+      const result = await ports.propose(request, stall ? AbortSignal.any([taskSignal, stall.signal]) : taskSignal);
+      if (stallTimer !== null) clearTimeout(stallTimer);
+      reconciling = true;
       reconcileModelReceipt(result.receipt, request, reservation, run);
       return result.proposal;
     } catch (error) {
+      // A stall is only a failure of the call itself, never of reconciling an answer that did arrive.
+      const stalled = !reconciling && stall?.signal.aborted === true && !taskSignal.aborted;
+      if (stallTimer !== null) clearTimeout(stallTimer);
       if (
         error instanceof GeneralImageUnsentModelRequestError
         && ports.live(run)
@@ -217,10 +249,13 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
           error.refusalCause ? MODEL_COPY.refusal[error.refusalCause] : MODEL_COPY.providerUnavailable,
           'provider-unavailable',
           error.refusalCause,
+          error.problem,
         );
       }
+      if (stalled) throw new GeneralImageCriticStallError();
       throw error;
     } finally {
+      if (stallTimer !== null) clearTimeout(stallTimer);
       ports.endRequest(active);
     }
   };

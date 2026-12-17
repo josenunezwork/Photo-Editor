@@ -26,7 +26,7 @@ export interface DocumentTabsState {
   setAutomationLease: (lease: unknown) => void;
   setAutomationIsolation: (isolation: unknown) => void;
   /** Records delivery for this exact document; only a completed file write clears dirty. */
-  markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination) => boolean;
+  markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination, complete?: boolean) => boolean;
 }
 
 /**
@@ -70,17 +70,19 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
   setTransitioning: (transitioning) => set({ transitioning }),
   setAutomationLease: (automationLease) => set({ automationLease }),
   setAutomationIsolation: (automationIsolation: unknown) => set({ automationIsolation }),
-  markSavedDocument: (tabId, document, projectName, destination = 'downloaded') => {
+  // An incomplete save left something of the document out, so the tab still holds unsaved work.
+  markSavedDocument: (tabId, document, projectName, destination = 'downloaded', complete = true) => {
     const tab = get().tabs.find((candidate) => candidate.id === tabId);
     if (!tab || tab.session?.document !== document) return false;
     const session = {
       ...tab.session,
-      dirty: destination === 'on-disk' ? false : tab.session.dirty,
+      dirty: !complete || (destination === 'on-disk' ? false : tab.session.dirty),
       savedProjectName: projectName,
       savedProjectDestination: destination,
     } as NonNullable<typeof tab.session>;
     const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
-    if (destination === 'on-disk') savedDocumentByTabId.set(tabId, document);
+    if (!complete) savedDocumentByTabId.delete(tabId);
+    else if (destination === 'on-disk') savedDocumentByTabId.set(tabId, document);
     set({
       tabs: assignDocumentTabLabels(get().tabs.map((candidate) => candidate.id === tabId ? {
         ...candidate,

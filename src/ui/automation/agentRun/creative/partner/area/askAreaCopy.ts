@@ -1,29 +1,43 @@
 export const ASK_AREA_COPY = Object.freeze({
   thisArea: 'This area',
-  removeArea: 'Remove This Area',
-  removeAreaTooltip: 'Remove the marked area',
+  removeArea: 'Clear mark',
+  removeAreaTooltip: 'Clear the mark from the photo',
   pointTool: 'Point at Object',
   pointToolShort: 'Point',
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
   pointToolLabel: 'Mark an object in Ask: Point',
   brushToolLabel: 'Mark an area in Ask: Brush',
-  pointToolTooltip: 'Click an object on the photo to mark it',
+  pointToolTooltip: 'Click an object to change just that part',
   brushTool: 'Brush Area',
   brushToolShort: 'Brush',
-  brushToolTooltip: 'Drag across the photo to mark a rough area',
+  brushToolTooltip: 'Drag across the photo to change just that part',
+  /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
+  toolsWaitForFinder: 'Finding the object you clicked; Point and Brush are back in a moment',
+  toolsWaitForTyping: 'Finish typing, then mark an area',
   areaControlsGroup: 'Area marking',
   canvasOverlayRegion: 'Marked area on photo',
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
-  /** With an area already there, Brush refines it in place. */
-  brushRefineHint: 'Drag to add to the area · hold Alt (Option on a Mac) and drag to take away · Esc when done',
-  composerQuestion: 'What would you like to change in this area?',
-  pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
+  clearedBySize: 'The marked area was cleared because the photo changed size.',
+  composerQuestion: 'What should change here?',
+  pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
+  /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
+  selectorDownload: (percent: number) => `Preparing Point (once) · ${percent}%`,
+  selectorDownloadLabel: 'Object finder download',
+  selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
   keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
+  /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
+  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
+  /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
+  pickBackground: 'That picked up the background. Click the object again or use Brush.',
+  /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */
+  markCoversMostOfPhoto: 'This area covers most of the photo. Point again or use Brush to mark less.',
+  /** Said when the object finder's answer was itself background; nothing is marked. */
+  pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

@@ -19,6 +19,9 @@ describe('worker HTTP LayerProgram contract', () => {
       const target = maskAt(4);
       const protectedPart = maskAt(57);
       const layerId = 'recolor-product';
+      // The repair stays inside the tone family (a fill is not offered to a recolour since tl8-admitoffered): the same op
+      // with another colour, which the runSource stub uses to tell the repair's render from the first one.
+      const repairColour = { red: 40, green: 120, blue: 90 };
       const layer: Layer = {
         id: layerId, kind: 'patch', where: { pick: 1 }, protect: { pick: 2 }, detail: 'none',
         source: { op: 'recolor-surface', params: { ...box, red: 86, green: 107, blue: 121 } },
@@ -42,7 +45,8 @@ describe('worker HTTP LayerProgram contract', () => {
         }
         return generalImageTestTurn(request, ending === 'render fails' || ending === 'delivery veto' || advisory
           ? { kind: 'layer-program-repair', targetLayerId: layerId, queries: [],
-              replacementLayers: [{ ...layer, source: { fill: [40, 120, 90] } }], reframe: null, summary: 'Try a different fill.' }
+              replacementLayers: [{ ...layer, source: { op: 'recolor-surface', params: { ...box, ...repairColour } } }],
+              reframe: null, summary: 'Try a different colour.' }
           : { kind: 'layer-program-cannot-meet', layerId: context.repair!.targetLayerId,
               deliverBestDraft: false, reason: 'The remaining edge cannot be repaired.', summary: 'Edge remains.' });
       });
@@ -67,11 +71,15 @@ describe('worker HTTP LayerProgram contract', () => {
       const host = createLargeDocumentHost(64, 64, new Uint8Array(64 * 64 * 4).fill(255));
       const capture = (await host.port.capture(new AbortController().signal))!;
       let firstCandidateId: string | null = null;
+      // Fired-trigger counters: each ending must reach the step it names, not pass because the repair was refused.
+      let renderThrows = 0;
+      let vetoedCandidates = 0;
       const controller = createGeneralImageTaskController(worker, host.port, {
         ...(ending === 'deadline' ? { taskTimeoutMs: 10_000 } : {}),
         ...(ending === 'delivery veto' ? { deliveryPolicy: { gate: () => {
           const passes = firstCandidateId === null;
           firstCandidateId ??= controller.getSnapshot().selectedCandidateId;
+          if (!passes) vetoedCandidates += 1;
           return { pass: passes, failures: passes ? [] : ['fixture veto'], measured: [] };
         } } } : {}),
         layerProgramHooks: {
@@ -88,9 +96,13 @@ describe('worker HTTP LayerProgram contract', () => {
           }),
           groundQuery: entry => ({ kind: 'resolved', id: entry.id, reliable: true, box }),
           runSource: (source, crop) => {
-            if ('fill' in source && ending === 'render fails') throw new Error('The repair could not be rendered.');
+            const isRepair = 'op' in source && (source.params as { green?: number } | undefined)?.green === repairColour.green;
+            if (isRepair && ending === 'render fails') {
+              renderThrows += 1;
+              throw new Error('The repair could not be rendered.');
+            }
             const data = crop.data.slice();
-            const rgb = 'fill' in source ? [40, 120, 90, 255] : [86, 107, 121, 255];
+            const rgb = isRepair ? [repairColour.red, repairColour.green, repairColour.blue, 255] : [86, 107, 121, 255];
             for (let i = 0; i < data.length; i += 4) data.set(rgb, i);
             return { ...crop, data };
           },
@@ -152,7 +164,12 @@ describe('worker HTTP LayerProgram contract', () => {
           expect(admissionError).toMatchObject({ reason: 'invalid-request', detail: 'pre[0].protect exceeds matte depth 3.' });
           expect(snap.layerProgram?.attempts.at(-1)).toMatchObject({ outcome: 'refused', reason: 'pre[0].protect exceeds matte depth 3.' });
         } else if (ending === 'delivery veto') {
+          expect(vetoedCandidates).toBe(1);
+          expect(snap.candidates).toHaveLength(2);
           expect(snap.selectedCandidateId).toBe(firstCandidateId);
+        } else if (ending === 'render fails') {
+          expect(renderThrows).toBe(1);
+          expect(received.filter(turn => turn.layerProgram?.mode === 'repair')).toHaveLength(1);
         }
         expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
         expect((await controller.keep('human')).status).toBe('published');

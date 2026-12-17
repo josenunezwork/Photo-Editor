@@ -1,19 +1,24 @@
+import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentVersion } from '@/lib/library/types';
-import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
-const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
+const backUpProject = 'Back Up Project';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
-  check: 'Check Set…',
+  check: 'Find Outliers…',
   checkTooltip: 'Spot photos whose background, size, or framing stand out',
-  catalogueCheck: 'Check Set',
+  catalogueCheck: 'Find Outliers',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** While photos are selected the floating selection bar would cover the suggested look, so it waits behind one line. */
+  lookHiddenWhileSelecting: 'Suggested look is hidden while photos are selected.',
+  showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
   emptyDropBody: 'You can also use Add Photos… above. Your original files stay where they are.',
@@ -26,23 +31,24 @@ export const PROJECT_DETAIL_COPY = {
   /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
   sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
   cullName: (photosOnly: boolean) => `Cull ${photosOnly ? 'photos' : 'documents'}`,
-  addFiles: 'Add Files…',
-  addFilesName: 'Add Files',
+  addFiles: 'Add Photos…',
+  addFilesName: 'Add Photos',
   addFolder: 'Add Folder…',
   addFolderName: 'Add Folder',
   addFolderIngestBusy: 'Finish adding files before adding a folder.',
   addFolderUnavailable: 'Folder import needs a Chromium browser',
   addPhotosTooltip: (projectName: string): string => `Add photos from your device to “${projectName}”`,
   exportPhotos: 'Export Photos…',
+  /** The region holding the saved line after an export or backup. */
+  savedRegion: 'Saved files',
   backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
   runRecipe: 'Apply Recipe…',
   recipeHistory: 'Recipe History…',
-  runRecipeDetail: 'Apply a saved or built-in recipe to this project or selection',
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
-  methodsNeedsPhotos: 'Add at least 3 photos to make them consistent',
+  methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
   methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
@@ -57,8 +63,15 @@ export const PROJECT_DETAIL_COPY = {
   exportFailed: 'Could not export the document. The project is unchanged. Try again.',
   removeDocumentFailed: 'Could not remove the document. Check the project and try again.',
   notesSaveUnconfirmed: 'Could not confirm the project notes were saved.',
-  archivePartialRequested: 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.',
-  archivePartialFailed: 'Could not request the browser download. Try again.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get archivePartialRequested(): string {
+    return savesGoStraightToDownloads()
+      ? 'Backup saved to Downloads.'
+      : 'Browser download requested. Check your downloads before requesting another copy; GIMPshop Web cannot confirm it saved.';
+  },
+  get archivePartialFailed(): string {
+    return savesGoStraightToDownloads() ? 'Could not save the backup to Downloads. Try again.' : 'Could not request the browser download. Try again.';
+  },
   openPending: (title: string, projectName: string, versionDescription?: string): string =>
     versionDescription
       ? `Opening a copy of ${versionDescription} for “${title}” from “${projectName}”…`
@@ -79,7 +92,7 @@ export const PROJECT_DETAIL_COPY = {
   pinVersion: (description: string): string => `Keep ${description} forever`,
   unpinVersion: (description: string): string => `Stop keeping ${description} forever`,
   pinVersionTooltip: 'Keep forever (never auto-remove)',
-  unpinVersionTooltip: 'Pinned — click to allow replacing when full',
+  unpinVersionTooltip: 'Kept forever. Click to let it be replaced when space runs out.',
   versionPinnedBadge: 'Pinned',
   pinVersionFailed: 'Could not update version pin.',
   restoreVersion: (description: string): string => `Restore ${description}`,
@@ -98,6 +111,37 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
 
+/** The page's line after Export Photos or Back Up Project saves into Downloads, with Show in Finder on desktop. */
+export interface ProjectSavedResult {
+  readonly line: string;
+  readonly reveal?: { readonly label: string; readonly run: () => void };
+}
+
+/**
+ * What a finished export or backup says on the project page. `fileName` is the last file it saved: the desktop app
+ * reveals it in Finder through the same path Save Project File uses; the web has no reveal, so only the line shows.
+ */
+export function projectSavedResult(kind: 'photos' | 'backup', count: number, fileName: string, host?: PlatformHost): ProjectSavedResult {
+  const photos = countNoun(count, 'photo');
+  if (!savesGoStraightToDownloads(host)) {
+    return { line: kind === 'photos' ? `Sent ${photos} to your browser downloads` : `Sent a backup of ${photos} to your browser downloads` };
+  }
+  const reveal = revealSavedFileAction(fileName, host);
+  return { line: kind === 'photos' ? `Saved ${photos} to Downloads` : `Saved a backup of ${photos} to Downloads`, ...(reveal ? { reveal } : {}) };
+}
+
+/**
+ * The last-export line's result on desktop, where a download is saved straight into Downloads: it says what happened
+ * ("Saved ZIP · 4 photos"), not that a download was requested. Null on the web, for folder exports and for endings
+ * other than complete or partial, which keep the shared export wording.
+ */
+export function projectLedgerSavedSummary(receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus, host?: PlatformHost): string | null {
+  if (receipt.delivery === 'folder' || (status !== 'complete' && status !== 'partial') || !savesGoStraightToDownloads(host)) return null;
+  const lead = receipt.delivery === 'zip' ? 'Saved ZIP' : 'Saved to Downloads';
+  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${receipt.requested.toString()} of ${countNoun(receipt.total, 'photo')}`;
+  return `${lead} · ${photos}`;
+}
+
 /** A project with nothing in it says so; "0 documents" read as an error on an empty card. */
 export function projectItemCount(count: number, allPhotos: boolean): string {
   return count === 0 ? 'No photos yet' : countNoun(count, allPhotos ? 'photo' : 'document');
@@ -107,16 +151,18 @@ export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Details',
   count: projectItemCount,
-  size: (bytes: string) => `${bytes} of project storage`,
+  size: (bytes: string) => bytes,
   projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
-  edited: (time: string) => `edited ${sentenceFragment(time)}`,
+  /** The footer is one short line, so "18 minutes ago" reads "18 min ago". */
+  edited: (time: string) => `edited ${sentenceFragment(time).replace(/\b(\d+) minutes? ago\b/u, '$1 min ago')}`,
   layers: 'Layers',
   megapixels: 'Megapixels',
   created: 'Created',
   lastOpened: 'Last opened',
   timesOpened: 'Times opened',
-  browserStorage: 'GIMPshop browser storage',
-  storageUsage: (used: string, quota: string) => `${used} / ${quota}`,
+  browserStorage: 'GIMPshop storage',
+  desktopStorage: 'GIMPshop on this Mac',
+  storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
 
@@ -128,12 +174,17 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   review: 'Review',
   exportShort: 'Export…',
   more: 'More',
+  /** Shown beside the count, and as the title of the greyed buttons, while a photo action runs. */
+  busyWaiting: 'Waiting for the current photo action to finish…',
+  /** Why Export, Ask, Clear and the More actions are refused while Select is on with nothing chosen. */
+  selectFirst: 'Select photos first',
   moreLabel: 'More Selection Actions',
   ask: 'Ask',
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
-  select: 'Select Documents',
+  select: 'Select',
   selectPhotos: 'Select Photos',
+  selectTooltip: '⌘-click to add · ⇧-click for a range',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',
@@ -165,38 +216,75 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   applyRating: 'Apply Rating',
   cancel: 'Cancel',
   dismiss: 'Dismiss Results',
-  retry: 'Retry Available Failed Targets',
+  retry: 'Retry Failed',
   undoMarks: 'Undo',
   marksUndone: 'Earlier ratings and flags restored.',
   marksNothingToUndo: 'Nothing to undo: these photos were rated or flagged again since.',
   productDetailsUndone: 'Earlier product details restored.',
   productDetailsNothingToUndo: 'Nothing to undo: those photos changed since.',
+  groupingUndone: 'Product grouping undone.',
+  groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
+  namesUndone: 'Earlier names restored.',
+  namesNothingToUndo: 'Nothing to undo: these photos were renamed again since.',
+  /** The photos an undo left alone, as the end of a sentence. */
+  undoSkipped: (changed: number, missing: number) => [
+    changed > 0 ? `${countNoun(changed, 'photo')} changed again since` : '',
+    missing > 0 ? `${countNoun(missing, 'photo')} no longer in this project` : '',
+  ].filter(Boolean).join(' and '),
+  undoPartly: (done: string, skipped: string) => `${done} Skipped ${skipped}.`,
+  undoNothing: (skipped: string) => `Nothing to undo: ${skipped}.`,
+  undoPhotosGone: 'Nothing to undo: these photos are no longer in this project.',
+  undoNewerFirst: 'Nothing undone: something newer was saved first. Undo takes back the newest change.',
+  undoWhileFlagging: 'Nothing undone: Ask is still saving its flags. Try again in a moment.',
+  undoLimit: 'Older changes can no longer be undone.',
+  undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
+  undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
   progress: (done: number, total: number) => `Processed ${done.toString()} of ${countNoun(total, 'selected photo')}…`,
-  results: 'Selected Document Results',
+  results: 'Results',
   targets: 'Selected Photos',
   resultKinds: { rating: 'Rating', flag: 'Flag', 'clear-product': 'Clear product details', remove: 'Removal', export: 'Export' },
-  summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number) =>
-    `${countNoun(changed, 'change')} saved · ${countNoun(unchanged, 'photo')} unchanged · ${countNoun(unconfirmed, 'photo')} to check · ${countNoun(missing, 'missing project')} · ${countNoun(notAttempted, 'photo')} not processed · ${countNoun(requested, 'download')} started`,
+  /** Only the non-zero counts, in this order; all zero reads as "0 changes saved". */
+  summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number): string => {
+    const parts = [
+      [changed, `${countNoun(changed, 'change')} saved`],
+      [unchanged, `${countNoun(unchanged, 'photo')} unchanged`],
+      [unconfirmed, `${countNoun(unconfirmed, 'photo')} to check`],
+      [missing, countNoun(missing, 'missing project')],
+      [notAttempted, `${countNoun(notAttempted, 'photo')} not processed`],
+      [requested, savesGoStraightToDownloads() ? `${countNoun(requested, 'photo')} saved to Downloads` : `${countNoun(requested, 'download')} started`],
+    ] as const;
+    const shown = parts.filter(([count]) => count > 0).map(([, text]) => text);
+    return shown.length > 0 ? shown.join(' · ') : parts[0][1];
+  },
   changed: 'Change saved',
   'no-op': 'Already up to date',
   absent: 'Photo already removed',
-  missing: 'Project missing; remaining targets were not attempted',
-  unconfirmed: 'Outcome unconfirmed; inspect the project before retrying',
+  missing: 'Project no longer exists; the rest were skipped',
+  unconfirmed: 'Not confirmed; check the project before retrying',
   'not-attempted': 'Not attempted',
-  'download-requested': 'Browser download requested',
+  get 'download-requested'(): string {
+    return savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Browser download requested';
+  },
   written: 'Written',
   skipped: 'Skipped',
   exportFailed: 'Failed',
   deliverySummary: (written: number, skipped: number, failed: number) =>
     `${written} written · ${skipped} skipped · ${failed} failed`,
   zipSaved: (count: number, fileName: string) => `Saved ${countNoun(count, 'photo')} in “${fileName}”`,
-  zipNotice: 'Check Downloads to confirm the ZIP saved.',
+  get zipNotice(): string {
+    return savesGoStraightToDownloads() ? 'The ZIP is in your Downloads folder.' : 'Check Downloads to confirm the ZIP saved.';
+  },
 
   mutationFailed: 'Could not confirm this document’s change. Review the project before trying again.',
   sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
   stopped: 'The remaining photos were not processed.',
-  exportNotice: 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.',
-  retryNotice: 'Retry uses only failed targets from this result that are still in this project. It does not use the current selection.',
+  get exportNotice(): string {
+    return savesGoStraightToDownloads()
+      ? 'Exported photos are in your Downloads folder.'
+      : 'Check Downloads to confirm the files saved. Downloads already requested cannot be undone here.';
+  },
+  retryNotice: 'Retries only the photos that failed here and are still in this project.',
+  retryUnavailable: 'The photos that failed are no longer in this project',
   busy: 'Finish the current document work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',

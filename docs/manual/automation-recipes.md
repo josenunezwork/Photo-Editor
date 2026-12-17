@@ -170,7 +170,7 @@ npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin
 ```
 
 That value reserves **$0.50 per image-service call**. The provider’s reported usage determines
-the actual charge. The task panel defaults to **Let the Image Service Edit This Photo** when the
+the actual charge. The task panel defaults to **Let the image service edit this photo** when the
 service is available and shows the recipient and task allowance before you submit. Change that
 choice in the task panel or **Preferences**. Text-model requests have a separate allowance.
 Generation requests begin only after your explicit Send or **Start**. Pairing checks the model
@@ -194,12 +194,12 @@ other operating systems and runtime configurations need their own qualification.
 ### Run a request
 
 1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
-   open **Ask** and choose **Set Up the Engine** (**Engine Options** once configured), then
+   open **Ask** and choose **Set Up the Engine** (**Open Engine** once configured), then
    **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
-   spending limit. Choose **Send, and Let It See the Photo** or **Send Without Showing It** to
+   spending limit. Choose **Send with photo** or **Send only words to the planner** to
    capture the current photo and start. See [General Image Editing](general-image-editing.md).
-3. For references, a mask or selection settings, choose **More Options** before sending.
+3. For references, a mask or selection settings, choose **More options** before sending.
    In full setup, choose **Use Current Photo** to capture the composite before **Start**.
    **Add Reference** and **Add Mask** attach inputs; **Edit Area** sets the current selection's use. Transparent mask pixels are protected; nontransparent pixels may change. The mask must
    contain both protected and editable pixels.
@@ -217,7 +217,7 @@ other operating systems and runtime configurations need their own qualification.
    revokes the task and asks the worker to cancel its active container.
 6. Compare the source and selected result, read **Local Findings**, browser checks and review
    basis, and send a correction in ordinary language if needed. A result the model review accepted enables
-   **Keep This Result**. Without visual evidence, the result is explicitly unreviewed.
+   **Keep**. Without visual evidence, the result is explicitly unreviewed.
    **Keep — I’ve Checked It** lets you choose a result when the model review is unavailable or disagrees,
    provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
 7. Review the visible requirement ledger alongside the result. The planner can split a request
@@ -433,7 +433,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 - **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
   panel is already expanded).
-- **Window ▸ Focus Panel ▸ Focus Automation Panel** focuses its current destination. **Open Ask** opens Ask directly.
+- The command palette entry **Focus Automation Panel** focuses its current destination (it is no longer in the Window menu). **Open Ask** opens Ask directly.
 
 - In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
   and **Focus Automation Panel**.

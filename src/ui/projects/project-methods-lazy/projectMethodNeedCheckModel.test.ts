@@ -6,12 +6,14 @@ import { groupDecisionRowKey, type GroupDecisionRecord } from './projectMethodGr
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
+import { photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import {
   canRetryNeedCheckCutout,
   classifyNeedCheckRow,
   formatNeedCheckCsv,
   groupNeedCheckRows,
   needCheckCardDetail,
+  needCheckPlainBackground,
   needCheckRowDistance,
   splitNeedCheckDecisions,
 } from './projectMethodNeedCheckModel';
@@ -71,6 +73,56 @@ describe('projectMethodNeedCheckModel', () => {
     ]) {
       expect(canRetryNeedCheckCutout({ ...held, failure: { failures } })).toBe(false);
     }
+  });
+  it('offers the point fix for a person-or-animal flag only on a measured plain backdrop', () => {
+    const photo = (method: 'plain-background' | 'local-segmentation' | null, kind: 'snapshot' | 'handle' = 'snapshot'): LibraryDocumentRef => {
+      const ref: LibraryDocumentRef = {
+        id: 'p', title: 'Locker', width: 600, height: 400, layerCount: 1, thumbnail: null, addedAt: 1,
+        source: kind === 'snapshot' ? { kind: 'snapshot', tileDocumentId: 'tile-p' } : { kind: 'handle', handle: { name: 'p.jpg' } as FileSystemFileHandle },
+      };
+      const key = photoMeasurementSourceKey(ref);
+      return { ...ref, photoMeasurements: { sourceKey: key, fileKey: key, evidence: {
+        version: 1, width: 600, height: 400, sharpness: 1, sharpnessRegion: 'subject', noise: 1, hash: '0123456789abcdef',
+        exposure: { mean: 0.5, median: 0.5, highlightsClipped: 0, shadowsClipped: 0 },
+        colourCast: { red: 0, green: 0, blue: 0, strength: 0 },
+        subject: method ? { area: 0.3, x: 0.5, y: 0.5, method } : null,
+      } } } as LibraryDocumentRef;
+    };
+    expect(needCheckPlainBackground(photo('plain-background'))).toBe(true);
+    expect(needCheckPlainBackground(photo('local-segmentation'))).toBe(false);
+    expect(needCheckPlainBackground(photo(null))).toBe(false);
+    expect(needCheckPlainBackground(photo('plain-background', 'handle'))).toBe(false);
+    expect(needCheckPlainBackground({ ...photo('plain-background'), addedAt: 2 })).toBe(false);
+    expect(needCheckPlainBackground(undefined)).toBe(false);
+
+    for (const failures of [['person-or-animal'], ['not-separated; person-or-animal'], ['low-contrast; person-or-animal']]) {
+      const held = checkRow(0, 'p', { failure: { failures, subjectRoute: 'sam31-text' } });
+      expect(canRetryNeedCheckCutout(held, true), failures[0]).toBe(true);
+      // A busy or unmeasured photo keeps the refusal: it is a lifestyle photo to set aside.
+      expect(canRetryNeedCheckCutout(held), failures[0]).toBe(false);
+      expect(canRetryNeedCheckCutout(held, false), failures[0]).toBe(false);
+      expect(canRetryNeedCheckCutout({ ...held, failure: { failures, subjectRoute: 'busy-scene' } }, true)).toBe(false);
+    }
+    // Other holds the person flag rides along with still need their own review action.
+    for (const failures of [['cropped-at-source-frame; person-or-animal'], ['person-or-animal', 'margin-text'], ['incomplete-pair']]) {
+      expect(canRetryNeedCheckCutout(checkRow(0, 'p', { failure: { failures } }), true)).toBe(false);
+    }
+    // The backdrop only gates the person flag: other point holds are offered as before.
+    expect(canRetryNeedCheckCutout(checkRow(0, 'p', { failure: { failures: ['more-than-one-product'] } }), false)).toBe(true);
+
+    const groups = groupNeedCheckRows([checkRow(0, 'p', { reason: projectMethodReasonText(['person-or-animal']),
+      failure: { failures: ['person-or-animal'], subjectRoute: 'sam31-text' } })]);
+    expect(groups[0]!.kind).toBe('person-or-animal');
+    const csvStep = (ref: LibraryDocumentRef) => formatNeedCheckCsv(groups, new Map([['p', ref]]), true).split('\r\n')[1]!.split(',').at(-1);
+    expect(csvStep(photo('plain-background'))).toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
+    expect(csvStep(photo('local-segmentation'))).not.toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
+  });
+
+  it('words the person-or-animal hold as a possibility and names the click fix', () => {
+    expect(projectMethodReasonText(['person-or-animal'])).toBe('This may show a person or animal.');
+    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].title).toBe('May show a person or animal');
+    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].fix).toMatch(/^On a plain background, click the product to keep it\./);
+    expect(projectMethodReasonText(['person-or-animal'])).not.toMatch(/was found/);
   });
   it('groups mixed shop reasons largest-first, keeps single-photo groups, and orders size near-misses first', async () => {
     const version = await handBuiltMethodVersion({
@@ -133,6 +185,40 @@ describe('projectMethodNeedCheckModel', () => {
     ]);
     // Equal-size 2-photo vs 1-photo groups keep their own buckets; a group of one is still a group.
     expect(groups[3]!.rows.map(row => row.documentRefId)).toEqual(['custom-text-1']);
+  });
+
+  it('groups a quiet backdrop the product blends into apart from a busy room', () => {
+    const room = checkRow(0, 'room', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' } });
+    const studio = checkRow(1, 'studio', { failure: { failures: ['low-contrast'], subjectRoute: 'smooth-backdrop' } });
+    // The token wins on any route, alone or after an earlier route's reason.
+    const onBusyRoute = checkRow(2, 'busy-route', { failure: { failures: ['low-contrast'], subjectRoute: 'busy-scene' } });
+    const joined = checkRow(3, 'joined', { failure: { failures: ['not-separated; low-contrast'], subjectRoute: 'busy-scene' } });
+    expect(classifyNeedCheckRow(room)).toBe('busy-background');
+    expect(classifyNeedCheckRow(studio)).toBe('low-contrast');
+    expect(classifyNeedCheckRow(onBusyRoute)).toBe('low-contrast');
+    expect(classifyNeedCheckRow(joined)).toBe('low-contrast');
+    // A person still outranks tone; a quiet backdrop without the token keeps its outline group.
+    expect(classifyNeedCheckRow(checkRow(4, 'p', { failure: { failures: ['low-contrast; person-or-animal'] } }))).toBe('person-or-animal');
+    expect(classifyNeedCheckRow(checkRow(5, 'q', { failure: { failures: ['not-separated'], subjectRoute: 'smooth-backdrop' } })))
+      .toBe('outline-uncertain');
+
+    const groups = groupNeedCheckRows([room, studio, onBusyRoute]);
+    expect(groups.map(group => ({ kind: group.kind, count: group.rows.length, canRetry: group.canRetryWithSettings }))).toEqual([
+      { kind: 'low-contrast', count: 2, canRetry: false },
+      { kind: 'busy-background', count: 1, canRetry: false },
+    ]);
+    const lowContrast = groups[0]!;
+    expect(lowContrast.title).toBe(PROJECT_METHOD_NEED_CHECK_GROUPS['low-contrast'].title);
+    expect(lowContrast.title).not.toMatch(/busy/i);
+    // Honest copy: names tone, offers the editor or setting aside, promises no automatic fix.
+    expect(lowContrast.fix).toMatch(/similar in tone/);
+    expect(lowContrast.fix).toMatch(/editor/);
+    expect(lowContrast.fix).toMatch(/set aside/);
+    expect(lowContrast.fix).not.toMatch(/automatic|try again|will fix/i);
+    expect(projectMethodReasonText(['low-contrast'], 'smooth-backdrop')).toMatch(/too close in tone/);
+    expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe('The background is too busy.');
+    // The per-card line repeats the group's reason, so it is not shown twice.
+    expect(needCheckCardDetail({ ...studio, reason: projectMethodReasonText(['low-contrast']) }, lowContrast, true)).toBeNull();
   });
 
   it('orders post-render check failures by normalized distance from the look limit, matching the CLI', async () => {

@@ -13,6 +13,7 @@ import {
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
 import { deriveFaceConfidenceGridFromLogitsV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { loadWasmOnce } from './createLiteRtWorker';
 
 interface Disposable { delete(): void; }
 /** `data()` is the LiteRT host-memory readback API. `toTypedArray()` is not
@@ -20,42 +21,10 @@ interface Disposable { delete(): void; }
 interface Tensor extends Disposable { data(): Promise<Float32Array | Uint8Array | Int32Array>; }
 interface CompiledModel extends Disposable { run(input: Disposable): Promise<Tensor[]>; }
 export interface LiteRtModule {
-  loadLiteRt(path: string): Promise<unknown>;
-  loadAndCompile(model: Uint8Array, options: { accelerator: LocalSegmentationBackend }): Promise<CompiledModel>;
+  loadLiteRt(path: string, options?: { threads?: boolean }): Promise<unknown>;
+  loadAndCompile(model: Uint8Array, options: { accelerator: LocalSegmentationBackend; cpuOptions?: { numThreads: number } }): Promise<CompiledModel>;
   Tensor: new (data: Float32Array, shape: number[]) => Disposable;
   isWebGPUSupported(): boolean;
-}
-
-const loadedWasm = new WeakMap<LiteRtModule, Map<string, Promise<void>>>();
-
-/**
- * One line the LiteRT runtime writes to stdout or stderr. Emscripten sends stderr to `console.error`
- * by default, so the native runtime's start-up notes ("INFO: Creating LiteRT environment", "WARNING:
- * NPU accelerator could not be loaded") read as page errors on every idle warm-up. Its own INFO,
- * VERBOSE, DEBUG and WARNING lines are diagnostics and go to `console.debug`; an ERROR or FATAL line,
- * or any unprefixed stderr text (an Emscripten abort), stays an error. A failed load still rejects
- * `loadLiteRt` and reaches the caller as an error regardless of what was logged.
- */
-export function routeLiteRtLog(line: string, stream: 'out' | 'err', sink: Pick<Console, 'debug' | 'error'> = console): void {
-  if (/^(?:INFO|VERBOSE|DEBUG|WARNING):/.test(line) || (stream === 'out' && !/^(?:ERROR|FATAL):/.test(line))) sink.debug(line);
-  else sink.error(line);
-}
-
-/** Emscripten reads `print`/`printErr` from the global `Module` its factory receives; keep any `locateFile` already there. */
-function installLiteRtLogRouting(): void {
-  const host = globalThis as typeof globalThis & { Module?: Record<string, unknown> };
-  host.Module = { ...host.Module, print: (line: string) => routeLiteRtLog(line, 'out'), printErr: (line: string) => routeLiteRtLog(line, 'err') };
-}
-
-/** LiteRT itself owns one page-global runtime; never ask it to load twice. */
-export function loadWasmOnce(module: LiteRtModule, wasmUrl: string): Promise<void> {
-  let paths = loadedWasm.get(module); if (!paths) { paths = new Map(); loadedWasm.set(module, paths); }
-  const existing = paths.get(wasmUrl); if (existing) return existing;
-  installLiteRtLogRouting();
-  const attempt = module.loadLiteRt(wasmUrl).then(() => undefined);
-  paths.set(wasmUrl, attempt);
-  void attempt.catch(() => { if (paths!.get(wasmUrl) === attempt) paths!.delete(wasmUrl); });
-  return attempt;
 }
 
 export interface LocalSegmentationRuntimeOptions {
@@ -141,8 +110,7 @@ export class LocalSegmentationRuntime {
 
   private async initializeInternal(signal: AbortSignal): Promise<{ readonly module: LiteRtModule; readonly backend: LocalSegmentationBackend }> {
     throwIfAborted(signal); const module = await this.loadModule(); throwIfAborted(signal);
-    // The one-argument call deliberately excludes LiteRT's threads/JSPI modes:
-    // it can select only the shipped compat or default relaxed-SIMD pair.
+    // This small model stays on one thread, leaving the pool to the object model in the same worker.
     // WebGPU is opportunistic; a compile failure always falls back to WASM.
     await loadWasmOnce(module, this.wasmUrl); throwIfAborted(signal);
     const bytes = await this.fetchModel(this.modelUrl, signal); throwIfAborted(signal);

@@ -8,7 +8,10 @@ import { startProjectTabPresence } from './lib/library/libraryNotifications';
 import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
+import { bootPlatformHost } from './lib/platform/host/platformHost';
+import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
+import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
 
@@ -59,13 +62,24 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </React.StrictMode>,
-);
+function mount(): void {
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </React.StrictMode>,
+  );
+  startDesktopFileOpen();
+}
+
+// A browser mounts synchronously, exactly as before; a desktop shell's host is installed first.
+void bootPlatformHost(mount);
+
+// Test-only agent driver (src/driver). The operand order is the guard: a default production build folds
+// `import.meta.env.DEV` to `false` and the flag to `undefined`, so the condition is constant-false and the chunk is
+// never emitted; `privacy:inspect:dist` fails a dist that still names `__gimpshopDriver`.
+if (import.meta.env.DEV || import.meta.env.VITE_GIMPSHOP_DRIVER === 'true') void import('./driver/installDriver').then((m) => m.installDriver());
 
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from
@@ -80,6 +94,8 @@ if (import.meta.env.PROD && !hostedAccessEnabled && 'serviceWorker' in navigator
         // an open tab would otherwise run stale JS against the fresh cache with
         // no signal. Surface a Reload affordance instead of swapping silently.
         watchForServiceWorkerUpdate(registration, markServiceWorkerUpdateReady);
+        // A first visit has no active worker yet; `ready` waits for it.
+        void navigator.serviceWorker.ready.then((active) => { scheduleOfflineWarm(active); });
       })
       .catch(() => {
         /* offline support is a progressive enhancement; ignore registration errors */

@@ -3,7 +3,9 @@ import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
-import { findProjectContainingPhotos, type FolderMatch } from './hubFolderMatch';
+import type { IngestSource } from '@/lib/library/bulkIngest';
+import type { LibraryProjectFolderSource } from '@/lib/library/types';
+import { findProjectContainingPhotos, findProjectLinkingFolder, type FolderMatch } from './hubFolderMatch';
 
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
@@ -84,6 +86,14 @@ export interface DropProjectRequest {
   readonly folderName: string | null;
   /** Present for an explicit folder picker import and its scan result. */
   readonly folderScan?: { readonly limitReached: boolean };
+  /**
+   * A desktop folder grant (desktop only). With it, each photo is linked by grant and the path at its
+   * index in `paths`; `files` then only name the photos and hold no bytes, and the new project keeps
+   * the grant as its folder.
+   */
+  readonly folderSource?: LibraryProjectFolderSource;
+  /** Index-aligned with `files`: each photo's path inside `folderSource`'s folder. */
+  readonly paths?: readonly string[];
   /** Photos beyond the project limit, left out before the import reads them. */
   readonly omitted?: number;
   /** Opens the admitted files as editor tabs. */
@@ -93,6 +103,25 @@ export interface DropProjectRequest {
    * this runs with that project instead. Anything uncertain still creates the project.
    */
   readonly onAlreadyInProject?: (match: FolderMatch) => void;
+}
+
+/**
+ * What the import reads for each dropped photo: a granted folder's file by grant and path, a browser
+ * file with its handle when it has one, otherwise the file alone (its pixels are then copied).
+ */
+export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths'>): IngestSource[] {
+  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths } : null;
+  return drop.files.map((file, index) => {
+    const path = grant?.paths[index];
+    if (grant && path !== undefined) return { file, folder: { grantId: grant.grantId, path } };
+    const handle = drop.handles[index];
+    return handle ? { file, handle } : { file };
+  });
+}
+
+/** Saved with the new project: the desktop folder grant it was imported from, when there is one. */
+export function dropProjectFolderSource(drop: Pick<DropProjectRequest, 'folderSource' | 'paths'>): LibraryProjectFolderSource | null {
+  return drop.folderSource && drop.paths ? drop.folderSource : null;
 }
 
 // Drops wait here while Projects loads and while an earlier drop still owns the progress controls.
@@ -113,7 +142,9 @@ function enqueueDropProject(request: DropProjectRequest): void {
 async function enqueueUnlessMatched(request: DropProjectRequest): Promise<void> {
   let match: FolderMatch | null = null;
   if (request.onAlreadyInProject) {
-    match = await findProjectContainingPhotos(useLibraryStore.getState().projects, request.handles);
+    const { projects } = useLibraryStore.getState();
+    const folder = grantPhotos(request);
+    match = folder ? findProjectLinkingFolder(projects, folder) : await findProjectContainingPhotos(projects, request.handles);
   }
   if (match) {
     try { request.onAlreadyInProject?.(match); } catch { enqueueDropProject(request); }
@@ -122,11 +153,17 @@ async function enqueueUnlessMatched(request: DropProjectRequest): Promise<void> 
   enqueueDropProject(request);
 }
 
+function grantPhotos(request: DropProjectRequest): { grantId: string; paths: readonly string[] } | null {
+  return request.folderSource && request.paths ? { grantId: request.folderSource.grantId, paths: request.paths } : null;
+}
+
 export function requestDropProject(request: DropProjectRequest): void {
   // Only a stored project with linked photos can match; with none, the request queues at once as before.
-  const needsCheck = request.onAlreadyInProject !== undefined && request.handles.some((handle) => handle != null)
+  const linkedKind = grantPhotos(request) ? 'folder' : 'handle';
+  const needsCheck = request.onAlreadyInProject !== undefined
+    && (linkedKind === 'folder' || request.handles.some((handle) => handle != null))
     && useLibraryStore.getState().projects.some((project) => project.archivedAt === undefined && project.deletedAt === undefined
-      && project.documents.some((doc) => doc.source.kind === 'handle'));
+      && project.documents.some((doc) => doc.source.kind === linkedKind));
   if (!needsCheck && matchingCount === 0) {
     enqueueDropProject(request);
     return;
@@ -173,4 +210,66 @@ export async function processNextDropProject(start: (request: DropProjectRequest
 export function subscribeDropProjectRequest(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** Extensions every desktop browser draws in an `<img>`; other photos (HEIC, TIFF, raw) wait as a grey tile. */
+const BROWSER_PREVIEW_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp'];
+
+export function canPreviewDroppedPhoto(file: Pick<File, 'name'>): boolean {
+  const lower = file.name.toLowerCase();
+  return BROWSER_PREVIEW_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+
+/**
+ * Tiles the landing draws: about two screens of the project grid. A folder drop can carry thousands of
+ * photos, and each drawn tile decodes its whole file while the import is decoding the same files.
+ */
+export const DROP_PREVIEW_LIMIT = 48;
+
+/**
+ * The dropped files themselves, shown on the landing's tiles while their import runs. One object URL
+ * per file the browser can draw among the first `limit`, by its position in the drop; `null` for the
+ * rest. A URL is revoked once that photo's stored thumbnail replaces it, and every one left is revoked
+ * when the landing ends.
+ */
+export interface DropPreviews {
+  readonly urls: readonly (string | null)[];
+  /** Revokes the URL at `index`; a second call, or a file without one, does nothing. */
+  release(index: number): void;
+  /** Revokes every URL still held. Safe to call more than once. */
+  releaseAll(): void;
+  /**
+   * The drop position of each written file name, matching repeated names in drop order and skipping
+   * positions already claimed; `-1` when no unclaimed file has that name.
+   */
+  claim(fileName: string): number;
+}
+
+type ObjectUrlApi = Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
+
+export function createDropPreviews(
+  files: readonly File[],
+  urlApi: ObjectUrlApi | null = typeof URL.createObjectURL === 'function' ? URL : null,
+  limit = DROP_PREVIEW_LIMIT,
+): DropPreviews {
+  const urls = files.map((file, index) => {
+    if (!urlApi || index >= limit || !canPreviewDroppedPhoto(file)) return null;
+    try { return urlApi.createObjectURL(file); } catch { return null; }
+  });
+  const live = new Set(urls.flatMap((url, index) => (url === null ? [] : [index])));
+  const claimed = new Set<number>();
+  const release = (index: number) => {
+    if (!live.delete(index)) return;
+    urlApi?.revokeObjectURL(urls[index]!);
+  };
+  return {
+    urls,
+    release,
+    releaseAll: () => { for (const index of [...live]) release(index); },
+    claim: (fileName) => {
+      const index = files.findIndex((file, position) => file.name === fileName && !claimed.has(position));
+      if (index >= 0) claimed.add(index);
+      return index;
+    },
+  };
 }

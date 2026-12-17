@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES,
+import { HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES,
   type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { applyLookChip, lookChipView, otherSizeCount, lookSnapshot, restoreLookSnapshot, steppedMargin, type LookSettingsForm } from './catalogueLookChips';
 
@@ -11,16 +11,17 @@ const form = (current: HandBuiltMethodSettings = settings, size = photoSize): Lo
 
 it('reads the chosen chips from the real settings and offers the photos\' size once', () => {
   expect(lookChipView(settings, photoSize)).toEqual({ background: '#ffffff', size: 'photos',
-    sizes: ['photos', 'square-2000', 'square-1600', 'portrait-1600-2000'], shadow: false, moreRoom: true, lessRoom: true });
+    sizes: ['photos', 'square-2000', 'square-1600', 'portrait-1600-2000'], shadow: false, moreRoom: true, lessRoom: true,
+    customBackground: null, marginPercent: 20 });
   // Photos already 2000 square: "Original size" is that size, so Square 2000 is not offered twice.
   const square = lookChipView({ ...settings, size: HAND_BUILT_SIZES['square-2000'] }, HAND_BUILT_SIZES['square-2000']);
   expect(square.sizes).toEqual(['photos', 'square-1600', 'portrait-1600-2000']);
   expect(square.size).toBe('photos');
   const grey = lookChipView({ ...settings, background: '#F2F2F2', shadow: 'add', size: HAND_BUILT_SIZES['portrait-1600-2000'] }, photoSize);
   expect([grey.background, grey.shadow, grey.size]).toEqual(['#f2f2f2', true, 'portrait-1600-2000']);
-  // A colour picked in the dialog selects neither background chip; a custom size selects no size chip.
+  // A colour picked in the dialog is its own chosen Custom chip; a custom size selects no size chip.
   const custom = lookChipView({ ...settings, background: '#ffeedd', size: { width: 900, height: 700 } }, photoSize);
-  expect([custom.background, custom.size]).toEqual([null, null]);
+  expect([custom.background, custom.customBackground, custom.size]).toEqual(['#ffeedd', '#ffeedd', null]);
 });
 
 it('steps the margin by five points and stops at the ends of its range', () => {
@@ -54,10 +55,10 @@ it('makes every change through the dialog form\'s own calls, and nothing for a c
   expect(applyLookChip(f, { kind: 'size', value: 'photos' })).toBe(false);
   expect(applyLookChip(form({ ...settings, margin: HAND_BUILT_MIN_MARGIN }), { kind: 'room', direction: -1 })).toBe(false);
   expect(f.updateSettings).toHaveBeenCalledTimes(calls);
-  // Soft shadow off goes back to the look's default, not to a removed shadow.
+  // A look that had a soft shadow all along: off keeps the photo's own shadow.
   const shadowed = form({ ...settings, shadow: 'add' });
   applyLookChip(shadowed, { kind: 'shadow', on: false });
-  expect(shadowed.updateSettings).toHaveBeenCalledWith({ ...settings, shadow: HAND_BUILT_DEFAULTS.shadow });
+  expect(shadowed.updateSettings).toHaveBeenCalledWith({ ...settings, shadow: 'keep' });
 });
 
 it('puts a snapshot back through the same calls, following the photos\' size again when it did before', () => {

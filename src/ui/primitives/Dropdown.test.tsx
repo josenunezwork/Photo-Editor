@@ -6,9 +6,9 @@
 //
 // These assertions read the rendered element rather than an exported constant so
 // a class that is moved between the constant and the JSX cannot pass by accident.
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dropdown, type DropdownItem } from './Dropdown';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
@@ -100,6 +100,19 @@ describe('Dropdown secondary-column legibility', () => {
     expect(shortcut.className).not.toContain('text-muted');
   });
 
+  it('spells the chord the way the Keyboard Shortcuts sheet does', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      await openMenu([{ label: 'Redo', shortcut: 'Shift+Cmd+Z' }, { label: 'Zoom In', shortcut: 'Cmd++' }]);
+
+      expect(screen.getByText('⇧⌘Z')).toBeTruthy();
+      expect(screen.getByText('⌘+')).toBeTruthy();
+      expect(screen.queryByText('Shift+Cmd+Z')).toBeNull();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it('dims the label and the chord of a disabled item', async () => {
     await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down', shortcut: '⌘E' }]);
 
@@ -109,5 +122,36 @@ describe('Dropdown secondary-column legibility', () => {
     expect(item.className).toContain('group');
     expect(screen.getByText('Merge Down').parentElement?.className).toContain('group-data-[disabled]:opacity-55');
     expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-55');
+  });
+});
+
+describe('Dropdown danger tone', () => {
+  it('draws a tone: danger row in the danger hue and leaves every other row byte-identical', async () => {
+    const menu = await openMenu([{ label: 'Rename' }, { label: 'Clear all…', tone: 'danger' }]);
+    const plain = within(menu).getByRole('menuitem', { name: 'Rename' });
+    const danger = within(menu).getByRole('menuitem', { name: 'Clear all…' });
+
+    expect(danger.className).toContain('text-[var(--ai-error-raised)]');
+    expect(danger.className).toContain('data-[highlighted]:bg-danger-surface');
+    expect(danger.className).not.toContain('text-secondary');
+    expect(danger.className).not.toContain('data-[highlighted]:bg-hover');
+    expect(danger.getAttribute('data-tone')).toBe('danger');
+
+    expect(plain.className).toContain('text-secondary');
+    expect(plain.className).toContain('data-[highlighted]:bg-hover');
+    expect(plain.className).not.toContain('danger');
+    expect(plain.hasAttribute('data-tone')).toBe(false);
+  });
+
+  it('keeps the danger row selectable and its other classes the same as a plain row', async () => {
+    const onSelect = vi.fn();
+    const menu = await openMenu([{ label: 'Rename' }, { label: 'Clear all…', tone: 'danger', onSelect }]);
+    const plain = within(menu).getByRole('menuitem', { name: 'Rename' });
+    const danger = within(menu).getByRole('menuitem', { name: 'Clear all…' });
+    const shared = (el: HTMLElement) => el.className.split(' ').filter((c) => !/text-secondary|ai-error-raised|bg-hover|danger-surface|text-primary/.test(c)).join(' ');
+
+    expect(shared(danger)).toBe(shared(plain));
+    await userEvent.setup().click(danger);
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

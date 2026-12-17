@@ -38,6 +38,9 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
     },
     getRows: (): readonly CreativePartnerProviderLedgerRowV1[] => Object.freeze(rows.map(row => Object.freeze({ ...row }))),
     canRequest: (purpose: CreativePartnerProviderPurposeV1) => room() && remaining() > (purpose === 'proposal' ? 2 : purpose === 'revision' ? 1 : 0),
+    /** Whether a proposal could still be paid for if permission were given, whatever the permission is now. */
+    couldFundProposal: () => (state() === 'current' || state() === 'revoked') && activeSpent() < LIMITS.activeMilliseconds
+      && modelAttemptsSpent < LIMITS.modelAttempts && remaining() > 2,
     reserve(requestId: string, purpose: CreativePartnerProviderPurposeV1, payloadDigest: string): object | null {
       if (!room() || usedRequests.has(requestId) || remaining() <= (purpose === 'proposal' ? 2 : purpose === 'revision' ? 1 : 0)
         || purpose === 'revision' && (automaticRevisionsSpent >= LIMITS.automaticRevisions || [...reservations.values()].some(entry => rows[entry.index]?.purpose === 'revision'))) return null;
@@ -87,7 +90,7 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
       settleActive(); return true;
     },
     stop(): void { settleActive(); status = 'revoked'; epoch++; abandonReservations(); },
-    continue(): boolean { const current = state(); if (current !== 'revoked' && current !== 'current') return false; status = 'current'; return room(); },
+    continue(): boolean { const current = state(); if (current !== 'revoked' && current !== 'current' || activeSpent() >= LIMITS.activeMilliseconds) return false; status = 'current'; return true; },
     close(): void { settleActive(); status = 'closed'; epoch++; abandonReservations(); },
   });
 }

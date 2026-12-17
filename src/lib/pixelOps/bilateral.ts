@@ -13,6 +13,7 @@
  * coloured edges are preserved. Pure, deterministic, no GPU.
  */
 
+import { bilateralWasm } from './filtersWasm';
 import type { RgbaImage } from './rgbaImage';
 
 export interface BilateralOptions {
@@ -65,6 +66,10 @@ export function bilateral(img: RgbaImage, options: BilateralOptions = {}): RgbaI
   for (let d2 = 0; d2 <= maxDist2; d2 += 1) {
     rangeLut[d2] = Math.exp(-d2 / rg2);
   }
+  // WASM path (these same tables and sums, so the same bytes; see sketchBlur.wasm.test.ts) when loaded; latched
+  // per session.
+  const fast = bilateralWasm(data, width, height, radius, spatial, rangeLut);
+  if (fast) return { width, height, data: fast };
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {

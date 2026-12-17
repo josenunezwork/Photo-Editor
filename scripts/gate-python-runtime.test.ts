@@ -57,7 +57,10 @@ describe('shared isolated Python resolver', () => {
   it('finds a real isolated interpreter on this machine even when PATH only has /usr/bin', () => {
     expect(PYTHON_CANDIDATES).toContain('/opt/homebrew/bin/python3.11');
     expect(PYTHON_CANDIDATES).toContain('/usr/local/bin/python3');
-    const python = resolveIsolatedPython({ env: { PATH: '/usr/bin:/bin' } });
+    // CI installs its interpreter outside every fixed candidate and names it in ENGINE_GUARD_PYTHON, which the resolver
+    // checks first; honour it so the real interpreter is still executed there. On this Mac it is unset.
+    const named = process.env[PYTHON_ENV_VAR];
+    const python = resolveIsolatedPython({ env: { PATH: '/usr/bin:/bin', ...(named ? { [PYTHON_ENV_VAR]: named } : {}) } });
     const out = execFileSync(python, ['-I', '-c', 'import numpy, scipy; print("OK")'], { encoding: 'utf8' });
     expect(out.trim()).toBe('OK');
   });

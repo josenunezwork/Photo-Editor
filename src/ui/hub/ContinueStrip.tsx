@@ -9,6 +9,10 @@ import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState'
 import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
 
+function scrollBehavior(): ScrollBehavior {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 export interface ContinueStripProps {
   /** The open document tabs; only `kind:'document'` entries render as cards. */
   tabs: readonly DocumentTabSummary[];
@@ -57,6 +61,17 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
     return null;
   }
 
+  const handleShowMore = () => {
+    const scroller = scrollerRef.current;
+    if (!scroller) {
+      return;
+    }
+    scroller.scrollBy({
+      left: Math.round(scroller.clientWidth * 0.8),
+      behavior: scrollBehavior(),
+    });
+  };
+
   return (
     <section
       aria-label="Continue editing"
@@ -103,9 +118,24 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
           </div>
         </div>
         {hasRightOverflow ? (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-panel via-panel to-transparent text-muted" data-hub-continue-overflow-cue>
-            <ChevronRight className="h-4 w-4" />
-          </div>
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-panel via-panel to-transparent"
+            />
+            <Tooltip content={CONTINUE_STRIP_COPY.showMore} side="bottom">
+              <button
+                aria-label={CONTINUE_STRIP_COPY.showMore}
+                className="focus-ring absolute inset-y-0 right-0 z-10 grid w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary active:bg-active"
+                data-hub-continue-overflow-cue
+                onClick={handleShowMore}
+                tabIndex={-1}
+                type="button"
+              >
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          </>
         ) : null}
       </div>
     </section>

@@ -66,7 +66,8 @@ function channelColumnCount(): number {
 
 /** `min-w-[24px]` on NumberInput's visible label span — the floor a one-character label sits on. */
 function labelFloorPx(): number {
-  const match = /<span className="min-w-\[(\d+)px\] shrink-0 whitespace-nowrap text-secondary">/.exec(
+  // The span's classes sit in `clsx`, which adds the scrub cursor when the field opts in.
+  const match = /className=\{clsx\('min-w-\[(\d+)px\] shrink-0 whitespace-nowrap text-secondary'/.exec(
     NUMBER_INPUT,
   );
   expect(match, "NumberInput's visible label span is still findable").not.toBeNull();

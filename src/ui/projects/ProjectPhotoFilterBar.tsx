@@ -26,7 +26,7 @@ const SHAPE_OPTIONS = [
 ];
 const LOOK_STATE_OPTIONS = [
   { value: 'any', label: COPY.anyLookState }, { value: 'kept', label: COPY.keptLook },
-  { value: 'ready', label: COPY.readyLook }, { value: 'needs-check', label: COPY.needsCheckLook },
+  { value: 'ready', label: COPY.readyLook }, { value: 'held', label: COPY.heldLook }, { value: 'needs-check', label: COPY.needsCheckLook },
   { value: 'fixed', label: COPY.fixedLook }, { value: 'none', label: COPY.noLookYet },
 ];
 const FLAG_OPTIONS = [
@@ -122,9 +122,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
+      <ProjectPhotoQuickFilters query={query} onChange={onChange} />
       <div hidden={!expanded} id={disclosureId}>
         <div className="flex flex-wrap items-center gap-2">
-          <ProjectPhotoQuickFilters query={query} onChange={onChange} />
           <button aria-controls={advancedId} aria-expanded={advanced} className={SECONDARY}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
         </div>

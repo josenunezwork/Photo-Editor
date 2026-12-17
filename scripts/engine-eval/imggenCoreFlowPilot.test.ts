@@ -3,11 +3,13 @@ import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
+import { encodePngBytes } from './imageIo';
 import { detectPaidPatchKind, paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyCoreFlowReturnPipeline,
   buildAiKeysCommand,
+  ADMITTED_MODELS,
   buildGeminiInteractionsRequestBody,
   buildOfflineSmokeCases,
   classifyProviderFailure,
@@ -305,6 +307,33 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(result.outsideAuthorizedMaxDelta).toBe(0);
     expect(result.alphaDeltaMax).toBe(0);
     expect(result.paidFinalMae!).toBeLessThan(result.localMae!);
+  });
+
+  it('admits Nano Banana 3: no max_output_tokens on any body, and the tagged hard-mask body only for that model without a reference', () => {
+    expect(ADMITTED_MODELS.gemini).toContain('gemini-nano-banana-3');
+    const base = { provider: 'gemini' as const, prompt: paidPatchPrompt({ kind: 'remove', width: 640, height: 512 }), patchKind: 'remove' as const,
+      sourcePngBase64: 'AAAA', maskPngBase64: 'BBBB', carrierWidth: 640, carrierHeight: 512, ratio: '5:4', imageSize: '1K' as const, quality: 'low' as const };
+    type Body = { input: { type: string; annotations?: { reference_type: string }[] }[]; generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
+    const envelope = JSON.parse(buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3' })) as Body;
+    expect(envelope.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(envelope.response_format).toMatchObject({ mime_type: 'image/jpeg', aspect_ratio: '5:4' });
+    const earlier = JSON.parse(buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-2.1' })) as Body;
+    expect(earlier.generation_config).toEqual({ max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' });
+    const png = (width: number, height: number) => Buffer.from(encodePngBytes({ width, height, data: new Uint8Array(width * height * 4).fill(255) })).toString('base64');
+    const sized = { ...base, model: 'gemini-nano-banana-3', hardMask: true as const, sourcePngBase64: png(640, 512), maskPngBase64: png(640, 512) };
+    const hard = JSON.parse(buildGeminiInteractionsRequestBody(sized)) as Body;
+    // The builder does not trust its caller: both pictures are the carrier's size, at most one megapixel, priced as 1K.
+    expect(() => buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3', hardMask: true })).toThrow('not admitted');
+    expect(() => buildGeminiInteractionsRequestBody({ ...sized, maskPngBase64: png(512, 512) })).toThrow('not admitted');
+    expect(() => buildGeminiInteractionsRequestBody({ ...sized, imageSize: '2K' })).toThrow('not admitted');
+    expect(() => buildGeminiInteractionsRequestBody({ ...sized, carrierWidth: 1280, carrierHeight: 1024, sourcePngBase64: png(1280, 1024), maskPngBase64: png(1280, 1024) })).toThrow('not admitted');
+    expect(hard.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(hard.response_format).toEqual({ type: 'image', mime_type: 'image/png', image_size: '1K', background: 'opaque' });
+    expect(hard.input.filter(part => part.type === 'image').map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
+    expect(() => buildGeminiInteractionsRequestBody({ ...sized, model: 'gemini-nano-banana-2.1' })).toThrow('not admitted');
+    const hex = 'a'.repeat(64);
+    expect(() => buildGeminiInteractionsRequestBody({ ...sized,
+      samePhotoReference: { rect: { x: 0, y: 0, width: 64, height: 64 }, width: 64, height: 64, sourcePixelSha256: hex, pixelSha256: hex, pngBase64: 'UkVG' } })).toThrow('not admitted');
   });
 
   it('requests exact carrier pixel dimensions, aspect ratio, token headroom and task-aware thinking_level in the Gemini Interactions wire payload', () => {

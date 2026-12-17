@@ -1,15 +1,25 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
+import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
 import {
+  BATCH_EXPORT_FILE_KB_BYTES,
+  normalizeBatchExportMaxFileKb,
+  planBatchExportFileSize,
+} from '@/lib/library/batchExportFileSize';
+import {
+  batchExportFileMetadata,
+  batchExportFormatCarriesFileMetadata,
+  normalizeBatchExportFileText,
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
+import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { plannedBatchExportOutput } from './batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
@@ -31,7 +41,9 @@ async function decodeProjectPhoto(
   }
   if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
     // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
-    const { width, height, data } = await decodeBlobToImageData(file, { colorSpaceConversion: 'default' });
+    // Browsers apply only Exif orientation; an XMP-only one is carried over as Exif first.
+    const oriented = await jpegFileWithXmpOrientation(file);
+    const { width, height, data } = await decodeBlobToImageData(oriented, { colorSpaceConversion: 'default' });
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
   // The browser handles profiles, higher sample depths and EXIF. Read the
@@ -84,11 +96,25 @@ function watchFence(current: ProjectExportFence): { readonly signal: AbortSignal
   };
 }
 
+/** A "keep each file under" cap this photo could not meet; the smallest file tried was exported. */
+export interface OverFileSizeCap {
+  readonly bytes: number;
+  readonly capKb: number;
+}
+
 export interface DetailedConfiguredExportPhoto {
   readonly file: File;
   readonly width: number;
   readonly height: number;
+  /** Set only when a file-size cap was asked for and missed. */
+  readonly overFileSizeCap?: OverFileSizeCap;
 }
+
+/** The metadata writer's Description limit (EXPORT_METADATA_CHARACTER_LIMITS.description); a longer text is cut to it. */
+export const MAX_BATCH_EXPORT_FILE_DESCRIPTION_LENGTH = 2_048;
+
+/** A photo's Description for an output of this size, or undefined for none. */
+export type BatchExportFileDescriber = (size: { readonly width: number; readonly height: number }) => string | undefined;
 
 /**
  * Resolves and encodes one project photo according to the reviewed batch export
@@ -102,11 +128,26 @@ export async function exportConfiguredProjectPhotoDetailed(
   settings: BatchExportSettings,
   resolveSavedFile: (ref: LibraryDocumentRef) => Promise<File | null>,
   current: ProjectExportFence = () => true,
+  describe?: BatchExportFileDescriber,
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
-  const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
+  const original = settings.sourceChoice === 'originals' ? projectExportOriginalSource(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
+  // Only what the person typed: source metadata is never carried, and an empty field adds no option at all.
+  const metadata = batchExportFileMetadata(settings);
+  // The Description is rendered for each encode's own output size, so it matches the size the export list records.
+  // WebP carries no metadata; without a describer every option is main's.
+  const describeFor = describe && batchExportFormatCarriesFileMetadata(settings.format)
+    ? (size: { readonly width: number; readonly height: number }) => {
+      const raw = describe(size);
+      return raw === undefined ? undefined : normalizeBatchExportFileText(raw, MAX_BATCH_EXPORT_FILE_DESCRIPTION_LENGTH);
+    }
+    : undefined;
+  const metadataFor = (size: { readonly width: number; readonly height: number }) => {
+    const description = describeFor?.(size);
+    return description ? { ...metadata, description } : metadata;
+  };
 
   let pixels: PixelBuffer | null = null;
 
@@ -114,18 +155,19 @@ export async function exportConfiguredProjectPhotoDetailed(
   if (!original && ref.source.kind === 'snapshot') {
     pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
   } else {
-    const sourceFile = original ? await readProjectExportOriginal(original) : await resolveSavedFile(ref);
+    const sourceFile = original ? await readProjectExportOriginalSource(original) : await resolveSavedFile(ref);
     if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte;
+    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte && !metadata;
+    // Decoder text (IDAT, WASM traps) is not for the person; it stays on `cause` for logs.
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : '';
-      throw new Error(COPY.couldNotDecode(detail), { cause: error });
+      throw new Error(COPY.couldNotDecode, { cause: error });
     });
     if (!await current()) return null;
-    if (decoded.copyOriginal) {
+    // A copied file carries no text, so a photo with a Description is encoded instead (its size is unchanged).
+    if (decoded.copyOriginal && !describeFor?.(decoded.pixels)) {
       return {
         file: new File([sourceFile], fileName, { type: 'image/png' }),
         width: decoded.pixels.width,
@@ -137,22 +179,54 @@ export async function exportConfiguredProjectPhotoDetailed(
 
   if (!pixels || !await current()) return null;
 
-  const { resize, padToSquare, width, height } = plannedBatchExportOutput(pixels.width, pixels.height, settings);
+  const planned = plannedBatchExportOutput(pixels.width, pixels.height, settings);
+  const source = pixels;
+  const capKb = settings.format === 'png' ? undefined : normalizeBatchExportMaxFileKb(settings.maxFileKb);
   const watch = watchFence(current);
-  let encoded: Blob;
-  try {
-    encoded = await encodePixelsToBlob(
-      pixels,
+  const encodeAt = (
+    options: Pick<EncodeOptions, 'resize' | 'padToSquare'>, quality: number, size: { readonly width: number; readonly height: number },
+  ) => {
+    const fileMetadata = metadataFor(size);
+    return encodePixelsToBlob(
+      source,
       {
         format: settings.format,
-        ...(resize ? { resize } : {}),
-        ...(padToSquare === undefined ? {} : { padToSquare }),
-        ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
+        ...(options.resize ? { resize: options.resize } : {}),
+        ...(options.padToSquare === undefined ? {} : { padToSquare: options.padToSquare }),
+        ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
         ...(matte ? { matte, flattenAlpha: true } : {}),
+        ...(fileMetadata ? { metadata: fileMetadata } : {}),
       },
       true,
       watch.signal,
     );
+  };
+  let encoded: Blob;
+  let width = planned.width;
+  let height = planned.height;
+  let overFileSizeCap = null as OverFileSizeCap | null;
+  try {
+    if (capKb === undefined) {
+      // No cap: main's one encode, with the same arguments.
+      encoded = await encodeAt(planned, settings.quality, planned);
+    } else {
+      const plannedLong = Math.max(planned.width, planned.height);
+      const found = await planBatchExportFileSize({
+        capBytes: capKb * BATCH_EXPORT_FILE_KB_BYTES,
+        quality: settings.quality,
+        width: planned.width,
+        height: planned.height,
+        encode: async ({ quality, longEdge }) => {
+          const size = longEdge === plannedLong ? planned : smallerOutput(source, longEdge, planned.padToSquare !== undefined);
+          const blob = await encodeAt(size, quality, size);
+          return { bytes: blob.size, result: { blob, width: size.width, height: size.height } };
+        },
+      });
+      encoded = found.result.blob;
+      width = found.result.width;
+      height = found.result.height;
+      if (!found.met) overFileSizeCap = { bytes: found.bytes, capKb };
+    }
   } catch (error) {
     // Stop ended a queued or running encode; a changed source still reports its own reason.
     if (watch.signal.aborted && !await current()) return null;
@@ -165,5 +239,20 @@ export async function exportConfiguredProjectPhotoDetailed(
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),
     width,
     height,
+    ...(overFileSizeCap ? { overFileSizeCap } : {}),
+  };
+}
+
+/** A size step's encoder options and output size: the long edge (or square side) shrunk, never enlarged. */
+function smallerOutput(
+  pixels: Pick<PixelBuffer, 'width' | 'height'>, longEdge: number, square: boolean,
+): Pick<EncodeOptions, 'resize' | 'padToSquare'> & { width: number; height: number } {
+  const resize: EncodeOptions['resize'] = Math.max(pixels.width, pixels.height) > longEdge
+    ? { mode: 'long-edge', value: longEdge }
+    : undefined;
+  const fitted = resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
+  return {
+    ...(resize ? { resize } : {}),
+    ...(square ? { padToSquare: longEdge, width: longEdge, height: longEdge } : { width: fitted.width, height: fitted.height }),
   };
 }

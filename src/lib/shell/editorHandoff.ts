@@ -38,11 +38,6 @@ interface EditorHandoffSection {
   text: string;
 }
 
-export interface EditorHandoffLauncherMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
 export interface EditorHandoffFallbackMeta {
   description: string;
   statsLabel: string;
@@ -57,20 +52,6 @@ function filenameSlug(value: string): string {
     .replace(/\.[a-z0-9]+$/i, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-export function editorHandoffLauncherMeta(hasDocument: boolean): EditorHandoffLauncherMeta {
-  if (!hasDocument) {
-    return {
-      ariaLabel: 'Copy editor handoff pack with current workspace state',
-      tooltip: 'Copy editor handoff pack with current workspace state',
-    };
-  }
-
-  return {
-    ariaLabel: 'Copy editor handoff pack',
-    tooltip: 'Copy workspace, document, Navigator, layer, selection, and history context',
-  };
 }
 
 export function editorHandoffDownloadFilename(documentName?: string | null): string {

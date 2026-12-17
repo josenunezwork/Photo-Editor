@@ -7,7 +7,10 @@ import type { GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/aut
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { buildRepairFindingEvidence, REPAIR_FINDING_PANEL_EDGE, REPAIR_FINDING_STRIP_ID } from './generalImageProgramTask';
+import { buildVerificationDossier } from '@/lib/automation/generalImage/verificationDossier';
+import type { RemovalDraftDefectScores } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
+import { buildRepairFindingEvidence, REPAIR_FINDING_PANEL_EDGE, REPAIR_FINDING_STRIP_ID, repairFindingNote } from './generalImageProgramTask';
+import { layerEffectMeasurementLine } from './layerProgramFlow';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 // A 256 px photo with a unique colour at every pixel, so a crop at the wrong place or scale cannot match by accident.
@@ -127,4 +130,99 @@ it('area-averages a box too large for 1:1 to the planner preview edge', () => {
   expect(evidence.rect).toEqual({ x: 136, y: 136, width: 688, height: 688 });
   expect(evidence.preview).toMatchObject({ width: 3 * REPAIR_FINDING_PANEL_EDGE, height: REPAIR_FINDING_PANEL_EDGE });
   expect(evidence.note).toContain('at 0.37x');
+});
+
+it('shortens a long critic note so the strip line and the witness line still fit the 400-char wire limit', () => {
+  const after: Raster = { ...size, data: photo.slice() };
+  for (let y = badge.y0; y < badge.y1; y++) for (let x = badge.x0; x < badge.x1; x++) after.data.set([240, 240, 240, 255], (y * size.width + x) * 4);
+  const longNote = `${'The pale rim along the lower badge edge still shows the old red outline and a soft grey smear. '.repeat(4)}`.slice(0, 320);
+  expect(longNote).toHaveLength(320);
+  const witnessLine = '[remove] Inside the matte: 1024 changed px, residual chroma 0.4 dE, ring seam 1.2 dE.';
+  const evidence = buildRepairFindingEvidence({
+    doubt: { layerId: 'remove', box: badgeBox, note: longNote }, before: sourceRaster, after,
+    measurements: [witnessLine, '[other] Not this layer.'],
+  })!;
+  const note = evidence.note;
+  expect(note.length).toBeLessThanOrEqual(400);
+  expect(note).toContain(`Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF of draft px x136 y136 80x80 at 1:1; magenta on BEFORE outlines pixels this draft changed.`);
+  expect(note.endsWith(` ${witnessLine}`)).toBe(true);
+  expect(note).not.toContain('[other]');
+  expect(note.startsWith('The pale rim along the lower badge edge')).toBe(true);
+  expect(note).toMatch(/\.\.\. Strip /);
+  console.info(`long note: in=${longNote.length} out=${note.length} kept=${note.indexOf('... Strip')}`);
+});
+
+it('outlines the resolved matte on BEFORE when one is passed, and falls back to the changed pixels without it', async () => {
+  const after: Raster = { ...size, data: photo.slice() };
+  for (let y = badge.y0; y < badge.y1; y++) for (let x = badge.x0; x < badge.x1; x++) after.data.set([240, 240, 240, 255], (y * size.width + x) * 4);
+  // The matte is 8 px wider than the write on every side, so its edge lies where nothing changed.
+  const matteAlpha = new Uint8Array(size.width * size.height);
+  for (let y = badge.y0 - 8; y < badge.y1 + 8; y++) matteAlpha.fill(255, y * size.width + badge.x0 - 8, y * size.width + badge.x1 + 8);
+  const doubt = { layerId: 'remove', box: badgeBox, note: 'A pale rim remains.' };
+  const outlineOf = async (evidence: ReturnType<typeof buildRepairFindingEvidence>) => {
+    const strip = await decodeStrip(evidence!.preview.dataUrl);
+    const at: string[] = [];
+    for (let y = 0; y < 80; y++) for (let x = 0; x < 80; x++) if (pixelAt(strip, x, y).join() === '255,0,255,255') at.push(`${136 + x},${136 + y}`);
+    return at;
+  };
+  const withMatte = buildRepairFindingEvidence({ doubt, before: sourceRaster, after, matteAlpha });
+  const matteOutline = await outlineOf(withMatte);
+  expect(matteOutline).toHaveLength(4 * 48 - 4);
+  expect(matteOutline).toContain(`${badge.x0 - 8},${badge.y0 - 8}`);
+  expect(matteOutline).not.toContain(`${badge.x0},${badge.y0}`);
+  expect(withMatte!.note).toContain('magenta on BEFORE outlines the edit matte.');
+  const without = buildRepairFindingEvidence({ doubt, before: sourceRaster, after });
+  expect(await outlineOf(without)).toHaveLength(4 * 32 - 4);
+  expect(without!.note).toContain('magenta on BEFORE outlines pixels this draft changed.');
+  // A matte on another grid is ignored rather than misread.
+  const wrongGrid = buildRepairFindingEvidence({ doubt, before: sourceRaster, after, matteAlpha: new Uint8Array(16) });
+  expect(wrongGrid!.preview.dataUrl).toBe(without!.preview.dataUrl);
+  expect(wrongGrid!.note).toBe(without!.note);
+});
+
+it('keeps the dossier witness or hotspot in the 400-char note when a long witness line does not fit (skips, never stops)', () => {
+  const after: Raster = { ...size, data: photo.slice() };
+  for (let y = badge.y0; y < badge.y1; y++) for (let x = badge.x0; x < badge.x1; x++) after.data.set([240, 240, 240, 255], (y * size.width + x) * 4);
+  // The measurement lines exactly as the flow builds them: the per-layer effect line, then the dossier's lines.
+  const scores: RemovalDraftDefectScores = {
+    maskPixels: 1024, maxInscribedRadius: 16, thinRegion: false, retainedContour: 0.12, haloFraction: 0.31, haloPixels: 96,
+    seamStep: 14.62, surroundStep: 2.18, interiorHighPassStd: 0.9, surroundHighPassStd: 3.4, textureRatio: 0.265, invertedContour: null,
+    chromaHaloFraction: 0.27, chromaHaloPixels: 40, labSeamStep: 6, labSeamFloor: 1, chromaSeamStep: 3, chromaSeamFloor: 1,
+    coherentSeamStep: 5, interiorDeparture: -18.44, interiorBlotchShare: 0.2, surroundPlaneSpread: 1, castShadowFraction: 0.14,
+    tonalRingFraction: 0.33, tonalRingNullFraction: 0, tonalRingDepth: 4,
+  };
+  const dossier = buildVerificationDossier({ ...size, witnesses: [{ layerId: 'remove', witness: {
+    defect: true, kinds: ['seam', 'halo', 'chroma-halo', 'texture-collapse', 'tonal-ring'], scores,
+    localHotspots: [{ kind: 'contour-segment', box: { x: 164, y: 186, width: 24, height: 6 }, score: 0.52, threshold: 0.3, advisory: false }],
+  } }] });
+  const effect = layerEffectMeasurementLine('remove', { mattePixels: 1024, changedPixels: 1019, changedFraction: 0.995, meanDelta: 141.27, unchangedBox: null });
+  const witnessLine = dossier.lines.find(line => line.startsWith('[remove] Removal witness'))!;
+  const hotspotLine = dossier.lines.find(line => line.startsWith('[remove] Witness hotspot'))!;
+  expect(witnessLine.length).toBeGreaterThan(200);
+  const measurements = ['Outside the edit matte: 0 changed pixels (max channel delta 0/255).', effect, ...dossier.lines];
+  const note = buildRepairFindingEvidence({
+    doubt: { layerId: 'remove', box: badgeBox, note: 'A pale rim remains along the lower edge of the removed badge, with a grey smear.' },
+    before: sourceRaster, after, measurements,
+  })!.note;
+  console.info(`dossier note: ${note.length} ${note}`);
+  expect(note.length).toBeLessThanOrEqual(400);
+  expect(note).toContain(`Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF`);
+  expect(note.includes(witnessLine) || note.includes(hotspotLine)).toBe(true);
+  expect(note).toContain(hotspotLine);
+  // The critic note's floor still holds.
+  expect(note.startsWith('A pale rim remains along the lower edge of the removed badge')).toBe(true);
+});
+
+it('ranks a product-protection dossier line ahead of the effect line when only one fits beside a long critic note', () => {
+  const critic = 'The strap buckle looks softer than in the original and a faint pale halo hugs the removed tag along its lower edge, '
+    + 'with a little grey smear spreading into the leather grain next to the stitching.';
+  const strip = `Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF of draft px x140 y140 72x72 at 1:1; magenta on BEFORE outlines pixels this draft changed.`;
+  const effect = layerEffectMeasurementLine('remove', { mattePixels: 1024, changedPixels: 1019, changedFraction: 0.995, meanDelta: 141.27, unchangedBox: null });
+  const product = '[remove] Product hardware: The buckle edge moved 3 px against the source. at 6250,6250,7500,7500';
+  const note = repairFindingNote(critic, strip, [effect, product]);
+  console.info(`product note: ${note.length} ${note}`);
+  expect(note.length).toBeLessThanOrEqual(400);
+  expect(note).toContain(product);
+  expect(note).not.toContain(effect);
+  expect(note.startsWith('The strap buckle looks softer')).toBe(true);
 });

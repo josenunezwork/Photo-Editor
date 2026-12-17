@@ -120,7 +120,7 @@ it('captures a real Gemini adapter refusal after the paid response and input are
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method !== 'POST'
     ? Response.json({ models: [{ name: `models/${model}` }] })
     : Response.json({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: raw.toString('base64') }] }] }));
-  const base = createGeminiImageService({ apiKey: 'fixture', maxCostMicrosPerCall: 1_500_000, fetcher });
+  const base = createGeminiImageService({ model, apiKey: 'fixture', maxCostMicrosPerCall: 1_500_000, fetcher });
   const imageService = await base.status(new AbortController().signal);
   await expect(withPaidResponseArchive(base, root, 'gemini').imageEdit({ ...request, imageService, maxCostMicros: 1_500_000 }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'sent' });
   expect(fetcher).toHaveBeenCalledTimes(2);

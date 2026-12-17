@@ -1,0 +1,80 @@
+# Desktop packaging. Unsigned in the Apple sense: the app is signed ad hoc ("-") so arm64 will run
+# it on this Mac, and nothing is notarised or published. Every path is relative to `desktop/`.
+appId: app.gimpshop.desktop
+productName: GIMPshop
+asar: true
+# Use the Electron build already installed under desktop/node_modules; nothing is downloaded.
+electronDist: node_modules/electron/dist
+electronVersion: 45.7.0
+directories:
+  output: ../.tmp/desktop-out
+# Only the esbuild bundle goes into the app archive; `extraMetadata.main` points into it.
+files:
+  - package.json
+  - from: ../.tmp/desktop-build
+    to: .
+    filter:
+      - "**/*"
+      - "!package.json"
+extraMetadata:
+  main: main.js
+# The web build is served from the app resources, outside the archive.
+extraResources:
+  - from: ../.tmp/desktop-web
+    to: web
+  # The Photos picker helper (scripts/buildPhotosPicker.mjs); the folder is empty when swiftc was missing.
+  - from: ../.tmp/desktop-native
+    to: native
+  # The image engine (scripts/buildEngine.mjs): one ESM bundle plus the helper files it reads beside it,
+  # started by the engine section as an Electron utility process.
+  - from: ../.tmp/desktop-engine
+    to: engine
+mac:
+  target:
+    - target: dir
+      arch:
+        - arm64
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  icon: ../public/icon-512.png
+  # Shown by macOS only if the app ever asks for Photos library access; the picker itself needs none.
+  extendInfo:
+    NSPhotoLibraryUsageDescription: GIMPshop opens only the photos you pick, to import them into your project.
+# Document types the app can open from Finder. Rank Alternate: it appears in "Open With" and never
+# becomes anyone's default viewer unasked.
+fileAssociations:
+  - ext: [jpg, jpeg]
+    name: JPEG image
+    role: Editor
+    rank: Alternate
+  - ext: png
+    name: PNG image
+    role: Editor
+    rank: Alternate
+  - ext: webp
+    name: WebP image
+    role: Editor
+    rank: Alternate
+  - ext: [tif, tiff]
+    name: TIFF image
+    role: Editor
+    rank: Alternate
+  - ext: [heic, heif]
+    name: HEIF image
+    role: Editor
+    rank: Alternate
+  - ext: psd
+    name: Photoshop document
+    role: Editor
+    rank: Alternate
+# Electron fuses, flipped at package time and read back by the package script.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false

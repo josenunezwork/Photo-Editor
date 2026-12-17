@@ -1,0 +1,32 @@
+import type { KeyboardEvent } from 'react';
+
+/** The last value each Ask box held after a person's own edit; a box with no entry was never edited by hand. */
+const askBoxTypedValue = new WeakMap<HTMLTextAreaElement, string>();
+
+/** Starts noting a person's own edits in Ask's box (a value set by Ask, as after a send, fires no input event). */
+export function watchAskBox(box: HTMLTextAreaElement | null): HTMLTextAreaElement | null {
+  if (box && !askBoxTypedValue.has(box)) {
+    askBoxTypedValue.set(box, '\u0000');
+    box.addEventListener('input', () => { askBoxTypedValue.set(box, box.value); });
+  }
+  return box;
+}
+
+/**
+ * Cmd+Z / Cmd+Shift+Z (Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y) pressed in Ask's empty box when the box has no words of its own to
+ * take back: the press belongs to the photo. A box the person emptied by hand keeps its own undo, so the words come back.
+ */
+export function askEmptyBoxHistory(event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null): 'undo' | 'redo' | null {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || box === null || event.target !== box || box.value !== ''
+    || event.nativeEvent.isComposing || askBoxTypedValue.get(box) === '') return null;
+  const key = event.key.toLowerCase();
+  return key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey ? 'redo' : null;
+}
+
+/** The photo's own enabled Undo or Redo for a press in Ask's empty box (askEmptyBoxHistory), if there is one. */
+export function askEmptyBoxPhotoStep<C extends { readonly id: string; readonly enabled: boolean }>(
+  event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null, commands: readonly C[] | undefined,
+): C | undefined {
+  const history = askEmptyBoxHistory(event, box);
+  return history ? commands?.find(command => command.id === `editor.edit.${history}` && command.enabled) : undefined;
+}

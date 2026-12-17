@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 
@@ -52,6 +52,7 @@ import { billingReturnNotice } from '@/lib/hosted/sessionState';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { registerProjectSyncBackend, type ProjectSyncBackend } from '@/state/libraryStore';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
 import { useHostedAccess } from './HostedAccessContext';
@@ -278,6 +279,14 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(screen.queryByText('Editor workspace')).toBeNull();
     await user.type(screen.getByRole('textbox', { name: 'Email address' }), 'artist@gimpshop.test');
     await waitFor(() => expect(window.turnstile?.render).toHaveBeenCalledTimes(1));
+    expect(window.turnstile?.render).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({
+        sitekey: validConfig.turnstileSiteKey,
+        size: 'flexible',
+        theme: 'dark',
+      }),
+    );
     act(() => completeChallenge?.('test-captcha-token'));
     const verifiedSubmit = screen.getByRole('button', { name: 'Continue with email' });
     expect((verifiedSubmit as HTMLButtonElement).disabled).toBe(false);
@@ -484,6 +493,7 @@ describe('HostedAccessGateImpl admission states', () => {
     renderGate();
 
     expect(await screen.findByRole('heading', { name: 'All 10 free workspaces are active' })).toBeTruthy();
+    expect(screen.getByText('Request request-capacity').closest('details')).toBeTruthy();
     expect(screen.queryByText('Editor workspace')).toBeNull();
     expect(hostedMocks.syncController).not.toHaveBeenCalled();
     const retry = screen.getByRole('button', { name: 'Try a free seat again' });
@@ -511,7 +521,9 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(errorMessages).toHaveLength(2);
     expect(errorMessages.some((message) => message.getAttribute('role') === 'status')).toBe(true);
     expect(errorMessages.some((message) => message.getAttribute('role') === null)).toBe(true);
-    expect(screen.getByText('Support request ID: request-error-7')).toBeTruthy();
+    const requestIdEl = screen.getByText('Support request ID: request-error-7');
+    expect(requestIdEl).toBeTruthy();
+    expect(requestIdEl.closest('details')).toBeTruthy();
     expect(screen.queryByText('Editor workspace')).toBeNull();
     expect(hostedMocks.syncController).not.toHaveBeenCalled();
   });
@@ -526,6 +538,25 @@ describe('HostedAccessGateImpl admission states', () => {
     expect((await screen.findByText(message)).closest('section')).toBe(screen.getByRole('region', { name: 'Notice seat' }));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss billing notice' }));
     expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it('raises the billing return notice as a toast when the editor has a canvas, and drops the banner', async () => {
+    window.history.replaceState(null, '', '/?billing=canceled');
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+    const showToast = vi.fn();
+    function Seat() {
+      const { setActions } = useCanvasActionsRegistry();
+      useEffect(() => { setActions({ showToast } as unknown as CanvasActions); }, [setActions]);
+      return <EditorNoticeContentContext.Consumer>{notice => <section aria-label="Notice seat">{notice}</section>}</EditorNoticeContentContext.Consumer>;
+    }
+    renderGate(<CanvasActionsProvider><Seat /></CanvasActionsProvider>);
+
+    const message = billingReturnNotice('canceled')!;
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'info'));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss billing notice' })).toBeNull();
   });
 
   it('keeps the billing notice on the error screen when a checkout return fails its admission claim', async () => {
@@ -716,13 +747,48 @@ describe('HostedAccessGateImpl account action wiring', () => {
     expect(
       screen.getByRole('button', { name: dialogCloseMeta('Sign Out of This Browser?').ariaLabel }),
     ).toBeTruthy();
+    const keepChoice = screen.getByRole('radio', { name: /Keep local workspace/ });
+    const eraseChoice = screen.getByRole('radio', { name: /Erase local workspace/ });
+    expect(keepChoice.getAttribute('aria-checked')).toBe('true');
+    expect(eraseChoice.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Keep local workspace and sign out' })).toBeTruthy();
+    await user.click(eraseChoice);
+    expect(eraseChoice.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('button', { name: 'Erase local workspace and sign out' })).toBeTruthy();
   });
 
+  it('supports keyboard selection in the sign-out choice cards and resets to Keep on reopen', async () => {
+    const user = userEvent.setup();
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+
+    renderGate(<GateActionProbe />);
+
+    await screen.findByText('Project sync active');
+    await user.click(screen.getByRole('button', { name: 'Request sign out' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeTruthy();
+
+    const keepChoice = screen.getByRole('radio', { name: /Keep local workspace/ });
+    keepChoice.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: /Erase local workspace/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Erase local workspace and sign out' })).toBeTruthy();
+    expect(screen.getByText(/Erase removes the in-memory editor/).closest('details')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeNull());
+    expect(screen.getByText('Project sync active')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Request sign out' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Keep local workspace/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Keep local workspace and sign out' })).toBeTruthy();
+  });
+
   it.each([
-    { erase: false, label: 'Keep local workspace and sign out' },
-    { erase: true, label: 'Erase local workspace and sign out' },
-  ])('releases the lease and honors the "$label" choice', async ({ erase, label }) => {
+    { choiceName: /Keep local workspace/, erase: false, label: 'Keep local workspace and sign out' },
+    { choiceName: /Erase local workspace/, erase: true, label: 'Erase local workspace and sign out' },
+  ])('releases the lease and honors the "$label" choice', async ({ choiceName, erase, label }) => {
     const user = userEvent.setup();
     const installed = installClient({ data: { session: signedInSession }, error: null });
     hostedMocks.accessSession.mockResolvedValue(accessGrant());
@@ -732,6 +798,7 @@ describe('HostedAccessGateImpl account action wiring', () => {
     await screen.findByText('Project sync active');
     await user.click(screen.getByRole('button', { name: 'Request sign out' }));
     expect(await screen.findByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: choiceName }));
     await user.click(screen.getByRole('button', { name: label }));
 
     expect(await screen.findByRole('heading', { name: 'Open your editing workspace' })).toBeTruthy();

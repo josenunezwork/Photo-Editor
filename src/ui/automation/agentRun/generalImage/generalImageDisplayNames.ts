@@ -21,6 +21,7 @@ const MODEL_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'claude-opus-5-5': 'Claude Opus 5.5',
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
   'claude-fable-5-2': 'Claude Fable 5.2',
+  'gemini-nano-banana-3': 'Gemini',
   'gemini-nano-banana-2.1': 'Gemini',
   'gemini-3.1-flash-lite-image': 'Gemini',
   'gpt-image-2.6-sunburst': 'OpenAI',

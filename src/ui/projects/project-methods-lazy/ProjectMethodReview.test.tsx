@@ -957,7 +957,7 @@ it('opens the keyboard sheet from the header button and from ?, and Escape retur
   expect(button.closest('[data-project-method-review-header]')).toBeTruthy();
   fireEvent.click(button);
   const sheet = await screen.findByRole('dialog', { name: KEYS_COPY.sheetLabel });
-  expect(within(sheet).getByText('J / K')).toBeTruthy();
+  expect(within(sheet).getAllByText('J / K').length).toBe(2);
   expect(within(sheet).getByText('Space')).toBeTruthy();
   fireEvent.keyDown(sheet, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: KEYS_COPY.sheetLabel })).toBeNull());
@@ -1015,10 +1015,15 @@ it('shows a determinate progress bar and Stop button during multi-photo Keep All
     return outcomes;
   });
 
-  const footer = renderReview();
+  const footer = renderReview({ onChangeSettings: vi.fn() });
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(3) }));
   await waitFor(() => expect(finishFirst).toBeTypeOf('function'));
   expect(footer.getByText(COPY.keepProgress(0, 3))).toBeTruthy();
+  // More says why its items are greyed out while the Keep runs.
+  const rerun = await reviewMoreItem(COPY.changeSettings);
+  expect(rerun.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.busyReason.keep);
+  fireEvent.keyDown(rerun, { key: 'Escape' });
   const bar = footer.getByRole('progressbar');
   expect(bar.getAttribute('aria-valuenow')).toBe('0');
   expect(bar.getAttribute('aria-valuemax')).toBe('3');
@@ -1238,11 +1243,20 @@ it('keeps Review reachable from Projects when the run paused before its first re
   const job = await capacityJob([]);
   const paused = { ...job, status: 'paused', lease: null, outcome: null } as const;
   const ledger = [0, 1, 2].map(ordinal => item(ordinal, 'pending', { startedAt: null, endedAt: null }));
-  expect(projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project)).toEqual({
+  // Paused waits on the person, so Projects shows it as stopped (Resume or Review), and that destination opens Review.
+  const waiting = projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project);
+  expect(waiting).toEqual({
     label: CONTROL_COPY.paused,
-    destination: { kind: 'review', jobId: 'job', section: 'progress' },
+    destination: { kind: 'review', jobId: 'job', section: 'stopped' },
+    compactLabel: PROJECT_CARD_COPY.pausedCompact,
+    resumable: true,
     leftToProcess: 3,
   });
+  items.value = ledger;
+  useAutomationJobsStore.setState({ jobs: [paused] });
+  renderReview({ initialSection: waiting!.destination.kind === 'review' ? waiting!.destination.section : undefined });
+  expect(await screen.findByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  expect(screen.getByText(CONTROL_COPY.pausedProgress(0, 3, 3))).toBeTruthy();
 });
 
 it('reopens a paused run with waiting photos, no new-run actions, and Keep still available', async () => {
@@ -2276,6 +2290,7 @@ function observeCards() {
       this.targets.add(target);
       sizes.set(target, entry => this.callback([entry], this as unknown as ResizeObserver));
     }
+    unobserve(target: Element) { this.targets.delete(target); sizes.delete(target); }
     disconnect() { for (const target of this.targets) sizes.delete(target); this.targets.clear(); }
   });
   return {

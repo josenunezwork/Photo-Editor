@@ -8,6 +8,8 @@ import {
   deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   localMethodWorkingSource,
+  setAsideCornerMarkPieces,
+  setsAsideCornerMarks,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
 
@@ -300,5 +302,108 @@ describe('assessCapabilitySubjectMatte and deriveLocalSubjectEvidence person/ani
       true,
     );
     expect(badExcluded.reason).toBe('capability-subject-mask:invalid-excluded-masks');
+  });
+});
+
+describe('corner marks are set aside before the product count', () => {
+  // A 400x300 studio photo: one product in the middle, the badge 11% of the short edge, inset 3%, as supplier badges are.
+  const studio = (badge?: { x: number; y: number }) => {
+    const photo = makeSolidPhoto(400, 300);
+    paintRect(photo, 140, 60, 120, 190, [40, 70, 110]);
+    if (badge) paintRect(photo, badge.x, badge.y, 33, 33, [200, 30, 40]);
+    return photo;
+  };
+  const opaqueAt = (alpha: Uint8Array, width: number, x: number, y: number) => alpha[y * width + x]!;
+  // A Look that removes or replaces logos (or the catalogue's keep-logo retry of one) sets corner marks aside.
+  const aside = (photo: ReturnType<typeof studio>) => deriveClassicalSubject(photo, false, null, undefined, undefined, true);
+
+  it('releases the product with the corner badge left out of the matte', () => {
+    const photo = studio({ x: 358, y: 9 });
+    const plain = aside(photo);
+    expect(plain.evidence.reason).toBeNull();
+    expect(plain.evidence.cornerMarksSetAside).toBe(1);
+    expect(opaqueAt(plain.evidence.alpha!, 400, 374, 25)).toBe(0);
+    expect(opaqueAt(plain.evidence.alpha!, 400, 200, 150)).toBe(255);
+  });
+
+  it('still holds two products side by side and a small piece away from the corners', () => {
+    const pair = makeSolidPhoto(400, 300);
+    paintRect(pair, 60, 60, 110, 180, [40, 70, 110]);
+    paintRect(pair, 230, 60, 110, 180, [110, 70, 40]);
+    expect(aside(pair).evidence.reason).toBe('more-than-one-product');
+    const midEdge = studio({ x: 358, y: 134 });
+    expect(aside(midEdge).evidence.reason).toBe('more-than-one-product');
+  });
+
+  it('holds a corner piece too large to be a mark or too close to the product', () => {
+    const large = makeSolidPhoto(400, 300);
+    paintRect(large, 140, 60, 120, 190, [40, 70, 110]);
+    paintRect(large, 330, 9, 60, 60, [200, 30, 40]);
+    expect(aside(large).evidence.reason).toBe('more-than-one-product');
+    // At the matte level: the same badge 3 px from the product's pixels is kept counted, 8 px away it is set aside.
+    for (const [gap, expected] of [[1, false], [8, true]] as const) {
+      const mask = maskRect(400, 300, 160, 40, 200, 210);
+      maskRect(400, 300, 360 + gap, 40 - gap - 30, 30, 30, mask);
+      expect(setAsideCornerMarkPieces(mask, 400, 300) !== null).toBe(expected);
+    }
+  });
+
+  it('cuts a one-pixel trail joining the badge to the product, and nothing else', () => {
+    const photo = studio({ x: 12, y: 9 });
+    paintRect(photo, 45, 20, 175, 1, [120, 120, 120]);
+    paintRect(photo, 200, 21, 20, 39, [40, 70, 110]);
+    const plain = aside(photo);
+    expect(plain.evidence.reason).toBeNull();
+    expect(plain.evidence.cornerMarksSetAside).toBe(1);
+    expect(opaqueAt(plain.evidence.alpha!, 400, 28, 25)).toBe(0);
+    expect(opaqueAt(plain.evidence.alpha!, 400, 120, 20)).toBe(0);
+    expect(opaqueAt(plain.evidence.alpha!, 400, 210, 40)).toBe(255);
+  });
+
+  it('leaves a badge pressed against the product inside the matte (no opening separates it)', () => {
+    const photo = studio({ x: 258, y: 120 });
+    const plain = aside(photo);
+    expect(plain.evidence.cornerMarksSetAside).toBeUndefined();
+  });
+
+  it('clears the badge from a transparent source at full size', () => {
+    const photo = studio({ x: 358, y: 9 });
+    for (let i = 0; i < 400 * 300; i++) {
+      const p = i * 4;
+      if (photo.rgba[p] === 255 && photo.rgba[p + 1] === 255) photo.rgba[p + 3] = 0;
+    }
+    const evidence = aside(photo).evidence;
+    expect(evidence.route).toBe('source-alpha');
+    expect(evidence.cornerMarksSetAside).toBe(1);
+    expect(opaqueAt(evidence.alpha!, 400, 374, 25)).toBe(0);
+    expect(opaqueAt(evidence.alpha!, 400, 200, 150)).toBe(255);
+  });
+
+  it('admitted mattes get the same treatment', () => {
+    const mask = maskRect(400, 300, 140, 60, 120, 190);
+    maskRect(400, 300, 358, 9, 33, 33, mask);
+    const evidence = deriveLocalSubjectEvidence(studio({ x: 358, y: 9 }), { alpha: mask, confidence: 0.99, reason: null, route: 'local-object-model', borderContact: 0 }, false, null, true);
+    expect(evidence.reason).toBeNull();
+    expect(evidence.cornerMarksSetAside).toBe(1);
+    expect(opaqueAt(evidence.alpha!, 400, 374, 25)).toBe(0);
+  });
+
+  it('a Look that keeps logos counts every piece, exactly as before', () => {
+    expect([setsAsideCornerMarks('keep'), setsAsideCornerMarks(undefined), setsAsideCornerMarks('keep', true),
+      setsAsideCornerMarks('remove'), setsAsideCornerMarks('replace')]).toEqual([false, false, true, true, true]);
+    const badge = deriveClassicalSubject(studio({ x: 358, y: 9 })).evidence;
+    expect(badge.reason).toBe('more-than-one-product');
+    expect(badge.cornerMarksSetAside).toBeUndefined();
+    const trail = studio({ x: 12, y: 9 });
+    paintRect(trail, 45, 20, 175, 1, [120, 120, 120]);
+    paintRect(trail, 200, 21, 20, 39, [40, 70, 110]);
+    const bridged = deriveClassicalSubject(trail).evidence;
+    expect(bridged.cornerMarksSetAside).toBeUndefined();
+    expect(bridged.reason).toBeNull();
+    expect(opaqueAt(bridged.alpha!, 400, 28, 25)).toBe(255);
+    const mask = maskRect(400, 300, 140, 60, 120, 190);
+    maskRect(400, 300, 358, 9, 33, 33, mask);
+    const admitted = deriveLocalSubjectEvidence(studio({ x: 358, y: 9 }), { alpha: mask, confidence: 0.99, reason: null, route: 'local-object-model', borderContact: 0 });
+    expect(admitted.reason).toBe('more-than-one-product');
   });
 });

@@ -62,6 +62,17 @@ describe('General Image launcher recipient configuration', () => {
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none', '--image-cost-micros', '500000'])).toThrow();
   });
 
+  it('stays ready on the priced models and reports both newer ones when the Gemini list moves ahead', async () => {
+    const names = ['gemini-4-carbon', 'gemini-5-carbon', 'gemini-nano-banana-3', 'gemini-nano-banana-4'];
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ models: names.map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+    for (const recipient of [['--image-provider', 'gemini'], ['--image-providers', 'gemini,openai']]) {
+      const configuration = generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', ...recipient, '--image-cost-micros', '1500000']);
+      expect(await createGeneralImageLauncherBackend(configuration, { GEMINI_API_KEY: 'test-key' }, 'worker', fetcher).status(new AbortController().signal))
+        .toMatchObject({ providerReady: true, model: 'gemini-4-carbon', imageService: { model: 'gemini-nano-banana-3' }, newerModels: ['gemini-5-carbon', 'gemini-nano-banana-4'] });
+    }
+    expect(fetcher.mock.calls.every(([url, init]) => String(url).includes('/v1/models?pageSize=') && init?.method !== 'POST')).toBe(true);
+  });
+
   it('parses ordered image providers and validates the ceiling for every recipient', () => {
     expect(generalImageLauncherBackendConfiguration(['--image-providers', 'gemini, openai', '--image-cost-micros', '1500000']))
       .toMatchObject({ imageProvider: 'gemini', imageProviders: ['gemini', 'openai'], imageCost: 1500000 });
@@ -137,21 +148,36 @@ describe('General Image launcher recipient configuration', () => {
   it('pairs a CLI planner with the Gemini full-frame focus-window dynamic-2K image service', async () => {
     const config = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000']);
     expect(config).toMatchObject({ plannerProvider: 'codex-cli', imageProvider: 'gemini', imageCost: 1500000 });
-    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }), { status: 200 }));
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: 'models/gemini-nano-banana-2.1' }, { name: 'models/gemini-nano-banana-3' }] }), { status: 200 }));
     const backend = createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
     const status = await backend.status(new AbortController().signal);
     expect(status.imageService).toEqual({
       provider: 'gemini',
-      model: 'gemini-nano-banana-2.1',
+      model: 'gemini-nano-banana-3',
       maxCostMicrosPerCall: 1_500_000,
-      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
+      executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1',
     });
+    // A saved configuration that names 2.1 keeps 2.1 and its unchanged revision.
+    const saved = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-image-model', 'nano-banana-2.1']);
+    const savedBackend = createGeneralImageLauncherBackend({ ...saved, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    expect((await savedBackend.status(new AbortController().signal)).imageService).toEqual({
+      provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
+    });
+    // --gemini-regional-mask hard-mask opts Nano Banana 3 into the tagged mask, under its own revision.
+    const masked = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'hard-mask']);
+    const maskedBackend = createGeneralImageLauncherBackend({ ...masked, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    expect((await maskedBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1');
+    // --gemini-regional-mask envelope turns the default removal hard mask off, back to the plain Nano Banana 3 revision.
+    const envelope = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'envelope']);
+    const envelopeBackend = createGeneralImageLauncherBackend({ ...envelope, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
+    expect((await envelopeBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'always'])).toThrow('--gemini-regional-mask');
   });
 
   it('accepts the lower dual-provider ceiling', async () => {
     const args = ['--planner-provider', 'codex-cli', '--image-providers', 'gemini,openai'];
     const config = generalImageLauncherBackendConfiguration([...args, '--image-cost-micros', '500000']);
-    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }));
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }, { name: 'models/gemini-nano-banana-3' }] }));
     const backend = createGeneralImageLauncherBackend(
       { ...config, plannerExecutable: '/nonexistent/codex' },
       { GEMINI_API_KEY: 'gemini-fixture', OPENAI_API_KEY: 'openai-fixture' }, 'worker', fetcher,
@@ -184,7 +210,7 @@ describe('General Image launcher recipient configuration', () => {
       expect(String(url)).toContain('https://generativelanguage.googleapis.com/');
       return init?.method === 'POST'
         ? Response.json({ error: { code: 'payment_required' } }, { status: 402 })
-        : Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }] });
+        : Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }, { name: 'models/gemini-nano-banana-3' }] });
     });
     const backend = createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'gemini-fixture', OPENAI_API_KEY: 'openai-fixture' }, 'worker', fetcher);
     const signal = new AbortController().signal;

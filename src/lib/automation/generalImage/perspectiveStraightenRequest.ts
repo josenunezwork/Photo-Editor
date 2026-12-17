@@ -22,7 +22,8 @@ export const PERSPECTIVE_STRAIGHTEN_COPY = {
 
 const ALIGN = /^(?:straighten|align|level|make|set)\b/u;
 const VERTICALS = /\b(?:verticals|vertical (?:lines|(?:(?:shelf|door|wall) )?edges)|leaning (?:walls|shelves|doors|buildings)|(?:walls|shelves|doors|buildings)\b.*\b(?:upright|plumb|vertical|stand straight))\b/u;
-const FIX = /^(?:straighten|fix|correct|adjust|reduce|undo)\s+(?:(?:the|this|that|vertical|camera|wide-angle|(?:photo|image)'s)\s+)*(?:keyston(?:e|ing)|perspective)\b/u;
+const FIX_OPENING = String.raw`(?:straighten|fix|correct|adjust|reduce|undo)\s+(?:(?:the|this|that|vertical|camera|wide-angle|(?:photo|image)'s)\s+)*(?:keyston(?:e|ing)|perspective)\b`;
+const FIX = new RegExp(`^${FIX_OPENING}`, 'u');
 const ANOTHER_ACTION = /\b(?:and|then|also|but|before|after)\s+(?:please\s+)?(?:(?:slightly|gently)\s+)?(?:crop|extend|fill|frame|resize|upscale|remove|add|replace|paint|retouch|brighten|darken|change|recolou?r|keep|straighten|rotate|make|fix|adjust|correct|raise|increase|reduce|lower|lift)\b/u;
 const COORDINATED_TARGET = /\b(walls?|shelf|shelves|doors?|buildings?|windows?|edges?|lines?|left|right) and (?=(?:the )?(?:walls?|shelf|shelves|doors?|buildings?|windows?|edges?|lines?|left|right)\b)/gu;
 const EXCLUDED = /\b(?:without cropping|no cropping|no crop|do not crop|don[’']t crop|keep (?:the )?(?:frame|framing|dimensions|size)|fill (?:the )?(?:corners|edges))\b|\d+\s*(?:°|(?:degrees?|px|pixels?)\b)/u;
@@ -42,6 +43,19 @@ const OUTPUT_CROP = /^crop(?: (?:it|(?:the |this )?(?:photo|image)))? to (\d{1,5
 const KEEP_IN_FRAME = /^keep ([\p{L}\p{N}' -]+) (?:in frame|in view|visible)$/u;
 const TRIM_CROP_EDGES = /^(?:take out|trim|cut|remove) the (?:excess|extra|empty) ([\p{L}\p{N}' -]+) (?:at|on|around) the (?:edges|sides)$/u;
 
+// A face-geometry request ("make the front face perfectly rectangular") names a product face, never the photo or its frame.
+const FACE_WORD = String.raw`(?!(?:photo|image|picture|shot|canvas|crop|frame|face|panel|the|this|its|a|an)\b)[\p{L}'-]+`;
+const FACE_TARGET = String.raw`(?:(?:front|side|top) face|(?:(?:front|side|top|door) )?panel|(?:front |side )?door|front(?: of (?:the |this |its )?${FACE_WORD}(?: ${FACE_WORD})?)?)`;
+const FACE_SHAPE = String.raw`(?:rectangular|(?:square|face|dead|straight|head)[- ]on)`;
+const FACE_GEOMETRY = new RegExp(String.raw`(?<!(?:\bnot|\bnever|n't)\s+)\b(?:make|get|turn) (?:(?:the|its|this|that|their) )?(?:${FACE_WORD} )?${FACE_TARGET} (?:(?:look|appear) )?(?:(?:perfectly|fully|completely|truly|also|too) )?${FACE_SHAPE}(?=$|[,;.!?]|\s+(?:and|too|also|as well|please|so|for|like|while|but|with)\b)`, 'u');
+
+// A perspective fix whose purpose clause names a face shape ("correct the perspective so the front face is dead-on").
+const FACE_PURPOSE = new RegExp(String.raw`(?:^|[,;.!?]\s+|\b(?:and|then|also)\s+)(?:please\s+)?${FIX_OPENING},? (?:so(?: that)?|until) (?:(?:the|its|this|that|their) )?(?:${FACE_WORD} )?${FACE_TARGET} (?:is|looks|appears) (?:(?:perfectly|fully|completely) )?${FACE_SHAPE}(?=$|[,;.!?]|\s+(?:and|too|also|as well|please|for|like|while|but|with)\b)`, 'u');
+const readsFaceGeometry = (normalized: string) => FACE_GEOMETRY.test(normalized) || FACE_PURPOSE.test(normalized);
+
+/** True when the words ask to square up a product face, which only the planner can do with perspective on its menu. */
+export const readsPerspectiveFaceGeometry = (text: string): boolean => readsFaceGeometry(stripConversationalEdgesV1(text));
+
 const explicitPerspective = (text: string) => (ALIGN.test(text) && VERTICALS.test(text)) || FIX.test(text);
 const blocked = (text: string) => EXCLUDED.test(text) || PROTECTED.test(text) || CONSTRAINT.test(text) || ANOTHER_ACTION.test(text);
 // After separating supported edits, an unexplained connector can hide an unsupported action inside the geometry clause.
@@ -56,11 +70,14 @@ function isCropConstraint(clause: string): boolean {
 
 export function readPerspectiveStraightenRequest(text: string): 'crop' | 'full-view' | 'full-view-choice' | 'unsupported-scope' | PerspectiveCompoundRequest | null {
   const normalized = stripConversationalEdgesV1(text);
+  // The deterministic straightener fixes verticals only, so a face-shape purpose goes to the planner.
+  if (FACE_PURPOSE.test(normalized)) return 'unsupported-scope';
   const words = normalized.replace(CLEAN_CROP_SUFFIX, '');
   const edit = words.replace(TILT_REASON, reason => blocked(reason) ? reason : '');
   const clauses = edit.split(COMPOUND_SEPARATOR).map(clause => clause.replace(/^please\s+/u, ''));
   const geometryIndex = clauses.findIndex(explicitPerspective);
-  if (geometryIndex < 0 && !explicitPerspective(words)) return null;
+  // The deterministic straightener fixes verticals only, so a face-geometry request goes to the planner.
+  if (geometryIndex < 0 && !explicitPerspective(words)) return FACE_GEOMETRY.test(normalized) ? 'unsupported-scope' : null;
   if (FULL_VIEW.test(normalized)) {
     let geometry = normalized;
     let full = false, padding = false, fixed = false;

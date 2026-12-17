@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
+import { findLayerEffect } from '@/state/effectStateHelpers';
 import type { EffectDraftKind, EffectDraftResult } from '@/state/effectDraft';
 
 export interface EffectGesture<Value> {
@@ -38,8 +39,48 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
       cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
     };
   }, [layerId, nodeId]);
-  return {
+  // One native token for several parameters (a point's X and Y, a white-balance pair): the previews accumulate on the
+  // token's draft, so a drag is one History entry and the automation recorder sees the same parameter writes.
+  const beginGroup = useCallback((): EffectGesture<Record<string, AdjustmentParamValue>> | null => {
+    const paramsNow = () => {
+      const document = useEditorStore.getState().document;
+      return document ? findLayerEffect(document, layerId, nodeId)?.params ?? null : null;
+    };
+    const result = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
+    if (result.status !== 'started') return null;
+    const token = result.token;
+    const start = { ...paramsNow() };
+    const touched = new Set<string>();
+    return {
+      preview: values => {
+        const entries = Object.entries(values);
+        if (entries.length === 0) return false;
+        // A value that is already current writes nothing, so a gesture that never changes a parameter never
+        // replaces the node and has nothing to commit.
+        // Ownership first, as for a single parameter: a cancelled or conflicted token never reports success.
+        const draft = useEditorStore.getState().effectDraft;
+        if (draft?.phase !== 'active' || draft.token !== token) return false;
+        return entries.every(([name, value]) => {
+          if (Object.is(paramsNow()?.[name], value)) return true;
+          touched.add(name);
+          return useEditorStore.getState().previewEffectParam(token, name, value).status === 'previewed';
+        });
+      },
+      commit: () => {
+        // Ending where it began (a drag returned to its start, a clamped typed entry) is not an edit: no entry.
+        const now = paramsNow();
+        if ([...touched].every(name => Object.is(now?.[name], start[name]))) {
+          return settled(useEditorStore.getState().cancelEffectParamChange(token));
+        }
+        return settled(useEditorStore.getState().commitEffectParamChange(token));
+      },
+      cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
+    };
+  }, [layerId, nodeId]);
+  // Stable for a node, so a memoised parameter control can skip a sibling's drag tick.
+  return useMemo(() => ({
     parameter: (name: string): EffectGestureFactory<AdjustmentParamValue> => () => begin('param', name),
+    group: beginGroup,
     opacity: (): EffectGesture<number> | null => begin('opacity'),
-  };
+  }), [begin, beginGroup]);
 }

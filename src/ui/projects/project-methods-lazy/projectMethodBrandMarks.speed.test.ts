@@ -147,44 +147,49 @@ describe('project brand-mark input scheduling', () => {
     },
   );
 
-  it('overlaps up to four decodes with a pending add and keeps additions in project order', async () => {
-    const readGates = Array.from({ length: 8 }, deferred);
-    const { project, reads, completions, decode } = setup(8, index => readGates[index]!.promise);
-    const addGate = deferred();
-    const added: number[] = [];
+  it('keeps four photos in flight in the worker, never decodes on the page, and adds them in project order', async () => {
+    const { project, photos, files, decode } = setup(8);
+    const firstGate = deferred();
+    const arrivals: number[] = [];
     const learner = createBrandMarkLearner();
+    let expected: ReturnType<typeof learner.finish> | undefined;
     vi.stubGlobal('window', {});
     vi.stubGlobal('Worker', class {
       onmessage: ((event: MessageEvent<ProjectBrandMarkReply>) => void) | null = null;
+      private queue = Promise.resolve();
       terminate() {}
       postMessage(task: ProjectBrandMarkTask) {
-        void this.reply(task);
+        if (task.kind === 'add-ref') {
+          arrivals.push(task.index);
+          expect(task.file).toBe(files[task.index]);
+        }
+        // A worker answers in arrival order.
+        this.queue = this.queue.then(() => this.reply(task));
       }
       async reply(task: ProjectBrandMarkTask) {
-        if (task.kind === 'add') {
-          added.push(task.image.rgba[0]!);
-          if (added.length === 1) await addGate.promise;
-          learner.add(task.image);
+        if (task.kind === 'add-ref') {
+          if (task.index === 0) await firstGate.promise;
+          learner.add(photos[task.index]!);
           this.onmessage?.(new MessageEvent('message', { data: { kind: 'added' } }));
-        } else {
-          this.onmessage?.(new MessageEvent('message', { data: { kind: 'finished', result: learner.finish() } }));
+        } else if (task.kind === 'finish') {
+          expected = learner.finish();
+          this.onmessage?.(new MessageEvent('message', { data: { kind: 'finished', result: expected } }));
         }
       }
     });
 
     const result = learnProjectBrandMarks(project);
     try {
-      await vi.waitFor(() => expect(reads).toHaveLength(8));
-      for (const gate of [...readGates].reverse()) gate.resolve();
-      await vi.waitFor(() => expect(decode).toHaveBeenCalledTimes(5));
-      expect(completions).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
-      expect(added).toEqual([0]);
+      await vi.waitFor(() => expect(arrivals).toHaveLength(4));
+      expect(arrivals).toEqual([0, 1, 2, 3]);
     } finally {
-      for (const gate of readGates) gate.resolve();
-      addGate.resolve();
-      await result;
+      firstGate.resolve();
     }
-    expect(added).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const learned = await result;
+    expect(arrivals).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(decode).not.toHaveBeenCalled();
+    expect(learned).toBe(expected);
+    expect(learned.photos).toBe(8);
   });
 
   it('counts denied and throwing handles as unreadable and retries on reopen', async () => {

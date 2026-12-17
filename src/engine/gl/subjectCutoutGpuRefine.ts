@@ -1,5 +1,6 @@
 import { colorManagementGLSL } from '@/engine/shaders/common';
 import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
+import { discardStaleGlErrors, glBatchClean } from './glErrorPolicy';
 import type { Texture } from './texture';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
@@ -631,9 +632,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       const { width, height, radius } = checked;
 
       return withCreativePartnerCaptureGlStateV1(gl, () => {
-        while (gl.getError() !== gl.NO_ERROR) {
-          // drain
-        }
+        discardStaleGlErrors(gl);
         if (!ensurePrograms()) return null;
 
         let packedTarget: ScratchFbo | null = null;
@@ -654,7 +653,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
           for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
           gl.readPixels(0, 0, packedWidth, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-          if (gl.getError() !== gl.NO_ERROR) return null;
+          if (!glBatchClean(gl)) return null;
 
           if (rawStride === width) return raw;
           const out = new Uint8Array(width * height);
@@ -693,9 +692,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
       let rawStride = 0;
       try {
         const submitted = withCreativePartnerCaptureGlStateV1(gl, () => {
-          while (gl.getError() !== gl.NO_ERROR) {
-            // drain
-          }
+          discardStaleGlErrors(gl);
           if (!ensurePrograms()) return false;
 
           let packedTarget: ScratchFbo | null = null;
@@ -722,7 +719,8 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
             sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (!sync) return false;
             gl.flush();
-            return gl.getError() === gl.NO_ERROR;
+            // Boundary before the fence wait yields the context to other callers.
+            return glBatchClean(gl);
           } finally {
             for (let i = 0; i < packFields.length; i += 1) gl.pixelStorei(packFields[i]!, previousPack[i]!);
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
@@ -742,7 +740,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
         } finally {
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousPackBuffer);
         }
-        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+        if (gl.isContextLost() || !glBatchClean(gl)) return null;
         if (rawStride === width) return raw;
 
         const out = new Uint8Array(width * height);

@@ -1,3 +1,4 @@
+import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -48,9 +49,17 @@ export interface CatalogueStage {
   readonly tone: CatalogueTone;
   readonly secondary?: string;
   readonly primary?: CataloguePrimary;
-  /** The secondary line is photos needing a check: the band makes it a button that opens them on the page. */
+  /**
+   * The secondary line is a follow-up the band makes a button that opens it on the page: photos needing a check, or
+   * a cull's rejects or photos left to sort beside a suggested look.
+   */
   readonly secondaryChecks?: ProjectWaiting;
   readonly details: readonly CatalogueDetail[];
+  /**
+   * Set only while on-device or AI work runs here (a Look run, a Keep): the band's dot becomes the energy mark,
+   * filling with this measured share, or travelling while it is null. Absent at rest, so nothing is lit then.
+   */
+  readonly work?: { readonly progress: number | null };
 }
 
 export interface CatalogueStageInputs {
@@ -67,7 +76,10 @@ export interface CatalogueStageInputs {
   /** The resolved waiting pair (`resolveProjectWaitingPair`); its priority rules are kept as they are. */
   readonly waiting: ProjectWaiting | null;
   readonly secondaryWaiting: ProjectWaiting | null;
-  /** Rejects to review or photos left to sort; shown only when no look work is waiting, as before. */
+  /**
+   * Rejects to review or photos left to sort; shown only when no look work is waiting, as before. Beside a suggested
+   * look (on show or put away) it is the band's second, smaller item, so the suggestion stays where it was.
+   */
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept with a look. */
   readonly withLook: number;
@@ -79,7 +91,7 @@ export interface CatalogueStageInputs {
   /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
   readonly canKeepReady?: boolean;
   /** A Keep All Ready started from the band, while it runs. */
-  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean } | null;
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
 }
@@ -142,9 +154,9 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
   if (inputs.keeping) {
-    const { done, total, stopping } = inputs.keeping;
-    return result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
-      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping });
+    const { done, total, stopping, pace } = inputs.keeping;
+    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
@@ -155,13 +167,27 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         jobId: destination.jobId, review: waiting } : null;
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
-    return result(waitingStage(waiting), waiting.label, waitingTone(waiting),
-      keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
-      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    const primary = keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting };
+    // A finished, clean export is the news until it is dismissed: its line leads, and the waiting item (its action
+    // unchanged) follows as the secondary line, so the person sees the export landed and what is still left.
+    const exported = exportRun && !exportRun.problem;
+    const stage = exported
+      ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
+      : result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
+        secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    return stage.stage === 'running' ? { ...stage, work: { progress: waiting.progress ?? null } } : stage;
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
       exportRun.label);
+  }
+  // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
+  const suggesting = photoCount > 0 && withLook === 0 && !delivery && inputs.canChooseLook
+    && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
+  if (cullWaiting && suggesting) {
+    return inputs.proposal === 'showing'
+      ? result('no-look', COPY.proposalShowing, 'active', undefined, importNote, cullWaiting)
+      : result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
   }
   if (cullWaiting) {
     return result('sorting', cullWaiting.label, 'quiet', { kind: 'waiting', label: catalogueWaitingAction(cullWaiting), waiting: cullWaiting },
@@ -209,10 +235,44 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
 }
 
 /**
- * The band owns the page's one filled primary when its action is an export or Keep All Ready; otherwise the
- * header's Looks… keeps it. Stop, Review, Apply and Show suggestion stay tinted, so the two
- * never both fill. The band and the header both read this, so they cannot drift apart.
+ * The band owns the page's one filled primary when its action is an export, Keep All Ready, or Review of photos
+ * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
+ * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
 export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
-  return catalogueBandOffersExport(stage) || (catalogueBandShown(stage) && stage.primary?.kind === 'keep-ready');
+  return catalogueBandOffersExport(stage)
+    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+}
+
+/** Where the failures of one running export sit among its photos, read from the counts each progress report carries. */
+export interface ExportFailureTrail {
+  readonly processed: number;
+  readonly failed: number;
+  /** Positions (0-based) of handled photos that failed. */
+  readonly failedAt: readonly number[];
+}
+
+export const NO_EXPORT_FAILURES: ExportFailureTrail = { processed: 0, failed: 0, failedAt: [] };
+
+/**
+ * Folds one progress report into the trail. An export reports after every photo, so a rise in `failed` names the photo
+ * just handled; a larger jump (a full disk fails the photos already written too) marks the last photos handled. A
+ * report that goes backwards is a new run. Handing back the same report returns the same trail.
+ */
+export function advanceExportFailures(trail: ExportFailureTrail, progress: { readonly processed: number; readonly failed: number }): ExportFailureTrail {
+  const base = progress.processed < trail.processed || progress.failed < trail.failed ? NO_EXPORT_FAILURES : trail;
+  if (progress.processed === base.processed && progress.failed === base.failed) return base;
+  const fresh = progress.failed - base.failed;
+  const marked = new Set(base.failedAt);
+  for (let at = Math.max(0, progress.processed - fresh); at < progress.processed; at += 1) marked.add(at);
+  return { processed: progress.processed, failed: progress.failed, failedAt: [...marked].sort((a, b) => a - b) };
+}
+
+/** The batch the band draws for a running export: real counts, and the photos that failed so far. Null once it is not running. */
+export function catalogueExportBatch(view: { readonly phase: string; readonly processed: number; readonly total: number } | null,
+  trail: ExportFailureTrail): { readonly done: number; readonly total: number; readonly failedAt?: readonly number[] } | null {
+  if (!view || (view.phase !== 'running' && view.phase !== 'stopping') || view.total <= 0) return null;
+  const done = Math.max(0, Math.min(view.processed, view.total));
+  const failedAt = trail.failedAt.filter(at => at < done);
+  return failedAt.length > 0 ? { done, total: view.total, failedAt } : { done, total: view.total };
 }

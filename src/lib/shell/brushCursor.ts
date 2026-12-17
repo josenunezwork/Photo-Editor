@@ -2,7 +2,7 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'liquifySize'>;
+type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>;
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
@@ -30,7 +30,7 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
   }
 
   const hardness = activeTool === 'heal'
-    ? Math.max(options.healAutomatic ? 80 : 0, Math.min(95, options.brushHardness))
+    ? Math.max(options.healAutomatic ? 80 : 0, Math.min(95, options.healHardness))
     : Math.min(100, Math.max(0, options.brushHardness));
 
   if (hardness <= 0 || hardness >= 100) {

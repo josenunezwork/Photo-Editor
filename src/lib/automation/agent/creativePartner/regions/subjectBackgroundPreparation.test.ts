@@ -143,6 +143,76 @@ describe('source-bound subject preparation', () => {
     f.cache.dispose(); await vi.runAllTimersAsync(); expect(await pending).toBeNull();
     expect(f.capture).not.toHaveBeenCalled();
   });
+  it('reads a small photo through the async full-size capture and prepares the same cutout as the sync read', async () => {
+    const width = 300, height = 200;
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(alpha.length * 4).fill(255);
+    for (let y = 20; y < 180; y++) for (let x = 80; x < 220; x++) {
+      alpha[y * width + x] = 255;
+      if (x >= 100 && x < 200) rgba.set([65, 47, 36, 255], (y * width + x) * 4);
+    }
+    const run = async (useAsync: boolean) => {
+      const source: SubjectBackgroundSource = { identity: {}, width, height, revision: 1, sourceTier: 'S0' };
+      const capture = vi.fn(() => rgba.slice());
+      const captureAsync = vi.fn(async () => rgba.slice());
+      const cutout = vi.fn(async (_source: SubjectBackgroundSource, pixels: Uint8Array) => {
+        expect(pixels).toEqual(rgba);
+        return alpha;
+      });
+      const cache = createSubjectBackgroundPreparation({ read: () => source, capture, cutout, ...(useAsync ? { captureAsync } : {}) });
+      const subject = cache.get('subject', 'local', new AbortController().signal);
+      await vi.runAllTimersAsync();
+      const result = await subject;
+      const kept = await cache.forKeep('background', 'local', new AbortController().signal);
+      return { result, kept, capture, captureAsync, cutout, status: cache.getStatus() };
+    };
+    const sync = await run(false);
+    const async = await run(true);
+    expect(async.captureAsync).toHaveBeenCalledOnce();
+    expect(async.capture).not.toHaveBeenCalled();
+    expect(sync.capture).toHaveBeenCalledOnce();
+    expect(async.cutout).toHaveBeenCalledOnce();
+    expect(async.status).toBe('ready');
+    expect(async.result).not.toBeNull();
+    expect(async.result).toEqual(sync.result);
+    expect(async.kept).toEqual(sync.kept);
+  });
+  it('drops an async full-size capture that resolves after the photo changed', async () => {
+    let source: SubjectBackgroundSource = { identity: {}, width: 30, height: 20, revision: 1, sourceTier: 'S0' };
+    let finish!: (value: Uint8Array) => void;
+    const capture = vi.fn(() => new Uint8Array(600 * 4).fill(255));
+    const captureAsync = vi.fn(() => new Promise<Uint8Array | null>(resolve => { finish = resolve; }));
+    const cutout = vi.fn(async () => new Uint8Array(600).fill(255, 150, 450));
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture, captureAsync, cutout });
+    const old = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(captureAsync).toHaveBeenCalledOnce();
+    source = { ...source, revision: 2 };
+    finish(new Uint8Array(600 * 4).fill(255));
+    await vi.runAllTimersAsync();
+    expect(await old).toBeNull();
+    expect(cutout).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+  });
+  it('tries a small photo again after an async full-size capture comes back empty', async () => {
+    const source: SubjectBackgroundSource = { identity: {}, width: 30, height: 20, revision: 1, sourceTier: 'S0' };
+    const capture = vi.fn(() => new Uint8Array(600 * 4).fill(255));
+    const captureAsync = vi.fn<(source: SubjectBackgroundSource, signal: AbortSignal) => Promise<Uint8Array | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(new Uint8Array(600 * 4).fill(255));
+    const cutout = vi.fn(async () => new Uint8Array(600).fill(255, 150, 450));
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture, captureAsync, cutout });
+    const first = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await first).toBeNull();
+    expect(cache.getStatus()).toBe('unavailable');
+
+    const second = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await second).not.toBeNull();
+    expect(captureAsync).toHaveBeenCalledTimes(2);
+    expect(cache.getStatus()).toBe('ready');
+  });
 });
 
 describe('large source subject preparation', () => {

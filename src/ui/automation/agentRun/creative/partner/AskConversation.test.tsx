@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { AskConversation } from './AskConversation';
+import { AskConversation, askSpokenDurationMs } from './AskConversation';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
 afterEach(cleanup);
@@ -38,6 +38,25 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording, 'brighten it']);
     expect(steps.compareDocumentPosition(remaining) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(remaining.compareDocumentPosition(screen.getByRole('button', { name: 'Review' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('leaves out a step that "Undo that" set to zero, since it is no longer on the photo', async () => {
+    const view = await withUnmetClause();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [
+      { ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } },
+      executable,
+      view.brief!.clauses[1]!,
+    ];
+    const undone = { ...exposure!, exposureMilliEv: 0 } as typeof exposure;
+    render(<AskConversation view={{
+      ...view, brief: { ...view.brief!, clauses },
+      currentDraft: { ...draft, graph: { ...draft.graph, operationOrder: 'request', operations: [warmth!, undone!, region!] } },
+    }} />);
+    const steps = screen.getByRole('region', { name: ASK_COPY.draftSteps });
+    expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording]);
   });
 
   it('names what is still to address when the runtime did not report a partial result', async () => {
@@ -170,8 +189,19 @@ describe('Ask compact transcript', () => {
     expect(screen.getByText('Latest request').className).toContain('bg-panel-raised');
     expect(screen.getByText(words.trim()).getAttribute('title')).toBe(words);
     expect(screen.getByText(words.trim()).className).toContain('line-clamp-2');
-    expect(screen.getByText('First reply.').className).toContain('truncate');
+    expect(screen.getByText('First reply.').className).toContain('line-clamp-2');
     expect(screen.getAllByText('Latest reply')).toHaveLength(1);
+  });
+
+  it('names an earlier drafted turn as the bar did, with no closing period, and keeps a hint a sentence', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
+      { id: 'one', role: 'user', text: 'blur it', reply: 'Blurred, 7.2 px', replyDrafted: true },
+      { id: 'two', role: 'user', text: 'add a balloon', reply: 'Needs the engine', replyDrafted: false },
+      { id: 'three', role: 'user', text: 'Latest request', reply: 'Latest reply' },
+    ]} reply="Latest reply" />);
+    expect(screen.getByText('Blurred, 7.2 px').getAttribute('title')).toBe('Blurred, 7.2 px');
+    expect(screen.queryByText('Blurred, 7.2 px.')).toBeNull();
+    expect(screen.getByText('Needs the engine.')).toBeTruthy();
   });
 
   it('marks discarded exchanges without claiming their reply still applies', () => {
@@ -221,4 +251,95 @@ it('offers an explicit saved-version route on a kept-result message, including a
   expect(onReviewSavedPhoto).toHaveBeenCalledExactlyOnceWith(savedPhotos[0]);
   mounted.unmount();
   useLibraryStore.setState({ projects: before });
+});
+
+describe('the light after Keep', () => {
+  const stage = () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace';
+    workspace.getBoundingClientRect = () => ({ left: 100, top: 100, width: 800, height: 600, right: 900, bottom: 700, x: 100, y: 100, toJSON: () => ({}) });
+    const history = document.createElement('button'); history.dataset.askPanelRailButton = 'history';
+    history.getBoundingClientRect = () => ({ left: 1392, top: 185, width: 44, height: 44, right: 1436, bottom: 229, x: 1392, y: 185, toJSON: () => ({}) });
+    document.body.append(workspace, history);
+    return () => { workspace.remove(); history.remove(); document.querySelectorAll('.energy-drain, .energy-landing').forEach(element => element.remove()); };
+  };
+
+  it('leaves the photo for the History button once, when a Keep is seen, and not for a receipt that was already there', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const clear = stage();
+    try {
+      const shown = render(<AskConversation view={view} reply="Warmer, +38 %." replyKind="reply" />);
+      expect(document.querySelector('.energy-drain')).toBeNull();
+      shown.rerender(<AskConversation view={view} reply="Kept." replyKind="kept" />);
+      const flight = document.querySelector<HTMLElement>('.energy-drain')!;
+      expect([flight.style.left, flight.style.top]).toEqual(['500px', '400px']);
+      expect(document.querySelectorAll('.energy-landing')).toHaveLength(1);
+      shown.rerender(<AskConversation view={view} reply="Kept." replyKind="kept" replyDetail="Warmer" />);
+      expect(document.querySelectorAll('.energy-drain')).toHaveLength(1);
+      shown.unmount();
+      document.querySelectorAll('.energy-drain, .energy-landing').forEach(element => element.remove());
+      render(<AskConversation view={view} reply="Kept." replyKind="kept" />);
+      expect(document.querySelector('.energy-drain')).toBeNull();
+    } finally { clear(); }
+  });
+});
+
+describe('the spoken reveal', () => {
+  const view = creativeAssignmentViewFixtureV1();
+  const messages = [{ id: 'm1', role: 'user' as const, text: 'Make it warmer', requestOrdinal: 1 }];
+  const reduce = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  const spy = () => {
+    const animate = vi.fn(function animate(this: HTMLElement) { return { cancel: () => undefined, onfinish: null } as unknown as Animation; });
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    return animate;
+  };
+  afterEach(() => { vi.unstubAllGlobals(); delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate; });
+
+  it('times the sweep at a 120 ms base plus 16 ms a word, held inside 120 to 320 ms', () => {
+    expect(askSpokenDurationMs('Warmer.')).toBe(136);
+    expect(askSpokenDurationMs('One two three four five six seven eight nine ten')).toBe(280);
+    expect(askSpokenDurationMs(Array.from({ length: 60 }, () => 'word').join(' '))).toBe(320);
+  });
+
+  it('sweeps a reply that arrives while Ask is open, and leaves the sentence as one text node', () => {
+    reduce(false);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} reply={null} />);
+    expect(animate.mock.calls.filter(call => (call as unknown as [Keyframe[]])[0][0]?.maskImage)).toHaveLength(0);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    const line = document.querySelector<HTMLElement>('[data-ask-reply="true"]')!;
+    expect(line.textContent).toBe('Warmer, +38 %.');
+    expect(line.childNodes).toHaveLength(1);
+    const sweeps = animate.mock.contexts.flatMap((context, index) => (animate.mock.calls[index] as unknown as [Keyframe[]])[0][0]?.maskImage ? [context] : []);
+    expect(sweeps).toEqual([line]);
+  });
+
+  it('shows a reply that was already there when the thread opened without playing it', () => {
+    reduce(false);
+    const animate = spy();
+    render(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('is still under reduced motion: the line is there and nothing animates', () => {
+    reduce(true);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} reply={null} working={{ line: 'Reading…', action: null }} />);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('crossfades a working sentence into the next, leaving the old one behind only while it fades', () => {
+    reduce(false);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Reading your request…', action: null }} />);
+    expect(document.querySelector('[data-ask-working-leaving]')).toBeNull();
+    shown.rerender(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    const ghost = document.querySelector('[data-ask-working-leaving]')!;
+    expect(ghost.textContent).toBe('Reading your request…');
+    expect(ghost.getAttribute('aria-hidden')).toBe('true');
+    expect(animate.mock.calls.some(call => JSON.stringify((call as unknown as [Keyframe[]])[0]) === JSON.stringify([{ opacity: 1 }, { opacity: 0 }]))).toBe(true);
+    expect(screen.getByText('Making your draft…')).not.toBeNull();
+  });
 });

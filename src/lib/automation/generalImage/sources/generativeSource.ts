@@ -1,6 +1,8 @@
 import {
+  paidFollowAllowance,
   paidMarkSourceScope,
   paidRemovalZone,
+  paidRequestMask,
   type PaidRemovalZone,
 } from '@/lib/automation/generalImage/paidMarkFootprint';
 import {
@@ -14,6 +16,7 @@ import {
 } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+import { isNearMissSecondPaidSource } from './nearMissRefinement';
 
 export { isPaidPatchKind, PAID_PATCH_KINDS, PAID_PATCH_PROMPT_LIMIT, paidPatchPrompt };
 export type { PaidPatchKind, PaidPatchPromptOptions };
@@ -69,17 +72,29 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     }
     // The soft zone travels to the carrier composition, which weights it before its seam blend and pixel lock (a cut
     // here, after the lock, could only see a zero ring residual and would stamp a hard edge over the blended seam).
+    // `alpha` is what the reply may be written over. A removal zone may send a narrower mask than that; the difference
+    // goes to the local composition as the soft zone's `paste`.
+    const asked = removalZone && paidRequestMask(source);
+    const sent = asked && asked.length === alpha.length && asked.some((value, i) => value !== alpha[i]) ? asked : alpha;
+    const allowance = patchKind === 'remove' || patchKind === 'clean-plate' ? paidFollowAllowance(source) : undefined;
+    const follow = allowance?.some(Boolean) ? allowance : null;
     const softZone = removalZone && sameCropGrid(removalZone, rgbCrop)
-      ? { core: removalZone.core, protect: removalZone.protect } : null;
-    return ctx.runGenerative({
+      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }), ...(follow ? { follow } : {}) } : null;
+    const reply = await ctx.runGenerative({
       ...(cropOnly ? { cropOnly: true as const } : {}),
+      ...(isNearMissSecondPaidSource(source) ? { nearMiss: true as const } : {}),
       ...(patchKind ? { patchKind } : {}),
       prompt,
       refs: source.generative.refs,
       rgbCrop,
-      alpha,
+      alpha: sent,
       ring,
       ...(softZone ? { softZone } : {}),
     });
+    if (!softZone || !follow) return reply;
+    // The pixels the reply changed past its zone: the boundary lock drops them from the crop, and the compositor takes
+    // them back only inside the allowance it granted.
+    const grown = follow.map((value, i) => value && [0, 1, 2].some(c => reply.data[i * 4 + c] !== rgbCrop.data[i * 4 + c]) ? 255 : 0);
+    return grown.some(Boolean) ? { ...reply, grownCoverage: Object.freeze({ alpha: grown, data: reply.data.slice() }) } : reply;
   },
 });

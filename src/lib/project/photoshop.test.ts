@@ -752,7 +752,8 @@ describe('Photoshop PSD import', () => {
       const codes = warningCodes(parsed.warnings);
 
       expect(parsed.document.name).toBe('Imported PSD');
-      expect(parsed.document.dpi).toBeCloseTo(254);
+      // ResolutionInfo hRes is always pixels per inch; the PPCM unit is display-only (Adobe spec, GIMP psd loader).
+      expect(parsed.document.dpi).toBe(100);
       expect(parsed.document.guides).toHaveLength(1);
       expect(parsed.document.layers.some((layer) => layer.name === 'Adjustment without preview')).toBe(false);
       for (const [name, loss] of [
@@ -1426,6 +1427,59 @@ describe('Photoshop PSD common-subset export', () => {
     } finally {
       restoreAgPsdModule();
     }
+  });
+});
+
+describe('Photoshop export fidelity reporting (round trip)', () => {
+  it('reopens an editor-locked layer as a full lock without a partial-lock warning', () => {
+    const layer = createRasterLayer({ height: 1, id: 'locked', locked: true, name: 'Locked', width: 1 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Locked export', width: 1 });
+    const exported = createPhotoshopDocument({ document, readLayerPixels: () => pixels(1, 1) });
+    const parsed = parsePhotoshopBuffer(exported.data);
+    const reopened = parsed.document.layers.find((candidate) => candidate.name === 'Locked');
+
+    expect(reopened?.locked).toBe(true);
+    expect(warningCodes(parsed.warnings)).not.toContain('partial-lock-collapsed');
+  });
+
+  it('reports a group mask and enabled group effects as lossy', () => {
+    const group = createGroupLayer({ hasMask: true, height: 1, id: 'masked-group', name: 'Masked group', width: 1 });
+    group.effects = [createAdjustmentNode('curves')];
+    const child = createRasterLayer({ height: 1, id: 'child', name: 'Child', parentId: group.id, width: 1 });
+    const document = createDocument({ height: 1, layers: [group, child], name: 'Group export', width: 1 });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(1, 1),
+      readMergedPixels: () => pixels(1, 1),
+    });
+    const groupWarnings = result.warnings.filter((warning) => warning.layerId === group.id);
+
+    expect(warningCodes(groupWarnings)).toEqual(expect.arrayContaining(['group-mask-not-exported', 'adjustments-not-exported']));
+    expect(result.fidelity).toBe('lossy');
+    // The group mask really is absent from the written file.
+    const written = readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.[0];
+    expect(written?.children).toHaveLength(1);
+    expect(written?.mask).toBeUndefined();
+  });
+
+  it('reports annotations and layout frames as not exported', () => {
+    const layer = createRasterLayer({ height: 4, id: 'base', name: 'Base', width: 4 });
+    const document = createDocument({
+      annotations: [{ createdAt: 1, id: 'note', text: 'Pin', x: 1, y: 1 }],
+      height: 4,
+      layers: [layer],
+      layoutFrames: [{ columns: 1, gutter: 0, height: 2, id: 'frame', margin: { bottom: 0, left: 0, right: 0, top: 0 }, name: 'Frame', safeArea: { bottom: 0, left: 0, right: 0, top: 0 }, visible: true, width: 2, x: 0, y: 0 }],
+      name: 'Overlay export',
+      width: 4,
+    });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(4, 4),
+      readMergedPixels: () => pixels(4, 4),
+    });
+
+    expect(warningCodes(result.warnings)).toEqual(expect.arrayContaining(['annotations-not-exported', 'layout-frames-not-exported']));
+    expect(result.fidelity).toBe('lossy');
   });
 });
 

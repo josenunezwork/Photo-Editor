@@ -5,11 +5,13 @@ export function hasProjectContinueHistory(
   project: LibraryProject,
   sessions: ReadonlyMap<string, readonly ProjectOpenSessionTarget[]>,
 ): boolean {
-  return Boolean(
-    project.editingSession?.documentIds.length
-    || sessions.size > 0
-    || project.documents.some(ref => typeof ref.lastOpenedAt === 'number'),
-  );
+  if (sessions.size > 0) return true;
+  // Count only history the click can reopen: a remembered or opened photo that
+  // is still in the project and not a placeholder. Every such photo keeps
+  // projectContinueSources non-empty.
+  const remembered = new Set(project.editingSession?.documentIds ?? []);
+  return project.documents.some(ref => ref.source.kind !== 'placeholder'
+    && (remembered.has(ref.id) || typeof ref.lastOpenedAt === 'number'));
 }
 
 export function projectContinueTarget(project: LibraryProject, sessions: ReadonlyMap<string, readonly ProjectOpenSessionTarget[]>): ProjectOpenSessionTarget | undefined {

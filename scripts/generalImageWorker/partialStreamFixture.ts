@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -12,6 +13,8 @@ export const PARTIAL_STREAM_CAP = 500_000;
 export function partialStreamFixture(log: (stage: string) => void, maskAssetId: string | null = null) {
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   let width = 0, height = 0;
+  // Every provider request body, entry by entry (files as SHA-256), so a test can compare what left byte for byte.
+  const sentRequests: string[][] = [];
   const encoder = new TextEncoder();
   const write = (text: string) => stream!.enqueue(encoder.encode(text));
   const imageService = { provider: 'openai', model: 'gpt-image-2.5-sunburst', executionRevision: OPENAI_IMAGE_EXECUTION_REVISION, maxCostMicrosPerCall: PARTIAL_STREAM_CAP };
@@ -24,6 +27,12 @@ export function partialStreamFixture(log: (stage: string) => void, maskAssetId: 
         throw new Error('The fixture sends no external requests.');
       }
       const form = await new Request(url, init).formData();
+      const entries: string[] = [];
+      for (const [name, value] of form.entries()) {
+        entries.push(typeof value === 'string' ? `${name}=${value}`
+          : `${name}=${value.type}:${createHash('sha256').update(new Uint8Array(await value.arrayBuffer())).digest('hex')}`);
+      }
+      sentRequests.push(entries);
       if (form.get('stream') !== 'true' || form.get('partial_images') !== '2') {
         throw new Error('Expected a streaming edit. The fixture sends no external requests.');
       }
@@ -74,6 +83,8 @@ export function partialStreamFixture(log: (stage: string) => void, maskAssetId: 
   return {
     backend,
     get requested() { return stream !== undefined; },
+    get sentRequests(): readonly (readonly string[])[] { return sentRequests; },
+    get providerSize() { return { width, height }; },
     partial(index: 0 | 1) {
       if (index === 0) {
         const event = frame(index, '\r\n');

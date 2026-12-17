@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageRequirement, type GeneralImageTa
 export function initialGeneralImageTaskView(): GeneralImageTaskView {
   return {
     partialPreview: null,
+    imageEditDispatch: null,
     taskId: null,
     assignmentId: null,
     step: 0,
@@ -136,6 +137,9 @@ export function snapshotGeneralImageTaskView(view: GeneralImageTaskView): Genera
     ),
     partialPreview: view.partialPreview
       ? Object.freeze({ ...view.partialPreview, pixels: Object.freeze({ ...view.partialPreview.pixels }) })
+      : null,
+    imageEditDispatch: view.imageEditDispatch
+      ? Object.freeze({ ...view.imageEditDispatch, rect: Object.freeze({ ...view.imageEditDispatch.rect }) })
       : null,
     ...(view.unconfirmedHolds === undefined ? {} : { unconfirmedHolds: Object.freeze([...view.unconfirmedHolds]) }),
     ...(view.regionPreviews === undefined ? {} : { regionPreviews: Object.freeze([...view.regionPreviews]) }),

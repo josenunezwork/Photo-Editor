@@ -536,7 +536,7 @@ export function localFontAccessCapability(
   if (!host || typeof host.queryLocalFonts !== 'function') {
     return {
       status: 'unsupported',
-      message: 'This browser cannot list installed fonts. Curated CSS fallback stacks remain available.',
+      message: 'This browser cannot list installed fonts. Built-in fonts are still available.',
     };
   }
 
@@ -576,7 +576,7 @@ export async function discoverLocalFonts(
     return {
       status: 'unsupported',
       faces: [],
-      message: 'This browser cannot list installed fonts. Curated CSS fallback stacks remain available.',
+      message: 'This browser cannot list installed fonts. Built-in fonts are still available.',
     };
   }
 
@@ -599,14 +599,14 @@ export async function discoverLocalFonts(
       return {
         status: 'denied',
         faces: [],
-        message: 'Local font access was not granted. Curated CSS fallback stacks remain available.',
+        message: 'Local font access was not granted. Built-in fonts are still available.',
       };
     }
 
     return {
       status: 'error',
       faces: [],
-      message: 'Local fonts could not be loaded. Curated CSS fallback stacks remain available.',
+      message: 'Local fonts could not be loaded. Built-in fonts are still available.',
     };
   }
 }

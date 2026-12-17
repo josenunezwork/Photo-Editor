@@ -28,6 +28,7 @@ export function useDeferredAskSet(options: {
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
     setOpen(true);
     setProgress(null);
+    setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
   }, []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>

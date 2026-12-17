@@ -1,7 +1,6 @@
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { basename, extname, join, relative } from 'node:path';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import {
   type EditFeasibilityClass,
@@ -15,7 +14,6 @@ import {
 import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
-import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
@@ -23,13 +21,15 @@ import { superviseBatch } from './batchSupervisor';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
-import { createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceResult, type PrepareMarkFinding } from './prepareMarkGuard';
+import {
+  createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceOffload, type CleanSourceResult, type PrepareMarkFinding,
+} from './prepareMarkGuard';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, prepareHoldGroups, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
-import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
+import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
 import { writeBatchTriage, type TriageDetail, type TriageOcclusionCrop, type TriageVariant } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
@@ -40,6 +40,19 @@ import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, p
 import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
 import { inProcessQualifier, startQualifyWorker, type OutputQualifier } from './releaseQualifyWorkerPool';
+import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type ReleaseEncoder } from './releaseEncodePool';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Revisions and Limits                            — Render, separation and mark revisions that invalidate saved candidates, plus the source size cap.
+//   2. Resume and Retained Rows                        — JSON inputs, source identity, previous-run rows, retained-row repair and attempt recovery.
+//   3. Metadata Parsing and Qualification              — Planned-image metadata parsers and per-output qualification feed the release verdicts.
+//   4. Exceptions, Triage Evidence and Relative Marks  — Exception rows, branding-detail crops, triage variants and relative-mark preparation.
+//   5. Row Processing                                  — processRow renders, marks, qualifies and records one planned image.
+//   6. Batch Entry Point                               — Cohort options, bounded cleanup stages and runCatalogue for every batch mode.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Revisions and Limits ──────────────────────────────────────────────────
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -48,6 +61,8 @@ const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 // Revisit retained variants that may have used an out-of-bounds or overlapping mark.
 const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
+
+// ── 2. Resume and Retained Rows ──────────────────────────────────────────────
 
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
   await batchInput(path);
@@ -221,6 +236,8 @@ function rowFor(item: PlannedImage, identity: CatalogueRenderIdentity, sourceSha
   };
 }
 
+// ── 3. Metadata Parsing and Qualification ────────────────────────────────────
+
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -330,6 +347,8 @@ function rowOcclusionCrop(assets: string, row: ImageRow): TriageOcclusionCrop | 
 }
 
 /** The cleaned-source digest a row was rendered from, when its corner vendor mark was removed. */
+// ── 4. Exceptions, Triage Evidence and Relative Marks ────────────────────────
+
 function cleanedSourceOf(row: ImageRow): string | null {
   const removed = row.exceptions.find(entry => entry.stage === 'mark' && entry.reason === 'vendor-mark-removed' && !entry.blocking);
   return removed && isRecord(removed.evidence) && typeof removed.evidence.cleanedSha256 === 'string' ? removed.evidence.cleanedSha256 : null;
@@ -430,6 +449,8 @@ function reportRelativeMarkReview(
   exception(row, 'mark', reviewReason, { size: name, markPolicy: evidence });
 }
 
+// ── 5. Row Processing ────────────────────────────────────────────────────────
+
 async function processRow(
   item: PlannedImage,
   row: ImageRow,
@@ -445,6 +466,7 @@ async function processRow(
   sourceMarkFindings: readonly PrepareMarkFinding[],
   cleanedSourceSha256: string | null,
   qualifier: OutputQualifier = inProcessQualifier,
+  encoder: ReleaseEncoder = inThreadEncoder,
 ): Promise<void> {
   const itemFeasibility = parseFeasibilityMetadata(item.image);
   const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
@@ -561,6 +583,7 @@ async function processRow(
           if (baselineMarkBlocked && !reviewVariantsSeparately && !relativePlan) continue;
         }
         try {
+          for (const reason of renderedSize.renderHolds ?? []) exception(row, 'qc', 'render:' + reason, { size: renderedSize.name }, true);
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -612,7 +635,7 @@ async function processRow(
           } else if (row.presentationSpec.mark && markFile && !markBlocked) {
             marked = await applyMark();
           }
-          const encoded = await timed('format', async () => encodeOutput(
+          const encoded = await timed('format', () => encoder.encodeOutput(
             marked?.result.image.data ?? renderedSize.rgba,
             renderedSize.width,
             renderedSize.height,
@@ -679,7 +702,7 @@ async function processRow(
           let encodedMarkBefore: (BatchArtifact & { region: Rect }) | undefined;
           if (spillReference) {
             const { region, unmarked } = spillReference;
-            const bytes = encodeRgba8Png({ width: region.width, height: region.height, data: unmarked });
+            const bytes = await encoder.encodePng({ width: region.width, height: region.height, data: unmarked });
             const before = join(work, `branding-no-logo-${renderedSize.name}.png`);
             await batchWrite(root, before, bytes);
             encodedMarkBefore = { region, path: relative(root, before), sha256: hash(bytes) };
@@ -691,7 +714,7 @@ async function processRow(
             || row.exceptions.some(entry => entry.blocking && exceptionSize(entry) === renderedSize.name))) {
             const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
               marked.evidence.mark.inspectionBox);
-            const bytes = encodeRgba8Png(detail);
+            const bytes = await encoder.encodePng(detail);
             await batchWrite(root, join(row.evidenceDirectory, brandingDetailFile(renderedSize.name)), bytes);
             beforeDetailSha256 = hash(bytes);
           }
@@ -834,10 +857,30 @@ async function processRow(
   row.complete = true;
 }
 
+// ── 6. Batch Entry Point ─────────────────────────────────────────────────────
+
 interface CohortCatalogueOptions {
   readonly cohort: { readonly input: string; readonly out: string; readonly census: string;
     readonly artwork: string; readonly workerImage: string; readonly railExtrusion: boolean;
     readonly ghostSuppression: boolean; readonly toneHarmonisation: boolean };
+}
+
+/** How long one cleanup step (a child or decoder close, the batch-lock release) may take before it is reported. */
+const CLEANUP_STAGE_MS = 20_000;
+
+/**
+ * Runs one named cleanup step under a deadline. A step that does not settle in time is logged by name and rejects, so
+ * the caller moves on (and still releases the batch lock) instead of waiting on a promise nothing will resolve.
+ */
+function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
+  return new Promise<void>((accept, reject) => {
+    const timer = setTimeout(() => {
+      const error = new Error(`Catalogue cleanup: ${stage} did not settle within ${timeoutMs / 1000} s`);
+      log(error.message + '.');
+      reject(error);
+    }, timeoutMs);
+    Promise.resolve().then(run).then(accept, reject).finally(() => clearTimeout(timer));
+  });
 }
 
 export function runCatalogue(options: CohortCatalogueOptions): Promise<string>;
@@ -862,6 +905,7 @@ export async function runCatalogue(
     const result = await runRoleProgramBatch({
       program: await readJson(programPath), assets: options.assets, destination, names: options.photos,
       dryRun: options.dryRun, resume: options.resume ?? false, log,
+      ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
     });
     if (result) log(JSON.stringify({
       count: result.photos.length + result.failedInputs.length,
@@ -873,8 +917,10 @@ export async function runCatalogue(
     }));
     return result;
   }
-  const requestedConcurrency = prepareConcurrency(options.concurrency);
-  const parallelism = availableParallelism(), freeBytes = freemem();
+  // One machine reading serves the automatic session count and the `Editor sessions` log line, so the line always
+  // explains the count. Available bytes are what the OS can hand back; macOS freemem() alone reads far lower.
+  const parallelism = availableParallelism(), availableBytes = process.availableMemory?.() ?? freemem();
+  const requestedConcurrency = prepareConcurrency(options.concurrency, { parallelism: () => parallelism, availableBytes: () => availableBytes });
   const hero = options.hero ? await readHeroSpec(options.hero) : null;
   const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
   if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
@@ -1006,10 +1052,15 @@ export async function runCatalogue(
   const release = await batchLock(root);
   const sessions: CatalogueEditorSession[] = [];
   const qualifiers: OutputQualifier[] = [];
+  let encodePool = null as ReleaseEncoder | null;
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
-  const markGuard = createPrepareMarkGuard(planned.length);
+  // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
+  const markGuard = createPrepareMarkGuard(planned.length, {
+    read: async name => (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
+    write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
+  });
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
     await clearPendingBatchWrites(root);
@@ -1041,7 +1092,12 @@ export async function runCatalogue(
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
-      log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; free bytes ${freeBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
+      // Parallel slots also encode their candidates and evidence off this thread, which serves every slot.
+      if (concurrency > 1) {
+        encodePool = startReleaseEncodePool(releaseEncodePoolSize(concurrency, parallelism),
+          { onFallback: reason => log(`Release encode: ${reason}; encoding in-process.`) });
+      }
+      log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; available bytes ${availableBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
     }
 
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
@@ -1086,36 +1142,29 @@ export async function runCatalogue(
     // Learn the set's corner marks before tone planning, so tone samples and analyses read the cleaned sources.
     const markGuardStart = performance.now();
     const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
-    await markGuard.learn((async function* () {
-      for (const item of planned) {
-        if (!supportsMarkGuard(item.image.path)) continue;
-        const { source } = await sourceFor(assets, item);
-        if (source) yield source;
-      }
-    })());
+    await markGuard.learn({
+      paths: planned.map(item => item.image.path).filter(supportsMarkGuard),
+      assetsRoot: assets,
+      maxSourceBytes: MAX_SOURCE_BYTES,
+    });
     let markGuardMs = performance.now() - markGuardStart;
     let markGuardChecks = 0;
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
-    let cleaning: Promise<unknown> = Promise.resolve();
-    const cleanMark = (source: Buffer | null, path: string): Promise<CleanSourceResult> => {
-      if (!source || !supportsMarkGuard(path)) return Promise.resolve(NOT_CLEANED);
-      // The set guard owns one fallback decoder; no two photos may use it simultaneously.
-      const next = cleaning.then(async () => {
-        const start = performance.now();
-        const result = await markGuard.cleanSource(source);
-        markGuardChecks++;
-        markGuardMs += performance.now() - start;
-        return result;
-      });
-      cleaning = next.catch(() => undefined);
-      return next;
+    const cleanMark = async (source: Buffer | null, path: string, slotClean?: CleanSourceOffload): Promise<CleanSourceResult> => {
+      if (!source || !supportsMarkGuard(path)) return NOT_CLEANED;
+      // A parallel slot cleans in its own child; the guard serializes whatever it must clean in-process.
+      const start = performance.now();
+      const result = await markGuard.cleanSource(source, slotClean);
+      markGuardChecks++;
+      markGuardMs += performance.now() - start;
+      return result;
     };
     // Tone planning cleans each source once; row processing takes that result back while the file is unchanged.
     const MAX_HELD_CLEANED_BYTES = 256 * 1024 ** 2;
     const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult; retainedBytes: number }>();
     let heldCleanedBytes = 0;
-    const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string) => {
-      const result = await cleanMark(source, item.image.path);
+    const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string, worker: number) => {
+      const result = await cleanMark(source, item.image.path, qualifiers[worker]?.clean);
       const prior = plannedCleans.get(item.id);
       if (prior) { heldCleanedBytes -= prior.retainedBytes; plannedCleans.delete(item.id); }
       const buffers = new Set([result.bytes?.buffer, result.grownMask?.buffer]);
@@ -1132,14 +1181,14 @@ export async function runCatalogue(
         fileName: result.bytes ? basename(item.image.path).replace(/\.[^.]+$/u, '') + '.png' : basename(item.image.path),
       };
     };
-    const cleanForRow = async (item: PlannedImage, source: Buffer | null, sourceSha256: string | null) => {
+    const cleanForRow = async (item: PlannedImage, source: Buffer | null, sourceSha256: string | null, slotClean?: CleanSourceOffload) => {
       const kept = plannedCleans.get(item.id);
       if (kept) {
         plannedCleans.delete(item.id);
         heldCleanedBytes -= kept.retainedBytes;
         if (kept.sourceSha256 === sourceSha256) return kept.result;
       }
-      return cleanMark(source, item.image.path);
+      return cleanMark(source, item.image.path, slotClean);
     };
 
     let eligiblePairs = 0;
@@ -1154,7 +1203,7 @@ export async function runCatalogue(
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
         if (loaded.source && loaded.sourceSha256 && /\.(png|jpe?g)$/iu.test(item.image.path)) {
-          const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
+          const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
           if (editorSession) {
             try {
               const analyzed = await editorSession.analyzeSource({ bytes: effective.bytes, fileName: effective.fileName,
@@ -1202,7 +1251,7 @@ export async function runCatalogue(
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) return null;
         const tAnalyze0 = performance.now();
-        const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
+        const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
         try {
           const analyzed = await editorSession.analyzeSource({
             bytes: effective.bytes,
@@ -1278,11 +1327,11 @@ export async function runCatalogue(
     type Completion = { item: PlannedImage; row: ImageRow; sourceSha256: string | null; reused: boolean; unchanged: boolean };
     const previousRows = new Map(rows);
     const processItem = async (item: PlannedImage, editorSession: CatalogueEditorSession | null,
-      qualifier: OutputQualifier = inProcessQualifier): Promise<Completion> => {
+      qualifier: OutputQualifier = inProcessQualifier, encoder: ReleaseEncoder = inThreadEncoder): Promise<Completion> => {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
-      const cleaned = await cleanForRow(item, source, sourceSha256);
+      const cleaned = await cleanForRow(item, source, sourceSha256, qualifier.clean);
       const markFindings = cleaned.findings;
       const expectedMarkFindings = markFindingKey(markFindings);
       const hasCurrentMarkFindings = (row: ImageRow) => markFindingKey(row.exceptions.filter(isPrepareMarkFinding)) === expectedMarkFindings;
@@ -1323,7 +1372,7 @@ export async function runCatalogue(
         // The row keeps the original file digest; only the rendered source is the cleaned copy.
         const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
         await processRow(item, row, rendered, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint,
-          markFindings, cleaned.cleanedSha256, qualifier);
+          markFindings, cleaned.cleanedSha256, qualifier, encoder);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -1376,7 +1425,8 @@ export async function runCatalogue(
       await superviseBatch(queues, concurrency, async queue => {
         for (const { item, index } of queue.items) {
           if (failed) break;
-          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null, qualifiers[queue.worker]) }); }
+          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null, qualifiers[queue.worker],
+            encodePool ?? inThreadEncoder) }); }
           catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
         }
       });
@@ -1472,11 +1522,14 @@ export async function runCatalogue(
     primaryFailure = true;
     throw error;
   } finally {
-    const closed = await Promise.allSettled([...sessions.map(session => Promise.resolve().then(() => session.close())),
-      ...qualifiers.map(qualifier => Promise.resolve().then(() => qualifier.close())),
-      Promise.resolve().then(() => markGuard.close())]);
+    // Each close is time-boxed and named, so one that never settles is reported and the batch lock is still released.
+    const closed = await Promise.allSettled([
+      ...sessions.map((session, index) => cleanupStage(`editor session ${index + 1} close`, () => session.close(), log)),
+      ...qualifiers.map((qualifier, index) => cleanupStage(`qualify worker ${index + 1} close`, () => qualifier.close(), log)),
+      ...(encodePool ? [cleanupStage('release encode pool close', () => encodePool!.close(), log)] : []),
+      cleanupStage('mark guard close', () => markGuard.close(), log)]);
     const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
-    try { await release(); } catch (error) { cleanupErrors.push(error); }
+    try { await cleanupStage('batch lock release', release, log); } catch (error) { cleanupErrors.push(error); }
     if (cleanupErrors.length) {
       if (primaryFailure) log('Catalogue cleanup failed: ' + cleanupErrors.map(message).join('; '));
       else cleanupFailure = new AggregateError(cleanupErrors, 'Catalogue cleanup failed');

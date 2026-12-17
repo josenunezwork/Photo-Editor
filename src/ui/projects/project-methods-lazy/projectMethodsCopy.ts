@@ -19,9 +19,17 @@ import type {
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
+import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
+
+function formatPercent(percent: number): string {
+  if (!Number.isFinite(percent)) return '0%';
+  const rounded = Math.round(percent * 10) / 10;
+  const normalized = rounded === 0 ? 0 : rounded;
+  return `${normalized.toFixed(1).replace(/\.0$/, '')}%`;
+}
 
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
@@ -175,10 +183,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   } satisfies Record<ProjectMethodAuthoringRefusal, string>,
   handTitle: 'Set Up the Look on This Device',
   handName: (background: string, margin: number, width: number, height: number) =>
-    `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
+    `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+    `${background} background, product centred with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
@@ -266,9 +274,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'top-left': 'top left',
   }),
   logoWidthLabel: 'Logo width',
-  logoWidthValue: (percent: number, shortEdge = false) => `${percent}% of ${shortEdge ? 'the short edge' : 'photo width'}`,
+  logoWidthValue: (percent: number, shortEdge = false) => `${formatPercent(percent)} of ${shortEdge ? 'the short edge' : 'photo width'}`,
   logoInsetLabel: 'Distance from edges',
-  logoInsetValue: (percent: number, pixels: number) => `${percent}% (${pixels} px)`,
+  logoInsetValue: (percent: number, pixels: number) => `${formatPercent(percent)} (${pixels} px)`,
   logoPreviewTitle: 'Placement preview',
   logoPreviewAlt: (sampleName: string, corner: string) => `Whole-frame preview of ${sampleName} with the replacement logo in the ${corner} corner`,
   logoWhiteSwatch: 'On white',
@@ -312,7 +320,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tryNewSample: (count: number) => count === 1 ? 'Try the New Sample' : `Try the ${count} New Samples`,
   replacingHelp: 'Samples already checked keep their results. Only new ones are tried.',
   margin: 'Margin',
-  marginValue: (percent: number) => `${percent}%`,
+  marginValue: (percent: number) => formatPercent(percent),
   anchorClipped: 'Keep cut edges flush',
   anchorClippedHelp: 'Works on photos with transparent backgrounds.',
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
@@ -349,9 +357,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   editLookSettings: 'Edit Look Settings',
   sampleWouldEnlarge: 'This size and margin would enlarge the product.',
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
-  fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
+  fixSampleMargin: (percent: number) => `Use a wider margin (${formatPercent(percent)})`,
   fixSampleRemoveLogo: 'Remove Logo and Try Again',
   fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
+  /** Remove refused a photo with no logo it could confirm (a set where only some photos carry a badge). */
+  fixSampleKeepLogos: 'Keep Logos As They Are',
+  fixSampleKeepLogosHelp: 'No logo could be confirmed on this photo, so it can’t be removed. Keeping logos tries every sample again; photos with a logo keep it.',
   previousSampleSettings: 'This result used the previous settings.',
   tryOtherSamples: 'Try Remaining Samples with This Look',
   checksPassed: (count: number) => `All ${countNoun(count, 'check')} passed`,
@@ -440,6 +451,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tickAllMarginMarks: 'Tick All',
   clearMarginMarks: 'Clear',
   tooManyMarginMarks: 'Too many different marks to review here',
+  marginMarksScanFailed: 'Could not check the marks beside these photos.',
+  marginMarksTryAgain: 'Try Again',
   noReviewableMarginMarks: 'No detachable marks could be grouped here. Open these photos in the editor to clean them up.',
   marginMarksUnavailable: 'No complete set of marks is available to select for this photo. Its text still needs a check.',
   marginMarksHeld: (count: number) => count === 1
@@ -553,7 +566,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   done: 'Done',
   loadingPreview: 'Loading result preview…',
   previewUnavailable: 'The result preview couldn’t be loaded.',
-  openInAsk: 'Ask about this photo',
+  openInAsk: PROJECT_METHOD_FIX_COPY.ask,
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   stalePhoto: 'This photo changed after the look read it.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
@@ -661,6 +674,7 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   cropped: 'The product is cut off by the edge of the photo.',
   multiple: 'More than one product.',
   busy: 'The background is too busy.',
+  lowContrast: 'The product is too close in tone to its background to separate.',
 });
 
 export interface MethodResultCardMarks {
@@ -747,6 +761,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
+  'low-contrast': PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
@@ -757,7 +772,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'execution-time-limit': 'This photo took too long to process.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
-  'person-or-animal': 'A person or animal was found. Choose a photo of a product.',
+  'person-or-animal': 'This may show a person or animal.',
   'contradicts-classical-mask': 'The whole product couldn’t be found.',
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
   'subject-prompt-not-found': 'The product could not be found.',
@@ -941,6 +956,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     title: 'Background is too busy',
     fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
   },
+  'low-contrast': {
+    title: 'Product blends into the background',
+    fix: 'The product and background are too similar in tone to separate here. Open in the editor to outline it, or select in the project to set aside.',
+  },
   'multiple-products': {
     title: 'More than one product in the photo',
     fix: 'Open in the editor to crop to one product, or select in the project to set aside.',
@@ -954,8 +973,8 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
   },
   'person-or-animal': {
-    title: 'Person or animal in the photo',
-    fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+    title: 'May show a person or animal',
+    fix: 'On a plain background, click the product to keep it. Otherwise select in the project to set lifestyle photos aside, or open in the editor.',
   },
   'logo-overlap': {
     title: 'The product would overlap the logo',

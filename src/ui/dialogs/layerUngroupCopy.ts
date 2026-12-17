@@ -1,4 +1,4 @@
-import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
 
 export const LAYER_UNGROUP_COPY = {
   title: 'Review Ungroup Impact',
@@ -19,8 +19,8 @@ export const LAYER_UNGROUP_COPY = {
   departed: 'The editor has changed since this Ungroup result. Inspect Layers and History before taking another action.',
   descendantCount: (count: number) => countNoun(count, 'descendant') + (count === 1 ? ' remains' : ' remain') + ' in the document.',
   effect: (name: string, enabled: boolean) => name + ' — ' + (enabled ? 'Enabled' : 'Disabled'),
-  transformValue: (x: number, y: number, width: number, height: number, rotation: number) =>
-    'Transform: offset ' + x.toString() + ', ' + y.toString() + ' px; size ' + dimensionText(width, height) + '; rotation ' + rotation.toString() + '°',
+  transformValue: (x: number, y: number, width: number, height: number, rotationDegrees: number) =>
+    'Transform: offset ' + numberText(x, 1) + ', ' + numberText(y, 1) + ' px; size ' + dimensionText(numberText(width, 1), numberText(height, 1)) + '; rotation ' + numberText(rotationDegrees, 1) + '°',
   scope: (value: string) => value === 'group' ? 'Parent group' : value === 'clipping-base' ? 'Clipping base' : 'Backdrop',
   pathPart: (name: string, ordinal: number) => ordinal.toString() + '. ' + name,
   path: (parts: readonly string[]) => parts.reduce((path, part) => path ? arrowText(path, part) : part, ''),

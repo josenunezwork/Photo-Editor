@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   catalogueExportDestination,
@@ -62,7 +62,53 @@ describe('catalogueQuickExport', () => {
     expect(review?.auditContext?.capturedAt).toBe(5);
   });
 
+  it('opens the dialog when the format cannot hold a photo at the remembered size', () => {
+    const wide = { ...photo('w', 'Panorama'), width: 16_384 };
+    const ask = (settings: BatchExportSettings) => catalogueQuickExport({ ...request, documents: [wide], namingUniverse: [wide], settings });
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' })).toBeNull();
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '2048' })).not.toBeNull();
+    expect(ask(DEFAULT_BATCH_EXPORT_SETTINGS)).not.toBeNull();
+  });
+
   it('exports nothing when every photo is a placeholder', () => {
     expect(catalogueQuickExport({ ...request, documents: [photos[3]!] })).toBeNull();
+  });
+
+  // A remembered template with {width}/{height} or {look}: one click names with the real sizes, and a value it
+  // cannot fill sends the person to the dialog (null) instead of writing empty-part names like 'A_x.jpg'.
+  const template = (nameTemplate: string): BatchExportSettings => normalizeBatchExportSettings(
+    { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'template', nameTemplate, longEdgePreset: 'custom', customLongEdgePx: 600 });
+
+  it('fills {width} and {height} from the stored sizes and the remembered size settings', () => {
+    const review = catalogueQuickExport({ ...request, settings: template('{title}_{width}x{height}') });
+    expect(review?.names.map(entry => entry.fileName)).toEqual(['Red chair_600x450.jpg', 'Blue lamp_600x450.jpg', 'Oak table_600x450.jpg']);
+  });
+
+  it('never writes an empty size part when a photo has no stored size', () => {
+    const unsized = { id: 'a', title: 'A.png', width: 0, height: 0, source: { kind: 'embedded' } } as unknown as LibraryDocumentRef;
+    expect(catalogueQuickExport({ ...request, documents: [unsized], namingUniverse: [unsized], settings: template('{title}_{width}x{height}') }))
+      .toBeNull();
+  });
+
+  it('never writes an empty {look} part: one click has no Look', () => {
+    expect(catalogueQuickExport({ ...request, settings: template('{look}_{title}') })).toBeNull();
+  });
+
+  // A remembered subfolder pattern: one click never downloads a name with '/' (browsers rewrite it), and a folder
+  // part it cannot fill sends the person to the dialog instead of inventing a 'document/' folder.
+  const foldered = (folderTemplate: string): BatchExportSettings => catalogueExportSettings(
+    normalizeBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, folderTemplate }));
+
+  it('sends one or two photos with a remembered subfolder to a ZIP, never to downloads with slashed names', () => {
+    const two = photos.slice(0, 2);
+    const review = catalogueQuickExport({ ...request, documents: two, namingUniverse: two, settings: foldered('{project}') });
+    expect(review?.destination).toEqual({ kind: 'zip' });
+    expect(review?.names.map(entry => entry.fileName)).toEqual(['Spring/Red chair.jpg', 'Spring/Blue lamp.jpg']);
+    expect(catalogueExportSummary(foldered('{project}'), 2)).toBe('JPEG, full size, as a ZIP');
+    expect(catalogueExportSummary(DEFAULT_BATCH_EXPORT_SETTINGS, 2)).toBe('JPEG, full size');
+  });
+
+  it('never invents a folder for a remembered {look} subfolder: one click has no Look', () => {
+    expect(catalogueQuickExport({ ...request, settings: foldered('{look}') })).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_RE
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { PARTIAL_DECLINE_HINT, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
 
 const request: GeneralImageModelRequest = {
@@ -47,11 +47,41 @@ describe('provider-neutral admitted model contract', () => {
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
-    expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('857304c74a15714901dafbcca6b69465ae6f2708c72c748695190432014b6713');
-    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('d3e1667cb52eacf06cbd0dae3d7566337ee39f71860f2677d139875c5d6d54dd');
+    // tl5-vocabtraps: the logo copy pairs box:null with contain only, since corner-inset takes no box.
+    // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
+    // q4-reframepad: the crop hint pads with the backdrop when the whole subject must stay, instead of refusing by default.
+    // ag-partialdecline added PARTIAL_DECLINE_HINT to the plan copy; without it the copy is unchanged.
+    expect(logo.instructions).toContain(PARTIAL_DECLINE_HINT);
+    expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length).replace(PARTIAL_DECLINE_HINT, '')).digest('hex'))
+      .toBe('af082bbf82c803d58a407225ebac1ecb5386b35c6a2d22f54bc4da6fa38722f4');
+    // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
+    // tl10-offertrim: blend left the patch layer schema.
+    // tl11-personselgate: this scene has no hasUserMask, so the person-selection query left the query menu.
+    // ag-partialdecline: the plan's optional `declined` list is pinned in layerProgramDeclined.test.ts; without it the schema is unchanged.
+    const declinedSchema = JSON.stringify({ declined: (match.schema as { properties: { proposal: { anyOf: { properties: Record<string, unknown> }[] } } })
+      .properties.proposal.anyOf[0]!.properties.declined });
+    const withoutDeclined = JSON.stringify(match.schema).replace(`,${declinedSchema.slice(1, -1)}`, '');
+    expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length + 1);
+    // ag-mirrorplan: both frame reframes gained the optional mirror and keepReadable keys, pinned in
+    // layerProgramContract.mirrorPlan.test.ts; without them the schema is unchanged.
+    let mirrorFrames = 0;
+    const withoutMirror = JSON.stringify(JSON.parse(withoutDeclined, (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || !('mirror' in value) || !('keepReadable' in value)) return value;
+      mirrorFrames += 1;
+      const { mirror: _mirror, keepReadable: _keepReadable, ...frame } = value;
+      return frame;
+    }));
+    expect(mirrorFrames).toBe(2);
+    expect(createHash('sha256').update(withoutMirror).digest('hex')).toBe('d481ca06a93849505212ce2dc565a94f824f2d10a2024d82c53e9fc150cec8f1');
     // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12641);
+    // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
+    // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
+    // tl10-defshoist: shared part refs, rects and rgb, -2847 B.
+    // tl10-offertrim (2026-12-08): blend left the patch layer schema, -347 B.
+    // tl11-personselgate (2026-12-08): person-selection left the unmarked query menu, -177 B.
+    // ag-partialdecline (2026-12-11): the plan's optional declined list, +332 B.
+    // ag-mirrorplan (2026-12-11): mirror and keepReadable on the two frame reframes, +392 B each.
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

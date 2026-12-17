@@ -1,9 +1,13 @@
 import { generalImageBase64Alphabet } from './base64Shape';
 import { knownPixelStringPreview, knownValidPixelStringLength, rememberPixelStringPreview, rememberValidPixelString } from './pixelStringCache';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeRgba8Png, encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
 import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageInspectionZoom, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
+
+/** Model-bound previews use the fast PNG path (level-1 deflate): decoded pixels are identical, only the data URL bytes differ.
+ * Kept and exported PNGs keep `encodeRgba8Png`; see `encodeGeneralImagePng`. */
+const encodeGeneralImagePreviewPng = encodeRgba8PngFastBytes;
 
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
@@ -343,7 +347,7 @@ export function renderGeneralImagePreviewFromBytes(
       }
     }
   }
-  const png = encodeRgba8Png({ width, height, data });
+  const png = encodeGeneralImagePreviewPng({ width, height, data });
   return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
 }
 
@@ -415,7 +419,7 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
   if (shouldYield && performance.now() - sliceStart >= ASYNC_SLICE_BUDGET_MS) {
     await yieldPixelSlice();
   }
-  const png = encodeRgba8Png({ width, height, data });
+  const png = encodeGeneralImagePreviewPng({ width, height, data });
   const dataUrl = `data:image/png;base64,${bytesToBase64(png)}`;
   memo.set(pixels, { sourceWidth: pixels.width, sourceHeight: pixels.height, rgbaBase64: pixels.rgbaBase64, width, height, dataUrl });
   return { assetId, role, width, height, dataUrl };
@@ -439,7 +443,7 @@ export async function createGeneralImageOverlayPreview(overlay: GeneralImagePixe
     }
     if (found !== -1) data.set(bytes.subarray(found, found + 4), (y * width + x) * 4);
   }
-  const png = encodeRgba8Png({ width, height, data });
+  const png = encodeGeneralImagePreviewPng({ width, height, data });
   return { assetId, role: 'candidate', width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
 }
 
@@ -506,7 +510,7 @@ export function renderGeneralImagePreviewCropFromBytes(
       }
     }
   }
-  const png = encodeRgba8Png({ width: outWidth, height: outHeight, data });
+  const png = encodeGeneralImagePreviewPng({ width: outWidth, height: outHeight, data });
   return {
     assetId,
     role,

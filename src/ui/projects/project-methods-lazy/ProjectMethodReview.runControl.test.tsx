@@ -64,7 +64,7 @@ const setJob = (record: AutomationJobRecord) => act(() => useAutomationJobsStore
 beforeEach(async () => {
   versionJson = JSON.stringify(await sampleTestVersion());
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
-  vi.spyOn(snapshots, 'loadProjectDocumentSnapshotResource').mockResolvedValue({ width: 1, height: 1, data: new Uint8Array(4) });
+  vi.spyOn(snapshots, 'loadProjectDocumentSnapshotHeaders').mockImplementation(async ids => new Map(ids.map(id => [id, {} as never])));
   ports.estimatePublication.mockReset().mockResolvedValue(40);
   ports.checkRekeepSource.mockReset().mockResolvedValue(null);
   ports.rekeepCardState.mockReset().mockReturnValue(null);

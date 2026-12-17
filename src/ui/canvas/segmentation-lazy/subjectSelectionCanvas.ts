@@ -89,6 +89,22 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
       markDirty();
       return sample.data;
     },
+    captureAsync: async (source, signal) => {
+      const renderer = readRenderer(), document = useEditorStore.getState().document;
+      if (!renderer || document !== source.identity) return null;
+      if (typeof renderer.captureCompositeSampleAsync !== 'function') {
+        const sample = renderer.captureCompositeSample(withoutSelection(document), Math.max(source.width, source.height));
+        markDirty();
+        return sample.data;
+      }
+      // Same full-size exact-texel read as `capture`, through PBO + fence instead of a synchronous readPixels.
+      const sample = await renderer.captureCompositeSampleAsync(withoutSelection(document), Math.max(source.width, source.height), signal);
+      if (!sample || signal.aborted || useEditorStore.getState().document !== source.identity
+        || sample.width !== source.width || sample.height !== source.height) return null;
+      // The async read restores GL state; idle warming must not trip its own frame-activity guard.
+      if (!warming) markDirty();
+      return sample.data;
+    },
     capturePreview: source => {
       const renderer = readRenderer(), document = useEditorStore.getState().document;
       if (!renderer || document !== source.identity) return null;

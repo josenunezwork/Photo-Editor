@@ -24,6 +24,7 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
 import * as localMethod from './localMethod';
 import * as methodWorker from './methodWorker';
+import * as samWorkerPlanModule from './samWorkerPlan';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount, methodWorkerMemoryEstimate } from './methodWorker';
@@ -83,14 +84,21 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(cli.rows[0]?.originalUnchanged).toBe(true);
   expect(browser.status).toBe('checks-passed');
   if (!('outputs' in browser)) throw new Error('Missing output');
-  // Native archives include intake witnesses, so compare visible PNG bytes across the two decoder identities.
-  const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
-  expect(png).toEqual(Buffer.from(browser.outputs[0]!.base64, 'base64'));
-  for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
-  if (browser.status !== 'checks-passed' || !('outputs' in browser)) throw new Error('No detached output');
+  // Native archives include intake witnesses, so compare the visible PNG across the two decoder identities. The CLI
+  // saves with the pinned wasm PNG encoder (scripts/catalogue/pngWasmEncoder.ts): same decoded pixels, other bytes.
   const browserPng = browser.outputs.find(output => output.name === 'result.png')!;
-  expect(await readFile(join(fixture.out, '0001-product.png-result.png'))).toEqual(Buffer.from(browserPng.base64, 'base64'));
+  const browserBytes = Buffer.from(browserPng.base64, 'base64');
+  const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
+  const [cliPixels, browserPixels] = await Promise.all([decodeRgba8Png(png), decodeRgba8Png(browserBytes)]);
+  expect({ width: cliPixels.width, height: cliPixels.height }).toEqual({ width: browserPixels.width, height: browserPixels.height });
+  expect(Buffer.from(cliPixels.data).equals(Buffer.from(browserPixels.data))).toBe(true);
   for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
+  // The GIMPSHOP_PNG_ENCODER=js opt-out keeps the browser's exact bytes.
+  vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
+  const jsFixture = await setup();
+  await runMethodFiles({ ...jsFixture, method: JSON.parse(methodJson) });
+  expect(await readFile(join(jsFixture.out, '0001-product.png-result.png'))).toEqual(browserBytes);
+  vi.unstubAllEnvs();
   const native = unzipSync(await readFile(join(fixture.out, '0001-product.png-result.gimpshop')));
   const manifest = JSON.parse(new TextDecoder().decode(native['manifest.json']));
   expect(manifest.layers).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'source', visible: false, hasMask: true })]));
@@ -602,7 +610,8 @@ it('binds the actual CLI route settings and refuses to resume after either route
   const fresh = { ...cli, out: join(fixture.root, 'fresh') };
   await runMethodFiles(fresh);
   expect(JSON.parse(await readFile(join(fresh.out, 'run.json'), 'utf8')).subjectAdmission).toEqual({
-    ...admission, sam31: { ...admission.sam31, enabled: true }, isNet: { ...admission.isNet, enabled: true },
+    // The python under test has no compiled Core ML encoder beside it, so the run binds the MPS encoder.
+    ...admission, sam31: { ...admission.sam31, enabled: true, encoder: 'mps' }, isNet: { ...admission.isNet, enabled: true },
   });
   expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
@@ -889,6 +898,12 @@ it('budgets workers from the largest source with 1 GiB of headroom and a floor o
     expect(methodWorkerCount(undefined, memory * gib, cores, largest === undefined ? undefined : largest * megapixels),
       JSON.stringify({ memory, cores, largest })).toBe(expected);
   }
+  // A run whose Look needs a subject with SAM 3.1 configured sets its one shared child aside first.
+  const reserve = methodWorker.SHARED_SAM_RESERVE_BYTES;
+  expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels)).toBe(15);
+  expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels, reserve)).toBe(Math.floor((31 * gib - reserve) / (2 * gib)));
+  expect(methodWorkerCount(undefined, 9 * gib, 18, 1 * megapixels, reserve)).toBe(1);
+  expect(methodWorkerCount(3, 9 * gib, 18, 1 * megapixels, reserve)).toBe(3);
 });
 it('runs exactly the requested jobs whatever the memory and cores, and validates the request', () => {
   const gib = 1024 ** 3;
@@ -1015,6 +1030,33 @@ it('sizes the set scans to the set and photo work to the photos left, with --job
     expect(capped.max).toBeLessThanOrEqual(2);
   } finally { restore(); }
 }, 180_000);
+
+it('plans the shared SAM 3.1 children from memory and hands each group of workers one queued port', async () => {
+  const { options, started, budget, restore } = await workerRun(6);
+  // A 64 GiB, 18-core machine whatever this one is, through the real plan.
+  const realPlan = samWorkerPlanModule.methodRunSamWorkers;
+  const plan = vi.spyOn(samWorkerPlanModule, 'methodRunSamWorkers').mockImplementation(input => realPlan({ ...input, available: 64 * 1024 ** 3, cores: 18 }));
+  try {
+    await runMethodFiles(options);
+    // No SAM 3.1 settings: no reserve, no cap, and every worker starts as before.
+    expect(budget.mock.calls.at(-1)?.[4]).toBeUndefined();
+    expect(started).toHaveBeenCalledTimes(6);
+    expect(started.mock.calls.every(([workerOptions]) => workerOptions?.segmenter === undefined)).toBe(true);
+    await writeFile(join(options.root, 'engine.json'), JSON.stringify({ 'sam31-python': '/trusted/python',
+      'sam31-checkpoint': '/trusted/model.pt', 'sam31-code-root': '/trusted/code' }));
+    started.mockClear();
+    const run = await runMethodFiles({ ...options, out: join(options.root, 'with-sam') });
+    expect(run).toMatchObject({ count: 6, written: 6 });
+    expect(plan).toHaveBeenCalledOnce();
+    // The plan gives 8 workers on two children (5.25 GiB each); the six photos cap it at six, the first four on one
+    // child and the other two on a second. The old fixed reserve and cap gave four workers on one child.
+    const ports = started.mock.calls.map(([workerOptions]) => workerOptions?.segmenter);
+    expect(started).toHaveBeenCalledTimes(6);
+    expect(new Set(ports.slice(0, methodWorker.SHARED_SAM_MAX_WORKERS)).size).toBe(1);
+    expect(new Set(ports).size).toBe(2);
+    expect(ports.every(port => port !== undefined)).toBe(true);
+  } finally { plan.mockRestore(); restore(); }
+});
 
 it('refuses to resume a finished run whose saved implementation digest differs, without starting a worker', async () => {
   const { options, started, restore } = await workerRun(3);
@@ -1323,8 +1365,9 @@ it('holds a photo whose corner mark differs from an imported set and writes no p
   const receipt = await runMethodFiles({ method: fixture.method, input: fixture.folders.other, out, jobs: 1,
     execute: executeMethodWork, brandMarks: fixture.marks });
   expect(receipt).toMatchObject({ count: 1, written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0 });
-  // The set does not explain the other badge, so it stays a separate object next to the product and the photo is held.
-  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['more-than-one-product'], outputs: [], originalUnchanged: true });
+  // The other badge is set aside as a corner mark before the product count (cx/batchlogo), but the imported set does
+  // not explain it and the corner is not empty, so the replace Look refuses it as an unverified logo and holds the photo.
+  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['logo-uncertain'], outputs: [], originalUnchanged: true });
   expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   expect(await readFile(join(fixture.folders.other, 'mailbox.png'))).toEqual(fixture.otherBytes);
 }, 90_000);

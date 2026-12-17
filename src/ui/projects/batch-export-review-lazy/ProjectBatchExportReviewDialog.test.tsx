@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -31,6 +31,19 @@ async function chooseSelectOption(
   await user.click(screen.getByRole('combobox', { name: label }));
   await user.click(await screen.findByRole('option', { name: optionLabel }));
 }
+
+/** The quality slider is the kit's Radix Slider (a span), so drive it with the keys and read aria-valuenow. */
+function setQuality(target: number): void {
+  const slider = screen.getByRole('slider', { name: COPY.qualityLabel });
+  act(() => { slider.focus(); });
+  for (let guard = 0; guard < 200 && Number(slider.getAttribute('aria-valuenow')) !== target; guard += 1) {
+    fireEvent.keyDown(slider, { key: Number(slider.getAttribute('aria-valuenow')) < target ? 'ArrowRight' : 'ArrowLeft' });
+  }
+  expect(slider.getAttribute('aria-valuenow')).toBe(String(target));
+}
+
+/** Format is a set of choice cards (a radiogroup); a card's name starts with its format label. */
+const formatCard = (label: string) => screen.getByRole('radio', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
 
 const reviewScope = { scope: PROJECT_COPY.photoScopes.selected, lookStates: new Map() };
 const listCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', {
@@ -240,12 +253,13 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     expect(screen.getByText(COPY.lookStatus.unavailable)).toBeTruthy();
-    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
     const zip = screen.getByRole<HTMLButtonElement>('button', { name: COPY.zip(3) });
-    expect(folder.disabled).toBe(true);
     expect(zip.disabled).toBe(true);
-    await user.click(folder);
     await user.click(zip);
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
+    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
+    expect(folder.disabled).toBe(true);
+    await user.click(folder);
     expect(picker).not.toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
 
@@ -346,7 +360,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.white);
     expect(screen.getByText(EXPORT_CODEC_COPY.lossyWhite)).toBeTruthy();
@@ -372,6 +386,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
     const side = screen.getByLabelText(COPY.squareEdgeLabel);
     fireEvent.change(side, { target: { value: '640' } });
+    fireEvent.blur(side);
     const help = sizeHelp();
     expect(help?.textContent).toBe(batchExportOutputHelp(dimensions.summarizeBatchExportOutput(docs, {
       ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 640,
@@ -392,7 +407,7 @@ describe('ProjectBatchExportReviewDialog', () => {
           onConfirm={onConfirm} open projectName="Autumn Catalogue" />
       </TooltipPrimitive.Provider>,
     );
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useLosslessWebp }));
     expect(screen.getByText(EXPORT_CODEC_COPY.losslessQuality)).toBeTruthy();
     expect(onConfirm).not.toHaveBeenCalled();
@@ -418,9 +433,11 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    expect(screen.getByRole('listitem').textContent).toBe(docs[0]!.title);
+    // The preview strip above lists the photos too; read the unsaved-edits list itself.
+    const unsavedList = () => screen.queryByText(COPY.unsavedPhotos(1))?.parentElement?.querySelector('ul') ?? null;
+    expect(within(unsavedList()!).getByRole('listitem').textContent).toBe(docs[0]!.title);
     await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 1));
-    expect(screen.queryByRole('listitem')).toBeNull();
+    expect(unsavedList()).toBeNull();
   });
   it('reviews format, long-edge size, quality, and naming pattern, and remembers confirmed choices', async () => {
     const user = userEvent.setup();
@@ -439,10 +456,10 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '82' } });
+    setQuality(82);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns['prefix-seq']);
     fireEvent.change(screen.getByLabelText(COPY.prefixLabel), { target: { value: 'lookbook' } });
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
@@ -486,7 +503,7 @@ describe('ProjectBatchExportReviewDialog', () => {
         />
       </TooltipPrimitive.Provider>,
     );
-    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.webp);
+    expect(formatCard(COPY.formats.webp).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('combobox', { name: COPY.longEdgeLabel }).textContent).toContain(COPY.longEdgePresets['2048']);
     expect(screen.getByRole('combobox', { name: COPY.namingLabel }).textContent).toContain(COPY.namingPatterns['prefix-seq']);
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
@@ -534,6 +551,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
+    await chooseSelectOption(userEvent.setup(), COPY.whereLabel, COPY.whereOptions.folder);
     const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
     fireEvent.click(folder);
     expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
@@ -569,6 +587,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
     const user = userEvent.setup();
     await user.click(auditCheckbox());
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     lookStates.set('a', 'kept');
     rerender(<ProjectBatchExportReviewDialog {...settings} lookStatus="ready" lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
@@ -982,6 +1001,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
     expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
     expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
+    // None in this scope needs a check, so the line does not say "0 photos still need a check".
+    expect(screen.getByText('2 photos with a kept look')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -1010,6 +1031,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope,
       documents: subset.documents,
       destination: { kind: 'zip' },
+      look: 'White Catalogue',
       names: [
         { id: '041-7', title: 'photo-041-7.jpg', fileName: 'SKU-041_7.jpg' },
         { id: '042-7', title: 'photo-042-7.jpg', fileName: 'SKU-042_7.jpg' },
@@ -1039,7 +1061,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scopeOptions={[]} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
     />, { wrapper: TooltipPrimitive.Provider });
 
-    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.png);
+    expect(formatCard(COPY.formats.png).getAttribute('aria-checked')).toBe('true');
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ settings: initialSettings }));
     expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
@@ -1057,9 +1079,9 @@ describe('ProjectBatchExportReviewDialog', () => {
       open projectName="Catalogue"
     />, { wrapper: TooltipPrimitive.Provider });
 
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await user.click(formatCard(COPY.formats.webp));
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
-    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '70' } });
+    setQuality(70);
     await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
     await user.click(listCheckbox());
@@ -1093,7 +1115,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     await user.clear(screen.getByLabelText(COPY.suffixLabel));
     await user.click(listCheckbox());
-    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.png);
+    await user.click(formatCard(COPY.formats.png));
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['1600']);
     const { includeExportListCsv: _csv, ...otherPreferences } = ordinaryLookExportPreferences;
     const latest = { ...otherPreferences, format: 'webp', longEdgePreset: 'custom', quality: 75 } as const;
@@ -1143,6 +1165,20 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(setItem).toHaveBeenCalledOnce();
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: docs, settings: initialSettings }));
     expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
+  });
+
+  it('counts a photo the person already fixed as settled, so the line agrees with the status band', () => {
+    const manualEdit = { ...docs[1]!, versions: [{ id: 'b-orig', tileDocumentId: 'tile-b-orig', savedAt: 1, estimatedBytes: 10, revisionAtSave: 1 }] };
+    const allDocs = [docs[0]!, manualEdit];
+    const props = {
+      documents: allDocs, scope: PROJECT_COPY.photoScopes.all, onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue',
+      lookStates: new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]), scopeOptions: [{ id: 'all', documents: allDocs }] as const,
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...props} />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByText(COPY.scopeAppearance(1, 1))).toBeTruthy();
+    rerender(<ProjectBatchExportReviewDialog {...props} fixedPhotoIds={new Set(['b'])} />);
+    expect(screen.queryByText(COPY.scopeAppearance(1, 1))).toBeNull();
+    expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
   });
 
   it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {
@@ -1327,6 +1363,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(3) }));
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     const refreshed = new Map(keptStates);
     if (undone) refreshed.delete('c');
@@ -1339,12 +1376,16 @@ describe('ProjectBatchExportReviewDialog', () => {
       })));
       return;
     }
-    const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.confirm(2) });
-    expect(confirm.disabled).toBe(false);
+    // The person chose Folder, so the narrowed export stays on Folder.
+    const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(2) });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     expect(screen.getByRole('alert').textContent).toBe(COPY.keptScopeChanged);
     expect(onConfirm).not.toHaveBeenCalled();
     await user.click(confirm);
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: photos.slice(0, 2) }));
+    finishPicking!(directory);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: photos.slice(0, 2), destination: { kind: 'folder', directory },
+    })));
   });
 
   it('rechecks which remaining photos are still kept when resuming a kept-only export', async () => {
@@ -1379,10 +1420,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     ]);
     const shell = { onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' } as const;
 
-    it('says only naming and the list are remembered for a Look export, and keeps ordinary text', () => {
+    it('says naming and both CSV choices are remembered for a Look export, and keeps ordinary text', () => {
       const { unmount } = render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs}
         lookName="White Catalogue" />, { wrapper: TooltipPrimitive.Provider });
       expect(screen.getByText(COPY.lookDescription)).toBeTruthy();
+      // The audit choice is remembered with naming and the list (the audit export test above proves the storage).
+      expect(COPY.lookDescription).toBe(
+        'Naming and the list and audit CSV choices are remembered on this device when you export. '
+        + 'Size and format follow this export only.');
       expect(screen.queryByText(COPY.description)).toBeNull();
       unmount();
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs} />,

@@ -1,11 +1,9 @@
 import { normalizeHexColor } from '@/lib/color/color';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
+import type { SelectionCombineMode } from '@/model/Selection';
 
 /**
- * Pure copy/derivation helpers for Select ▸ Color Range. The dialog stays
- * presentational and every string it shows is derived here, so the wording and
- * the reported footprint are unit-testable without a compositor.
+ * Pure copy/derivation helpers for Select ▸ Color Range.
  */
 
 export interface ColorRangeSettings {
@@ -35,24 +33,6 @@ export const COLOR_RANGE_MODE_OPTIONS: ReadonlyArray<{ value: SelectionCombineMo
   { value: 'intersect', label: 'Intersect' },
 ];
 
-const CRITERION_LABELS: Record<SelectCriterion, string> = {
-  alpha: 'Alpha',
-  blue: 'Blue',
-  composite: 'Composite',
-  green: 'Green',
-  hue: 'Hue',
-  red: 'Red',
-  saturation: 'Saturation',
-  value: 'Value',
-};
-
-const MODE_LABELS: Record<SelectionCombineMode, string> = {
-  add: 'Add',
-  intersect: 'Intersect',
-  replace: 'New',
-  subtract: 'Subtract',
-};
-
 export function clampColorRangeThreshold(threshold: number): number {
   return Math.min(255, Math.max(0, Math.round(Number.isFinite(threshold) ? threshold : 0)));
 }
@@ -70,49 +50,4 @@ export function colorRangeReference(color: string): { r: number; g: number; b: n
     g: Number.parseInt(hex.slice(3, 5), 16),
     r: Number.parseInt(hex.slice(1, 3), 16),
   };
-}
-
-/**
- * One-line readout under the controls: what the current settings will select
- * and how much of the document the live preview currently covers.
- */
-export function colorRangeSummary({
-  documentHeight,
-  documentWidth,
-  previewBounds,
-  settings,
-}: {
-  documentHeight: number | null;
-  documentWidth: number | null;
-  previewBounds: SelectionBounds | null;
-  settings: ColorRangeSettings;
-}): string {
-  const parts = [
-    MODE_LABELS[settings.mode],
-    CRITERION_LABELS[settings.criterion] + ' ≤ ' + clampColorRangeThreshold(settings.threshold).toString(),
-    settings.antialias ? 'Smooth' : 'Hard',
-  ];
-  const feather = clampColorRangeFeather(settings.feather);
-
-  if (feather > 0) {
-    parts.push('Feather ' + feather.toString() + ' px');
-  }
-
-  if (!documentWidth || !documentHeight) {
-    return parts.join(' · ') + ' · No document';
-  }
-
-  if (!previewBounds) {
-    return parts.join(' · ') + ' · Nothing matches yet';
-  }
-
-  return parts.join(' · ')
-    + ' · Matches '
-    + previewBounds.w.toString()
-    + ' × '
-    + previewBounds.h.toString()
-    + ' px at x '
-    + previewBounds.x.toString()
-    + ', y '
-    + previewBounds.y.toString();
 }

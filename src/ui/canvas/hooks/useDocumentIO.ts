@@ -1,9 +1,11 @@
-import { recentLibraryHandle } from '@/lib/library/recentAssetView';
+import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
+import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
@@ -14,7 +16,7 @@ import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
-import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -28,6 +30,10 @@ import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
   cleanupRecoveryCheckpoint,
+  hasRecoverySavepoint,
+  noteRecoverySavepoint,
+  recoverySavepointCovers,
+  type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
@@ -45,16 +51,18 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isTiffSignature } from '@/lib/image/openableImageFile';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
   setHubOpenTransitionFrame,
   warmEditorEntry,
 } from '@/lib/shell/hubOpenTransition';
+import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -66,7 +74,8 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { projectSaveTabChangedReason } from './projectSaveCopy';
+import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -95,7 +104,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -107,7 +116,7 @@ import {
   retireFailedRecentAdmission,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -140,6 +149,7 @@ import {
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
+import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -202,17 +212,20 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
-function openFailureReason(error: unknown): OpenFailureReason {
+function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (isStalledDecode(error)) return 'stalled';
-  return error instanceof TextureLimitError ? 'too-large' : 'damaged';
+  if (error instanceof TextureLimitError) return 'too-large';
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
 }
 
-function fileOpenFailure(error: unknown, fallback: string): string {
+function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
   if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
-  return fallback;
+  const decodeReason = openDecodeReason(error, fileName);
+  return decodeReason ? openDecodeFailureMessage(decodeReason, fileName) : fallback;
 }
 
 interface OpenProjectRuntimeOptions {
@@ -244,6 +257,33 @@ interface LifecycleOpenOptions extends RepairOpenOptions {
 
 function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
   (options.deferPublication ?? ((immediate) => immediate()))(effect);
+}
+
+/**
+ * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
+ * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
+ * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
+ * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
+ */
+async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
+  try {
+    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+    const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+    // The flat path's document name (open.ts `documentNameFromFile`), so both opens title the tab alike.
+    const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
+    if (!layered) return null;
+    // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
+    // where the flat path would have opened the file.
+    const { document, layerAssets, maskAssets } = layered.parsed;
+    if (documentTextureLimitError(document, maxTextureSize)) return null;
+    for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
+      if (textureLimitError(asset, maxTextureSize)) return null;
+    }
+    return layered.parsed;
+  } catch {
+    // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
+    return null;
+  }
 }
 
 function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
@@ -291,7 +331,8 @@ export interface DocumentIOPorts {
   readonly openImage: (file: File, mode?: FilePickerMode, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
   readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
+  /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
+  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
   readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
@@ -424,6 +465,20 @@ export interface DocumentLifecyclePorts {
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
 
+/**
+ * A single photo opened from the Hub is shown there at once (`hubOpeningPhotoStore`); multi-file, folder and
+ * project opens keep the Hub's status line. Settle with `settleHubPhotoOpen` in a `finally`.
+ */
+function beginHubPhotoOpen(files: readonly File[]): object | null {
+  const state = useEditorStore.getState();
+  return files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
+}
+
+/** A closed Hub means the editor took over: the stage keeps the picture until its first frame. */
+function settleHubPhotoOpen(token: object | null): void {
+  settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
+}
+
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
@@ -483,6 +538,35 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       run: retry,
     } : undefined);
   }, [showToast]);
+  // The document a tab shows right now: the editor's for the active tab, the parked session's otherwise.
+  const liveTabDocument = useCallback((tabId: string) => {
+    const document = (activeDocumentTabIdRef.current === tabId
+      ? useEditorStore.getState().document
+      : documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.document) ?? null;
+    return { document, savedSelections: document ? useEditorStore.getState().savedSelectionsForDocument(document.id) : undefined };
+  }, [activeDocumentTabIdRef, documentTabsRef]);
+  // Decided inside the delete: a checkpoint of edits made after the save is never removed.
+  const tabStillShowsItsSave = useCallback((tabId: string) => () => {
+    const live = liveTabDocument(tabId);
+    return recoverySavepointCovers(tabId, live.document, live.savedSelections);
+  }, [liveTabDocument]);
+  // A Library project save keeps the tab dirty, so the checkpoint writer would
+  // keep offering it after a quit. Record the savepoint as each save lands and
+  // remove a checkpoint only while the tab still shows the saved document.
+  useEffect(() => useProjectCollectionSaveStore.subscribe(() => {
+    const projects = useLibraryStore.getState().projects;
+    for (const tab of documentTabsRef.current) {
+      const { document } = liveTabDocument(tab.id);
+      if (!document || hasRecoverySavepoint(tab.id, document) || !readProjectCollectionSave(document, projects)) continue;
+      // A Library snapshot stores no named selections: while the tab has any,
+      // the checkpoint stays (and keeps being written) as their only copy.
+      noteRecoverySavepoint(tab.id, document, {
+        storesSavedSelections: false,
+        stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
+      });
+      void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
+    }
+  }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -538,6 +622,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         startContext?: 'blank-canvas' | null;
         transitionToken?: DocumentTransitionToken;
         initialSavedSelections?: readonly SavedSelection[];
+        /** What the document was opened from, so a display reset before its first checkpoint can rebuild it. */
+        reopenSource?: ContextReopenSource;
       },
     ) => {
       // A backing handle names a particular opened archive, not merely a tab.
@@ -549,6 +635,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
+      // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
+      if (options?.reopenSource) recordContextReopenSource(nextDocument, options.reopenSource);
     },
     [activeDocumentTabIdRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
   );
@@ -654,6 +742,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             dirty: false,
             savedProjectName: null,
             transitionToken,
+            reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
           });
         } catch (error) {
           publicationFailed = true;
@@ -1050,12 +1139,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, layeredTiff?: ParsedPhotoshopDocument) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || !isPhotoshopFileCandidate(file)) {
+      // A layered TIFF arrives already read (and composite-checked) by the TIFF layer reader; it keeps
+      // the image recent-file kind its flat open would record.
+      if (!compositor || (!layeredTiff && !isPhotoshopFileCandidate(file))) {
         return;
       }
+      const recentKind: RecentFileKind = layeredTiff ? 'image' : 'project';
 
       const confirmed = await confirmDiscardIfNeeded();
 
@@ -1071,7 +1163,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       const content = await file.arrayBuffer();
       const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
-      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      const project = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const sourceProvenance = await sourceProvenancePromise;
 
@@ -1153,8 +1245,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const warningDetails = snapshotNotificationDetails(project.warnings);
       deferOpenPublication(options, () => {
         if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
+          rememberRecentFile(file.name, recentKind);
+          captureRecentAssetRef.current(file.name, recentKind, options.recentCaptureToken);
         }
         if (warningSummary) {
           showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
@@ -1230,6 +1322,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
+        reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
       showInstalledDocumentToast('Created new document', 'success');
     },
@@ -1277,7 +1370,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       : sample.document;
 
-    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
+    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
     showInstalledDocumentToast('Opened layered sample project', 'success');
 
     if (hasRemainder) {
@@ -1496,6 +1589,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return captured;
   }, [commitDocumentTabState, documentTabsRef]);
 
+  // Switch-away parking (ADR 0258 phase 2): once a switch has published the other tab and released its transition,
+  // the tab left behind keeps its document but holds the selection as the 8-bit snapshot it shares with history.
+  // Never on the active-tab sync path, never while a rollback could still restore it.
+  const parkInactiveDocumentTab = useCallback((tabId: string): void => {
+    if (tabId === activeDocumentTabIdRef.current) return;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!tab?.session || !useEditorStore.getState().parkDocumentSession(tab.session)) return;
+    const memoryBytes = estimateDocumentSessionBytes(tab.session);
+    if (memoryBytes === tab.memoryBytes) return;
+    commitDocumentTabState(documentTabsRef.current.map((candidate) => candidate === tab ? { ...candidate, memoryBytes } : candidate));
+  }, [activeDocumentTabIdRef, commitDocumentTabState, documentTabsRef]);
+
   const restoreLiveDocumentTab = useCallback((
     tab: DocumentTabSession,
     transitionToken?: DocumentTransitionToken,
@@ -1693,7 +1798,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         options.onFailure(error);
       } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = fileOpenFailure(error, IO_COPY.openTab);
+        const message = fileOpenFailure(error, IO_COPY.openTab, options.origin?.kind === 'opened-file' ? options.origin.name : undefined);
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -1709,6 +1814,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           releaseTabBusy();
         }
         if (storageFailure) storageCloseRef.current(previousTabId);
+        // The source tab is now inactive and no rollback can restore it: park its selection (memory only).
+        if (operationSucceeded && addedTab && documentBefore && options.transitionToken === undefined) {
+          try { parkInactiveDocumentTab(previousTabId); } catch { /* The new tab is already published. */ }
+        }
       }
     };
 
@@ -1735,7 +1844,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { options.afterPublished?.(); } catch { /* Metadata observers cannot downgrade publication. */ }
     }
     return opened;
-  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
+  }, [ensureRendererReady, acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -2178,16 +2287,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
-    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+    const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
+    const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
+      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
     }, {
       origin: { kind: 'opened-file', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
-        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options); } }
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options, layeredTiff); } }
         : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
@@ -2249,6 +2359,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       let releaseResourceVisit: (() => void) | undefined;
       let transitionToken: DocumentTransitionToken | undefined;
+      let parkTabId = null as string | null;
       try {
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
         if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
@@ -2282,6 +2393,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
         showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
+        parkTabId = currentTabId;
       } catch (error) {
         observationError = error;
         clearHubOpenTransitionFrame();
@@ -2304,12 +2416,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
         } finally { releaseObservedTabBusy(); }
       }
+      // Memory only: a refused park leaves the tab exactly as captured.
+      if (parkTabId !== null) try { parkInactiveDocumentTab(parkTabId); } catch { /* The switch is already published. */ }
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false,
     leavingEditor = false): Promise<
@@ -2558,6 +2672,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             || !(await saveProject(undefined, closeChoice, observer ? (reason) => {
               outcome = { disposition: 'refused', code: 'save', reason };
             } : undefined))) return;
+          // The save left out a mask that is only in this tab's recovery copy, which closing would delete.
+          if (documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) return;
         }
         // Confirmation and Save both yield. Reacquire the native fence before
         // publishing busy/tab state, whose subscribers may attempt a new draft.
@@ -2943,7 +3059,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
     };
     const restore = () => {
-      useEditorStore.getState().resourceBridge?.replaceLayer(backupId, layer.id);
+      useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id);
     };
 
     apply();
@@ -3098,11 +3214,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
-        document: currentDocument,
+        document: stored.document,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
@@ -3158,9 +3275,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ? useEditorStore.getState().captureDocumentSession()
         : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
       const savedExactDocument = latestSession?.document === currentDocument && exactSaveSource();
+      // A mask that could not be read is missing from the file, so the tab stays unsaved and its recovery copy stays.
+      const savedWhole = stored.unreadable.length === 0;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination, savedWhole);
         if (savedTab && requestedSaveAs) {
           documentFileHandlesRef.current.delete(savingTabId);
           documentFileHandleDocumentsRef.current.delete(savingTabId);
@@ -3169,22 +3288,28 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (exactSaveSource()) {
-            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections });
+            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
             if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
         }
 
         if (savedTab && exactSaveSource()) {
-          if (destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction(savingTabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+          noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
+          // Only while the tab still shows the saved document: a checkpoint of later edits stays.
+          if (savedWhole && destination === 'on-disk') void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
+            (tabId, witness) => cleanupRecoveryCheckpoint(tabId, witness, tabStillShowsItsSave(tabId)), reportRecoveryCleanupFailure);
           // `downloadBlob` clicks a synthetic anchor and returns; a blocked
           // download, or one the user cancelled in the browser's own Save
           // dialog, is the same code path as a file that landed. "Saved to …"
           // is earned — `writeFileHandle` resolves only after close — but the
           // download half must claim only what the app actually observed.
-          showToast(destination === 'on-disk'
+          const revealAction = destination === 'on-disk' ? undefined : revealSavedFileAction(fileName);
+          if (revealAction) showToast(projectSaveDownloadedCopy(fileName), 'success', revealAction);
+          else showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
-            : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`, 'success');
+            : projectSaveDownloadedCopy(fileName), 'success');
+          reportLostMasks(stored, 'saved', showToast);
           editorComplete = true;
           return true;
         } else {
@@ -3266,7 +3391,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();
@@ -3588,6 +3713,14 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
 
         if (isSupportedImageFile(file)) {
+          // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
+          // reader has (and a document above this GPU's texture limit, which the flat path can resize)
+          // opens the flat first image exactly as before. Placing always takes the flat image.
+          const layeredTiff = mode === 'open' ? await readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0) : null;
+          if (layeredTiff) {
+            const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
+            return createOpenFileResult(opened === true);
+          }
           const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
@@ -3596,7 +3729,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       } catch (error) {
         if (options.onOpenFailure) options.onOpenFailure(error);
-        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
+        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name), file.name), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3619,7 +3752,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeRecentCaptureTokensRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
+    [activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
@@ -3646,7 +3779,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     for (const { file, handle } of openable) {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
       if (isProjectArchiveFileCandidate(file)) {
@@ -3722,7 +3855,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const picked = await pickOpenFile(OPEN_FILE_ACCEPT_TYPES);
 
         if (picked) {
-          await openFileByMode(picked.file, 'open', {}, picked.handle);
+          const openingPhoto = beginHubPhotoOpen([picked.file]);
+          try {
+            await openFileByMode(picked.file, 'open', {}, picked.handle);
+          } finally {
+            settleHubPhotoOpen(openingPhoto);
+          }
         }
       } catch {
         showToast(IO_COPY.openPickedFile, 'error');
@@ -3769,6 +3907,29 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         } catch (error) {
           rememberedAccessFailed = !readCompleted && !isFsAccessAbort(error);
         }
+      } else {
+        // A desktop folder photo (live or kept) has no handle: read it from its folder grant,
+        // query-only. Any failed read takes the missing-handle path below (notice, then picker).
+        const link = recentLibraryLink(entry, useLibraryStore.getState().projects);
+        if (link) {
+          try {
+            const read = await readLinkedFile(link, { prompt: false });
+            if (read.ok) {
+              readCompleted = true;
+              if (asset?.thumbnail && useEditorStore.getState().hubOpen) {
+                setHubOpenTransitionFrame({ src: asset.thumbnail, width: 0, height: 0 });
+              }
+              const opened = await openFileByMode(read.file, 'open', {});
+              if (!opened.opened) {
+                clearHubOpenTransitionFrame();
+              }
+              return;
+            }
+            rememberedAccessFailed = true;
+          } catch {
+            rememberedAccessFailed = !readCompleted;
+          }
+        }
       }
 
       if (rememberedAccessFailed && recentAccessNoticeRef.current === noticeIdentity) {
@@ -3793,7 +3954,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // exact place-vs-open behavior. Several photos (or a folder of them) dropped on
   // the open hub become one new project; any other multi-file drop opens a tab
   // per file.
-  const handleCanvasDrop = useCallback(async (
+  const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
@@ -3942,6 +4103,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), unsupported);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
+  // The photo goes up before the handles resolve: that await is the first delay a drop has.
+  const handleCanvasDrop = useCallback(async (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ): Promise<void> => {
+    const openingPhoto = beginHubPhotoOpen(files);
+    try {
+      await routeCanvasDrop(files, handlePromises);
+    } finally {
+      settleHubPhotoOpen(openingPhoto);
+    }
+  }, [routeCanvasDrop]);
+
   const captureLibrarySnapshot = useCallback(async (
     fidelity: SnapshotFidelity,
     requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
@@ -3988,13 +4162,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
     if (capacity.decision !== 'save-requested') {
       if (capacity.decision === 'offer-flattened') {
-        throw new ProjectSnapshotCapacityError('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
       }
       if (capacity.decision === 'storage-unavailable') {
-        throw new ProjectSnapshotCapacityError('Library snapshot storage is unavailable in this browser.');
+        throw new ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
       }
       throw new ProjectSnapshotCapacityError(capacity.blockedMessage ?? 'This snapshot exceeds this device’s available Library storage budget.');
     }
+
+    const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
+      isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
 
     if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
       throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
@@ -4019,7 +4196,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
       : saveProjectDocumentSnapshotDetailed;
     const saved = await saveSnapshot({
-      document: capturedDocument,
+      document: stored.document,
       fidelity,
       composite,
       readLayerPixels: (layer) => {
@@ -4045,8 +4222,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Library snapshot storage did not preserve the requested fidelity.');
     }
 
+    noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
+    reportLostMasks(stored, 'saved', showToast);
+
     return saved as AuthoritativeSavedProjectDocumentSnapshot;
-  }, [compositorRef, librarySnapshotIdentityMatches]);
+  }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
 
   /**
    * CR9 § 3A — the exact editable hydration, callable with tab options.
@@ -4461,7 +4641,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (files.length === 1) {
-      await openFileByMode(first, mode);
+      const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      try {
+        await openFileByMode(first, mode);
+      } finally {
+        settleHubPhotoOpen(openingPhoto);
+      }
       return;
     }
     // A multi-file pick reports every refused or failed file in one notice

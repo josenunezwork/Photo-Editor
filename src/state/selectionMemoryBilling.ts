@@ -1,11 +1,35 @@
-import { documentPairSelectionBuffers } from '@/model/Selection';
+import { documentPairSelectionBuffers, selectionRetainedBuffer } from '@/model/Selection';
+import type { SelectionHistoryEndpoint } from '@/model/selectionMask8';
 import type { Document } from '@/model/Document';
 import type { Command } from './history';
+
+interface SelectionCommandEndpoints {
+  /** Null when the Undo endpoint is a document no selection command produced; it is then held as is. */
+  readonly before: SelectionHistoryEndpoint | null;
+  readonly after: SelectionHistoryEndpoint;
+}
+
+const endpointsByCommand = new WeakMap<Command, SelectionCommandEndpoints>();
+
+/** Marks a selection history command whose endpoints may be held as 8-bit snapshots (selectionMask8.ts). */
+export function registerSelectionCommandEndpoints(command: Command, endpoints: SelectionCommandEndpoints): void {
+  endpointsByCommand.set(command, endpoints);
+}
+
+/** A wrapper published in place of a registered command bills from the same endpoints. */
+export function inheritSelectionCommandEndpoints(command: Command, published: Command): void {
+  const endpoints = endpointsByCommand.get(command);
+  if (endpoints && published !== command) endpointsByCommand.set(published, endpoints);
+}
 
 /**
  * Records every selection backing allocation retained by a document-pair
  * command. The history estimator bills one deduplicated Undo/Redo union, so a
  * Clear correctly retains its before mask without double-counting shared views.
+ *
+ * A selection command that holds its endpoints through `SelectionHistoryEndpoint`
+ * bills what those endpoints retain (the Uint8 snapshot once compacted), and is
+ * re-billed by the endpoint when it compacts later.
  *
  * The command object is mutated rather than replaced on purpose: by the time
  * the published document is known, this exact object is already the active
@@ -18,5 +42,15 @@ export function billRetainedSelectionMask(
   before: Document | null,
   after: Document | null,
 ): void {
+  const endpoints = endpointsByCommand.get(command);
+  if (endpoints && endpoints.after.holds(after) && (endpoints.before ? endpoints.before.holds(before) : true)) {
+    command.retainedSelectionBuffers = [
+      endpoints.before ? endpoints.before.retainedBuffer() : selectionRetainedBuffer(before?.selection),
+      endpoints.after.retainedBuffer(),
+    ].filter((buffer): buffer is NonNullable<typeof buffer> => buffer !== null);
+    endpoints.before?.trackBilledCommand(command);
+    endpoints.after.trackBilledCommand(command);
+    return;
+  }
   command.retainedSelectionBuffers = documentPairSelectionBuffers(before, after);
 }

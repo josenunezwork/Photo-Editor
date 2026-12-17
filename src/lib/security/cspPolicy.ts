@@ -10,10 +10,15 @@ export interface CspDirective {
   readonly values: readonly string[];
 }
 
-// ADR 0157. The initial request is path-pinned. CSP checks the CDN's origin after the redirect.
+// ADR 0157 and draft-markseg-core. Each initial request is path-pinned to one file at one revision. CSP checks
+// the CDN's origin after the redirect; all four files redirect once to that same origin (measured 2026-12-08).
+// Keep these equal to the model manifests' URLs; the test pins it.
 export const STANDALONE_CONNECT_SOURCES = [
   "'self'",
   'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Image-Encoder/resolve/d701df10082ef6bc9d5c47484070813578539df1/sam2_tiny_image_encoder_v2_fp16.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/sam2_tiny_mask_decoder_v2_fp16.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin',
   'https://us.aws.cdn.hf.co',
 ] as const;
 export const HOSTED_CONNECT_SOURCES = [

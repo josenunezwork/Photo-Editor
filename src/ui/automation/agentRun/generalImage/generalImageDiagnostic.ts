@@ -38,6 +38,7 @@ export function generalImageDiagnostic(view: GeneralImageTaskView) {
       admitted: event.admitted,
       gate: event.gate,
       stage: event.stage ?? null,
+      ...(event.dropped ? { dropped: event.dropped } : {}),
     })),
     workerSourceOutcomes: (view.workerSourceOutcomes ?? []).map(outcome => ({
       kind: outcome.kind,

@@ -153,10 +153,10 @@ describe('AskCropDraftOverlay and straighten draft controls', () => {
     fireEvent.keyDown(frame, { key: 'ArrowUp', shiftKey: true });
     expect(onRepositionCrop).toHaveBeenLastCalledWith({ x: 0, y: 180 });
 
-    // Crop follow-ups offer A bit tighter, Wider, Make it landscape, Undo that.
+    // Crop follow-ups offer A bit tighter, Wider, Make it landscape; Discard takes the draft back, so no Undo that.
     const followUps = document.querySelector('[data-ask-follow-ups="true"]')!;
     expect(within(followUps as HTMLElement).getAllByRole('button').map(b => b.textContent)).toEqual(
-      ASK_CROP_FOLLOW_UPS.map(c => c.label),
+      ASK_CROP_FOLLOW_UPS.filter(c => c.id !== 'undo').map(c => c.label),
     );
     fireEvent.click(within(followUps as HTMLElement).getByRole('button', { name: 'A bit tighter' }));
     expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'A bit tighter' }));

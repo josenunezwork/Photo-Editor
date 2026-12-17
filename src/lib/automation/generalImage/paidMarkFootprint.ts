@@ -207,6 +207,8 @@ export interface RemovalZoneInput {
    * those pixels where they really changed. It stays inside the provider crop and never covers protected pixels.
    */
   readonly relightPer1024Px?: number;
+  /** Also allow the zone to follow a shadow the reply lifts past it (`PaidRemovalZone.follow`). */
+  readonly followShadow?: boolean;
   /** Largest protection hole filled, as a share of the frame (default PAID_KEEP_HOLE_FRAME_FRACTION; 0 fills none). */
   readonly keepHoleFrameFraction?: number;
 }
@@ -248,6 +250,22 @@ export interface PaidRemovalZone {
   readonly haloPx: number;
   /** Relight band width actually added beyond the halo, in working pixels (0 when none). */
   readonly relightPx?: number;
+  /** Where a reply's lifted shadow may take the zone further (`removalFollowPlane`); absent when it may not grow. */
+  readonly follow?: Uint8Array;
+}
+
+/** How far past the zone a lifted shadow may be followed, per 1024 px of the crop's long side. */
+const REMOVAL_FOLLOW_PER_1024_PX = 128;
+
+/**
+ * The bounded allowance for following a cast shadow past the zone: 255 up to the reach limit, 0 in the zone, on protected
+ * pixels and beyond. Which of these pixels are written is the reply's to show, and the worker fades a longer shadow out
+ * where the allowance ends.
+ */
+export function removalFollowPlane(zone: Uint8Array, protect: Uint8Array, size: Readonly<{ width: number; height: number }>): Uint8Array {
+  const { width, height } = size, reach = REMOVAL_FOLLOW_PER_1024_PX * Math.max(width, height) / 1024;
+  const distance = chamferDistance(zone, width, { x: 0, y: 0, width, height });
+  return Uint8Array.from(zone, (value, i) => !value && !protect[i] && distance[i]! / 3 < reach ? 255 : 0);
 }
 
 function erodeSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
@@ -362,23 +380,67 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     }
     return out;
   };
+  const zoneCrop = crop(zone, value => value > 0), protectCrop = crop(protect, value => value > 0);
+  // A zone that already fell back for covering the photo may not grow again behind that limit.
+  const follow = input.followShadow && grownPx > 0 ? removalFollowPlane(zoneCrop, protectCrop, roi) : null;
   return Object.freeze({
     roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(grownPx > 0 ? { relightPx: grownPx } : {}),
-    core: crop(core, value => value > 0),
-    zone: crop(zone, value => value > 0),
-    protect: crop(protect, value => value > 0),
+    core: crop(core, value => value > 0), zone: zoneCrop, protect: protectCrop, ...(follow?.some(Boolean) ? { follow } : {}),
   });
 }
 
 const admittedRemovalZones = new WeakMap<Source, PaidRemovalZone>();
 
+/** Every pixel a paid removal may write: its zone and, where a lifted shadow may be followed, that allowance. */
+export function removalZoneReach(zone: PaidRemovalZone): Uint8Array {
+  const { follow } = zone;
+  return follow ? zone.zone.map((value, i) => value || (follow[i] ? 255 : 0)) : zone.zone;
+}
+
 /**
  * Admits the zone as the paid write footprint: the pixel lock allows writes in `zone` and, because
- * `zone` excludes `protect`, never on protected pixels. Keep re-applies both at native size.
+ * `zone` excludes `protect`, never on protected pixels. Keep re-applies both at native size. The registered footprint is
+ * the zone alone, not `removalZoneReach`: it is what is sent as the mask, and a wider one would change the paid request.
  */
 export function registerPaidRemovalZone(source: Source, zone: PaidRemovalZone): void {
   registerPaidMarkSource(source, { roi: zone.roi, alpha: zone.zone });
   admittedRemovalZones.set(source, zone);
+}
+
+const followAllowances = new WeakMap<Source, Uint8Array>();
+
+/**
+ * Splits the runner's permitted pixels into the mask that is sent (returned) and the shadow-follow allowance (read by
+ * `paidFollowAllowance`). `permitted` already carries every wall, protected part and permission, so the allowance
+ * keeps them all. A source with no allowance gets its own mask back.
+ */
+export function splitPaidFollow(source: Source, permitted: Uint8Array): Uint8Array {
+  const zone = admittedRemovalZones.get(source);
+  if (!zone?.follow || zone.zone.length !== permitted.length) return permitted;
+  const { follow } = zone;
+  followAllowances.set(source, follow.map((value, i) => permitted[i] === 255 ? value : 0));
+  return permitted.map((value, i) => follow[i] ? 0 : value);
+}
+
+/** Where a reply's lifted shadow may take this source's zone further, inside every wall; none until it is dispatched. */
+export function paidFollowAllowance(source: Source): Uint8Array | undefined {
+  return followAllowances.get(source);
+}
+
+const paidRequestMasks = new WeakMap<Source, Uint8Array>();
+
+/**
+ * Records the mask this paid removal sends, on its zone's grid, when the runner may write more or less than that
+ * (`paidZoneWriteScope`). The crop, the image size and the hold are all planned from the mask that is sent, so the
+ * wider paste-back zone must never reach a provider as the mask.
+ */
+export function registerPaidRequestMask(source: Source, mask: Uint8Array): void {
+  paidRequestMasks.set(source, mask);
+}
+
+/** The mask this paid Source sends; undefined when it sends exactly what it may write. */
+export function paidRequestMask(source: Source): Uint8Array | undefined {
+  return paidRequestMasks.get(source);
 }
 
 /** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */

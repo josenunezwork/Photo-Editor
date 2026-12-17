@@ -1,7 +1,7 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { executeLocalPhotoFrame } from './localFrameRunner';
+import { executeLocalPhotoFrame, type LocalFrameRefusalListener } from './localFrameRunner';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { resampleRetainedMask } from './nativeMaskReplay';
@@ -44,7 +44,7 @@ export function renderLocalMaskedTone(source: RgbaImage, mask: Uint8Array, maskS
 
 export function renderLocalCutout(source: RgbaImage, alpha: Uint8Array, native: Size, operation: CutoutSkill,
   variant: GeneralImageLocalSkillVariant<'cutout-background'>,
-  options?: Readonly<{ sourceGrid?: boolean; catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA }>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
+  options?: Readonly<{ sourceGrid?: boolean; catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA; onRefusal?: LocalFrameRefusalListener }>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
   const { width, height } = source;
   const { mode, red, green, blue } = operation.parameters;
   const { edgeSoftness } = variant;

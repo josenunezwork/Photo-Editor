@@ -232,6 +232,56 @@ def _removal_has_occluder(rgb, mask, backdrop, *, allow_multicolor=False, distan
     return np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size
 
 
+_CLEAN_TILE_NOVEL_LEVELS = 10
+_CLEAN_TILE_NOVEL_PIXELS = 256
+_CLEAN_TILE_HULL_GAP = 24
+
+
+def _removal_has_novel_colour(rgb, mask):
+    # Mark evidence on a non-uniform surround: ink, a sticker or a shadow puts colours inside the mask that the
+    # 24 px ring around it never shows. A mask over a clean patch of the same texture holds only ring colours.
+    # The ring surrounds the mask with gaps under 48 px closed, so a per-glyph matte is not compared with its own ink.
+    ys, xs = np.nonzero(mask)
+    pad = 2 * _CLEAN_TILE_HULL_GAP
+    crop = np.s_[max(0, ys.min() - pad):ys.max() + pad + 1, max(0, xs.min() - pad):xs.max() + pad + 1]
+    sub = mask[crop]
+    gap = _CLEAN_TILE_HULL_GAP
+    hull = ndimage.binary_closing(np.pad(sub, gap), iterations=gap)[gap:-gap, gap:-gap] | sub
+    distance = ndimage.distance_transform_edt(~ndimage.binary_fill_holes(hull))
+    ring = (distance > 0) & (distance <= 24)
+    novelty, _ = spatial.cKDTree(np.unique(rgb[crop][ring], axis=0)).query(rgb[crop][sub], p=np.inf)
+    return int(np.count_nonzero(novelty >= _CLEAN_TILE_NOVEL_LEVELS)) >= _CLEAN_TILE_NOVEL_PIXELS
+
+
+_BOUNDARY_CONTINUE_FRACTION = 0.08
+
+
+def _removal_continues_past_mask(rgb, mask, distance):
+    # Native structure under a mask drawn on a clean area keeps its surround-rare colours well past the mask edge;
+    # a mark's own pixels end within a few px of it. Rare colours connected to the mask's largest rare component
+    # and lying >12 px outside, at 8% of that component or more, mean the mask covers photo structure.
+    ys, xs = np.nonzero(mask)
+    box = np.s_[max(0, ys.min() - 25):ys.max() + 26, max(0, xs.min() - 25):xs.max() + 26]
+    rgb, mask, distance = rgb[box], mask[box], distance[box]
+    region = distance <= 24
+    core = ndimage.binary_erosion(mask, iterations=2)
+    colors = _removal_clean_backdrop_colors(rgb[(distance > 4) & region])
+    if not np.any(core) or len(colors) == 0:
+        return False
+    rare = np.zeros_like(mask)
+    rare[region] = spatial.cKDTree(colors).query(rgb[region], p=np.inf)[0] >= 24
+    labels, count = ndimage.label(rare & core)
+    if count == 0:
+        return False
+    sizes = np.bincount(labels.ravel())[1:]
+    if sizes.max() < 16:
+        return False
+    component = labels == 1 + int(np.argmax(sizes))
+    labels, _ = ndimage.label(rare)
+    grown = np.isin(labels, labels[component])
+    return np.count_nonzero(grown & (distance > 12)) >= _BOUNDARY_CONTINUE_FRACTION * sizes.max()
+
+
 def _removal_has_periodic_vent_pattern(rgb, mask):
     # Skip local LaMa inpainting when the mark sits on a repeating perforated grille/vent lattice
     # or a stamped horizontal louver bank: within a bounded local crop, LaMa smears or invents
@@ -839,13 +889,20 @@ def edit(images, context):
         # occluder route unchanged.
         opaque = False
         measurements["translucentInkEvidence"] = 1
-    if not opaque:
-        evidence = {}
-        unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
-                                     report_opacity_evidence=True, _measured_evidence=evidence, _require_measured_fit=True)
-        fit = unmixed["measurements"]
-        if (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
-                and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
+    # A native shade or print change on a clean surface obeys the same blend law the unmix routes fit, so
+    # they run only when the mask holds colours its surround does not show (clean-tile guard).
+    unmix = not opaque and _removal_has_novel_colour(rgb, mask)
+    clean_tile = not opaque and not unmix
+    if unmix:
+        def apply_unmixed(thin_strokes):
+            evidence = {}
+            unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
+                                         report_opacity_evidence=True, _measured_evidence=evidence,
+                                         _require_measured_fit=True, _thin_stroke_fit=thin_strokes)
+            fit = unmixed["measurements"]
+            if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
+                    and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
+                return evidence
             # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
@@ -857,6 +914,12 @@ def edit(images, context):
             writable = mask & ~opaque_ink
             output[writable, :3] = recovered[writable, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
+            if fit.get("thinStrokeFit"):
+                measurements["measuredThinStrokeFit"] = 1
+            return None
+
+        evidence = apply_unmixed(False)
+        if evidence is None:
             return finish("Recovered detail from the fitted translucent overlay.")
 
         fallback = recover_refused_overlay(source, mask, _measured_evidence=evidence)
@@ -866,8 +929,13 @@ def edit(images, context):
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 
-        if span > 12:
-            opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
+        # Last unmix attempt, only after every established fit refused: thin strokes paired with flat nearby surface.
+        # Fresh evidence, so the refinement reads the thin fit that was admitted.
+        if apply_unmixed(True) is None:
+            return finish("Recovered detail from the fitted translucent overlay.")
+
+    if not opaque and span > 12:
+        opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
 
     if opaque and _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
         if _removal_delegate_periodic_vent(source, mask, output, measurements):
@@ -879,6 +947,9 @@ def edit(images, context):
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)
         return finish("Reconstructed texture covered by an opaque mark.")
+    if opaque and _removal_continues_past_mask(rgb, mask, distance):
+        measurements["boundaryContinues"] = 1
+        return finish("No mark found to remove.")
     if opaque:
         # No qualified LaMa: never leave a flat colour where texture existed. Synthesise from intact context.
         texture = _removal_synthesise_texture(rgb, mask)
@@ -886,4 +957,7 @@ def edit(images, context):
             output[mask, :3] = texture[mask]
             measurements.update(removalMethod=4, textureSynthesis=1, textureTiles=1)
             return finish("Synthesised texture for the area covered by an opaque mark from nearby intact texture.")
+    if clean_tile:
+        measurements["cleanTileGuard"] = 1
+        return finish("No mark found to remove.")
     return finish("The available methods could not establish a supported removal.")

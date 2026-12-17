@@ -13,6 +13,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div /> }));
 
 import { PanelDock } from './PanelDock';
 import {
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   clampPanelDockWidth,
@@ -40,7 +41,7 @@ describe('Pro panel dock responsive controls', () => {
     // jsdom cannot see the collision, so the boundary is asserted directly.
     useEditorStore.setState({ experienceMode: 'pro' });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    const separator = screen.getByRole('separator', { name: /resize pro dock groups/i });
+    const separator = screen.getByRole('separator', { name: /resize panel groups/i });
     expect(separator.closest('[data-automation-workspace-host]')).not.toBeNull();
     // This file has no global afterEach(cleanup); leaving the dock mounted
     // would give the next test two matching separators.
@@ -50,7 +51,7 @@ describe('Pro panel dock responsive controls', () => {
   it('exposes a keyboard-operable split separator with bounded accessible values', () => {
     useEditorStore.setState({ experienceMode: 'pro' });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
-    const separator = screen.getByRole('separator', { name: /resize pro dock groups/i });
+    const separator = screen.getByRole('separator', { name: /resize panel groups/i });
     expect(separator.getAttribute('aria-valuemin')).toBe(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT.toString());
     expect(separator.getAttribute('aria-valuemax')).toBe(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT.toString());
     const before = Number(separator.getAttribute('aria-valuenow'));
@@ -58,6 +59,8 @@ describe('Pro panel dock responsive controls', () => {
     expect(Number(separator.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
     fireEvent.keyDown(separator, { key: 'Home' });
     expect(separator.getAttribute('aria-valuenow')).toBe(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT.toString());
+    fireEvent.doubleClick(separator);
+    expect(separator.getAttribute('aria-valuenow')).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT.toString());
     cleanup();
   });
 });
@@ -122,16 +125,34 @@ describe('Pro panel dock stack floor', () => {
 });
 
 describe('Pro dock group labels', () => {
-  it('names each group and carries its blurb in full without spending a visible row on either', () => {
+  it('names each group consistently across labels, split handle and plain-word descriptions', async () => {
+    localStorage.removeItem('gimpshop:proPanelDockSplit');
     useEditorStore.setState({ experienceMode: 'pro' });
     render(<TooltipProvider><PanelDock /></TooltipProvider>);
 
     expect(document.querySelector('[data-pro-dock-group-header]')).toBeNull();
-    const inspector = screen.getByRole('group', { name: 'Inspector & precision' });
+    const stack = screen.getByRole('group', { name: 'Layers, History and Color' });
+    expect(stack.getAttribute('data-pro-dock-group')).toBe('stack');
+    const stackDescription = document.getElementById(stack.getAttribute('aria-describedby') ?? '');
+    expect(stackDescription?.textContent).toBe('Layers, History and Color stay visible while you use the Inspector');
+    expect(stackDescription?.className).toContain('sr-only');
+
+    const inspector = screen.getByRole('group', { name: 'Inspector and tools' });
     expect(inspector.getAttribute('data-pro-dock-group')).toBe('inspector');
     const description = document.getElementById(inspector.getAttribute('aria-describedby') ?? '');
-    expect(description?.textContent).toBe('Selected-layer controls first; specialist panels stay nearby');
+    expect(description?.textContent).toBe('Settings for the selected layer, with other panels below');
     expect(description?.className).toContain('sr-only');
+
+    const separator = screen.getByRole('separator', {
+      name: 'Resize panel groups: 45% Layers, History and Color; 55% Inspector and tools',
+    });
+    expect(separator.getAttribute('aria-valuetext')).toBe(
+      '45% Layers, History and Color; 55% Inspector and tools',
+    );
+    fireEvent.focus(separator);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(
+      'Drag to resize. Double-click to reset. Arrow keys adjust.',
+    );
     cleanup();
   });
 });

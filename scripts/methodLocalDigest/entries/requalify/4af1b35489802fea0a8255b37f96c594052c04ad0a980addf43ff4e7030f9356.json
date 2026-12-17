@@ -1,0 +1,5 @@
+{
+  "runner": "pre-colour-wasm CLI decode",
+  "implementationDigest": "4af1b35489802fea0a8255b37f96c594052c04ad0a980addf43ff4e7030f9356",
+  "op": "frame-subject"
+}

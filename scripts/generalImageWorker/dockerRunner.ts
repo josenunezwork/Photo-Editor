@@ -9,6 +9,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { isRecord } from '@/lib/guards';
+import { WORKER_SANDBOX_MEMORY_REFUSAL } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
 import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
@@ -21,6 +22,14 @@ const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
 const MAX_LAYER_SOURCE_FRAMES = 32;
 const LAYER_SOURCE_IDLE_MS = 20_000;
+/** Longest idle window a runner may set for parked layer-source containers. */
+export const MAX_LAYER_SOURCE_IDLE_MS = 600_000;
+/** A standby container nobody leased in this long is removed; the next cold attach starts a new one. */
+export const LAYER_SOURCE_STANDBY_IDLE_MS = 300_000;
+/** Most CPUs one trusted layer-source container may use. One-shot planner and capability programs keep one CPU. */
+export const MAX_LAYER_SOURCE_CPUS = 4;
+/** A warm container whose cgroup peak passed this share of its memory limit is recycled instead of parked. */
+const LAYER_SOURCE_RECYCLE_MEMORY_SHARE = 0.75;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 // A warm container serves later requests of the same task, so each frame clears its scratch
@@ -155,11 +164,27 @@ export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: stri
   /** Standalone runners default to three jobs. The worker sets this to its share of the host pool. */
   readonly maxConcurrentJobs?: number;
   readonly onReconciled?: () => void;
+  /** CPUs for trusted layer-source containers; by default the daemon's CPUs shared across the warm pool (1 to 4). */
+  readonly layerSourceCpus?: number;
+  /**
+   * Keep one started, verified, never-used layer-source container ready for the next task's first frame. It is created
+   * and verified exactly like a cold container, serves one task only, and is removed when idle, on drain, or on the next
+   * start's reconcile. Off by default; the engine worker turns it on.
+   */
+  readonly layerSourceStandby?: boolean;
+  /** How long a task's parked layer-source container waits for its next frame (20 s by default). */
+  readonly layerSourceIdleMs?: number;
+}
+/** The daemon's CPUs split across the warm containers that can run at once, between 1 and MAX_LAYER_SOURCE_CPUS. */
+export function layerSourceCpuShare(daemonCpus: unknown, containers: number): number {
+  if (typeof daemonCpus !== 'number' || !Number.isSafeInteger(daemonCpus) || daemonCpus < 1) return 1;
+  return Math.min(MAX_LAYER_SOURCE_CPUS, Math.max(1, Math.floor(daemonCpus / Math.max(1, containers))));
 }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
 interface RunningJob {
-  readonly taskId: string;
+  /** Empty for a standby container until a task leases it; set once and never changed after. */
+  taskId: string;
   readonly name: string; containerId: string | null; cancelled: boolean; created: boolean;
   cleanup: Promise<void> | null; readonly settled: Promise<void>; settle(): void;
   cleanupError: Error | null;
@@ -176,6 +201,12 @@ interface IdleLayerSource {
   readonly attached: AttachedLayerSource;
   readonly expiry: ReturnType<typeof setTimeout>;
 }
+interface StandbyLayerSource {
+  /** Image id, CPU share, entrypoint and namespace the container was created and verified with (its limit is attached.limit). */
+  readonly key: string;
+  readonly attached: AttachedLayerSource;
+  readonly expiry: ReturnType<typeof setTimeout>;
+}
 interface CommandResult {
   readonly stdout: string;
   readonly code: number | null;
@@ -185,7 +216,7 @@ interface CommandResult {
 class DockerCommandError extends Error {
   constructor(readonly causeCode: 'exit' | 'deadline' | 'output-limit', message: string) { super(message); }
 }
-export const IMAGE_SANDBOX_MEMORY_MESSAGE = 'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+export const IMAGE_SANDBOX_MEMORY_MESSAGE = WORKER_SANDBOX_MEMORY_REFUSAL;
 const empty = (value: unknown): boolean => value === null || value === undefined || (Array.isArray(value) && value.length === 0) || (isRecord(value) && Object.keys(value).length === 0);
 
 /** The trusted supervisor owns container lifetime; generated code only sees bounded stdin and stdout. */
@@ -198,6 +229,7 @@ export class GeneralImageDockerRunner {
   private readonly idle = new Map<string, IdleLayerSource>();
   private readonly recycling = new Map<RunningJob, Promise<number | null>>();
   private peakIdle = 0;
+  private memoryRecycles = 0;
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
@@ -208,6 +240,20 @@ export class GeneralImageDockerRunner {
   private readonly maxIdleContainers: number;
   readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
+  private readonly requestedLayerSourceCpus: number | undefined;
+  private layerSourceCpus = 1;
+  private readonly standbyEnabled: boolean;
+  private readonly idleMs: number;
+  private standby = null as StandbyLayerSource | null;
+  private standbyStart = null as Promise<void> | null;
+  /**
+   * Bumped when a drain begins and again when it ends. Work that may start a standby captures it when it begins and
+   * starts or parks one only if it is unchanged, so nothing that overlapped a drain leaves a standby behind.
+   */
+  private standbyGeneration = 0;
+  /** Drains in progress; no standby starts or parks while one runs. */
+  private draining = 0;
+  private readonly standbyCounts = { started: 0, leased: 0, expired: 0, mismatched: 0, heavySkipped: 0 };
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
     const namespace = options.namespace ?? '1';
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(namespace)) throw new TypeError('Invalid container namespace.');
@@ -219,6 +265,13 @@ export class GeneralImageDockerRunner {
     this.maxConcurrentJobs = maxConcurrentJobs;
     this.maxIdleContainers = Math.min(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, maxConcurrentJobs);
     this.onReconciled = options.onReconciled;
+    const cpus = options.layerSourceCpus;
+    if (cpus !== undefined && (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > MAX_LAYER_SOURCE_CPUS)) throw new RangeError('Invalid layer-source CPU limit.');
+    this.requestedLayerSourceCpus = cpus;
+    this.standbyEnabled = options.layerSourceStandby === true;
+    const idleMs = options.layerSourceIdleMs ?? LAYER_SOURCE_IDLE_MS;
+    if (!Number.isSafeInteger(idleMs) || idleMs < 1_000 || idleMs > MAX_LAYER_SOURCE_IDLE_MS) throw new RangeError('Invalid layer-source idle window.');
+    this.idleMs = idleMs;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
     this.dockerCommand = options.dockerCommand ?? 'docker';
@@ -243,6 +296,7 @@ export class GeneralImageDockerRunner {
     return !this.quarantined && qualification && this.resolvedImage === qualification.imageId ? qualifiedGeneralImagePythonTools(qualification) : null;
   }
   private async initialize(): Promise<void> {
+    const since = this.standbyGeneration;
     if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
     const info = await this.command(['info', '--format', '{{json .}}']);
     const daemon: unknown = JSON.parse(info.stdout);
@@ -257,14 +311,129 @@ export class GeneralImageDockerRunner {
     }
     this.onReconciled?.();
     this.resolvedImage = image;
+    this.layerSourceCpus = this.requestedLayerSourceCpus ?? layerSourceCpuShare(daemon.NCPU, this.maxIdleContainers);
     const heavyBytes = 1024 * 1024 * 1024;
     if (typeof daemon.MemTotal === 'number' && daemon.MemTotal >= (this.maxConcurrentJobs + 1) * heavyBytes) {
       this.heavyMemoryBytes = heavyBytes;
     }
+    // The first standby starts now, in the background, so the process's first task finds it (ADR 0264).
+    this.replenishStandby(since);
   }
 
   idleStats(): Readonly<{ current: number; peak: number; max: number }> {
     return { current: this.idle.size, peak: this.peakIdle, max: this.maxIdleContainers };
+  }
+
+  /**
+   * Whether a standby container is ready, and how many were started, leased, expired, dropped for a settings mismatch,
+   * or passed over by a task's first frame that needed the heavy limit.
+   */
+  standbyStats(): Readonly<{ ready: boolean; started: number; leased: number; expired: number; mismatched: number; heavySkipped: number }> {
+    return { ready: this.standby !== null, ...this.standbyCounts };
+  }
+
+  /** The settings a standby was created and verified with; a standby made under other settings is never leased. */
+  private standbyKey(image: string, entrypoint: readonly string[], cpus: number): string {
+    return JSON.stringify([image, cpus, entrypoint, this.label]);
+  }
+
+  /**
+   * Starts one standby in the background when none is ready or starting. Failures only leave the next frame cold.
+   * `since` is the standby generation the calling work read when it began; a drain since then (or now) refuses the start.
+   */
+  private replenishStandby(since: number): void {
+    if (!this.standbyEnabled || since !== this.standbyGeneration || this.draining > 0 || this.standby || this.standbyStart || this.legacyImage || this.quarantined || !this.resolvedImage) return;
+    const start = this.startStandby(since).catch(() => undefined).finally(() => {
+      if (this.standbyStart === start) this.standbyStart = null;
+    });
+    this.standbyStart = start;
+  }
+
+  private async startStandby(generation: number): Promise<void> {
+    const image = this.resolvedImage!;
+    const limit = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+    const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
+    const cpus = this.layerSourceCpus;
+    let settle!: () => void;
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    const job: RunningJob = { taskId: '', name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`,
+      containerId: null, cancelled: false, created: true, cleanup: null, cleanupError: null, cleanupProcesses: 0, settled, settle };
+    let channel = null as AttachedLayerSource['channel'] | null;
+    let parked = false;
+    try {
+      let created: CommandResult;
+      try {
+        // A standby is not created for a request, so it carries no request id; every confinement flag is the cold one.
+        created = await this.command(this.createArguments(job.name, image, limit, entrypoint, cpus, null));
+      } catch (error) {
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        throw error;
+      }
+      job.containerId = created.stdout.trim();
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
+      await this.verifyContainer(job.containerId, image, limit, entrypoint, cpus);
+      const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', job.containerId]);
+      const opened = openFramedChannel(child, () => { job.cancelled = true; opened.kill(); });
+      channel = opened;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const greeting = await Promise.race([opened.next(), new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), CLI_TIMEOUT); })]).finally(() => clearTimeout(timer));
+      if (greeting !== 'gimpshop-binary-v1' || opened.isClosed() || job.cancelled) throw new Error('The standby sandbox did not greet.');
+      if (generation !== this.standbyGeneration || this.draining > 0 || this.quarantined || this.standby) throw new Error('The standby sandbox is no longer wanted.');
+      const attached: AttachedLayerSource = { job, channel: opened, limit, frames: 0 };
+      const expire = () => {
+        const current = this.standby;
+        if (current?.attached !== attached) return;
+        this.standbyCounts.expired++;
+        this.retireStandby();
+      };
+      const expiry = setTimeout(expire, LAYER_SOURCE_STANDBY_IDLE_MS);
+      expiry.unref();
+      opened.onLimit(expire);
+      opened.onClose(expire);
+      this.standby = { key: this.standbyKey(image, entrypoint, cpus), attached, expiry };
+      this.standbyCounts.started++;
+      parked = true;
+    } finally {
+      if (!parked) {
+        const removal = this.closeLayerSource(job, channel ?? undefined).finally(() => { job.settle(); this.recycling.delete(job); });
+        this.recycling.set(job, removal);
+        await removal.catch(() => undefined);
+      }
+    }
+  }
+
+  /** Removes the ready standby, if any; drain and expiry wait on it through the recycling set. */
+  private retireStandby(): void {
+    const current = this.standby;
+    if (!current) return;
+    this.standby = null;
+    clearTimeout(current.expiry);
+    current.attached.channel.onClose(null);
+    this.recycleIdle(current.attached);
+  }
+
+  /** Hands the never-used standby to a task's first frame when it was made with exactly the settings the frame needs. */
+  private leaseStandby(taskId: string, key: string, limit: number): AttachedLayerSource | undefined {
+    const current = this.standby;
+    if (!current) return undefined;
+    // A heavy-limit frame leaves the standard standby for the next ordinary task.
+    if (current.key === key && current.attached.limit !== limit) return undefined;
+    if (current.key !== key || current.attached.frames !== 0 || current.attached.job.taskId !== '' || current.attached.channel.isClosed()) {
+      if (current.key !== key) this.standbyCounts.mismatched++;
+      this.retireStandby();
+      return undefined;
+    }
+    this.standby = null;
+    clearTimeout(current.expiry);
+    current.attached.channel.onClose(null);
+    current.attached.job.taskId = taskId;
+    this.standbyCounts.leased++;
+    return current.attached;
+  }
+
+  /** CPUs given to trusted layer-source containers and how many warm containers passed the memory mark. */
+  layerSourceStats(): Readonly<{ cpus: number; memoryRecycles: number }> {
+    return { cpus: this.layerSourceCpus, memoryRecycles: this.memoryRecycles };
   }
 
   /** Takes the most recently parked container for a task and memory limit. */
@@ -306,7 +475,7 @@ export class GeneralImageDockerRunner {
       const expired = this.takeIdle(job.name);
       if (expired) this.recycleIdle(expired);
     };
-    const expiry = setTimeout(expire, LAYER_SOURCE_IDLE_MS);
+    const expiry = setTimeout(expire, this.idleMs);
     expiry.unref();
     this.idle.set(job.name, { key: `${job.taskId}:${limit}`, attached, expiry });
     this.peakIdle = Math.max(this.peakIdle, this.idle.size);
@@ -348,6 +517,9 @@ export class GeneralImageDockerRunner {
     let dockerProcesses = 0;
     let stderrBytes = 0;
     let leaseStderrStart = 0;
+    let wantStandby = false;
+    // A session a drain overlapped (begun before it or while it ran) does not start a standby afterwards.
+    const since = this.standbyGeneration;
     const revoke = () => {
       if (!job) return;
       job.cancelled = true;
@@ -389,7 +561,26 @@ export class GeneralImageDockerRunner {
     };
     const attach = async (limit: number) => {
       if (this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
-      const warm = this.leaseIdle(`${taskId}:${limit}`);
+      const image = this.resolvedImage!;
+      const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
+      const cpus = this.layerSourceCpus;
+      const parkedWarm = this.leaseIdle(`${taskId}:${limit}`);
+      const standard = limit === GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+      if (!parkedWarm && !standard && (this.standby || this.standbyStart)) this.standbyCounts.heavySkipped++;
+      const starting = this.standbyStart;
+      if (!parkedWarm && standard && !this.standby && starting) {
+        // A standby already starting is bounded by its command deadlines and greeting race; waiting beats a second cold create.
+        let onAbort: (() => void) | undefined;
+        const aborted = new Promise<void>(resolve => { onAbort = resolve; signal.addEventListener('abort', onAbort, { once: true }); });
+        await Promise.race([starting, aborted]).finally(() => signal.removeEventListener('abort', onAbort!));
+        checkActive();
+        // Other first frames may have taken job slots during the wait; the cap is checked again before leasing or creating.
+        if (this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
+      }
+      const standby = parkedWarm ? undefined : this.leaseStandby(taskId, this.standbyKey(image, entrypoint, cpus), limit);
+      const warm = parkedWarm ?? standby;
+      // The replacement starts when this session ends, so its setup does not compete with this task's frames.
+      if (standby) wantStandby = true;
       if (warm) {
         job = warm.job;
         attached = warm;
@@ -400,12 +591,10 @@ export class GeneralImageDockerRunner {
       }
       const trial = this.addJob(taskId);
       job = trial;
-      const image = this.resolvedImage!;
-      const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
       trial.created = true;
       try {
         dockerProcesses++;
-        const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint)));
+        const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint, cpus)));
         trial.containerId = created.stdout.trim();
         if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
       } catch (error) {
@@ -414,7 +603,7 @@ export class GeneralImageDockerRunner {
       }
       checkActive();
       dockerProcesses++;
-      await this.verifyContainer(trial.containerId, image, limit, entrypoint);
+      await this.verifyContainer(trial.containerId, image, limit, entrypoint, cpus);
       checkActive();
       dockerProcesses++;
       const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', trial.containerId]);
@@ -423,6 +612,7 @@ export class GeneralImageDockerRunner {
       arm(CLI_TIMEOUT);
       const greeting = await attached.channel.next();
       clearTimeout(deadline);
+      if (greeting === 'gimpshop-binary-v1' && limit === GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes) wantStandby = true;
       return { lease, greeting };
     };
     const run: RunExperiment = async (value, requestSignal) => {
@@ -486,12 +676,18 @@ export class GeneralImageDockerRunner {
         const record: unknown = JSON.parse(line);
         const parsed = isRecord(record) ? parseGeneralImageExperimentOutcome(record.outcome) : null;
         if (!parsed || (parsed.kind === 'candidate' && parsed.frame)) throw new GeneralImageRuntimeUnavailableError();
-        if (isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
-          && record.peakMemoryBytes >= 0) peakMemoryBytes = Math.max(peakMemoryBytes ?? 0, record.peakMemoryBytes);
+        const framePeak = isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
+          && record.peakMemoryBytes >= 0 ? record.peakMemoryBytes : null;
+        if (framePeak !== null) peakMemoryBytes = Math.max(peakMemoryBytes ?? 0, framePeak);
         cause = parsed.kind !== 'refused' ? 'ok'
           : parsed.diagnostic.exceptionClass === 'MemoryError' ? 'python-memory-error' : 'program-error';
         canReuse = parsed.kind !== 'refused' || (cause === 'program-error' && parsed.diagnostic.stage !== 'runtime'
           && parsed.diagnostic.code !== 'resource-limit' && parsed.diagnostic.code !== 'deadline');
+        // The cgroup peak only grows, so a container near its limit would refuse the next large frame.
+        if (canReuse && framePeak !== null && framePeak > lease.limit * LAYER_SOURCE_RECYCLE_MEMORY_SHARE) {
+          canReuse = false;
+          this.memoryRecycles++;
+        }
         return parsed.kind === 'refused' && prepared.lineOffset !== 0 ? {
           ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) },
         } : parsed;
@@ -535,6 +731,7 @@ export class GeneralImageDockerRunner {
         else await recycle();
       } finally {
         signal.removeEventListener('abort', revoke);
+        if (wantStandby) this.replenishStandby(since);
         if (ranFrame || dockerProcesses > 0) recordWorkerSandbox({ cause, exitCode, peakMemoryBytes,
           stderrBytes: stderrBytes + ((attached?.channel.stderrBytes() ?? 0) - leaseStderrStart), dockerProcesses });
       }
@@ -677,13 +874,22 @@ export class GeneralImageDockerRunner {
     }
   }
   async drain(): Promise<void> {
-    const taskIds = new Set([
-      ...[...this.jobs.values()].map(job => job.taskId),
-      ...[...this.idle.values()].map(({ attached }) => attached.job.taskId),
-      ...[...this.recycling.keys()].map(job => job.taskId),
-    ]);
-    const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
-    if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
+    this.standbyGeneration++;
+    this.draining++;
+    try {
+      await this.standbyStart;
+      this.retireStandby();
+      const taskIds = new Set([
+        ...[...this.jobs.values()].map(job => job.taskId),
+        ...[...this.idle.values()].map(({ attached }) => attached.job.taskId),
+        ...[...this.recycling.keys()].map(job => job.taskId),
+      ]);
+      const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
+      if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
+    } finally {
+      this.draining--;
+      this.standbyGeneration++;
+    }
   }
   private cleanup(job: RunningJob): Promise<void> {
     if (job.cleanup) return job.cleanup;
@@ -714,9 +920,9 @@ export class GeneralImageDockerRunner {
     }
     throw new Error('The container remained after removal.');
   }
-  private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP]): readonly string[] {
-    const requestId = currentWorkerRequestId();
-    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', '1', '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
+  private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus: number = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount, requestId: string | null | undefined = currentWorkerRequestId()): readonly string[] {
+    const threads = String(cpus);
+    return ['create', '--name', name, '--pull', 'never', '--label', this.label, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(memoryBytes), '--memory-swap', String(memoryBytes), '--cpus', String(cpus), '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', `OPENBLAS_NUM_THREADS=${threads}`, '--env', `OMP_NUM_THREADS=${threads}`, '--env', `MKL_NUM_THREADS=${threads}`, '--env', `NUMEXPR_NUM_THREADS=${threads}`, ...(requestId ? ['--env', `GIMPSHOP_REQUEST_ID=${requestId}`] : []), '--entrypoint', 'python', '--interactive', image, ...entrypoint];
   }
   private async containerExit(id: string): Promise<{ oom: boolean; code: number } | null> {
     try {
@@ -726,7 +932,7 @@ export class GeneralImageDockerRunner {
         ? { oom: state.OOMKilled, code: state.ExitCode } : null;
     } catch { return null; }
   }
-  private async verifyContainer(id: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP]): Promise<void> {
+  private async verifyContainer(id: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP], cpus: number = GENERAL_IMAGE_DOCKER_LIMITS.cpuCount): Promise<void> {
     const value: unknown = JSON.parse((await this.command(['container', 'inspect', id])).stdout);
     const entry: unknown = Array.isArray(value) ? value[0] : null;
     if (!isRecord(entry) || !isRecord(entry.Config) || !isRecord(entry.HostConfig) || !isRecord(entry.NetworkSettings)) throw new Error('Invalid container configuration.');
@@ -734,7 +940,7 @@ export class GeneralImageDockerRunner {
     const exact = (v: unknown, wanted: unknown) => JSON.stringify(v) === JSON.stringify(wanted);
     if (entry.Image !== image || config.User !== '65534:65534' || !exact(config.Entrypoint, ['python']) || !exact(config.Cmd, entrypoint)
       || host.NetworkMode !== 'none' || host.ReadonlyRootfs !== true || host.PidsLimit !== GENERAL_IMAGE_DOCKER_LIMITS.pids
-      || host.Memory !== memoryBytes || host.MemorySwap !== memoryBytes || host.NanoCpus !== 1_000_000_000
+      || host.Memory !== memoryBytes || host.MemorySwap !== memoryBytes || host.NanoCpus !== cpus * 1_000_000_000
       || host.Privileged !== false || !exact(host.CapDrop, ['ALL']) || !empty(host.CapAdd) || !empty(host.Binds) || !empty(host.Devices) || !empty(host.DeviceRequests)
       || !empty(host.PortBindings) || !empty(host.VolumesFrom) || !empty(host.Links) || !empty(entry.Mounts)
       || (host.PidMode !== '' && host.PidMode !== 'private') || (host.IpcMode !== 'private' && host.IpcMode !== '') || host.UTSMode !== ''

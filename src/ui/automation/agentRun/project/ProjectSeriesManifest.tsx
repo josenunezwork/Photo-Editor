@@ -1,4 +1,5 @@
 import type { LibraryProject } from '@/lib/library/types';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { useEffect, useRef, useState } from 'react';
 import type { CreativeSeriesAcceptanceV1, CreativeSeriesIntentV1, CreativeSeriesNeutralPatchV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
@@ -64,7 +65,7 @@ export function ProjectSeriesManifest({ prepared, intent, titles, onAccept }: Pr
         const disposition = target.disposition === 'candidate' ? COPY.candidate : target.disposition === 'no-op' ? COPY.noop : target.disposition === 'excluded' ? COPY.excluded : COPY.exception;
         return <li className="rounded border border-border p-2" key={target.documentRefId}>
           <button aria-label={COPY.inspect(name)} aria-pressed={selected?.documentRefId === target.documentRefId} className="focus-ring min-h-11 w-full rounded px-1 text-left text-[12px] text-primary hover:bg-hover" onClick={() => setInspected(target.documentRefId)} type="button"><span className="block break-words">{name}</span><span className="text-[11px] text-secondary">{disposition}</span></button>
-          {target.disposition === 'candidate' ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[12px] text-primary"><input aria-label={COPY.choose(name)} checked={chosen.includes(target.documentRefId)} disabled={disabled} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, target.documentRefId] : ids.filter((id) => id !== target.documentRefId))} type="checkbox" />{COPY.choose(name)}</label> : null}
+          {target.disposition === 'candidate' ? <Checkbox rowClassName="min-h-11" aria-label={COPY.choose(name)} checked={chosen.includes(target.documentRefId)} disabled={disabled} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, target.documentRefId] : ids.filter((id) => id !== target.documentRefId))} label={COPY.choose(name)} /> : null}
           {target.disposition === 'candidate' ? <p className="mt-1 text-[11px] leading-5 text-secondary">{COPY.exposure(target.exposureMilliEv)}<br />{COPY.temperature(target.temperatureOffsetPermille)}</p> : null}
         </li>;
       })}
@@ -108,7 +109,7 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
   return <><fieldset className="mt-3 rounded border border-border p-3" disabled={busy}>
     <legend className="px-1 text-[13px] font-medium text-primary">{INTENT_COPY.heading}</legend>
     <p className="text-[12px] leading-5 text-secondary">{INTENT_COPY.introduction}</p>
-    <label className="mt-2 flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} type="checkbox" />{INTENT_COPY.group(canaryName)}</label>
+    <Checkbox rowClassName="min-h-11" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} label={INTENT_COPY.group(canaryName)} />
     <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">{orderedOtherTargetIds.map((id) => {
       const ref = project.documents.find((candidate) => candidate.id === id);
       if (!ref || ref.source.kind !== 'snapshot') return null;
@@ -118,16 +119,16 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
         <p className="break-words text-[12px] font-medium text-primary">{ref.title}</p>
         {previewUrls?.get(id) ? <img alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" src={previewUrls.get(id)} />
           : <LibraryThumbnailImage alt={ref.title} className="mt-2 max-h-36 w-full rounded border border-border object-contain" fallback={null} value={ref.thumbnail} wrapperClassName="block" />}
-        <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} type="checkbox" />{INTENT_COPY.exclude(ref.title)}</label>
-        <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} type="checkbox" />{INTENT_COPY.mood(ref.title)}</label>
+        <Checkbox rowClassName="min-h-11" checked={excluded.includes(id)} onChange={(event) => setExcluded((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.exclude(ref.title)} />
+        <Checkbox rowClassName="min-h-11" checked={mood.includes(id)} onChange={(event) => setMood((current) => setMembership(current, id, event.target.checked))} label={INTENT_COPY.mood(ref.title)} />
         <details className="text-[11px] leading-5 text-secondary"><summary className="focus-ring min-h-11 cursor-pointer rounded py-3 text-primary">{INTENT_COPY.patch}</summary>
           <p>{INTENT_COPY.patchHelp}</p>
-          <label className="flex min-h-11 items-center gap-2 text-[12px] text-primary"><input checked={Boolean(patch)} disabled={excluded.includes(id) || mood.includes(id)} onChange={(event) => setPatches((current) => {
+          <Checkbox rowClassName="min-h-11" checked={Boolean(patch)} disabled={excluded.includes(id) || mood.includes(id)} onChange={(event) => setPatches((current) => {
             const next = { ...current };
             if (event.target.checked) next[id] = { documentRefId: id, headTileId, rect: { x: 0, y: 0, width: Math.min(ref.width, 32), height: Math.min(ref.height, 32) } };
             else delete next[id];
             return next;
-          })} type="checkbox" />{INTENT_COPY.neutral(ref.title)}</label>
+          })} label={INTENT_COPY.neutral(ref.title)} />
           {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-11 w-full rounded border border-control bg-input px-2 text-[12px] text-primary" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
             const value = Number(event.target.value);
             setPatches((current) => ({ ...current, [id]: { ...patch, rect: { ...patch.rect, [field]: value } } }));

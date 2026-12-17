@@ -33,7 +33,7 @@ const MIN_RINGING = 1.5;
 const MIN_BLEED = 0.4;
 const MIN_BLEED_SAMPLES = 32;
 
-interface Planes {
+export interface Planes {
   readonly width: number;
   readonly height: number;
   readonly y: Float32Array;
@@ -43,7 +43,7 @@ interface Planes {
 }
 
 /** JPEG (JFIF, BT.601 full-range) Y'CbCr, the space the encoder quantized in. */
-function toPlanes(image: Raster): Planes {
+export function toPlanes(image: Raster): Planes {
   const { width, height, data } = image;
   const n = width * height;
   const y = new Float32Array(n), cb = new Float32Array(n), cr = new Float32Array(n), opaque = new Uint8Array(n);
@@ -57,7 +57,7 @@ function toPlanes(image: Raster): Planes {
   return { width, height, y, cb, cr, opaque };
 }
 
-interface AxisPhase {
+export interface AxisPhase {
   readonly phase: number | null;
   readonly ratio: number;
   readonly excess: number;
@@ -87,6 +87,10 @@ function measureAxis(planes: Planes, horizontal: boolean): AxisPhase {
       counts[t & 7]! += 1;
     }
   }
+  return axisPhase(sums, counts);
+}
+
+function axisPhase(sums: Float64Array, counts: Uint32Array): AxisPhase {
   const means = Array.from(sums, (sum, phase) => sum / Math.max(1, counts[phase]!));
   const peak = means.indexOf(Math.max(...means));
   let others = 0;
@@ -99,9 +103,71 @@ function measureAxis(planes: Planes, horizontal: boolean): AxisPhase {
   return { phase: enough && ratio >= MIN_PHASE_RATIO && excess >= MIN_PHASE_EXCESS ? peak : null, ratio, excess };
 }
 
-/** Chessboard distance (capped) to the nearest pixel whose own step reaches `threshold`. */
-function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, cap: number): Uint8Array {
+/** Calls of `measureAxes`, and how many of them took the per-axis fallback; read by its test. */
+export const measureAxesCalls = { count: 0, fallback: 0 };
+
+/**
+ * Both axes of `measureAxis` in one row-major pass (the vertical axis no longer walks columns with a stride of
+ * `width`). The horizontal sums keep their order. The vertical sums are added row by row instead of column by
+ * column, which leaves them bit-identical: toPlanes' luma is a float32 that is 0 or at least 0.114, so every step is
+ * a multiple of 2^-27 below `STRUCTURE_STEP`, and float64 adds such values exactly while the total stays under 2^26.
+ * Frames large enough to break that bound measure each axis with `measureAxis` instead. Only for toPlanes' planes.
+ */
+export function measureAxes(planes: Planes): readonly [AxisPhase, AxisPhase] {
+  const { width, height, y, opaque } = planes;
+  measureAxesCalls.count += 1;
+  if (STRUCTURE_STEP * width * Math.ceil(height / 8) >= 2 ** 26) {
+    measureAxesCalls.fallback += 1;
+    return [measureAxis(planes, true), measureAxis(planes, false)];
+  }
+  const hSums = new Float64Array(8), hCounts = new Uint32Array(8);
+  const vSums = new Float64Array(8), vCounts = new Uint32Array(8);
+  for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width;
+    for (let x = 2; x < width - 1; x += 1) {
+      const i = row + x;
+      if (!opaque[i - 2] || !opaque[i - 1] || !opaque[i] || !opaque[i + 1]) continue;
+      const d0 = Math.abs(y[i]! - y[i - 1]!);
+      if (d0 >= STRUCTURE_STEP) continue;
+      const dl = Math.abs(y[i - 1]! - y[i - 2]!);
+      if (dl >= STRUCTURE_STEP) continue;
+      const dr = Math.abs(y[i + 1]! - y[i]!);
+      if (dr >= STRUCTURE_STEP) continue;
+      hSums[x & 7]! += d0;
+      hCounts[x & 7]! += 1;
+    }
+    if (yy < 2 || yy >= height - 1) continue;
+    const above2 = row - 2 * width, above = row - width, below = row + width;
+    let sum = 0, count = 0;
+    for (let x = 0; x < width; x += 1) {
+      if (!opaque[above2 + x] || !opaque[above + x] || !opaque[row + x] || !opaque[below + x]) continue;
+      const v = y[row + x]!, va = y[above + x]!;
+      const d0 = Math.abs(v - va);
+      if (d0 >= STRUCTURE_STEP) continue;
+      if (Math.abs(va - y[above2 + x]!) >= STRUCTURE_STEP) continue;
+      if (Math.abs(y[below + x]! - v) >= STRUCTURE_STEP) continue;
+      sum += d0;
+      count += 1;
+    }
+    vSums[yy & 7]! += sum;
+    vCounts[yy & 7]! += count;
+  }
+  return [axisPhase(hSums, hCounts), axisPhase(vSums, vCounts)];
+}
+
+/** Full-frame propagation passes (two per plane) run by `edgeDistance` and `lumaEdgeDistances`; read by their tests. */
+export const edgeDistancePasses = { count: 0 };
+/** Calls of `edgeDistance` (the per-plane helper the repair passes use); read by its test. */
+export const edgeDistanceCalls = { count: 0 };
+
+/**
+ * Chessboard distance (capped) to the nearest pixel whose own step reaches `threshold`. Only opaque pixels can seed,
+ * but distance spreads through every pixel. Two raster passes (forward, then backward) give the exact chessboard
+ * transform; starting every pixel at `cap + 1` and only lowering it clamps the result there.
+ */
+export function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, cap: number): Uint8Array {
   const { width, height, opaque } = planes;
+  edgeDistanceCalls.count += 1;
   const n = width * height;
   const dist = new Uint8Array(n).fill(cap + 1);
   for (let yy = 0; yy < height; yy += 1) {
@@ -118,39 +184,266 @@ function edgeDistance(planes: Planes, plane: Float32Array, threshold: number, ca
       if (step >= threshold) dist[i] = 0;
     }
   }
-  for (let d = 1; d <= cap; d += 1) {
-    for (let yy = 0; yy < height; yy += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const i = yy * width + x;
-        if (dist[i]! <= d) continue;
-        if ((x > 0 && dist[i - 1] === d - 1) || (x + 1 < width && dist[i + 1] === d - 1)
-          || (yy > 0 && dist[i - width] === d - 1) || (yy + 1 < height && dist[i + width] === d - 1)
-          || (x > 0 && yy > 0 && dist[i - width - 1] === d - 1) || (x + 1 < width && yy > 0 && dist[i - width + 1] === d - 1)
-          || (x > 0 && yy + 1 < height && dist[i + width - 1] === d - 1)
-          || (x + 1 < width && yy + 1 < height && dist[i + width + 1] === d - 1)) dist[i] = d;
-      }
-    }
-  }
+  propagateDistance(dist, width, height);
   return dist;
 }
 
-function laplacian(planes: Planes, i: number): number | null {
-  const { width, y, opaque } = planes;
-  if (!opaque[i - 1] || !opaque[i + 1] || !opaque[i - width] || !opaque[i + width]) return null;
-  return Math.abs(4 * y[i]! - y[i - 1]! - y[i + 1]! - y[i - width]! - y[i + width]!);
+/** Calls of `propagateDistance` (each runs two passes); read by its test. */
+export const propagateDistanceCalls = { count: 0 };
+
+/**
+ * The forward then backward chessboard raster passes of `edgeDistance`, in place over a seeded plane (0 at seeds,
+ * cap + 1 elsewhere). Counts both passes in `edgeDistancePasses`. The first row and the first and last columns of each
+ * pass are peeled out so the interior loop has no bounds tests; the three neighbours of the row already swept slide
+ * through locals, and a pixel is written only when it lowers. A seed is never lowered (every candidate is at least 1),
+ * so the result equals the plain per-pixel `Math.min` sweep byte for byte.
+ */
+export function propagateDistance(dist: Uint8Array, width: number, height: number): void {
+  propagateDistanceCalls.count += 1;
+  edgeDistancePasses.count += 1;
+  const last = width - 1;
+  // Forward: left, up-left, up, up-right.
+  let left = dist[0]!;
+  for (let x = 1; x < width; x += 1) {
+    const cur = dist[x]!, c = left + 1;
+    if (c < cur) { dist[x] = c; left = c; } else left = cur;
+  }
+  for (let yy = 1; yy < height; yy += 1) {
+    const row = yy * width, up = row - width;
+    let u = dist[up]!, ur = width > 1 ? dist[up + 1]! : 255;
+    let m = u < ur ? u : ur;
+    let cur = dist[row]!;
+    if (m + 1 < cur) { cur = m + 1; dist[row] = cur; }
+    left = cur;
+    let ul = u;
+    u = ur;
+    for (let x = 1; x < last; x += 1) {
+      ur = dist[up + x + 1]!;
+      m = left < ul ? left : ul;
+      if (u < m) m = u;
+      if (ur < m) m = ur;
+      cur = dist[row + x]!;
+      if (m + 1 < cur) { cur = m + 1; dist[row + x] = cur; }
+      left = cur;
+      ul = u;
+      u = ur;
+    }
+    if (last >= 1) {
+      m = left < ul ? left : ul;
+      if (u < m) m = u;
+      cur = dist[row + last]!;
+      if (m + 1 < cur) dist[row + last] = m + 1;
+    }
+  }
+  edgeDistancePasses.count += 1;
+  // Backward: right, down-right, down, down-left.
+  const bottom = (height - 1) * width;
+  let right = dist[bottom + last]!;
+  for (let x = last - 1; x >= 0; x -= 1) {
+    const cur = dist[bottom + x]!, c = right + 1;
+    if (c < cur) { dist[bottom + x] = c; right = c; } else right = cur;
+  }
+  for (let yy = height - 2; yy >= 0; yy -= 1) {
+    const row = yy * width, down = row + width;
+    let d = dist[down + last]!, dl = width > 1 ? dist[down + last - 1]! : 255;
+    let m = d < dl ? d : dl;
+    let cur = dist[row + last]!;
+    if (m + 1 < cur) { cur = m + 1; dist[row + last] = cur; }
+    right = cur;
+    let dr = d;
+    d = dl;
+    for (let x = last - 1; x > 0; x -= 1) {
+      dl = dist[down + x - 1]!;
+      m = right < dr ? right : dr;
+      if (d < m) m = d;
+      if (dl < m) m = dl;
+      cur = dist[row + x]!;
+      if (m + 1 < cur) { cur = m + 1; dist[row + x] = cur; }
+      right = cur;
+      dr = d;
+      d = dl;
+    }
+    if (last >= 1) {
+      m = right < dr ? right : dr;
+      if (d < m) m = d;
+      cur = dist[row]!;
+      if (m + 1 < cur) dist[row] = m + 1;
+    }
+  }
 }
 
-function measureRinging(planes: Planes, strong: Uint8Array): number {
-  const { width, height, opaque } = planes;
+/** Calls of `propagateDistancePair` (each propagates two planes, so it adds 2 to `propagateDistanceCalls`); read by its test. */
+export const propagateDistancePairCalls = { count: 0 };
+
+/**
+ * `propagateDistance` over two planes of the same size in one forward and one backward sweep: each plane keeps its own
+ * sliding locals and gets exactly `propagateDistance`'s per-pixel minimum, so both planes equal two separate calls byte
+ * for byte. Counts as two `propagateDistance` calls and four passes, as the two separate calls did.
+ */
+export function propagateDistancePair(a: Uint8Array, b: Uint8Array, width: number, height: number): void {
+  propagateDistancePairCalls.count += 1;
+  propagateDistanceCalls.count += 2;
+  edgeDistancePasses.count += 2;
+  const last = width - 1;
+  // Forward: left, up-left, up, up-right.
+  let leftA = a[0]!, leftB = b[0]!;
+  for (let x = 1; x < width; x += 1) {
+    const curA = a[x]!, cA = leftA + 1;
+    if (cA < curA) { a[x] = cA; leftA = cA; } else leftA = curA;
+    const curB = b[x]!, cB = leftB + 1;
+    if (cB < curB) { b[x] = cB; leftB = cB; } else leftB = curB;
+  }
+  for (let yy = 1; yy < height; yy += 1) {
+    const row = yy * width, up = row - width;
+    let uA = a[up]!, urA = width > 1 ? a[up + 1]! : 255;
+    let uB = b[up]!, urB = width > 1 ? b[up + 1]! : 255;
+    let mA = uA < urA ? uA : urA, mB = uB < urB ? uB : urB;
+    let curA = a[row]!, curB = b[row]!;
+    if (mA + 1 < curA) { curA = mA + 1; a[row] = curA; }
+    if (mB + 1 < curB) { curB = mB + 1; b[row] = curB; }
+    leftA = curA; leftB = curB;
+    let ulA = uA, ulB = uB;
+    uA = urA; uB = urB;
+    for (let x = 1; x < last; x += 1) {
+      const i = row + x, k = up + x + 1;
+      urA = a[k]!;
+      mA = leftA < ulA ? leftA : ulA;
+      if (uA < mA) mA = uA;
+      if (urA < mA) mA = urA;
+      curA = a[i]!;
+      if (mA + 1 < curA) { curA = mA + 1; a[i] = curA; }
+      leftA = curA; ulA = uA; uA = urA;
+      urB = b[k]!;
+      mB = leftB < ulB ? leftB : ulB;
+      if (uB < mB) mB = uB;
+      if (urB < mB) mB = urB;
+      curB = b[i]!;
+      if (mB + 1 < curB) { curB = mB + 1; b[i] = curB; }
+      leftB = curB; ulB = uB; uB = urB;
+    }
+    if (last >= 1) {
+      mA = leftA < ulA ? leftA : ulA;
+      if (uA < mA) mA = uA;
+      curA = a[row + last]!;
+      if (mA + 1 < curA) a[row + last] = mA + 1;
+      mB = leftB < ulB ? leftB : ulB;
+      if (uB < mB) mB = uB;
+      curB = b[row + last]!;
+      if (mB + 1 < curB) b[row + last] = mB + 1;
+    }
+  }
+  edgeDistancePasses.count += 2;
+  // Backward: right, down-right, down, down-left.
+  const bottom = (height - 1) * width;
+  let rightA = a[bottom + last]!, rightB = b[bottom + last]!;
+  for (let x = last - 1; x >= 0; x -= 1) {
+    const curA = a[bottom + x]!, cA = rightA + 1;
+    if (cA < curA) { a[bottom + x] = cA; rightA = cA; } else rightA = curA;
+    const curB = b[bottom + x]!, cB = rightB + 1;
+    if (cB < curB) { b[bottom + x] = cB; rightB = cB; } else rightB = curB;
+  }
+  for (let yy = height - 2; yy >= 0; yy -= 1) {
+    const row = yy * width, down = row + width;
+    let dA = a[down + last]!, dlA = width > 1 ? a[down + last - 1]! : 255;
+    let dB = b[down + last]!, dlB = width > 1 ? b[down + last - 1]! : 255;
+    let mA = dA < dlA ? dA : dlA, mB = dB < dlB ? dB : dlB;
+    let curA = a[row + last]!, curB = b[row + last]!;
+    if (mA + 1 < curA) { curA = mA + 1; a[row + last] = curA; }
+    if (mB + 1 < curB) { curB = mB + 1; b[row + last] = curB; }
+    rightA = curA; rightB = curB;
+    let drA = dA, drB = dB;
+    dA = dlA; dB = dlB;
+    for (let x = last - 1; x > 0; x -= 1) {
+      const i = row + x, k = down + x - 1;
+      dlA = a[k]!;
+      mA = rightA < drA ? rightA : drA;
+      if (dA < mA) mA = dA;
+      if (dlA < mA) mA = dlA;
+      curA = a[i]!;
+      if (mA + 1 < curA) { curA = mA + 1; a[i] = curA; }
+      rightA = curA; drA = dA; dA = dlA;
+      dlB = b[k]!;
+      mB = rightB < drB ? rightB : drB;
+      if (dB < mB) mB = dB;
+      if (dlB < mB) mB = dlB;
+      curB = b[i]!;
+      if (mB + 1 < curB) { curB = mB + 1; b[i] = curB; }
+      rightB = curB; drB = dB; dB = dlB;
+    }
+    if (last >= 1) {
+      mA = rightA < drA ? rightA : drA;
+      if (dA < mA) mA = dA;
+      curA = a[row]!;
+      if (mA + 1 < curA) a[row] = mA + 1;
+      mB = rightB < drB ? rightB : drB;
+      if (dB < mB) mB = dB;
+      curB = b[row]!;
+      if (mB + 1 < curB) b[row] = mB + 1;
+    }
+  }
+}
+
+/** Calls of `lumaEdgeDistances`; read by its test. */
+export const lumaEdgeDistancesCalls = { count: 0 };
+
+/**
+ * `measure()`'s two luma distance planes: equal byte for byte to
+ * `edgeDistance(planes, planes.y, STRONG_EDGE, RING_BAND + 2)` and `edgeDistance(planes, planes.y, LUMA_EDGE, BLEED_BAND)`.
+ * A pixel seeds when it is opaque and one of its opaque-pair steps reaches the threshold, so each step between two
+ * opaque neighbours (right, then down) is computed once and, when it reaches a threshold, seeds both of its pixels.
+ * The step is main's `Math.abs(b - a)` on the same float32 values; only comparisons with the thresholds follow, so no
+ * float is reordered. `LUMA_EDGE <= STRONG_EDGE`, so a strong seed is always a luma seed. Both planes are then propagated
+ * together by `propagateDistancePair`.
+ */
+export function lumaEdgeDistances(planes: Planes): { readonly strong: Uint8Array; readonly luma: Uint8Array } {
+  const { width, height, y, opaque } = planes;
+  lumaEdgeDistancesCalls.count += 1;
+  const n = width * height;
+  const strong = new Uint8Array(n).fill(RING_BAND + 3), luma = new Uint8Array(n).fill(BLEED_BAND + 1);
+  const last = width - 1;
+  for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width, below = yy + 1 < height;
+    for (let i = row, end = row + width; i < end; i += 1) {
+      if (!opaque[i]) continue;
+      const v = y[i]!;
+      if (i - row < last && opaque[i + 1]) {
+        const d = Math.abs(y[i + 1]! - v);
+        if (d >= LUMA_EDGE) {
+          luma[i] = 0; luma[i + 1] = 0;
+          if (d >= STRONG_EDGE) { strong[i] = 0; strong[i + 1] = 0; }
+        }
+      }
+      if (below && opaque[i + width]) {
+        const d = Math.abs(y[i + width]! - v);
+        if (d >= LUMA_EDGE) {
+          luma[i] = 0; luma[i + width] = 0;
+          if (d >= STRONG_EDGE) { strong[i] = 0; strong[i + width] = 0; }
+        }
+      }
+    }
+  }
+  propagateDistancePair(strong, luma, width, height);
+  return { strong, luma };
+}
+
+/** Calls of `measureRinging`; read by its test. */
+export const measureRingingCalls = { count: 0 };
+
+/**
+ * Laplacian energy in the ringing halo (distance 2..RING_BAND from a strong edge) over the same energy farther out.
+ * Row offsets are hoisted; the pixel set, the Laplacian's term order and the row-major summation order are main's.
+ */
+export function measureRinging(planes: Planes, strong: Uint8Array): number {
+  const { width, height, y, opaque } = planes;
+  measureRingingCalls.count += 1;
   let halo = 0, haloCount = 0, flat = 0, flatCount = 0;
   for (let yy = 1; yy < height - 1; yy += 1) {
-    for (let x = 1; x < width - 1; x += 1) {
-      const i = yy * width + x;
-      if (!opaque[i]) continue;
+    const row = yy * width;
+    for (let i = row + 1, end = row + width - 1; i < end; i += 1) {
       const d = strong[i]!;
-      if (d === 0 || d === 1) continue;
-      const lap = laplacian(planes, i);
-      if (lap === null) continue;
+      if (d < 2 || !opaque[i]) continue;
+      if (!opaque[i - 1] || !opaque[i + 1] || !opaque[i - width] || !opaque[i + width]) continue;
+      const lap = Math.abs(4 * y[i]! - y[i - 1]! - y[i + 1]! - y[i - width]! - y[i + width]!);
       if (d <= RING_BAND) { halo += lap; haloCount += 1; } else { flat += lap; flatCount += 1; }
     }
   }
@@ -158,31 +451,30 @@ function measureRinging(planes: Planes, strong: Uint8Array): number {
   return (halo / haloCount + 1) / (flat / flatCount + 1);
 }
 
-function chromaStep(planes: Planes, i: number, x: number, yy: number): number {
-  const { width, height, cb, cr, opaque } = planes;
-  let best = 0;
-  const probe = (j: number) => {
-    if (!opaque[j]) return;
-    best = Math.max(best, Math.abs(cb[i]! - cb[j]!), Math.abs(cr[i]! - cr[j]!));
-  };
-  if (x > 0) probe(i - 1);
-  if (x + 1 < width) probe(i + 1);
-  if (yy > 0) probe(i - width);
-  if (yy + 1 < height) probe(i + width);
-  return best;
-}
+/** Calls of `measureBleed`; read by its test. */
+export const measureBleedCalls = { count: 0 };
 
-function measureBleed(planes: Planes, lumaEdges: Uint8Array): { score: number; samples: number } {
-  const { width, height, opaque } = planes;
+/** Chroma gradient (largest Cb or Cr step to an opaque 4-neighbour) on and just off sharp luma edges. */
+export function measureBleed(planes: Planes, lumaEdges: Uint8Array): { score: number; samples: number } {
+  const { width, height, cb, cr, opaque } = planes;
+  measureBleedCalls.count += 1;
   let on = 0, off = 0, samples = 0;
   for (let yy = 0; yy < height; yy += 1) {
+    const row = yy * width;
+    const up = yy > 0, down = yy + 1 < height;
     for (let x = 0; x < width; x += 1) {
-      const i = yy * width + x;
-      if (!opaque[i] || lumaEdges[i]! > BLEED_BAND) continue;
-      const g = chromaStep(planes, i, x, yy);
+      const i = row + x;
+      const edge = lumaEdges[i]!;
+      if (!opaque[i] || edge > BLEED_BAND) continue;
+      const b = cb[i]!, r = cr[i]!;
+      let g = 0;
+      if (x > 0 && opaque[i - 1]) g = Math.max(g, Math.abs(b - cb[i - 1]!), Math.abs(r - cr[i - 1]!));
+      if (x + 1 < width && opaque[i + 1]) g = Math.max(g, Math.abs(b - cb[i + 1]!), Math.abs(r - cr[i + 1]!));
+      if (up && opaque[i - width]) g = Math.max(g, Math.abs(b - cb[i - width]!), Math.abs(r - cr[i - width]!));
+      if (down && opaque[i + width]) g = Math.max(g, Math.abs(b - cb[i + width]!), Math.abs(r - cr[i + width]!));
       if (g < CHROMA_STEP) continue;
       samples += 1;
-      if (lumaEdges[i] === 0) on += g; else off += g;
+      if (edge === 0) on += g; else off += g;
     }
   }
   return { score: on + off > 0 ? off / (on + off) : 0, samples };
@@ -198,12 +490,11 @@ interface Measured {
 
 function measure(image: Raster): Measured {
   const planes = toPlanes(image);
-  const axes = [measureAxis(planes, true), measureAxis(planes, false)] as const;
+  const axes = measureAxes(planes);
   const grid = axes[0].phase !== null && axes[1].phase !== null;
-  const strong = edgeDistance(planes, planes.y, STRONG_EDGE, RING_BAND + 2);
+  const { strong, luma } = lumaEdgeDistances(planes);
   const ringing = measureRinging(planes, strong);
-  const lumaEdges = edgeDistance(planes, planes.y, LUMA_EDGE, BLEED_BAND);
-  const bleed = measureBleed(planes, lumaEdges);
+  const bleed = measureBleed(planes, luma);
   const bleedRepair = bleed.samples >= MIN_BLEED_SAMPLES && bleed.score >= MIN_BLEED;
   const report: CompressionArtefactReport = Object.freeze({
     detected: grid || bleedRepair,
@@ -217,6 +508,30 @@ function measure(image: Raster): Measured {
 
 export function measureCompressionArtefacts(image: Raster): CompressionArtefactReport {
   return measure(image).report;
+}
+
+/** The native window the plan scene measures when the working preview is smaller than the photo. */
+const SCENE_WINDOW = 1024;
+
+/**
+ * Whether the plan scene reports JPEG artefacts: the same `detected` gate under which repair-compression is not the
+ * identity. The working raster is measured when it is the native photo; otherwise one native window of at most
+ * 1024×1024 at the photo's centre is read once, because a downscaled preview has lost the 8×8 grid. False, with no read,
+ * without a reader or on an aborted signal, and false when the read returns nothing usable.
+ */
+export async function measureSceneCompressionArtefacts(
+  working: Raster, native: Size,
+  readNativeRoi: ((roi: PixelRect, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted) return false;
+  if (working.width === native.width && working.height === native.height) return measure(working).report.detected;
+  if (!readNativeRoi) return false;
+  const width = Math.min(SCENE_WINDOW, native.width), height = Math.min(SCENE_WINDOW, native.height);
+  const roi: PixelRect = { x: (native.width - width) >> 1, y: (native.height - height) >> 1, width, height };
+  const pixels = await readNativeRoi(roi, signal);
+  if (signal.aborted || !pixels || pixels.length !== width * height * 4) return false;
+  return measure({ width, height, data: pixels }).report.detected;
 }
 
 /**

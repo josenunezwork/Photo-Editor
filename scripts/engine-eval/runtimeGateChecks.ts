@@ -27,7 +27,7 @@ import { srgbLuma709 } from '@/lib/marketplace/color';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { createImageProviderFallback } from '../generalImageWorker/imageProviderFallback';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
@@ -642,14 +642,14 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
 
     // Gemini crop-hold: high quality above 250_000 maxCostMicros must refuse with dispatch:'notSent'; low quality 1K admits.
     const geminiPrompt = 'Remove the printed mark and continue the adjacent surface.';
-    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', false, cropSource, true);
+    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', GEMINI_IMAGE_DEFAULT_MODEL, cropSource, true);
     if (!geminiPlan?.focus) {
       return { reason: 'selectGeminiFullFramePlan rejected a valid crop-only region.', executed: { openAiSends }, metrics: {} };
     }
     const geminiCarrier = prepareGeminiFullFrame(cropGeminiFocusWindow(cropSource, geminiPlan.focus), geminiPlan.mapping);
     const geminiReplyJpeg = jpeg.encode({ width: geminiPlan.canvas.width, height: geminiPlan.canvas.height, data: geminiCarrier }, 100).data;
     let geminiPosts = 0;
-    const geminiModel = 'gemini-nano-banana-2.1';
+    const geminiModel = GEMINI_IMAGE_DEFAULT_MODEL;
     const geminiService = createGeminiFullFrameImageService({
       apiKey: 'rtgate-mock-key',
       maxCostMicrosPerCall: 1_500_000,
@@ -699,7 +699,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
     let fallbackAdmittedMaxCost = 0;
     const geminiDescriptor = {
       provider: 'gemini',
-      model: 'gemini-nano-banana-2.1',
+      model: GEMINI_IMAGE_DEFAULT_MODEL,
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'rtgate-mock-v1',
     } as const;
@@ -1289,7 +1289,7 @@ export function evaluateLiveGuardRatchet(
 }
 
 export async function runPaidCarrierCassetteReplayCheck(
-  options: Readonly<{ manifestDir?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+  options: Readonly<{ manifestDir?: string; generate?: typeof generateBank; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
 ): Promise<RuntimeGateCheckResult> {
   return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
     const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
@@ -1302,7 +1302,9 @@ export async function runPaidCarrierCassetteReplayCheck(
     const changed: string[] = [];
     let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
     try {
-      const generated = await generateBank(bank);
+      const generated = await (options.generate ?? generateBank)(bank);
+      const pinned = new Set(entries.map(entry => entry.name));
+      for (const item of generated) if (!pinned.has(item.name)) changed.push(`${item.name}: generated but not pinned in the manifest`);
       for (const entry of entries) {
         if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
         const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
@@ -1344,13 +1346,38 @@ export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResu
       posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
       acceptedReplies: accepted,
       refusedReplies: report.scenarios.length - accepted,
-      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2).length,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2 && item.transport !== 'hard-mask').length,
+      hardMaskCalls: report.scenarios.filter(item => item.transport === 'hard-mask').length,
     };
     const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
     if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };
     if (report.issues.length > 0) return { reason: `Paid pipeline dry run: ${report.issues.join('; ')}.`, executed, metrics };
     return { reason: null, executed, metrics };
   });
+}
+
+/**
+ * Engine-eval receipt JSON added or modified by the candidate diff (`baseRef...HEAD`) or by `checkCommit` alone.
+ * A `checkCommit` that does not resolve, or whose diff fails, is refused: reading it as "no receipts" would report
+ * ready for a commit the gate never saw. The `baseRef` path keeps reading a failed diff as no receipts.
+ */
+export async function listTouchedEngineEvalReceipts(
+  repo: string,
+  options: Readonly<{ baseRef: string; checkCommit?: string }>,
+): Promise<{ readonly files: readonly string[] } | { readonly reason: string }> {
+  const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
+  const toJson = (out: string) => out.split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+  const commit = options.checkCommit;
+  if (commit === undefined) {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval']).catch(() => '')) };
+  }
+  const resolved = await git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).catch(() => '');
+  if (!resolved) return { reason: `--check-commit ${commit} is not a commit in this repository; refusing to check receipts it cannot see.` };
+  try {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${resolved}^1`, resolved, '--', 'scripts/engine-eval'])) };
+  } catch {
+    return { reason: `--check-commit ${commit} could not be diffed against its first parent; refusing to check receipts it cannot see.` };
+  }
 }
 
 async function runGuardRatchetCheck(
@@ -1453,10 +1480,15 @@ async function runGuardRatchetCheck(
 
     // Check any engine-eval receipt JSON touched by the candidate diff (or explicit --check-commit) for verdict:"blocked".
     const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
-    const diffSpec = options.checkCommit
-      ? ['diff', '--name-only', '--diff-filter=AM', `${options.checkCommit}^1`, options.checkCommit, '--', 'scripts/engine-eval']
-      : ['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval'];
-    const touchedFiles = (await git(diffSpec).catch(() => '')).split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+    const touched = await listTouchedEngineEvalReceipts(repo, options);
+    if ('reason' in touched) {
+      return {
+        reason: touched.reason,
+        executed: { liveNeighbourCells: liveRows.length, paidNeighbourCells: paidRows.length, packedPrograms: probePrograms.length },
+        metrics: { verdict: 'blocked' },
+      };
+    }
+    const touchedFiles = touched.files;
     const blockedReceipts: BlockedReceiptFinding[] = [];
     for (const relative of touchedFiles) {
       const raw = options.checkCommit

@@ -1,6 +1,7 @@
 import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
 import { generalImageMoney, generalImageMoney as generalImageModelMoney } from './generalImageMoney';
 export { generalImageMoney as generalImageModelMoney } from './generalImageMoney';
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
@@ -14,6 +15,8 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   sharingSummary: (recipient: string | null) => `Start sends your request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
   whatIsShared: 'What Is Shared',
   engineNotRunning: 'The engine is not running.',
+  engineNotRunningDesktop: 'The image engine isn’t running.',
+  engineStartDesktop: 'Restart GIMPshop to start it.',
   engineConnecting: 'Connecting to the engine…',
   engineReconnecting: 'Reconnecting to the engine…',
   engineDisconnected: 'The engine connection was lost.',
@@ -22,6 +25,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   engineStart: Object.freeze({ before: 'Start it with ', command: 'npm run engine', after: '. The link it prints opens Ask connected.' }),
   engineRestart: Object.freeze({ before: 'If it’s stopped, run ', full: 'After stopping it, run ', after: ' in Terminal, then reconnect.' }),
   enterAddress: 'Enter Address',
+  advancedAddress: 'Advanced',
   changeRequest: 'Change Request',
   requestQuote: (request: string) => `“${request.trim()}”`,
   editArea: (choice: string) => `Edit Area: ${choice}`,
@@ -63,7 +67,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice. An empty reply from the service may retry once within your image-service limit.',
-  imageServiceConsent: 'Let the Image Service Edit This Photo',
+  imageServiceConsent: 'Let the image service edit this photo',
   imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or a crop.`,
   imageServiceUnavailable: 'The image service is unavailable. The engine can still use local editing tools.',
   maximumCost: 'Image-service reservation limit',
@@ -86,6 +90,14 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   heldBeforeImageEdit: 'Held before an image-service request.',
 });
 
+/** Expected time before this device has timed a request on the route: a prior, worded as usual rather than measured. */
+export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
+  removalPrior: 'usually a few minutes',
+  paidEditPrior: 'usually a minute or two',
+  overdue: 'taking longer than usual',
+  overdueImproving: 'taking longer than usual, still improving',
+});
+
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Request Progress',
   stage: Object.freeze({
@@ -99,12 +111,31 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
-  elapsed: (ms: number) => {
-    const seconds = Math.max(0, Math.floor(ms / 1000));
-    const minutes = Math.floor(seconds / 60);
-    return minutes > 0 ? `${minutes} min ${seconds % 60} s` : `${seconds} s`;
+  /** The step rail: the canvas pill carries the one running clock, so the rail shows only finished steps' times. */
+  rail: 'Steps',
+  stepDuration: (ms: number) => {
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60).padStart(2, '0')}s`;
   },
-  elapsedLabel: 'Elapsed time',
+  stepDone: (step: string, duration: string | null) => duration ? `${step}, done in ${duration}` : `${step}, done`,
+  stepLive: (step: string) => `${step}, running now`,
+  stepTodo: (step: string) => `${step}, still to come`,
+  repairRound: (round: number) => `round ${String(round)}`,
+  pauseAfterDraft: 'Pause After This Draft',
+  cancelPause: 'Cancel Pause',
+  pausing: 'Pausing after this draft…',
+  tries: 'Tries',
+  tryChecking: 'Checking',
+  tryPassed: 'Passed',
+  tryFlagged: 'Flagged',
+  tryDrafting: 'Drafting…',
+  tryLabel: (number: number, state: string) => `Try ${String(number)} · ${state}`,
+  pendingRequest: 'Your request',
+  /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */
+  fixing: (noun: string) => `Fixing: ${noun}`,
+  fixingNoun: Object.freeze({
+    'edit-effect': 'the edit', seam: 'the edge', 'protected-detail': 'a kept detail', surface: 'the surface', composition: 'the layout', intent: 'the request',
+  } satisfies Record<import('@/lib/automation/generalImage/layerProgramTypes').Primitive, string>),
   timeLeft: 'Time left',
   reviewTimeLeft: 'Time left to review or continue',
   recordedOutcomeTime: 'Work on this request has ended; the time limit still applies to keeping a result or continuing.',
@@ -157,6 +188,39 @@ function plainAttemptNote(note: string): string {
     const label = /^[A-Z]/.test(word) ? plain[0]!.toUpperCase() + plain.slice(1) : plain;
     return label + plural.toLowerCase();
   });
+}
+
+/**
+ * True when the host offers any desktop capability, so Ask's engine screen uses plain app wording
+ * (no Terminal or npm commands) and tucks the manual address field behind an Advanced disclosure.
+ */
+export function usesAppEngineSetup(host: PlatformHost = getPlatformHost()): boolean {
+  return Object.entries(host).some(([section, value]) => section !== 'window' && value != null);
+}
+
+export type EngineNotRunningCopy =
+  | Readonly<{ mode: 'developer'; status: string; before: string; command: string; after: string; addressDisclosure: string }>
+  | Readonly<{ mode: 'app'; status: string; fallback: string; supervised: boolean; addressDisclosure: string }>;
+
+/** Engine-not-running and address-disclosure wording for the active host. */
+export function generalImageEngineSetupCopy(host: PlatformHost = getPlatformHost()): EngineNotRunningCopy {
+  if (usesAppEngineSetup(host)) {
+    return {
+      mode: 'app',
+      status: GENERAL_IMAGE_SETUP_COPY.engineNotRunningDesktop,
+      fallback: GENERAL_IMAGE_SETUP_COPY.engineStartDesktop,
+      supervised: host.engine != null,
+      addressDisclosure: GENERAL_IMAGE_SETUP_COPY.advancedAddress,
+    };
+  }
+  return {
+    mode: 'developer',
+    status: GENERAL_IMAGE_SETUP_COPY.engineNotRunning,
+    before: GENERAL_IMAGE_SETUP_COPY.engineStart.before,
+    command: GENERAL_IMAGE_SETUP_COPY.engineStart.command,
+    after: GENERAL_IMAGE_SETUP_COPY.engineStart.after,
+    addressDisclosure: GENERAL_IMAGE_SETUP_COPY.enterAddress,
+  };
 }
 
 export function generalImagePaceMeaning(pace: GeneralImagePace): string {

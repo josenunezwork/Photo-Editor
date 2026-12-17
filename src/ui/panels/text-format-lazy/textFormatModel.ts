@@ -21,15 +21,23 @@ export const EMPTY_TEXT_FORMAT_DRAFT: TextFormatDraft = {
   color: null, fontFamily: null, fontSize: null, fontWeight: null, fontStretch: null, letterSpacing: null, italic: null, defaults: false,
 };
 
-export function textFormatChange(draft: TextFormatDraft): TextRunFormatChange | 'invalid' | 'empty' {
+export type TextFormatField = 'fontFamily' | 'color' | TextFormatNumber;
+/** The first field that blocks Apply, in the order the form shows checks. */
+export interface TextFormatInvalid { readonly invalid: TextFormatField }
+
+export function isTextFormatInvalid(change: TextRunFormatChange | TextFormatInvalid | 'empty'): change is TextFormatInvalid {
+  return typeof change !== 'string' && 'invalid' in change;
+}
+
+export function textFormatChange(draft: TextFormatDraft): TextRunFormatChange | TextFormatInvalid | 'empty' {
   if (draft.defaults) return { kind: 'defaults' };
   const style: { -readonly [K in keyof TextFormatPatch]: TextFormatPatch[K] } = {};
   if (draft.fontFamily !== null) {
-    if (!draft.fontFamily.trim()) return 'invalid';
+    if (!draft.fontFamily.trim()) return { invalid: 'fontFamily' };
     style.fontFamily = draft.fontFamily;
   }
   if (draft.color !== null) {
-    if (!/^#[0-9a-f]{6}$/i.test(draft.color)) return 'invalid';
+    if (!/^#[0-9a-f]{6}$/i.test(draft.color)) return { invalid: 'color' };
     style.color = draft.color;
   }
   if (draft.italic !== null) style.italic = draft.italic;
@@ -38,7 +46,7 @@ export function textFormatChange(draft: TextFormatDraft): TextRunFormatChange | 
     if (value === null) continue;
     const number = Number(value);
     const bounds = TEXT_FORMAT_NUMBERS[field];
-    if (!value.trim() || !Number.isFinite(number) || number < bounds.min || number > bounds.max) return 'invalid';
+    if (!value.trim() || !Number.isFinite(number) || number < bounds.min || number > bounds.max) return { invalid: field };
     style[field] = number;
   }
   return Object.keys(style).length ? { kind: 'patch', style } : 'empty';

@@ -1,5 +1,5 @@
 import type { LibraryDocumentRef } from './types';
-import type { CachedPhotoMeasurements } from './photoMeasurements';
+import { PHOTO_FACE_EVIDENCE_VERSION, type CachedPhotoMeasurements, type PhotoMeasurements } from './photoMeasurements';
 
 export function photoMeasurementSourceKey(ref: LibraryDocumentRef): string {
   return JSON.stringify([ref.addedAt, ref.width, ref.height, ref.revisionAtAdd ?? null, ref.source.kind,
@@ -15,3 +15,9 @@ export function reusablePhotoMeasurements(cache: CachedPhotoMeasurements | undef
     && Number.isFinite(e.colourCast?.strength) && /^[0-9a-f]{16}$/u.test(e.hash);
 }
 
+
+/** Face evidence a subject run may reuse. Earlier rules only ever missed the product-mark veto, so their `false`/`null` stand. */
+export function currentFaceEvidence(evidence: PhotoMeasurements): boolean {
+  if (evidence.faceDetected === undefined) return false;
+  return evidence.faceDetected !== true || (evidence.faceVersion ?? 1) >= PHOTO_FACE_EVIDENCE_VERSION;
+}

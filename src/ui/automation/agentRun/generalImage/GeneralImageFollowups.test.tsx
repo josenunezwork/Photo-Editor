@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import * as React from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GeneralImageFollowupFailureCause, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_IMAGE_ROUTE_BLOCKED_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { GeneralImageFollowups } from './GeneralImageFollowups';
+import { GeneralImageFollowups, strengthThumbScale } from './GeneralImageFollowups';
+import { generalImagePaidHoldSummary } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine } from './generalImageFollowupCauseCopy';
 
 afterEach(cleanup);
@@ -46,7 +48,7 @@ function steps(count: number, selected: number, overrides: Partial<Followups> = 
 }
 
 it('hides the step strip and Undo on a lone first step and keeps the paid-hold line before the remaining chips', () => {
-  render(<GeneralImageFollowups session={steps(1, 1)} paidHoldSummary="1 image · up to $1.50 held" />);
+  render(<GeneralImageFollowups session={steps(1, 1)} paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)} />);
   expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.original })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.step(1) })).toBeNull();
@@ -107,7 +109,7 @@ it.each([
   ['false', false],
 ] as const)('shows no image-service fix offer while the engine route signal is %s', (_label, imageRouteAvailable) => {
   const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, ...imageRouteAvailable === undefined ? {} : { imageRouteAvailable } };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
   for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
   expect(document.querySelector('[data-general-image-paid-hold="followup-chips"]')).toBeNull();
   expect(screen.queryByText(/If the image service runs/u)).toBeNull();
@@ -116,7 +118,7 @@ it.each([
 
 it('offers the image-service fixes once the engine says the route is available', () => {
   const snapshot = { count: 2, selected: 2, strength: 1, busy: false, notice: null, goal: 'Remove the tag', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000, imageRouteAvailable: true };
-  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary="1 image · up to $0.50 held" />);
+  render(<GeneralImageFollowups session={steps(2, 2, { snapshot: () => snapshot })} paidHoldSummary={generalImagePaidHoldSummary(1, 500_000)} />);
   expect(screen.getByRole('button', { name: COPY.removal })).toBeTruthy();
   expect(screen.getByText(/If the image service runs/u)).toBeTruthy();
 });
@@ -162,4 +164,123 @@ it('gives every engine cause a wording or a deliberate silence', () => {
     else { expect(line).toMatch(/^[A-Z][^\n]+\.$/u); expect(line!.length).toBeLessThanOrEqual(200); }
   }
   expect(generalImageFollowupCauseLine(null)).toBeNull();
+});
+
+/** A session whose strength call busies it until the test resolves the call, like the controller's steer. */
+function steering() {
+  let busy = false;
+  const resolvers: Array<() => void> = [];
+  const listeners = new Set<() => void>();
+  const notify = () => act(() => { for (const listener of listeners) listener(); });
+  const strength = vi.fn((_value: number) => { busy = true; return new Promise<void>(resolve => resolvers.push(() => { busy = false; resolve(); })); });
+  const session = steps(2, 2, { snapshot: () => ({ count: 2, selected: 2, strength: 1, busy, notice: null, goal: 'Make it warmer', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), strength });
+  return {
+    session, strength, listeners,
+    setBusy(next: boolean) { busy = next; notify(); },
+    async resolve() { await act(async () => { resolvers.shift()!(); await Promise.resolve(); }); notify(); },
+  };
+}
+
+function Live({ fake }: Readonly<{ fake: ReturnType<typeof steering> }>) {
+  const [, bump] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { fake.listeners.add(bump); return () => { fake.listeners.delete(bump); }; }, [fake]);
+  return <GeneralImageFollowups session={fake.session} />;
+}
+
+/**
+ * The kit slider is a keyboard thumb, not a native range, so a test steps it with PageDown (ten points a press).
+ * Key-up commits, as a pointer release does; the draft logic holds a release while the session is busy.
+ */
+function step(slider: HTMLElement, times: number, release = true) {
+  for (let index = 0; index < times; index += 1) fireEvent.keyDown(slider, { key: 'PageDown' });
+  if (release) fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+}
+const sliderValue = (slider: HTMLElement) => slider.getAttribute('aria-valuenow');
+const sliderIsOff = (slider: HTMLElement) => slider.hasAttribute('data-disabled') || slider.getAttribute('aria-disabled') === 'true';
+
+it('sends the Strength value released at, once, and shows the draft while the call is out', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider');
+  expect(fake.strength).not.toHaveBeenCalled();
+  step(slider, 1);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.9);
+  expect(sliderIsOff(slider)).toBe(false);
+  expect(sliderValue(slider)).toBe('90');
+  await fake.resolve();
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.9);
+  expect(sliderValue(slider)).toBe('100');
+});
+
+it('keeps the slider live through a busy session mid-drag and sends the value released at once it is free', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider');
+  step(slider, 1, false);
+  fake.setBusy(true);
+  expect(sliderIsOff(slider)).toBe(false);
+  step(slider, 2, false);
+  expect(fake.strength).not.toHaveBeenCalled();
+  expect(sliderValue(slider)).toBe('70');
+  fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+  expect(fake.strength).not.toHaveBeenCalled();
+  fake.setBusy(false);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.7);
+});
+
+it('holds a second drag released during the first call and sends only its latest value after', async () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider');
+  step(slider, 1);
+  expect(fake.strength.mock.calls).toEqual([[0.9]]);
+  step(slider, 3);
+  expect(fake.strength.mock.calls).toEqual([[0.9]]);
+  await fake.resolve();
+  expect(fake.strength.mock.calls).toEqual([[0.9], [0.6]]);
+  expect(sliderValue(slider)).toBe('60');
+  await fake.resolve();
+  expect(fake.strength.mock.calls).toEqual([[0.9], [0.6]]);
+  expect(sliderValue(slider)).toBe('100');
+});
+
+it('draws Strength as the Ask dose track: a notch at 100, a fill from 0, the spark thumb, no kit slider', () => {
+  const fake = steering();
+  const { container } = render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider');
+  expect(container.querySelector('[data-general-image-dose-track]')).not.toBeNull();
+  expect(container.querySelector('[data-general-image-dose-detent]')).not.toBeNull();
+  expect((container.querySelector('[data-general-image-dose-fill="made"]') as HTMLElement).style.width).toBe('100%');
+  expect(container.querySelector('[data-radix-collection-item], [data-orientation]')).toBeNull();
+  step(slider, 3, false);
+  const fill = container.querySelector('[data-general-image-dose-fill="made"]') as HTMLElement;
+  expect(fill.style.left).toBe('');
+  expect(fill.style.width).toBe('70%');
+  expect(slider.getAttribute('aria-valuetext')).toBe('70%');
+  expect(container.querySelector('[data-general-image-strength-value]')!.textContent).toBe('70%');
+  expect(strengthThumbScale(100)).toBe(0.9);
+  expect(strengthThumbScale(0)).toBe(1.2);
+  fireEvent.keyDown(slider, { key: 'Home' });
+  expect(sliderValue(slider)).toBe('0');
+  fireEvent.keyDown(slider, { key: 'End' });
+  expect(sliderValue(slider)).toBe('100');
+});
+
+/** jsdom has no PointerEvent, so a mouse event carries the coordinates and the pointer id the handlers read. */
+function pointer(target: HTMLElement, type: string, clientX: number) {
+  fireEvent(target, Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 }), { pointerId: 1 }));
+}
+
+it('moves Strength with the pointer and sends once on release', () => {
+  const fake = steering();
+  render(<Live fake={fake} />);
+  const slider = screen.getByRole('slider');
+  const track = slider.querySelector('[aria-hidden="true"]') as HTMLElement;
+  track.getBoundingClientRect = () => ({ left: 0, right: 200, width: 200, top: 0, bottom: 16, height: 16, x: 0, y: 0, toJSON: () => ({}) });
+  pointer(slider, 'pointerdown', 100);
+  pointer(slider, 'pointermove', 60);
+  expect(sliderValue(slider)).toBe('30');
+  expect(fake.strength).not.toHaveBeenCalled();
+  pointer(slider, 'pointerup', 60);
+  expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.3);
 });

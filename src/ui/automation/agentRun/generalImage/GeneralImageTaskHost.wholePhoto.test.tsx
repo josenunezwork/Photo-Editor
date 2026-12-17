@@ -47,7 +47,7 @@ const WORKER_STATUS = {
   modelRouting: GENERAL_IMAGE_TEST_POLICY,
   modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
   generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
-  imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', executionRevision: 'fixed', maxCostMicrosPerCall: 100_000 },
+  imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', executionRevision: 'fixed', maxCostMicrosPerCall: 1_500_000 },
 };
 
 const jsonResponse = (value: unknown, status = 200) =>
@@ -395,7 +395,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
         binding: { documentId: 'doc-1', revision: 1, generation: 1 },
         sourceKey: null,
         sharePreviews: true,
-        maxImageCostMicros: 500_000,
+        maxImageCostMicros: 2_000_000,
         maxModelCostMicros: 500_000,
       });
       await controller.authorizeWholePhoto!();

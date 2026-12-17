@@ -100,3 +100,52 @@ describe('markEdgeDistance', () => {
     expect(d[0]).toBeGreaterThan(2);
   });
 });
+
+describe('markEdgeDistance against the plain two-pass chamfer', () => {
+  it('matches value for value on irregular marks', () => {
+    const reference = (weights: Float32Array, width: number, height: number) => {
+      const dist = new Float32Array(width * height).fill(1e6);
+      const inside = (x: number, y: number) => weights[y * width + x]! > 0.5;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const here = inside(x, y);
+          if ((x > 0 && inside(x - 1, y) !== here) || (x < width - 1 && inside(x + 1, y) !== here)
+            || (y > 0 && inside(x, y - 1) !== here) || (y < height - 1 && inside(x, y + 1) !== here)) dist[y * width + x] = 0;
+        }
+      }
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = y * width + x;
+          let d = dist[i]!;
+          if (x > 0) d = Math.min(d, dist[i - 1]! + 1);
+          if (y > 0) {
+            d = Math.min(d, dist[i - width]! + 1);
+            if (x > 0) d = Math.min(d, dist[i - width - 1]! + 1.4142);
+            if (x < width - 1) d = Math.min(d, dist[i - width + 1]! + 1.4142);
+          }
+          dist[i] = d;
+        }
+      }
+      for (let y = height - 1; y >= 0; y -= 1) {
+        for (let x = width - 1; x >= 0; x -= 1) {
+          const i = y * width + x;
+          let d = dist[i]!;
+          if (x < width - 1) d = Math.min(d, dist[i + 1]! + 1);
+          if (y < height - 1) {
+            d = Math.min(d, dist[i + width]! + 1);
+            if (x < width - 1) d = Math.min(d, dist[i + width + 1]! + 1.4142);
+            if (x > 0) d = Math.min(d, dist[i + width - 1]! + 1.4142);
+          }
+          dist[i] = d;
+        }
+      }
+      return dist;
+    };
+    let seed = 7;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (const [w, h] of [[37, 23], [64, 64], [5, 90]] as const) {
+      const weights = Float32Array.from({ length: w * h }, () => random());
+      expect(Array.from(markEdgeDistance(weights, w, h))).toEqual(Array.from(reference(weights, w, h)));
+    }
+  });
+});

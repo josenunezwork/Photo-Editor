@@ -147,6 +147,15 @@ describe('linear-light healing', () => {
     }
   });
 
+  it('keeps the same contracts with the multigrid solve the brush uses', () => {
+    const flat = healRegion(grey(9, 9, () => 15), grey(9, 9, () => 240), borderBoundaryMask(9, 9), 9, 9, { linearLight: true, multigrid: true });
+    expect(flat[(4 * 9 + 4) * 4]).toBe(240);
+    expect(flat[0]).toBe(15);
+    const source = grey(17, 17, (x, y) => 140 + ((x + y) % 2) * 20);
+    const destination = grey(17, 17, (x, y) => x > 4 && x < 12 && y > 4 && y < 12 ? 20 : 140 + ((x + y) % 2) * 20);
+    expect(healRegion(source, destination, borderBoundaryMask(17, 17), 17, 17, { linearLight: true, multigrid: true })).toEqual(source);
+  });
+
   it('corrects large tone differences without clipping the signed membrane', () => {
     const source = grey(9, 9, () => 15);
     const destination = grey(9, 9, () => 240);

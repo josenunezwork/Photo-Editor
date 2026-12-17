@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GEMINI_LATEST_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { isRecord } from '@/lib/guards';
-import { boundedGeminiJson, parseGeminiProviderUsage, upperGeminiModelCostMicros } from '../generalImageWorker/geminiProviderRouting';
+import { boundedGeminiJson, geminiPlannerPricingReady, parseGeminiProviderUsage, upperGeminiModelCostMicros } from '../generalImageWorker/geminiProviderRouting';
 import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
 import { codexCliModelUsage } from '../generalImageWorker/codexCliProtocol';
 import type { CodexQuotaPause } from './codexQuota';
@@ -66,6 +66,7 @@ function prepareJudgeImage(image: RgbaImage): Uint8Array {
 }
 
 export function judgeHoldMicros(model: string = GEMINI_LATEST_MODEL): number {
+  if (!geminiPlannerPricingReady({ model })) throw new Error('Gemini judge model price is unavailable.');
   return upperGeminiModelCostMicros(model, JUDGE_MAX_INPUT_TOKENS, JUDGE_MAX_OUTPUT_TOKENS);
 }
 
@@ -237,7 +238,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       if (result.receipt.pid !== null) sentPreservationCrops = evidence.crops;
       if (result.receipt.exitCode === 0 && !result.receipt.failure) return result;
       const refusal = codexProcessRefusalCause(result);
-      if (refusal === 'provider-rate-limited') {
+      if (refusal === 'provider-quota' || refusal === 'provider-rate-limited') {
         if (codexQuota) {
           const detail = result.providerHttpStatus === 402 ? 'codex-cli:judge:402' : 'Codex CLI subscription usage limit reached.';
           throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);

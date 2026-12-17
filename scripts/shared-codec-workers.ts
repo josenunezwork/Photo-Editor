@@ -9,6 +9,7 @@ const ENTRIES = new Map([
   ['src/lib/automation/generalImage/pixelPreparation.worker.ts', 'pixelPreparation.worker'],
   ['src/ui/canvas/segmentation-lazy/subjectCutout.worker.ts', 'subjectCutout.worker'],
   ['src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts', 'objectSegmentation.worker'],
+  ['src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts', 'promptSegmentation.worker'],
 ]);
 
 

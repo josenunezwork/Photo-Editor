@@ -1,4 +1,5 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
@@ -156,7 +157,28 @@ const FILL_LABEL_TERMS = ['fill', 'bucket', 'gradient'] as const;
 const FILE_LABEL_TERMS = ['open', 'save', 'export', 'import', 'place', 'paste', 'clipboard', 'project', 'sample'] as const;
 const LAYER_LABEL_TERMS = ['layer', 'group', 'blend mode', 'text', 'flatten', 'merge', 'stamp', 'smart object', 'rasterize', 'clipping', 'blend if'] as const;
 const MASK_LABEL_TERMS = ['mask'] as const;
-const PAINT_LABEL_TERMS = ['brush', 'pencil', 'paint', 'erase', 'eraser', 'clone', 'dodge', 'burn', 'sponge', 'smudge', 'liquify', 'heal', 'healing'] as const;
+// 'blur stroke' / 'sharpen stroke' (Blur/Sharpen tool) and 'delete selected pixels' (a pixel erase) must win
+// over the bare 'blur', 'sharpen' and 'select' terms of the later adjustment and selection families.
+const PAINT_LABEL_TERMS = [
+  'brush',
+  'pencil',
+  'paint',
+  'erase',
+  'eraser',
+  'clone',
+  'dodge',
+  'burn',
+  'sponge',
+  'smudge',
+  'liquify',
+  'heal',
+  'healing',
+  'blur stroke',
+  'sharpen stroke',
+  'delete selected pixels',
+] as const;
+// Dragging a selection outline: checked before TRANSFORM, whose 'move' would otherwise claim it.
+const MOVE_SELECTION_LABEL = /\bmove selection\b/;
 const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border', 'deselect', 'marquee', 'lasso', 'wand', 'subject', 'sky'] as const;
 const TRANSFORM_LABEL_TERMS = [
   'transform',
@@ -310,9 +332,10 @@ export interface HistoryMemoryDeviceSignals {
  * desktop machines into the multi-GB range while clamping down under pressure.
  */
 export function resolveDeviceHistoryMemoryBudgetBytes(signals?: HistoryMemoryDeviceSignals): number {
+  // The device reading: a desktop shell's real RAM, else `navigator.deviceMemory` as before.
   const rawDeviceGb = signals && 'deviceMemoryGb' in signals
     ? signals.deviceMemoryGb
-    : (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+    : readDeviceMemoryGb();
   const deviceMemoryGb = typeof rawDeviceGb === 'number' && Number.isFinite(rawDeviceGb) && rawDeviceGb > 0
     ? rawDeviceGb
     : null;
@@ -707,6 +730,17 @@ export function historyTimelineStats(history: HistoryState): HistoryTimelineStat
   };
 }
 
+/** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */
+const commandTitles = new WeakMap<Command, string>();
+
+export function setHistoryCommandTitle(command: Command, title: string): void {
+  commandTitles.set(command, title);
+}
+
+export function historyCommandTitle(command: Command): string | undefined {
+  return commandTitles.get(command);
+}
+
 export function historyIconForCommand(command: Command | null): HistoryIcon {
   if (!command) {
     return 'file';
@@ -724,6 +758,10 @@ export function historyIconForCommand(command: Command | null): HistoryIcon {
 
   if (labelHasAny(label, PAINT_LABEL_TERMS)) {
     return 'brush';
+  }
+
+  if (MOVE_SELECTION_LABEL.test(label)) {
+    return 'selection';
   }
 
   if (labelHasAny(label, ADJUSTMENT_LABEL_TERMS)) {

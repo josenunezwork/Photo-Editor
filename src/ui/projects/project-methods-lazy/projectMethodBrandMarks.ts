@@ -15,6 +15,7 @@ import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrand
 import { readValidPhotoPreps, type ProjectPhotoFileCheck } from '@/lib/library/projectPhotoPrepStore';
 import { assembleBrandMarkSetFromSummaries, summarizePhotoForBrandMarks, type BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import { isValidImportedSnapshotProvenance } from '@/lib/library/projectPhotoHead';
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   projectSampleFeatures,
@@ -70,11 +71,17 @@ async function resolveCacheKeyWithHandleVersions(
       const index = nextIndex++;
       const doc = docs[index]!;
       if (doc.source.kind !== 'handle') continue;
-      const handle = doc.source.handle;
       try {
-        if (await handle.queryPermission?.({ mode: 'read' }) === 'granted') {
-          signal?.throwIfAborted();
-          const file = await handle.getFile();
+        const read = await readLinkedFile(doc.source, {
+          prompt: false,
+          // Stricter than readLinkedFile's query-only check: a handle without queryPermission is not read here.
+          permission: async handle => await handle.queryPermission?.({ mode: 'read' }) === 'granted',
+          stillWanted: () => !signal?.aborted,
+        });
+        // As on main: an abort after the check, or a failed open, stops with the abort reason.
+        if (!read.ok && read.reason !== 'denied') signal?.throwIfAborted();
+        if (read.ok) {
+          const { file } = read;
           signal?.throwIfAborted();
           files.set(doc, { file, digest: null });
           const bytes = new Uint8Array(await file.arrayBuffer());
@@ -106,8 +113,10 @@ export function clearLearnedBrandMarkCache(): void {
 }
 
 interface ProjectBrandMarkLearner {
-  add(image: BrandMarkRaster, owned: boolean): void | Promise<void>;
-  addSummary(summary: BrandMarkPhotoSummary): void | Promise<void>;
+  add(image: BrandMarkRaster, owned: boolean, index: number): void | Promise<void>;
+  addSummary(summary: BrandMarkPhotoSummary, index: number): void | Promise<void>;
+  /** Decodes and summarises one photo off the main thread; resolves `false` when it cannot be read there. */
+  addRef?(ref: LibraryDocumentRef, file: File | undefined, index: number): Promise<boolean>;
   finish(): BrandMarkSet | Promise<BrandMarkSet>;
 }
 
@@ -119,11 +128,12 @@ function browserBrandMarkLearner(signal?: AbortSignal): (ProjectBrandMarkLearner
   } catch {
     return null;
   }
-  let rejectPending: ((error: unknown) => void) | undefined;
+  // The worker answers in the order it was asked.
+  const pending: { resolve: (reply: ProjectBrandMarkReply) => void; reject: (error: unknown) => void }[] = [];
   let failure: Error | undefined;
   const fail = (error: Error) => {
-    failure = error;
-    rejectPending?.(error);
+    failure ??= error;
+    for (const request of pending.splice(0)) request.reject(failure);
   };
   const abort = () => fail(new DOMException('Brand-mark learning stopped.', 'AbortError'));
   signal?.addEventListener('abort', abort, { once: true });
@@ -132,35 +142,43 @@ function browserBrandMarkLearner(signal?: AbortSignal): (ProjectBrandMarkLearner
     fail(new Error('Brand-mark worker failed.'));
   };
   worker.onmessageerror = () => fail(new Error('Brand-mark worker returned unreadable data.'));
+  worker.onmessage = (event: MessageEvent<ProjectBrandMarkReply>) => pending.shift()?.resolve(event.data);
 
-  async function request(task: ProjectBrandMarkTask, transfer: ArrayBuffer[] = []): Promise<ProjectBrandMarkReply> {
-    signal?.throwIfAborted();
-    if (failure) throw failure;
+  function request(task: ProjectBrandMarkTask, transfer: ArrayBuffer[] = []): Promise<ProjectBrandMarkReply> {
     try {
-      return await new Promise<ProjectBrandMarkReply>((resolve, reject) => {
-        worker.onmessage = (event: MessageEvent<ProjectBrandMarkReply>) => resolve(event.data);
-        rejectPending = reject;
-        worker.postMessage(task, transfer);
-      });
-    } finally {
-      rejectPending = undefined;
-      worker.onmessage = null;
+      signal?.throwIfAborted();
+    } catch (error) {
+      return Promise.reject(error);
     }
+    if (failure) return Promise.reject(failure);
+    return new Promise<ProjectBrandMarkReply>((resolve, reject) => {
+      pending.push({ resolve, reject });
+      worker.postMessage(task, transfer);
+    });
   }
+  // Decoding in the worker needs a canvas there; without one the page decodes and the worker only summarises.
+  const decodesOffMain = typeof OffscreenCanvas !== 'undefined';
 
   return {
-    async add(image, owned) {
+    async add(image, owned, index) {
       // Borrowed source pixels can still be in use elsewhere. Fit them before posting, and transfer only our copy.
       const fitted = owned ? image : downscaleForBrandMarkLearning(image);
       const buffer = fitted.rgba.buffer;
       const transfer = (owned || fitted !== image) && buffer instanceof ArrayBuffer ? [buffer] : [];
-      const reply = await request({ kind: 'add', image: fitted }, transfer);
+      const reply = await request(decodesOffMain ? { kind: 'add', image: fitted, index } : { kind: 'add', image: fitted }, transfer);
       if (reply.kind !== 'added') throw new Error('Brand-mark worker did not accept the photo.');
     },
-    async addSummary(summary) {
-      const reply = await request({ kind: 'add-summary', summary });
+    async addSummary(summary, index) {
+      const reply = await request(decodesOffMain ? { kind: 'add-summary', summary, index } : { kind: 'add-summary', summary });
       if (reply.kind !== 'added') throw new Error('Brand-mark worker did not accept the prepared photo.');
     },
+    ...(decodesOffMain ? {
+      async addRef(ref: LibraryDocumentRef, file: File | undefined, index: number) {
+        const reply = await request({ kind: 'add-ref', source: ref.source, ...(file ? { file } : {}), index });
+        if (reply.kind !== 'added' && reply.kind !== 'unreadable') throw new Error('Brand-mark worker did not accept the photo.');
+        return reply.kind === 'added';
+      },
+    } : {}),
     async finish() {
       const reply = await request({ kind: 'finish' });
       if (reply.kind !== 'finished') throw new Error('Brand-mark worker did not finish.');
@@ -168,7 +186,7 @@ function browserBrandMarkLearner(signal?: AbortSignal): (ProjectBrandMarkLearner
     },
     close() {
       signal?.removeEventListener('abort', abort);
-      worker.onerror = worker.onmessageerror = null;
+      worker.onerror = worker.onmessageerror = worker.onmessage = null;
       worker.terminate();
     },
   };
@@ -186,11 +204,18 @@ async function collectProjectBrandMarks(
 ): Promise<BrandMarkSet> {
   let unreadablePhotos = 0;
   const summaries = docs.map(ref => prepared.get(ref.id)?.brandSummary ?? workerSummaries?.get(ref));
-  function prefetch(index: number): Promise<BrandMarkRaster | null> | undefined {
+  // `true`: the learner decoded and kept the photo itself. A raster: decoded here. `null`: not decoded.
+  function prefetch(index: number): Promise<BrandMarkRaster | boolean | null> | undefined {
     const ref = docs[index];
     if (!ref || summaries[index] || workerSummaries?.has(ref)) return undefined;
     const file = files.get(ref)?.file;
     if (ref.source.kind === 'handle' && !file) return undefined;
+    if (learner.addRef) {
+      const kept = learner.addRef(ref, file, index);
+      // A stopped or failed worker rejects every queued photo; the loop reports the first one.
+      kept.catch(() => undefined);
+      return kept;
+    }
     return decodeProjectPhotoForBrandMarks(ref, file).catch(() => null);
   }
   signal?.throwIfAborted();
@@ -207,22 +232,24 @@ async function collectProjectBrandMarks(
       // Replace the consumed slot before adding so the next decode overlaps the learner's work.
       pending[slot] = prefetch(i + DECODE_PREFETCH);
       if (summary) {
-        await learner.addSummary(summary);
+        await learner.addSummary(summary, i);
         continue;
       }
-      if (fitted) {
-        await learner.add(fitted, true);
+      if (fitted === true) {
+        // Kept by the learner.
+      } else if (fitted) {
+        await learner.add(fitted, true, i);
       } else {
         const full = await readSource?.(project, ref.id).catch(() => null);
         signal?.throwIfAborted();
-        if (full) await learner.add({ width: full.width, height: full.height, rgba: full.rgba }, false);
+        if (full) await learner.add({ width: full.width, height: full.height, rgba: full.rgba }, false, i);
         else unreadablePhotos++;
       }
       if ((i + 1) % 8 === 0) await yieldPixelSlice();
     }
   } catch (error) {
     // The local retry shares the decode budget with the failed worker attempt.
-    if (!signal?.aborted) await Promise.all(pending);
+    if (!signal?.aborted) await Promise.allSettled(pending);
     throw error;
   }
   signal?.throwIfAborted();

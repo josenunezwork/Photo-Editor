@@ -153,7 +153,9 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
             poolOptions: { forks: { isolate: true, singleFork: false } },
             sequence: { groupOrder: index + 2 },
             include: [file],
-            exclude: base.test?.exclude,
+            // The glob above already applied the skip list. Repeating it here made one matcher per skipped file per
+            // project, which ran a small unit group out of memory.
+            exclude: [],
             setupFiles: setup,
           },
         }))] : [{

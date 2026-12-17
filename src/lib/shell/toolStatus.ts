@@ -4,8 +4,8 @@ import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
-import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
-import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
+import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -31,25 +31,13 @@ import { dimensionText, gridText, shortenName } from './copyFormat';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'healHardness' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
   ToolOptionsState,
   'blurSharpenMode' | 'blurSharpenRate' | 'brushTipAngle' | 'brushTipFollowDirection' | 'brushTipId' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'eraserTipAngle' | 'eraserTipFollowDirection' | 'eraserTipId' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
 >>;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
-type SelectionToolOptions = Pick<
-  ToolOptionsState,
-  'featherRadius' | 'lassoMode' | 'magneticContrast' | 'magneticSampleMerged' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
->;
-type WandToolOptions = Pick<
-  ToolOptionsState,
-  'selectionMode' | 'wandAntialias' | 'wandContiguous' | 'wandCriterion' | 'wandDiagonal' | 'wandFeather' | 'wandSampleMerged' | 'wandThreshold'
->;
-type BucketToolOptions = Pick<
-  ToolOptionsState,
-  'bucketAntialias' | 'bucketContiguous' | 'bucketCriterion' | 'bucketDiagonal' | 'bucketSampleMerged' | 'bucketThreshold'
->;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
@@ -76,7 +64,6 @@ type GeometryGuideLayer = {
   vector?: Layer['vector'];
 };
 type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
-type SelectCriterion = WandToolOptions['wandCriterion'];
 
 /** Direct Selection's one job, and the head of its guide pill. */
 const DIRECT_SELECT_ACTION = 'Edit anchors';
@@ -155,7 +142,7 @@ export interface ToolToggleOptionMeta {
 
 export interface PickerIntentSwatchMeta {
   color: string;
-  gesture: 'Alt-click' | 'Click';
+  gesture: string;
   label: 'BG' | 'FG';
   target: PickerToolOptions['pickerTarget'];
 }
@@ -188,38 +175,6 @@ export interface TextStyleToggleMeta {
 // ── 2. Status Label Vocabularies ─────────────────────────────────────────────
 
 const RAD_TO_DEG = 180 / Math.PI;
-const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
-  alpha: 'Alpha',
-  blue: 'Blue',
-  composite: 'Composite',
-  green: 'Green',
-  hue: 'Hue',
-  red: 'Red',
-  saturation: 'Sat',
-  value: 'Value',
-};
-const SELECTION_MODE_STATUS_LABELS: Record<SelectionToolOptions['selectionMode'], string> = {
-  add: 'Add',
-  intersect: 'Intersect',
-  replace: 'New',
-  subtract: 'Subtract',
-};
-const MARQUEE_SHAPE_STATUS_LABELS: Record<SelectionToolOptions['marqueeShape'], string> = {
-  ellipse: 'Ellipse marquee',
-  rectangle: 'Rectangle marquee',
-};
-const LASSO_MODE_STATUS_LABELS: Record<SelectionToolOptions['lassoMode'], string> = {
-  freehand: 'Freehand lasso',
-  polygon: 'Polygon lasso',
-  'ring-assist': 'Circle Region lasso',
-};
-const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRatio'], string> = {
-  '1:1': 'Square',
-  '16:9': '16:9',
-  '3:2': '3:2',
-  '4:3': '4:3',
-  free: 'Free ratio',
-};
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
   justify: 'Justify',
@@ -316,7 +271,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush opacity',
     defaultValue: 100,
     label: 'Opacity',
-    tooltip: 'Brush opacity controls the maximum transparency of each stroke',
+    tooltip: 'Caps how opaque each stroke can get',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
@@ -353,13 +308,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample into foreground swatch',
       label: 'FG',
-      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
+      tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
       label: 'BG',
-      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
+      tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
       value: 'background',
     },
   ];
@@ -713,7 +668,7 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use fixed clone source',
       label: 'Fixed',
-      tooltip: 'Each clone stroke starts from the original Alt-click source point',
+      tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
       value: 'fixed',
     },
     {
@@ -725,18 +680,21 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+/** Layer/Merged sample source, shared by Clone and Healing; `tool` picks the verb. */
+export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
+  const verb = tool === 'heal' ? 'Heal' : 'Clone';
+  const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
-      ariaLabel: 'Clone from the active layer',
+      ariaLabel: verb + ' from the active layer',
       label: 'Layer',
-      tooltip: 'Sample clone pixels from the active raster layer only',
+      tooltip: sample + ' from the active raster layer only',
       value: 'layer',
     },
     {
-      ariaLabel: 'Clone from the merged visible image',
+      ariaLabel: verb + ' from the merged visible image',
       label: 'Merged',
-      tooltip: 'Sample clone pixels from the visible merged composite',
+      tooltip: sample + ' from the visible merged composite',
       value: 'merged',
     },
   ];
@@ -851,34 +809,6 @@ function roundedInteger(value: number): string {
   return Math.round(value).toString();
 }
 
-function sampleSourceLabel(sampleMerged: boolean): string {
-  return sampleMerged ? 'Merged' : 'Layer';
-}
-
-function edgeLabel(antialias: boolean): string {
-  return antialias ? 'Smooth' : 'Hard';
-}
-
-function selectionModeLabel(mode: SelectionToolOptions['selectionMode']): string {
-  return SELECTION_MODE_STATUS_LABELS[mode];
-}
-
-function similarityLabel(criterion: SelectCriterion, threshold: number): string {
-  return CRITERION_STATUS_LABELS[criterion] + ' <= ' + roundedInteger(threshold);
-}
-
-function regionScopeLabel(contiguous: boolean, diagonal: boolean): string {
-  if (!contiguous) {
-    return 'All similar';
-  }
-
-  return 'Contiguous ' + (diagonal ? '8-way' : '4-way');
-}
-
-function featherLabel(value: number): string {
-  return value > 0 ? 'Feather ' + roundedInteger(value) + ' px' : 'Hard edge';
-}
-
 function roundedDecimal(value: number): string {
   return (Math.round(value * 100) / 100).toString();
 }
@@ -895,7 +825,7 @@ function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | '
   ];
 
   if (includeRotation) {
-    parts.push('Angle ' + roundedDegrees(layer.rotation) + ' deg');
+    parts.push('Angle ' + roundedDegrees(layer.rotation) + '°');
   }
 
   return parts.join(' · ');
@@ -919,7 +849,7 @@ function textStyleLabel(bold: boolean, italic: boolean): string {
 
 /**
  * The tonal range a Dodge/Burn stroke targets, in the words its own ToggleGroup
- * renders. Kept module-private beside `blendModeLabel`: nothing outside this
+ * renders. Kept module-private: nothing outside this
  * module prints the range.
  */
 const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
@@ -939,15 +869,6 @@ export const LIQUIFY_MODE_LABELS: Record<LiquifyMode, string> = {
   twirl: 'Twirl',
 };
 
-function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
-  const legacyPrefix = 'legacy-';
-  const legacy = mode.startsWith(legacyPrefix);
-  const baseMode = legacy ? mode.slice(legacyPrefix.length) : mode;
-  const words = baseMode.split('-').map((word) => word.slice(0, 1).toUpperCase() + word.slice(1));
-
-  return (legacy ? 'Legacy ' : '') + words.join(' ');
-}
-
 // ── 5. Paint Status Chips ────────────────────────────────────────────────────
 
 export function paintToolStatusText(activeTool: ToolId, options: PaintToolOptions): string | null {
@@ -955,19 +876,20 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     return null;
   }
 
-  const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  // Heal states the hardness the dab paints with (clamped like the slider), not the stored number.
+  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness);
   // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
   // the click reaches rather than the number the Size slider is parked on.
   const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   const parts = [
     'Size ' + Math.round(statedSize).toString() + ' px',
-    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
-    'Opac ' + roundedPercent(options.brushOpacity),
+    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hardness ' + hardness.toString() + '%',
+    'Opacity ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + Math.round(options.brushSpacing).toString() + '%',
+    'Spacing ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
   if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
   if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
   if (activeTool === 'smudge') {
@@ -1055,10 +977,10 @@ export interface StatusBarFieldMeta {
 }
 
 const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
+  'color-pipeline': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 6 },
   cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 14 },
   'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
-  'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 7 },
+  'document-size': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 4 },
   'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 1 },
   geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 13 },
   hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 3 },
@@ -1066,9 +988,9 @@ const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
   memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 12 },
   paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
   picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 9 },
-  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 6 },
+  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
   structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 11 },
-  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 4 },
+  target: { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 5 },
 };
 
 export function statusBarFieldIds(): StatusBarFieldId[] {
@@ -1096,99 +1018,31 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 
   if (activeTool === 'eraser') {
     return {
-      label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
+      label: 'Erases to transparent',
+      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
     };
   }
 
   if (activeTool === 'smudge') {
     return {
-      label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
+      label: 'Drags color',
+      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     };
   }
 
   return null;
 }
 
-export function cloneToolGuideText(options: PaintToolOptions): string {
-  return [
-    CLONE_SOURCE_ROUTES_BRIEF,
-    options.cloneAligned ? 'Aligned source' : 'Fixed source',
-    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
-    roundedInteger(options.brushSize) + ' px',
-    'Hard ' + roundedPercent(options.brushHardness),
-    'Opac ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + roundedPercent(options.brushSpacing),
-  ].join(' · ');
-}
-
 /** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
+    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hard ' + roundedPercent(options.brushHardness),
-    'Opac ' + roundedPercent(options.brushOpacity),
+    'Hardness ' + roundedPercent(healEffectiveHardness(options.healHardness, options.healAutomatic === true)),
+    'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
-}
-
-export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions): string | null {
-  if (activeTool === 'brush') {
-    return [
-      'Brush pixels',
-      blendModeLabel(options.paintBlendMode) + ' mode',
-      roundedInteger(options.brushSize) + ' px',
-      options.brushTipId ? 'Image tip · ' + (options.brushTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.brushTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'pencil') {
-    return [
-      'Pencil pixels',
-      blendModeLabel(options.paintBlendMode) + ' mode',
-      roundedInteger(options.brushSize) + ' px',
-      'Hard edge',
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'eraser') {
-    return [
-      'Erase alpha',
-      roundedInteger(options.brushSize) + ' px',
-      options.eraserTipId ? 'Image tip · ' + (options.eraserTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.eraserTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'dodgeBurn') {
-    return [options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'sponge') {
-    return [options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'blurSharpen') {
-    return [options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'smudge') {
-    return ['Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Spc ' + roundedPercent(options.brushSpacing), 'Iterative pickup'].join(' · ');
-  }
-
-  return null;
 }
 
 export function pickerToolGuideText(options: PickerToolOptions): string {
@@ -1196,7 +1050,7 @@ export function pickerToolGuideText(options: PickerToolOptions): string {
   const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
   const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
 
-  return 'Click samples ' + primaryTarget + ' · Alt samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
+  return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
 
 export function pickerIntentMeta(
@@ -1215,7 +1069,7 @@ export function pickerIntentMeta(
   };
   const alternate: PickerIntentSwatchMeta = {
     color: pickerTargetColor(alternateTarget, foregroundColor, backgroundColor),
-    gesture: 'Alt-click',
+    gesture: altKeyLabel() + '-click',
     label: pickerTargetShortGuideLabel(alternateTarget),
     target: alternateTarget,
   };
@@ -1223,11 +1077,11 @@ export function pickerIntentMeta(
   return {
     alternate,
     ariaLabel: 'Color picker intent: Click samples into ' + pickerTargetGuideLabel(primary.target) +
-      ' ' + primary.color + '; Alt-click samples into ' + pickerTargetGuideLabel(alternate.target) +
+      ' ' + primary.color + '; ' + altKeyLabel() + '-click samples into ' + pickerTargetGuideLabel(alternate.target) +
       ' ' + alternate.color + '; using ' + source + ' and ' + sample + '.',
     primary,
     tooltip: 'Click updates ' + pickerTargetGuideLabel(primary.target) + ' (' + primary.color +
-      '); Alt-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
+      '); ' + altKeyLabel() + '-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
       ') using ' + source + ' and ' + sample + '.',
   };
 }
@@ -1262,70 +1116,6 @@ export function pickerLayerSampleWarningMeta(
 }
 
 // ── 8. Selection, Fill, and Text Guides ──────────────────────────────────────
-
-export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
-  if (activeTool === 'marquee') {
-    if (options.marqueeStyle === 'fixed-size') {
-      return [
-        selectionModeLabel(options.selectionMode),
-        MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
-        `Fixed ${Math.round(options.marqueeFixedWidth)}×${Math.round(options.marqueeFixedHeight)} px`,
-        featherLabel(options.featherRadius),
-      ].join(' · ');
-    }
-
-    return [
-      selectionModeLabel(options.selectionMode),
-      MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
-      ASPECT_RATIO_STATUS_LABELS[options.marqueeAspectRatio],
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'lasso') {
-    return [
-      selectionModeLabel(options.selectionMode),
-      LASSO_MODE_STATUS_LABELS[options.lassoMode],
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'magneticLasso') {
-    return [
-      selectionModeLabel(options.selectionMode),
-      'Edge contrast ' + roundedInteger(options.magneticContrast),
-      sampleSourceLabel(options.magneticSampleMerged),
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  return null;
-}
-
-export function wandToolGuideText(options: WandToolOptions): string {
-  const parts = [
-    selectionModeLabel(options.selectionMode),
-    similarityLabel(options.wandCriterion, options.wandThreshold),
-    regionScopeLabel(options.wandContiguous, options.wandDiagonal),
-    sampleSourceLabel(options.wandSampleMerged),
-    edgeLabel(options.wandAntialias),
-  ];
-
-  if (options.wandFeather > 0) {
-    parts.push(featherLabel(options.wandFeather));
-  }
-
-  return parts.join(' · ');
-}
-
-export function bucketToolGuideText(options: BucketToolOptions): string {
-  return [
-    'Fill ' + regionScopeLabel(options.bucketContiguous, options.bucketDiagonal),
-    similarityLabel(options.bucketCriterion, options.bucketThreshold),
-    sampleSourceLabel(options.bucketSampleMerged),
-    edgeLabel(options.bucketAntialias),
-  ].join(' · ');
-}
 
 export function textToolGuideText(options: TextToolOptions): string {
   return [

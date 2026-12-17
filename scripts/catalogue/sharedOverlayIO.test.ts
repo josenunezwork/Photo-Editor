@@ -1,6 +1,7 @@
-import { homedir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { decodeSource } from '../marketplaceBatch/decode';
 import {
@@ -10,7 +11,8 @@ import {
   type CohortAlignedFrame,
 } from './sharedOverlayIO';
 
-const PHOTO_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos`;
+// Development photos are git-ignored: resolve them from this checkout (or GIMPSHOP_PHOTO_ROOT for a lane worktree).
+const PHOTO_ROOT = process.env.GIMPSHOP_PHOTO_ROOT ?? fileURLToPath(new URL('../../tests/fixtures/photos', import.meta.url));
 const DEV_COHORT_FILES = [
   'smb/lockers-1000/01-61362GY-A_f1.jpg',
   'smb/lockers-1000/02-62362TN-A_f.jpg',
@@ -21,6 +23,7 @@ const DEV_COHORT_FILES = [
   'smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg',
   'smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg',
 ] as const;
+const DEV_COHORT_PRESENT = DEV_COHORT_FILES.every(rel => existsSync(join(PHOTO_ROOT, rel)));
 
 function cropRgba(rgba: Uint8Array, width: number, x0: number, y0: number, w: number, h: number): Uint8Array {
   const out = new Uint8Array(w * h * 4);
@@ -170,7 +173,9 @@ describe('sharedOverlayIO Dekel cohort gate (K >= 6) and automatic single-photo 
     expect(fallbackCalls.length).toBe(6);
   });
 
-  it('activates Dekel gamma-sRGB cohort estimation at K = 8 on real dev photos with insideRgbMae <= 4.0 and 0 exterior writes', async () => {
+  // Needs all eight real development photos (absent on CI); the synthetic K < 6 and clean-cohort cases above and below
+  // cover the gate itself everywhere.
+  it.skipIf(!DEV_COHORT_PRESENT)('activates Dekel gamma-sRGB cohort estimation at K = 8 on real dev photos with insideRgbMae <= 4.0 and 0 exterior writes', async () => {
     const width = 160, height = 140;
     const glyph = buildWatermarkMask(width, height);
     const ink: readonly [number, number, number] = [206, 69, 50];

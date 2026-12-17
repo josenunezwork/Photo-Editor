@@ -17,6 +17,7 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -61,7 +62,13 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  panelDockPanelToReveal,
   persistAutomationPanelCollapsed,
+  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
+  isProPanelDockLowerPanelId,
+  proPanelDockRoom,
+  type ProPanelDockLowerPanelId,
+  type ProPanelDockRoom,
   persistProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
@@ -69,16 +76,28 @@ import {
   type PanelDockBadgeMeta,
   type PanelDockPanelId,
 } from '@/lib/shell/panelDock';
-import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { HistoryPanel } from '@/ui/panels/HistoryPanel';
-import { LayersPanel } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
+import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
+import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
+import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
+import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
-import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
-import { ScopesPanel } from '@/ui/panels/ScopesPanel';
+import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
+import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
 import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
 import { DockPanelBoundary } from './DockPanelBoundary';
+
+// The dock re-renders for its own badges and labels (layer, history and colour
+// counts, the active panel), and every mounted panel used to re-render with it:
+// ~2,000 renders for a colour pick. Each panel reads its own store slices, so
+// it is memoised here and re-renders only for what it shows.
+const ColorPanel = memo(ColorPanelBody);
+const HistoryPanel = memo(HistoryPanelBody);
+const LayersPanel = memo(LayersPanelBody);
+const NavigatorPanel = memo(NavigatorPanelBody);
+const PropertiesPanel = memo(PropertiesPanelBody);
+const ChannelsPanel = memo(ChannelsPanelBody);
+const ScopesPanel = memo(ScopesPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -132,6 +151,9 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
+const PRO_DOCK_UPPER_GROUP_LABEL = 'Layers, History and Color';
+const PRO_DOCK_LOWER_GROUP_LABEL = 'Inspector and tools';
+
 function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target is HTMLElement {
   return Boolean(
     target
@@ -143,6 +165,17 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
 /** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
 function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
   return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
+}
+
+// The selector runs on every store change; this walks the History stacks only when
+// History or the thumbnail cache (identity or version) changed.
+const historyMemoryLabels = new WeakMap<object, { cache: object; version: number; label: string }>();
+function historyMemoryPercentLabelOf(state: ReturnType<typeof useEditorStore.getState>): string {
+  const memo = historyMemoryLabels.get(state.history);
+  if (memo && memo.cache === state.historyThumbnailCache && memo.version === state.historyThumbnailVersion) return memo.label;
+  const label = historyMemoryUsageMeta(state.history, state.historyThumbnailCache.memoryBytes).percentLabel;
+  historyMemoryLabels.set(state.history, { cache: state.historyThumbnailCache, version: state.historyThumbnailVersion, label });
+  return label;
 }
 
 export function PanelDock({
@@ -192,13 +225,7 @@ export function PanelDock({
   const historyRedoCount = useEditorStore(
     (state) => state.history.redoStack.length,
   );
-  const historyMemoryPercentLabel = useEditorStore(
-    (state) =>
-      historyMemoryUsageMeta(
-        state.history,
-        state.historyThumbnailCache.memoryBytes,
-      ).percentLabel,
-  );
+  const historyMemoryPercentLabel = useEditorStore(historyMemoryPercentLabelOf);
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
@@ -227,6 +254,13 @@ export function PanelDock({
   const [colorHeight, setColorHeight] = useState(232);
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  // The lower-group panel just opened, and the room `proPanelDockRoom` made for it.
+  const [roomFocus, setRoomFocus] = useState<ProPanelDockLowerPanelId | null>(null);
+  const [room, setRoom] = useState<ProPanelDockRoom | null>(null);
+  // `roomFocus` as of this commit: the reveal names the opened panel in a layout effect that runs
+  // just before the room's, which reads this ref, because the state only updates on the next render.
+  const roomFocusRef = useRef<ProPanelDockLowerPanelId | null>(null);
+  const roomRevealRef = useRef(false);
   // An unsaved split gives the selected adjustment's primary control a continuous viewport;
   // `proPanelDockStackHeight` decides how many layer rows stay beside it.
   const prioritizeAdjustment = !customProSplit && !collapsedPanels.properties && activeLayerKind !== 'text' && activeLayerEffectCount > 0;
@@ -293,6 +327,104 @@ export function PanelDock({
     if (viewport && editor) revealProPanelDockTarget(viewport, editor.querySelector<HTMLElement>('[data-tone-primary]') ?? editor, 0);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
+  // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
+  // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll
+  // that one panel into view once it has rendered. A click on the header is already in view.
+  const revealPreviousCollapsedRef = useRef(collapsedPanels);
+  const headerTogglePanelRef = useRef<PanelDockPanelId | null>(null);
+  // A layout effect declared before the room's, so the room sizes the panel opened in this commit
+  // rather than the one opened before it (which collapsed the new panel to make room for the old).
+  useLayoutEffect(() => {
+    const previous = revealPreviousCollapsedRef.current;
+    revealPreviousCollapsedRef.current = collapsedPanels;
+    const fromHeader = headerTogglePanelRef.current;
+    headerTogglePanelRef.current = null;
+    const panel = panelDockPanelToReveal(previous, collapsedPanels, experienceMode);
+    if (panel && isProPanelDockLowerPanelId(panel)) {
+      // The room effect sizes this panel first, then scrolls it into view on the new heights.
+      roomRevealRef.current = panel !== fromHeader && !useEditorStore.getState().panelDockFocusRequest;
+      roomFocusRef.current = panel;
+      setRoomFocus(panel);
+      return;
+    }
+    // Several panels opened at once (Show all panels, a reset): no single panel to make room for.
+    if (!panel && PRO_PANEL_DOCK_LOWER_PANEL_IDS.some(id => id !== 'automation' && previous[id] && !collapsedPanels[id])) {
+      roomFocusRef.current = null;
+      setRoomFocus(null);
+    }
+    // A pending focus request scrolls to its own target; let it.
+    if (!panel || panel === fromHeader || useEditorStore.getState().panelDockFocusRequest) return;
+    const header = panelHeaderRefs.current[panel];
+    const section = header?.closest<HTMLElement>('section');
+    // Only the lower group scrolls; the upper one sizes its panels to fit.
+    const viewport = section?.parentElement;
+    if (!section || viewport?.dataset.proDockGroup !== 'inspector') return;
+    const bounds = viewport.getBoundingClientRect();
+    const box = section.getBoundingClientRect();
+    const shown = Math.min(box.height, PRO_PANEL_DOCK_PANEL_HEADER_PX + 120);
+    if (box.top >= bounds.top && box.top + shown <= bounds.bottom) return;
+    revealProPanelDockTarget(viewport, section, 0);
+  }, [collapsedPanels, experienceMode]);
+  const roomFocusOpen = roomFocus !== null && experienceMode !== 'essentials' && !collapsedPanels[roomFocus as PanelDockPanelId];
+  useEffect(() => {
+    if (!roomFocus || roomFocusOpen) return;
+    if (roomFocusRef.current === roomFocus) roomFocusRef.current = null;
+    setRoomFocus(null);
+  }, [roomFocus, roomFocusOpen]);
+  // A panel opened into a full lower group gets its usable height: from the panel (or the Layers
+  // stack) with the most slack, else by collapsing the lowest other open panel to its header.
+  const roomPreviousCollapsedRef = useRef(collapsedPanels);
+  useLayoutEffect(() => {
+    const dock = proDockRef.current;
+    const focus = roomFocusRef.current;
+    const opened = roomPreviousCollapsedRef.current;
+    roomPreviousCollapsedRef.current = collapsedPanels;
+    const focusOpen = focus !== null && experienceMode !== 'essentials' && !collapsedPanels[focus as PanelDockPanelId];
+    if (!dock || !focusOpen) { setRoom(null); return; }
+    const measure = () => {
+      const group = dock.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
+      if (!group) return;
+      const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 24;
+      const stackAll = collapsedPanels.layers && collapsedPanels.history && collapsedPanels.color;
+      // The default stack row is fixed pixels, so the group's height before any give is known
+      // without reading the group itself, which the give changes.
+      const stackRow = !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers && !stackAll
+        ? Math.max(defaultStackHeight, stackMinimum) : null;
+      const groupHeight = stackRow === null ? group.clientHeight : dock.clientHeight - handle - stackRow;
+      const panels = PRO_PANEL_DOCK_LOWER_PANEL_IDS.map(id => {
+        const open = id === 'automation' ? !automationCollapsed : !collapsedPanels[id];
+        const body = id === 'automation' ? null
+          : panelHeaderRefs.current[id]?.closest('section')?.querySelector<HTMLElement>('[data-pro-dock-scroll]');
+        const content = body ? Array.from(body.children).reduce((sum, child) => sum + child.getBoundingClientRect().height, 0) : 0;
+        // Only content that has rendered says how much the panel needs.
+        return { id, open, natural: content > 0 ? PRO_PANEL_DOCK_PANEL_HEADER_PX + content : undefined };
+      });
+      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - stackMinimum, panels, focus });
+      for (const id of next?.collapse ?? []) {
+        // Never close a panel the person opened in this very commit.
+        if (id !== 'automation' && opened[id] && !collapsedPanels[id]) continue;
+        if (id === 'automation') { setAutomationCollapsed(true); persistAutomationPanelCollapsed(true); } else if (!useEditorStore.getState().collapsedPanels[id]) togglePanel(id);
+      }
+      setRoom(previous => previous && next && JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, stackMinimum, togglePanel]);
+  useLayoutEffect(() => {
+    if (!room || !roomFocus) return;
+    const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
+    const section = roomFocus === 'automation' ? null : panelHeaderRefs.current[roomFocus]?.closest<HTMLElement>('section');
+    if (!viewport || !section) return;
+    // Everything open fits from the Inspector down; otherwise keep the opened panel in view,
+    // once, unless its own header opened it (already in view) or a focus request scrolls instead.
+    const revealOnce = roomRevealRef.current;
+    roomRevealRef.current = false;
+    if (room.fits) viewport.scrollTop = 0;
+    else if (revealOnce) revealProPanelDockTarget(viewport, section, 0);
+  }, [room, roomFocus]);
+  const roomHeight = (id: ProPanelDockLowerPanelId) => room?.heights[id];
   const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
     height: number;
@@ -327,6 +459,7 @@ export function PanelDock({
   const togglePanelHeader =
     (panel: keyof typeof collapsedPanels) =>
     (event: MouseEvent<HTMLButtonElement>) => {
+      headerTogglePanelRef.current = panel;
       if (event.altKey) {
         setAutomationPanelCollapsed(true);
         focusPanel(panel);
@@ -645,15 +778,15 @@ export function PanelDock({
             && collapsedPanels.navigator && collapsedPanels.channels && collapsedPanels.project
             ? 'minmax(0, 1fr) var(--pro-dock-split-handle-size) auto'
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
-              ? `${Math.max(defaultStackHeight, stackMinimum)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
+              ? `${Math.max(defaultStackHeight, stackMinimum) - (room?.stackGive ?? 0)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
               (customProSplit ? 0 : stackMinimum).toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
       <ProDockGroup
-        detail="Keep Layers visible while you tune the Inspector"
-        label="Stack, history & color"
+        detail="Layers, History and Color stay visible while you use the Inspector"
+        label={PRO_DOCK_UPPER_GROUP_LABEL}
         name="stack"
         prioritizeAdjustment={prioritizeAdjustment}
       >
@@ -672,6 +805,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('history')}
           onToggle={event => {
             if (colorPriority && !event.altKey) {
+              headerTogglePanelRef.current = 'history';
               togglePanel('color');
               if (collapsedPanels.history) togglePanel('history');
             } else togglePanelHeader('history')(event);
@@ -697,16 +831,16 @@ export function PanelDock({
           className="pointer-events-none absolute inset-0 graphite-dock-divider border-y border-strong bg-panel-raised"
         />
         <Tooltip
-          content="Drag to resize the two Pro dock groups. Arrow keys adjust the split."
+          content="Drag to resize. Double-click to reset. Arrow keys adjust."
           side="left"
         >
           <div
-            aria-label={`Resize Pro dock groups, ${effectiveSplitPercent}% stack and ${100 - effectiveSplitPercent}% Inspector`}
+            aria-label={`Resize panel groups: ${effectiveSplitPercent}% ${PRO_DOCK_UPPER_GROUP_LABEL}; ${100 - effectiveSplitPercent}% ${PRO_DOCK_LOWER_GROUP_LABEL}`}
             aria-orientation="horizontal"
             aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
             aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
             aria-valuenow={effectiveSplitPercent}
-            aria-valuetext={`${effectiveSplitPercent}% stack and history, ${100 - effectiveSplitPercent}% Inspector and precision`}
+            aria-valuetext={`${effectiveSplitPercent}% ${PRO_DOCK_UPPER_GROUP_LABEL}; ${100 - effectiveSplitPercent}% ${PRO_DOCK_LOWER_GROUP_LABEL}`}
             className="group focus-ring relative z-10 mx-3 grid h-full touch-none cursor-row-resize place-items-center transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
             data-pro-dock-split-handle="true"
             // The mirror of the dock width handle's gap (see AppShell.tsx). This
@@ -735,8 +869,8 @@ export function PanelDock({
         </Tooltip>
       </div>
       <ProDockGroup
-        detail="Selected-layer controls first; specialist panels stay nearby"
-        label="Inspector & precision"
+        detail="Settings for the selected layer, with other panels below"
+        label={PRO_DOCK_LOWER_GROUP_LABEL}
         name="inspector"
         prioritizeAdjustment={prioritizeAdjustment}
       >
@@ -746,6 +880,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('properties')}
           onToggle={togglePanelHeader('properties')}
           title="Inspector"
+          workingHeight={roomHeight('properties')}
         >
           <FullResolutionEditControls><PropertiesPanel /></FullResolutionEditControls>
         </Panel>
@@ -766,6 +901,7 @@ export function PanelDock({
           collapsed={automationCollapsed}
           onToggle={toggleAutomationPanelHeader}
           title="Automation"
+          workingHeight={roomHeight('automation')}
         >
           <Suspense fallback={<AutomationPanelPending />}>
             <AutomationPanel />
@@ -777,6 +913,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('scopes')}
           onToggle={togglePanelHeader('scopes')}
           title="Scopes"
+          workingHeight={roomHeight('scopes')}
         >
           <ScopesPanel />
         </Panel>
@@ -785,6 +922,7 @@ export function PanelDock({
           collapsed={collapsedPanels.navigator}
           headerButtonRef={panelHeaderRef('navigator')}
           onToggle={togglePanelHeader('navigator')}
+          workingHeight={roomHeight('navigator')}
         />
         <Panel
           badge={panelDockBadgeMeta('channels', badgeInput)}
@@ -792,6 +930,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('channels')}
           onToggle={togglePanelHeader('channels')}
           title="Channels"
+          workingHeight={roomHeight('channels')}
         >
           <FullResolutionEditControls><ChannelsPanel /></FullResolutionEditControls>
         </Panel>
@@ -813,6 +952,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('project')}
           onToggle={togglePanelHeader('project')}
           title="Project"
+          workingHeight={roomHeight('project')}
         >
           <Suspense fallback={<ProjectPanelPending />}>
             <ProjectPanel />
@@ -829,6 +969,7 @@ function NavigatorDockPanel({
   headerButtonRef,
   onToggle,
   scrollGroup,
+  workingHeight,
 }: {
   badgeInput: PanelDockBadgeInput;
   collapsed: boolean;
@@ -836,6 +977,7 @@ function NavigatorDockPanel({
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Set by `ProDockGroup` on its children; without it the collapsed panel shrinks to nothing under its neighbour. */
   scrollGroup?: 'stack' | 'inspector';
+  workingHeight?: number;
 }) {
   // Viewport coverage updates on zoom and edge pans; subscribing here instead
   // of at the PanelDock root avoids re-rendering Layers, Inspector, History,
@@ -864,6 +1006,7 @@ function NavigatorDockPanel({
       onToggle={onToggle}
       scrollGroup={scrollGroup}
       title="Navigator"
+      workingHeight={workingHeight}
     >
       <NavigatorPanel />
     </Panel>

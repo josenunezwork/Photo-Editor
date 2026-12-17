@@ -1,5 +1,9 @@
-import { beforeEach } from 'vitest';
+import { beforeEach, expect } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';
+import { typedArrayBytesEqual } from './typedArrayEquality';
+
+// Equal integer typed arrays (rasters) compare by bytes instead of element by element; see typedArrayEquality.ts.
+expect.addEqualityTesters([typedArrayBytesEqual]);
 
 // Vitest's common fork/thread bootstrap populates this before setup. The PID
 // separates processes, and the worker id separates fresh threads within one.
@@ -10,6 +14,9 @@ if (process.env.VITEST_WORKER_ID !== undefined) {
 // Command-line method runs fetch the on-device object model on first need. Tests that fork method workers inherit
 // this, so no test downloads it; tests of the model pass their own ports.
 process.env.GIMPSHOP_LOCAL_OBJECT_MODEL ??= 'off';
+// Prepare sizes its editor sessions from the machine when no count is given; tests and the CLI children they fork
+// stay at one Chromium each, and the cases that test the automatic count clear or inject this pin themselves.
+process.env.GIMPSHOP_PREPARE_CONCURRENCY ??= '1';
 
 // Testing-library's default 1 s `waitFor`/`findBy*` deadline is generous on an
 // idle machine but not under the full suite, where ~10 fork workers contend for

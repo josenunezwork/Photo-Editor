@@ -40,7 +40,7 @@ async function regionalBody(patchKind: PaidPatchKind, marks: Parameters<typeof p
     sent.push(String(init.body));
     return new Response('{}', { status: 500 });
   });
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto', ...extra });
+  const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto', ...extra });
   const imageService = await adapter.status(new AbortController().signal);
   const prompt = patchKind === 'add-integrate' ? 'a matte black recessed door handle' : paidPatchPrompt('Remove the red sticker.', { kind: patchKind, width: 1024, height: 1024 });
   await adapter.imageEdit({
@@ -97,7 +97,7 @@ describe('Gemini regional wire transport', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
     const imageService = await adapter.status(new AbortController().signal);
     const fx = photoLike(1400, 1000, ONE_MARK);
     const rgba = Buffer.from(fx.source.rgbaBase64, 'base64');
@@ -162,7 +162,7 @@ describe('Gemini regional wire transport', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
     const imageService = await adapter.status(new AbortController().signal);
     const fx = photoLike(1400, 1000, []);
     const ring = new Uint8Array(1400 * 1000 * 4);

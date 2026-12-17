@@ -36,7 +36,7 @@ interface AppErrorBoundaryState {
  * work or destroys it rationally freezes.
  */
 export const APP_ERROR_BOUNDARY_COPY = {
-  body: 'The editor stopped working. Your saved files are unchanged. Reload to check for a crash-recovery copy. Tabs marked Not protected may have no recent copy. Restored tabs use 8-bit pixels and start with no Undo history. You can copy diagnostic details for a bug report before reloading.',
+  body: 'The editor stopped working, but your saved files are unchanged. Reload checks for a crash-recovery copy; tabs marked Not protected may have none, and restored tabs start with no Undo history.',
   heading: 'Something went wrong',
 } as const;
 

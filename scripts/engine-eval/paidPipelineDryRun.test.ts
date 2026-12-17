@@ -32,9 +32,10 @@ describe('paid pipeline dry run', () => {
       expect(byName.get(name)?.targetMentions, name).toBe(1);
     }
     expect(byName.get('two-marks-mask')?.sentImages).toBe(2);
-    // The structured brief's keep-list reaches the wire whole; the finding fallback stays a surface clause.
-    expect(byName.get('cable-clean')?.instruction).toContain('where the cable was, and the ceramic bowl left intact');
-    expect(byName.get('cable-no-trace-brief')?.instruction).toContain('continuing unbroken where the white cable was');
+    expect(byName.get('two-marks-mask')?.transport).toBeUndefined();
+    // The structured brief's keep-list reaches the wire whole, and the older finding-shaped brief still names the target.
+    expect(byName.get('cable-clean')?.instruction).toContain('remove the cable, together with any shadow, leaving the ceramic bowl untouched.');
+    expect(byName.get('cable-no-trace-brief')?.instruction).toContain('remove the white cable, together with any shadow.');
   });
 
   it('composes the accepted replies inside the zone only and refuses the reframed one', () => {
@@ -54,13 +55,51 @@ describe('paid pipeline dry run', () => {
     expect(item?.outcome).toBe('accepted');
     expect(item?.metrics.shadowLeft).toBe(0);
   });
+
+  it('runs the default removal as a tagged hard mask end to end: PNG out, PNG reply composed inside the sent mask, receipt settled', () => {
+    const item = report.scenarios.find(scenario => scenario.name === 'cable-hard-mask');
+    expect(item?.issues).toEqual([]);
+    expect(item?.transport).toBe('hard-mask');
+    expect(item?.outcome).toBe('accepted');
+    expect(item?.sentImages).toBe(2);
+    expect(item?.metrics.writtenPixels).toBeGreaterThan(0);
+    expect(item?.metrics.outsideSentMask).toBe(0);
+    expect(item?.metrics.outsideZoneChanged).toBe(0);
+  });
+});
+
+describe('paid pipeline dry run, an outcome that departs from the scenario', () => {
+  it('stays an issue and records a same-process rerun with the POST and reply digests (places a flake before or after the wire)', async () => {
+    const clean = PAID_PIPELINE_DRY_RUN_SCENARIOS.find(item => item.name === 'cable-clean')!;
+    const report = await runPaidPipelineDryRun([{ ...clean, expect: 'refused' }]);
+    expect(report.scenarios[0]?.outcome).toBe('accepted');
+    expect(report.scenarios[0]?.wire.post).toMatch(/^[0-9a-f]{16}$/u);
+    expect(report.scenarios[0]?.wire.reply).toMatch(/^[0-9a-f]{16}$/u);
+    expect(report.issues).toEqual([
+      'cable-clean: expected the reply refused, it was accepted',
+      'cable-clean: rerun in the same process was accepted; POST body identical; reply identical',
+    ]);
+  }, 120_000);
+
+  it('keeps the first run\'s issue and digests when the record-only rerun throws', async () => {
+    const clean = PAID_PIPELINE_DRY_RUN_SCENARIOS.find(item => item.name === 'cable-clean')!;
+    let reads = 0;
+    const scenario = { ...clean, expect: 'refused' as const, get scene() { if (++reads > 2) throw new Error('boom on rerun'); return 'cable' as const; } };
+    const report = await runPaidPipelineDryRun([scenario]);
+    expect(report.scenarios[0]?.outcome).toBe('accepted');
+    expect(report.scenarios[0]?.wire.post).toMatch(/^[0-9a-f]{16}$/u);
+    expect(report.issues).toEqual([
+      'cable-clean: expected the reply refused, it was accepted',
+      'cable-clean: rerun threw: boom on rerun',
+    ]);
+  }, 120_000);
 });
 
 describe('paid-pipeline-dry-run runtime gate check', () => {
   it('passes on the current chain and reports what it executed', async () => {
     const check = await runPaidPipelineDryRunCheck();
     expect(check.reason).toBeNull();
-    expect(check.executed).toMatchObject({ scenarios: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, posts: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, refusedReplies: 1, maskImagesSent: 1 });
+    expect(check.executed).toMatchObject({ scenarios: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, posts: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, refusedReplies: 1, maskImagesSent: 1, hardMaskCalls: 1 });
     expect(check.metrics).toMatchObject({ networkCalls: 0, issues: 0 });
   }, 120_000);
 });

@@ -1,5 +1,12 @@
+import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
+import { mergeInsideSelection } from './wholeLayerFilterMerge';
+import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
+  WholeLayerFilterBandRequest,
+  WholeLayerFilterBandSuccess,
   WholeLayerFilterJobIdentity,
+  WholeLayerFilterResampleBandRequest,
   WholeLayerFilterWorkerResponse,
 } from './wholeLayerFilterWorkerProtocol';
 
@@ -42,8 +49,10 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly params: Readonly<Record<string, boolean | number | string>>;
   readonly width: number;
   readonly height: number;
-  /** A dedicated copy. Its buffer is transferred and is detached when this returns. */
+  /** A dedicated copy. Its buffer may be transferred and detached when this returns. */
   readonly pixels: Uint8ClampedArray;
+  /** The part of the layer to change; absent or `whole` for all of it. */
+  readonly coverage?: WholeLayerFilterCoverage;
 }
 
 export interface WholeLayerMatchColorWorkerRunInput {
@@ -65,6 +74,205 @@ export type WholeLayerFilterWorkerOutcome =
 
 /** The one place a worker is constructed, injected so tests never touch a real thread. */
 export type WholeLayerFilterWorkerFactory = () => Worker;
+
+export interface WholeLayerFilterWorkerHostOptions {
+  /** Override detected hardware concurrency (primarily for deterministic tests). */
+  readonly hardwareConcurrency?: number;
+  /** Minimum pixel count above which strictly local filters split into haloed row bands. */
+  readonly minBandPixels?: number;
+}
+
+/** Pixel threshold above which strictly local filters dispatch across haloed row-band workers. */
+export const WHOLE_LAYER_BAND_MIN_PIXELS = 500_000;
+/** Hard cap on the row-band worker pool size. */
+export const WHOLE_LAYER_BAND_MAX_WORKERS = 8;
+/** Smallest working edge matching `wholeLayerFilterRun.ts`. */
+const MIN_WORKING_EDGE = 16;
+
+export interface LocalBandFilterSpec {
+  readonly workingEdge?: number;
+  readonly halo: (params: Readonly<Record<string, boolean | number | string>>) => number;
+}
+
+function finiteNumberParam(
+  params: Readonly<Record<string, boolean | number | string>>,
+  name: string,
+  fallback: number,
+): number {
+  const value = params[name];
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function matchWindowHalo(params: Readonly<Record<string, boolean | number | string>>): number {
+  const patchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'patchRadius', 2)));
+  const searchRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'searchRadius', 5)));
+  return patchRadius + searchRadius;
+}
+
+/**
+ * Sends `denoiseImage` to the full-size kernel, with the noise of the whole photo measured here: a band cannot measure
+ * it, and bands cleaned to different strengths would show as stripes. A saved recipe carries `savedKernel` (see
+ * `savedDefaults` in wholeLayerFilterParams.ts) and keeps the kernel it was saved with.
+ */
+function resolveDenoiseKernel(input: WholeLayerFilterWorkerRunInput): WholeLayerFilterWorkerRunInput {
+  if (input.method !== 'denoiseImage' || input.params.savedKernel !== undefined) return input;
+  if (input.pixels.byteLength !== input.width * input.height * 4) return input;
+  const noise = encodeNoiseProfile(measurePhotoNoise({ width: input.width, height: input.height, data: input.pixels }));
+  return { ...input, method: PHOTO_NOISE_METHOD, params: { ...input.params, noise } };
+}
+
+/**
+ * Closed allowlist of strictly local whole-layer filters whose output at row `y` depends only on
+ * input rows `[y - halo, y + halo]` (after optional `workingEdge` downsampling).
+ *
+ * Global-statistics filters (`retinexImage`, `superpixelMosaic`, `tvDenoise`, `anisotropicSmooth`,
+ * `equalizeImage`, `adaptiveEqualize`, `dehazeImage`, `cannyEdges`, etc.) and `match-color` are
+ * deliberately excluded and always run on the single primary worker.
+ */
+export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> = Object.freeze({
+  surfaceBlur: {
+    workingEdge: 1600,
+    halo: (params) => Math.max(1, Math.floor(finiteNumberParam(params, 'radius', 4))),
+  },
+  oilPaintImage: {
+    workingEdge: 1200,
+    halo: (params) => {
+      const radius = Math.max(2, Math.floor(finiteNumberParam(params, 'radius', 6)));
+      const tensorRadius = Math.max(1, Math.floor(finiteNumberParam(params, 'tensorRadius', 2)));
+      return Math.max(radius, tensorRadius + 1);
+    },
+  },
+  denoiseImage: {
+    workingEdge: 1024,
+    halo: matchWindowHalo,
+  },
+  [PHOTO_NOISE_METHOD]: {
+    halo: matchWindowHalo,
+  },
+  inkSketch: {
+    halo: (params) => {
+      const sigma = Math.max(0.3, finiteNumberParam(params, 'sigma', 1.2));
+      const k = Math.max(1.0001, finiteNumberParam(params, 'k', 1.6));
+      return Math.max(1, Math.ceil(sigma * k * 3));
+    },
+  },
+  medianDenoise: {
+    halo: (params) => Math.max(1, Math.floor(finiteNumberParam(params, 'radius', 1))),
+  },
+});
+
+/** Pool size: `min(8, hardwareConcurrency - 2)`, clamped to at least 1. */
+export function resolveBandPoolSize(hardwareConcurrency?: number): number {
+  const detected = hardwareConcurrency
+    ?? (typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
+      ? navigator.hardwareConcurrency
+      : 0);
+  if (!Number.isFinite(detected)) return 1;
+  return Math.max(1, Math.min(WHOLE_LAYER_BAND_MAX_WORKERS, Math.floor(detected) - 2));
+}
+
+export interface RowBandSlice {
+  readonly bandIndex: number;
+  readonly rowStart: number;
+  readonly rowCount: number;
+  readonly srcRowStart: number;
+  readonly srcRowCount: number;
+  readonly trimTop: number;
+}
+
+export function planFilterBands(height: number, bandCount: number, halo: number): RowBandSlice[] {
+  const bands: RowBandSlice[] = [];
+  const base = Math.floor(height / bandCount);
+  const rem = height % bandCount;
+  let y0 = 0;
+  for (let i = 0; i < bandCount; i += 1) {
+    const rowCount = base + (i < rem ? 1 : 0);
+    const y1 = y0 + rowCount;
+    const srcRowStart = Math.max(0, y0 - halo);
+    const srcRowEnd = Math.min(height, y1 + halo);
+    bands.push({
+      bandIndex: i,
+      rowStart: y0,
+      rowCount,
+      srcRowStart,
+      srcRowCount: srcRowEnd - srcRowStart,
+      trimTop: y0 - srcRowStart,
+    });
+    y0 = y1;
+  }
+  return bands;
+}
+
+export interface ResampleBandSlice {
+  readonly bandIndex: number;
+  readonly dstRowStart: number;
+  readonly dstRowCount: number;
+  readonly srcRowStart: number;
+  readonly srcRowCount: number;
+}
+
+export function planResampleBands(
+  srcHeight: number,
+  dstHeight: number,
+  bandCount: number,
+): ResampleBandSlice[] {
+  const count = Math.min(bandCount, dstHeight);
+  const bands: ResampleBandSlice[] = [];
+  const scaleY = srcHeight / dstHeight;
+  const base = Math.floor(dstHeight / count);
+  const rem = dstHeight % count;
+  let y0 = 0;
+  for (let i = 0; i < count; i += 1) {
+    const dstRowCount = base + (i < rem ? 1 : 0);
+    const yLast = y0 + dstRowCount - 1;
+    const syFirst = Math.min(srcHeight - 1, Math.max(0, (y0 + 0.5) * scaleY - 0.5));
+    const syLast = Math.min(srcHeight - 1, Math.max(0, (yLast + 0.5) * scaleY - 0.5));
+    const srcRowStart = Math.floor(syFirst);
+    const srcRowEnd = Math.min(srcHeight - 1, Math.floor(syLast) + 1) + 1;
+    bands.push({
+      bandIndex: i,
+      dstRowStart: y0,
+      dstRowCount,
+      srcRowStart,
+      srcRowCount: srcRowEnd - srcRowStart,
+    });
+    y0 += dstRowCount;
+  }
+  return bands;
+}
+
+function computeWorkingDimensions(
+  width: number,
+  height: number,
+  workingEdge: number | undefined,
+): { readonly workWidth: number; readonly workHeight: number; readonly resampled: boolean } {
+  if (workingEdge === undefined) {
+    return { workWidth: width, workHeight: height, resampled: false };
+  }
+  const longEdge = Math.max(width, height);
+  const cap = Math.max(MIN_WORKING_EDGE, Math.floor(workingEdge));
+  if (longEdge <= cap) {
+    return { workWidth: width, workHeight: height, resampled: false };
+  }
+  const scale = cap / longEdge;
+  return {
+    workWidth: Math.max(1, Math.round(width * scale)),
+    workHeight: Math.max(1, Math.round(height * scale)),
+    resampled: true,
+  };
+}
+
+function sliceRowBand(
+  source: Uint8ClampedArray,
+  width: number,
+  srcRowStart: number,
+  srcRowCount: number,
+): ArrayBuffer {
+  const rowBytes = width * 4;
+  const startByte = srcRowStart * rowBytes;
+  const endByte = startByte + srcRowCount * rowBytes;
+  return source.slice(startByte, endByte).buffer as ArrayBuffer;
+}
 
 const FAILURE_REASONS: Readonly<Record<string, string>> = Object.freeze({
   'unknown-operation': 'Could not apply the whole-layer operation.',
@@ -93,12 +301,20 @@ function isWorkerResponse(value: unknown): value is WholeLayerFilterWorkerRespon
   if (typeof identity.documentId !== 'string' || typeof identity.layerId !== 'string') return false;
   if (typeof identity.revision !== 'number') return false;
   if (candidate.kind === 'failed') return typeof candidate.reason === 'string';
+  if (candidate.kind === 'band-ok') {
+    const band = candidate as Partial<WholeLayerFilterBandSuccess>;
+    return Number.isInteger(band.stage) && (band.stage ?? -1) >= 0
+      && Number.isInteger(band.bandIndex) && (band.bandIndex ?? -1) >= 0
+      && Number.isInteger(band.width) && Number.isInteger(band.height)
+      && band.pixels instanceof ArrayBuffer;
+  }
   if (candidate.kind !== 'ok') return false;
   const ok = candidate as Partial<Extract<WholeLayerFilterWorkerResponse, { kind: 'ok' }>>;
   return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer;
 }
 
-interface PendingJob {
+interface PendingSingleJob {
+  readonly kind: 'single';
   readonly identity: WholeLayerFilterJobIdentity;
   readonly width: number;
   readonly height: number;
@@ -107,19 +323,58 @@ interface PendingJob {
   settled: boolean;
 }
 
+interface ExpectedBandSlot {
+  readonly dstRowStart: number;
+  readonly dstRowCount: number;
+}
+
+interface BandStageState {
+  readonly stage: number;
+  readonly expectedWidth: number;
+  readonly slots: readonly ExpectedBandSlot[];
+  readonly received: Uint8Array;
+  remaining: number;
+  readonly destination: Uint8ClampedArray;
+  readonly restoreAlphaFrom: Uint8ClampedArray | null;
+  readonly onComplete: () => void;
+}
+
+interface PendingBandJob {
+  readonly kind: 'band';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  readonly settle: (outcome: WholeLayerFilterWorkerOutcome) => void;
+  readonly detach: () => void;
+  settled: boolean;
+  stage: BandStageState;
+}
+
+type PendingJob = PendingSingleJob | PendingBandJob;
+
 export class WholeLayerFilterWorkerHost {
   readonly #createWorker: WholeLayerFilterWorkerFactory;
 
-  #worker: Worker | null = null;
+  readonly #maxBandWorkers: number;
+
+  readonly #minBandPixels: number;
+
+  /** Lazily grown worker pool. Index 0 is the primary worker used by single-worker jobs. */
+  #workers: Worker[] = [];
 
   #generation = 0;
 
   #requestId = 0;
 
-  #pending: PendingJob | null = null;
+  #pending = null as PendingJob | null;
 
-  constructor(createWorker: WholeLayerFilterWorkerFactory) {
+  constructor(
+    createWorker: WholeLayerFilterWorkerFactory,
+    options?: WholeLayerFilterWorkerHostOptions,
+  ) {
     this.#createWorker = createWorker;
+    this.#maxBandWorkers = resolveBandPoolSize(options?.hardwareConcurrency);
+    this.#minBandPixels = options?.minBandPixels ?? WHOLE_LAYER_BAND_MIN_PIXELS;
   }
 
   /** The generation the next admitted job will run under. Identity is minted from it. */
@@ -129,6 +384,11 @@ export class WholeLayerFilterWorkerHost {
 
   get busy(): boolean {
     return this.#pending !== null;
+  }
+
+  /** Maximum band workers this host may lazily spawn for eligible local filters. */
+  get maxBandWorkers(): number {
+    return this.#maxBandWorkers;
   }
 
   /**
@@ -152,12 +412,31 @@ export class WholeLayerFilterWorkerHost {
    * fences are written against one in-flight readback, and a queue would mean a job admitted
    * against document state that had already moved.
    */
-  run(
-    input: WholeLayerFilterWorkerRunInput,
+  async run(
+    request: WholeLayerFilterWorkerRunInput,
     signal?: AbortSignal,
   ): Promise<WholeLayerFilterWorkerOutcome> {
+    const { coverage } = request;
+    if (!coverage || coverage === 'whole') return this.#runWholeLayer(request, signal);
+    if (coverage === 'none') return { kind: 'failed', reason: 'The selection does not overlap the active layer.' };
+    const original = request.pixels.slice();
+    const outcome = await this.#runWholeLayer(request, signal);
+    if (outcome.kind !== 'ok' || outcome.data.byteLength !== original.byteLength) return outcome;
+    return { ...outcome, data: mergeInsideSelection(original, outcome.data, request.width, coverage) };
+  }
+
+  #runWholeLayer(
+    request: WholeLayerFilterWorkerRunInput,
+    signal?: AbortSignal,
+  ): Promise<WholeLayerFilterWorkerOutcome> {
+    // A job about to be refused is not worth measuring.
+    const input = this.#checkAdmission(request.identity, signal) ? request : resolveDenoiseKernel(request);
+    const bandPlan = this.#planBandDispatch(input);
+    if (bandPlan) {
+      return this.#admitAndPostBands(input, bandPlan, signal);
+    }
     const buffer = input.pixels.buffer as ArrayBuffer;
-    return this.#admitAndPost(
+    return this.#admitAndPostSingle(
       input.identity,
       input.width,
       input.height,
@@ -185,7 +464,7 @@ export class WholeLayerFilterWorkerHost {
   ): Promise<WholeLayerFilterWorkerOutcome> {
     const targetBuffer = input.pixels.buffer as ArrayBuffer;
     const referenceBuffer = input.referencePixels.buffer as ArrayBuffer;
-    return this.#admitAndPost(
+    return this.#admitAndPostSingle(
       input.identity,
       input.width,
       input.height,
@@ -204,7 +483,72 @@ export class WholeLayerFilterWorkerHost {
     );
   }
 
-  #admitAndPost(
+  #planBandDispatch(input: WholeLayerFilterWorkerRunInput): {
+    readonly workWidth: number;
+    readonly workHeight: number;
+    readonly resampled: boolean;
+    readonly halo: number;
+    readonly bandCount: number;
+  } | null {
+    if (this.#maxBandWorkers < 2) return null;
+    const localSpec = LOCAL_BAND_FILTERS[input.method];
+    if (!localSpec) return null;
+    if (!Number.isInteger(input.width) || !Number.isInteger(input.height)) return null;
+    if (input.width < 2 || input.height < 2) return null;
+    if (input.pixels.byteLength !== input.width * input.height * 4) return null;
+    if (input.width * input.height <= this.#minBandPixels) return null;
+
+    const { workWidth, workHeight, resampled } = computeWorkingDimensions(
+      input.width,
+      input.height,
+      localSpec.workingEdge,
+    );
+    if (workWidth < 2 || workHeight < 2) return null;
+
+    const halo = localSpec.halo(input.params);
+    const maxUsefulBands = Math.floor(workHeight / Math.max(2, halo * 2));
+    const bandCount = Math.min(this.#maxBandWorkers, maxUsefulBands);
+    if (bandCount < 2) return null;
+
+    return { workWidth, workHeight, resampled, halo, bandCount };
+  }
+
+  #checkAdmission(
+    identity: WholeLayerFilterJobIdentity,
+    signal?: AbortSignal,
+  ): WholeLayerFilterWorkerOutcome | null {
+    if (this.#pending) {
+      return { kind: 'failed', reason: 'Another whole-layer operation is already running.' };
+    }
+    if (identity.generation !== this.#generation) {
+      return { kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' };
+    }
+    if (signal?.aborted) {
+      return { kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' };
+    }
+    return null;
+  }
+
+  #ensureWorkers(desiredCount: number): Worker[] | null {
+    if (this.#workers.length === 0) {
+      try {
+        this.#workers.push(this.#createWorker());
+      } catch {
+        return null;
+      }
+    }
+    while (this.#workers.length < desiredCount) {
+      try {
+        this.#workers.push(this.#createWorker());
+      } catch {
+        // Primary worker succeeded, so cap to the workers that actually started instead of failing.
+        break;
+      }
+    }
+    return this.#workers.slice(0, Math.min(desiredCount, this.#workers.length));
+  }
+
+  #admitAndPostSingle(
     identity: WholeLayerFilterJobIdentity,
     width: number,
     height: number,
@@ -212,33 +556,25 @@ export class WholeLayerFilterWorkerHost {
     transfer: Transferable[],
     signal?: AbortSignal,
   ): Promise<WholeLayerFilterWorkerOutcome> {
-    if (this.#pending) {
-      return Promise.resolve({ kind: 'failed', reason: 'Another whole-layer operation is already running.' });
-    }
-    if (identity.generation !== this.#generation) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
-    }
-    if (signal?.aborted) {
-      return Promise.resolve({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
-    }
+    const refusal = this.#checkAdmission(identity, signal);
+    if (refusal) return Promise.resolve(refusal);
 
-    let worker: Worker;
-    try {
-      worker = this.#worker ?? this.#createWorker();
-    } catch {
+    const workers = this.#ensureWorkers(1);
+    if (!workers || workers.length === 0) {
       return Promise.resolve({
         kind: 'failed',
         reason: 'This browser could not start the background filter worker.',
       });
     }
-    this.#worker = worker;
+    const worker = workers[0]!;
 
     return new Promise<WholeLayerFilterWorkerOutcome>((resolve) => {
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
       const onError = (): void => { this.#failPending('Could not apply the whole-layer operation.'); };
       const onAbort = (): void => { this.cancel('The whole-layer operation was cancelled.'); };
 
-      const pending: PendingJob = {
+      const pending: PendingSingleJob = {
+        kind: 'single',
         identity,
         width,
         height,
@@ -262,6 +598,222 @@ export class WholeLayerFilterWorkerHost {
         worker.postMessage(payload, transfer);
       } catch {
         this.#failPending('Could not apply the whole-layer operation.');
+      }
+    });
+  }
+
+  #admitAndPostBands(
+    input: WholeLayerFilterWorkerRunInput,
+    plan: {
+      readonly workWidth: number;
+      readonly workHeight: number;
+      readonly resampled: boolean;
+      readonly halo: number;
+      readonly bandCount: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<WholeLayerFilterWorkerOutcome> {
+    const refusal = this.#checkAdmission(input.identity, signal);
+    if (refusal) return Promise.resolve(refusal);
+
+    const workers = this.#ensureWorkers(plan.bandCount);
+    if (!workers || workers.length === 0) {
+      return Promise.resolve({
+        kind: 'failed',
+        reason: 'This browser could not start the background filter worker.',
+      });
+    }
+    if (workers.length < 2) {
+      const buffer = input.pixels.buffer as ArrayBuffer;
+      return this.#admitAndPostSingle(
+        input.identity,
+        input.width,
+        input.height,
+        {
+          kind: 'run',
+          identity: input.identity,
+          method: input.method,
+          params: input.params,
+          width: input.width,
+          height: input.height,
+          pixels: buffer,
+        },
+        [buffer],
+        signal,
+      );
+    }
+
+    const activeCount = workers.length;
+
+    return new Promise<WholeLayerFilterWorkerOutcome>((resolve) => {
+      const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
+      const onError = (): void => { this.#failPending('Could not apply the whole-layer operation.'); };
+      const onAbort = (): void => { this.cancel('The whole-layer operation was cancelled.'); };
+
+      const detach = (): void => {
+        for (const worker of workers) {
+          worker.removeEventListener('message', onMessage);
+          worker.removeEventListener('error', onError);
+          worker.removeEventListener('messageerror', onError);
+        }
+        signal?.removeEventListener('abort', onAbort);
+      };
+
+      const finishOk = (data: Uint8ClampedArray): void => {
+        if (pending.settled) return;
+        pending.settled = true;
+        pending.detach();
+        this.#pending = null;
+        pending.settle({ kind: 'ok', width: input.width, height: input.height, data });
+      };
+
+      const postFilterStage = (
+        stageIndex: number,
+        source: Uint8ClampedArray,
+        width: number,
+        height: number,
+        onComplete: (filtered: Uint8ClampedArray) => void,
+      ): void => {
+        const bands = planFilterBands(height, activeCount, plan.halo);
+        const destination = new Uint8ClampedArray(width * height * 4);
+        pending.stage = {
+          stage: stageIndex,
+          expectedWidth: width,
+          slots: bands.map((band) => ({ dstRowStart: band.rowStart, dstRowCount: band.rowCount })),
+          received: new Uint8Array(bands.length),
+          remaining: bands.length,
+          destination,
+          restoreAlphaFrom: null,
+          onComplete: () => { onComplete(destination); },
+        };
+        try {
+          for (let i = 0; i < bands.length; i += 1) {
+            if (pending.settled) return;
+            const band = bands[i]!;
+            const pixels = sliceRowBand(source, width, band.srcRowStart, band.srcRowCount);
+            const message: WholeLayerFilterBandRequest = {
+              kind: 'run-band',
+              identity: input.identity,
+              stage: stageIndex,
+              bandIndex: band.bandIndex,
+              method: input.method,
+              params: input.params,
+              width,
+              height: band.srcRowCount,
+              trimTop: band.trimTop,
+              keepHeight: band.rowCount,
+              pixels,
+            };
+            workers[i]!.postMessage(message, [pixels]);
+          }
+        } catch {
+          this.#failPending('Could not apply the whole-layer operation.');
+        }
+      };
+
+      const postResampleStage = (
+        stageIndex: number,
+        source: Uint8ClampedArray,
+        srcWidth: number,
+        srcHeight: number,
+        dstWidth: number,
+        dstHeight: number,
+        restoreAlphaFrom: Uint8ClampedArray | null,
+        onComplete: (resampledPixels: Uint8ClampedArray) => void,
+      ): void => {
+        const bands = planResampleBands(srcHeight, dstHeight, activeCount);
+        const destination = new Uint8ClampedArray(dstWidth * dstHeight * 4);
+        pending.stage = {
+          stage: stageIndex,
+          expectedWidth: dstWidth,
+          slots: bands.map((band) => ({ dstRowStart: band.dstRowStart, dstRowCount: band.dstRowCount })),
+          received: new Uint8Array(bands.length),
+          remaining: bands.length,
+          destination,
+          restoreAlphaFrom,
+          onComplete: () => { onComplete(destination); },
+        };
+        try {
+          for (let i = 0; i < bands.length; i += 1) {
+            if (pending.settled) return;
+            const band = bands[i]!;
+            const pixels = sliceRowBand(source, srcWidth, band.srcRowStart, band.srcRowCount);
+            const message: WholeLayerFilterResampleBandRequest = {
+              kind: 'resample-band',
+              identity: input.identity,
+              stage: stageIndex,
+              bandIndex: band.bandIndex,
+              srcWidth,
+              srcHeight,
+              srcRowStart: band.srcRowStart,
+              srcRowCount: band.srcRowCount,
+              dstWidth,
+              dstHeight,
+              dstRowStart: band.dstRowStart,
+              dstRowCount: band.dstRowCount,
+              pixels,
+            };
+            workers[i]!.postMessage(message, [pixels]);
+          }
+        } catch {
+          this.#failPending('Could not apply the whole-layer operation.');
+        }
+      };
+
+      const pending: PendingBandJob = {
+        kind: 'band',
+        identity: input.identity,
+        width: input.width,
+        height: input.height,
+        settled: false,
+        settle: resolve,
+        detach,
+        stage: {
+          stage: -1,
+          expectedWidth: 0,
+          slots: [],
+          received: new Uint8Array(0),
+          remaining: 0,
+          destination: new Uint8ClampedArray(0),
+          restoreAlphaFrom: null,
+          onComplete: () => undefined,
+        },
+      };
+      this.#pending = pending;
+
+      for (const worker of workers) {
+        worker.addEventListener('message', onMessage);
+        worker.addEventListener('error', onError);
+        worker.addEventListener('messageerror', onError);
+      }
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      if (!plan.resampled) {
+        postFilterStage(0, input.pixels, input.width, input.height, finishOk);
+      } else {
+        postResampleStage(
+          0,
+          input.pixels,
+          input.width,
+          input.height,
+          plan.workWidth,
+          plan.workHeight,
+          null,
+          (downsampled) => {
+            postFilterStage(1, downsampled, plan.workWidth, plan.workHeight, (filtered) => {
+              postResampleStage(
+                2,
+                filtered,
+                plan.workWidth,
+                plan.workHeight,
+                input.width,
+                input.height,
+                input.pixels,
+                finishOk,
+              );
+            });
+          },
+        );
       }
     });
   }
@@ -291,10 +843,11 @@ export class WholeLayerFilterWorkerHost {
   }
 
   #terminate(): void {
-    const worker = this.#worker;
-    this.#worker = null;
-    if (!worker) return;
-    try { worker.terminate(); } catch { /* a worker that cannot be terminated is already gone */ }
+    const workers = this.#workers;
+    this.#workers = [];
+    for (const worker of workers) {
+      try { worker.terminate(); } catch { /* a worker that cannot be terminated is already gone */ }
+    }
   }
 
   #failPending(reason: string): void {
@@ -326,6 +879,13 @@ export class WholeLayerFilterWorkerHost {
     if (response.identity.generation !== this.#generation) return;
     if (!identityMatches(pending.identity, response.identity)) return;
 
+    if (pending.kind === 'band') {
+      this.#onBandMessage(pending, response);
+      return;
+    }
+
+    if (response.kind === 'band-ok') return;
+
     pending.settled = true;
     pending.detach();
     this.#pending = null;
@@ -352,5 +912,45 @@ export class WholeLayerFilterWorkerHost {
       height: response.height,
       data: new Uint8ClampedArray(response.pixels),
     });
+  }
+
+  #onBandMessage(pending: PendingBandJob, response: WholeLayerFilterWorkerResponse): void {
+    if (response.kind === 'failed') {
+      // Terminate sibling workers that may still be burning CPU on the remaining bands.
+      this.#failPending(FAILURE_REASONS[response.reason] ?? 'Could not apply the whole-layer operation.');
+      return;
+    }
+    if (response.kind !== 'band-ok') return;
+
+    const stage = pending.stage;
+    if (response.stage !== stage.stage) return;
+    if (response.bandIndex < 0 || response.bandIndex >= stage.slots.length) return;
+    if (stage.received[response.bandIndex] !== 0) return;
+
+    const slot = stage.slots[response.bandIndex]!;
+    const expectedBytes = stage.expectedWidth * slot.dstRowCount * 4;
+    if (response.width !== stage.expectedWidth
+      || response.height !== slot.dstRowCount
+      || response.pixels.byteLength !== expectedBytes) {
+      this.#failPending('Could not verify the whole-layer operation output.');
+      return;
+    }
+
+    stage.received[response.bandIndex] = 1;
+    stage.remaining -= 1;
+
+    const bandBytes = new Uint8ClampedArray(response.pixels);
+    const dstOffset = slot.dstRowStart * stage.expectedWidth * 4;
+    stage.destination.set(bandBytes, dstOffset);
+    if (stage.restoreAlphaFrom !== null) {
+      const endOffset = dstOffset + bandBytes.length;
+      for (let a = dstOffset + 3; a < endOffset; a += 4) {
+        stage.destination[a] = stage.restoreAlphaFrom[a]!;
+      }
+    }
+
+    if (stage.remaining === 0) {
+      stage.onComplete();
+    }
   }
 }

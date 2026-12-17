@@ -1,7 +1,9 @@
 import { deflateSync, inflateSync } from 'fflate';
 
 import {
-  computeCompressedPayloadChecksum,
+  isRecoveryPixelResourceFormat,
+  isSupportedRecoveryRecordVersion,
+  recoveryPixelResourceBytesPerPixel,
   validRecoveryResourceDimensions,
   type RecoveryPixelResourceCompression,
   type RecoveryPixelResourceFormat,
@@ -70,6 +72,7 @@ export interface TileDocumentRecord<Payload = unknown> {
 export interface StoredRecoveryResourceRecord {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  readonly recordVersion?: number;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -83,6 +86,7 @@ export interface StoredRecoveryResourceRecord {
 export interface LoadedRecoveryResourceRecord {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  readonly recordVersion?: number;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -92,9 +96,19 @@ export interface LoadedRecoveryResourceRecord {
   readonly compressed: Uint8Array;
 }
 
+export interface RecoveryResourceTileReadSpec {
+  readonly column: number;
+  readonly row: number;
+  readonly width: number;
+  readonly height: number;
+  readonly contentHash: string;
+}
+
 export interface RecoveryResourceReadSpec {
   readonly resourceId: string;
-  readonly contentHash: string;
+  readonly contentHash?: string;
+  readonly tiles?: readonly RecoveryResourceTileReadSpec[];
+  readonly tileSize?: number;
   readonly format: RecoveryPixelResourceFormat;
   readonly width: number;
   readonly height: number;
@@ -544,6 +558,15 @@ function casResourceKey(contentHash: string): string {
   return `${CAS_RESOURCE_PREFIX}${contentHash}`;
 }
 
+/** A resource the checkpoint names was gone when it was committed: another window's cleanup ran between the two. */
+export class MissingRecoveryResourceError extends Error {
+  override readonly name = 'MissingRecoveryResourceError';
+
+  constructor(hash: string) {
+    super(`Cannot commit checkpoint with missing pixel resource "${hash}".`);
+  }
+}
+
 const inFlightResourcesByDb = new Map<string, Map<string, number>>();
 
 function inFlightMapForDatabase(databaseName: string): Map<string, number> {
@@ -553,6 +576,23 @@ function inFlightMapForDatabase(databaseName: string): Map<string, number> {
     inFlightResourcesByDb.set(databaseName, map);
   }
   return map;
+}
+
+function collectReferenceHashes(ref: unknown, referenced: Set<string>): void {
+  if (!ref || typeof ref !== 'object') return;
+  const candidate = ref as { contentHash?: unknown; tiles?: unknown };
+  if (typeof candidate.contentHash === 'string' && candidate.contentHash.length > 0) {
+    referenced.add(candidate.contentHash);
+  }
+  if (Array.isArray(candidate.tiles)) {
+    for (const tile of candidate.tiles) {
+      if (!tile || typeof tile !== 'object') continue;
+      const hash = (tile as { contentHash?: unknown }).contentHash;
+      if (typeof hash === 'string' && hash.length > 0) {
+        referenced.add(hash);
+      }
+    }
+  }
 }
 
 function collectReferencedResourceHashes(
@@ -573,25 +613,23 @@ function collectReferencedResourceHashes(
       const candidate = payload as {
         layerResources?: unknown;
         selectionResource?: unknown;
+        unreadMasks?: unknown;
       };
+      // Masks a checkpoint could not read: nothing else names their bytes, so dropping this deletes them.
+      if (Array.isArray(candidate.unreadMasks)) {
+        for (const entry of candidate.unreadMasks as Array<{ mask?: unknown } | null>) {
+          collectReferenceHashes(entry?.mask, referenced);
+        }
+      }
       if (Array.isArray(candidate.layerResources)) {
         for (const entry of candidate.layerResources) {
           if (!entry || typeof entry !== 'object') continue;
-          const refs = entry as { source?: { contentHash?: unknown } | null; mask?: { contentHash?: unknown } | null };
-          if (typeof refs.source?.contentHash === 'string' && refs.source.contentHash.length > 0) {
-            referenced.add(refs.source.contentHash);
-          }
-          if (typeof refs.mask?.contentHash === 'string' && refs.mask.contentHash.length > 0) {
-            referenced.add(refs.mask.contentHash);
-          }
+          const refs = entry as { source?: unknown; mask?: unknown };
+          collectReferenceHashes(refs.source, referenced);
+          collectReferenceHashes(refs.mask, referenced);
         }
       }
-      if (candidate.selectionResource && typeof candidate.selectionResource === 'object') {
-        const selRef = candidate.selectionResource as { contentHash?: unknown };
-        if (typeof selRef.contentHash === 'string' && selRef.contentHash.length > 0) {
-          referenced.add(selRef.contentHash);
-        }
-      }
+      collectReferenceHashes(candidate.selectionResource, referenced);
     }
   }
   const inFlight = inFlightResourcesByDb.get(databaseName);
@@ -612,10 +650,11 @@ function isAdmissibleStoredResourceRecord(
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<StoredRecoveryResourceRecord>;
   if (record.contentHash !== expectedHash) return false;
-  if (record.format !== 'rgba8' && record.format !== 'mask8') return false;
+  if (!isSupportedRecoveryRecordVersion(record.recordVersion)) return false;
+  if (!isRecoveryPixelResourceFormat(record.format)) return false;
   if (typeof record.width !== 'number' || typeof record.height !== 'number') return false;
   if (!validRecoveryResourceDimensions(record.width, record.height)) return false;
-  const expectedRawBytes = record.width * record.height * (record.format === 'mask8' ? 1 : 4);
+  const expectedRawBytes = record.width * record.height * recoveryPixelResourceBytesPerPixel(record.format);
   if (record.rawByteLength !== expectedRawBytes) return false;
   if (record.compression !== 'deflate' && record.compression !== 'raw') return false;
   if (typeof record.byteLength !== 'number' || !Number.isSafeInteger(record.byteLength) || record.byteLength <= 0) {
@@ -710,8 +749,18 @@ export function extractRgbaTiles(
   });
 }
 
-export function blitRgbaTiles(tiles: readonly RasterTile[], width: number, height: number, tileSize = DEFAULT_TILE_SIZE): Uint8Array {
-  const pixels = new Uint8Array(width * height * 4);
+export function blitRgbaTiles(
+  tiles: readonly RasterTile[],
+  width: number,
+  height: number,
+  tileSize = DEFAULT_TILE_SIZE,
+  target?: Uint8Array,
+): Uint8Array {
+  const expectedLength = width * height * 4;
+  if (target !== undefined && target.length !== expectedLength) {
+    throw new Error('Target RGBA buffer has an invalid byte length.');
+  }
+  const pixels = target ?? new Uint8Array(expectedLength);
   const safeTileSize = Math.max(1, Math.floor(tileSize));
 
   for (const tile of tiles) {
@@ -750,6 +799,47 @@ export function tileFingerprint(data: Uint8Array): string {
   }
 
   return `${data.length.toString(16)}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** One tile's save-time result: its fingerprint and the record to write (`null` when unchanged). */
+export interface TileEncodeOutput {
+  fingerprint: string;
+  stored: StoredTile | null;
+}
+
+/** The save-time work for a batch of tiles; the worker runs this same function. */
+export function encodeTilesInline(
+  tiles: readonly RasterTile[],
+  previousFingerprints: Readonly<Record<string, string>> | null,
+): TileEncodeOutput[] {
+  return tiles.map((tile) => {
+    const fingerprint = tileFingerprint(tile.data);
+    if (previousFingerprints?.[tileAddressKey(tile)] === fingerprint) {
+      return { fingerprint, stored: null };
+    }
+    return { fingerprint, stored: encodeStoredTile(tile, fingerprint) };
+  });
+}
+
+/** Writes whose tiles total less than this stay on the calling thread; the worker round trip would cost more. */
+const TILE_ENCODE_WORKER_MIN_RAW_BYTES = 1024 * 1024;
+
+async function encodeTilesForSave(
+  tiles: readonly RasterTile[],
+  previousFingerprints: Readonly<Record<string, string>> | null,
+): Promise<TileEncodeOutput[]> {
+  let rawBytes = 0;
+  for (const tile of tiles) rawBytes += tile.data.byteLength;
+  if (rawBytes >= TILE_ENCODE_WORKER_MIN_RAW_BYTES) {
+    try {
+      const { encodeTilesInWorker } = await import('./tileEncodeClient');
+      const results = await encodeTilesInWorker(tiles, previousFingerprints);
+      if (results) return results;
+    } catch {
+      // A failed worker is retried inline once below (no logging in src/**: no-console).
+    }
+  }
+  return encodeTilesInline(tiles, previousFingerprints);
 }
 
 export interface IndexedDbTileStoreOptions {
@@ -889,17 +979,18 @@ export class IndexedDbTileStore {
         ? { ...(previous?.fingerprints ?? {}) }
         : {};
 
-      for (const tile of resource.tiles) {
-        const addressKey = tileAddressKey(tile);
-        const fingerprint = tileFingerprint(tile.data);
-        fingerprints[addressKey] = fingerprint;
+      const encodedTiles = await encodeTilesForSave(resource.tiles, previous?.fingerprints ?? null);
+      for (let tileIndex = 0; tileIndex < resource.tiles.length; tileIndex += 1) {
+        const tile = resource.tiles[tileIndex]!;
+        const encoded = encodedTiles[tileIndex]!;
+        fingerprints[tileAddressKey(tile)] = encoded.fingerprint;
 
-        if (previous?.fingerprints[addressKey] === fingerprint) {
+        if (encoded.stored === null) {
           unchanged += 1;
         } else {
           tileWrites.push({
             key: tileStorageKey(record.documentId, checkpoint.layerId, tile),
-            value: encodeStoredTile(tile, fingerprint),
+            value: encoded.stored,
           });
         }
       }
@@ -1397,6 +1488,72 @@ export class IndexedDbTileStore {
   }
 
   /**
+   * Stores a batch of content-addressed recovery pixel resources inside one
+   * `readwrite` transaction, skipping any hash already present on disk or
+   * duplicated within `records`. An abort rolls back the entire batch.
+   */
+  async putResources(
+    records: readonly StoredRecoveryResourceRecord[],
+  ): Promise<{ writtenResources: number; reusedResources: number; writtenBytes: number }> {
+    if (records.length === 0) {
+      return { writtenResources: 0, reusedResources: 0, writtenBytes: 0 };
+    }
+    const uniqueByHash = new Map<string, StoredRecoveryResourceRecord>();
+    let duplicateCount = 0;
+    for (const record of records) {
+      if (!isAdmissibleStoredResourceRecord(record, record.contentHash)) {
+        throw new Error('Invalid recovery pixel resource record.');
+      }
+      if (uniqueByHash.has(record.contentHash)) {
+        duplicateCount += 1;
+      } else {
+        uniqueByHash.set(record.contentHash, record);
+      }
+    }
+    const uniqueRecords = [...uniqueByHash.values()];
+    const db = await this.open();
+    return new Promise<{ writtenResources: number; reusedResources: number; writtenBytes: number }>((resolve, reject) => {
+      const transaction = db.transaction(RESOURCE_STORE, 'readwrite');
+      const store = transaction.objectStore(RESOURCE_STORE);
+      let writtenResources = 0;
+      let reusedResources = duplicateCount;
+      let writtenBytes = 0;
+      let writeError: unknown;
+      let aborted = false;
+
+      for (const record of uniqueRecords) {
+        const keyReq = store.getKey(record.contentHash);
+        keyReq.onsuccess = () => {
+          if (aborted) return;
+          if (keyReq.result !== undefined) {
+            reusedResources += 1;
+            return;
+          }
+          try {
+            store.put(record, record.contentHash);
+            writtenResources += 1;
+            writtenBytes += record.byteLength;
+          } catch (error) {
+            aborted = true;
+            writeError = error;
+            transaction.abort();
+          }
+        };
+      }
+
+      transaction.oncomplete = () => {
+        this.release(db);
+        resolve({ writtenResources, reusedResources, writtenBytes });
+      };
+      transaction.onerror = (event) => {
+        this.release(db);
+        reject(writeError ?? transaction.error ?? requestErrorOf(event) ?? new Error('Unable to store recovery pixel resources.'));
+      };
+      transaction.onabort = transaction.onerror;
+    });
+  }
+
+  /**
    * Commits a checkpoint metadata record only after verifying inside the same
    * transaction that every referenced content-addressed pixel resource exists.
    * Aborting when any resource is missing leaves the prior checkpoint intact.
@@ -1437,7 +1594,7 @@ export class IndexedDbTileStore {
         completedReads += 1;
         if (completedReads !== expectedReads) return;
         try {
-          if (missingHashes.length > 0) throw new Error(`Cannot commit checkpoint with missing pixel resource "${missingHashes[0]}".`);
+          if (missingHashes.length > 0) throw new MissingRecoveryResourceError(missingHashes[0]!);
           documents.put(
             {
               ...record,
@@ -1570,9 +1727,7 @@ export class IndexedDbTileStore {
             || record.resourceIds.length !== specs.length
             || specs.some((spec) => (
               !record.resourceIds.includes(spec.resourceId)
-              || typeof spec.contentHash !== 'string'
-              || spec.contentHash.length === 0
-              || (spec.format !== 'rgba8' && spec.format !== 'mask8')
+              || !isRecoveryPixelResourceFormat(spec.format)
               || !validRecoveryResourceDimensions(spec.width, spec.height)
             ))
           ) {
@@ -1580,14 +1735,48 @@ export class IndexedDbTileStore {
             return;
           }
 
-          const uniqueSpecsByHash = new Map<string, RecoveryResourceReadSpec>();
+          const uniqueSpecsByHash = new Map<string, { format: RecoveryPixelResourceFormat; width: number; height: number }>();
+          const registerHashSpec = (hash: string, format: RecoveryPixelResourceFormat, width: number, height: number): boolean => {
+            if (typeof hash !== 'string' || hash.length === 0 || !validRecoveryResourceDimensions(width, height)) {
+              return false;
+            }
+            const prior = uniqueSpecsByHash.get(hash);
+            if (prior && (prior.format !== format || prior.width !== width || prior.height !== height)) {
+              return false;
+            }
+            uniqueSpecsByHash.set(hash, { format, width, height });
+            return true;
+          };
+
           for (const spec of specs) {
-            const prior = uniqueSpecsByHash.get(spec.contentHash);
-            if (prior && (prior.format !== spec.format || prior.width !== spec.width || prior.height !== spec.height)) {
+            const hasHash = typeof spec.contentHash === 'string' && spec.contentHash.length > 0;
+            const hasTiles = Array.isArray(spec.tiles) && spec.tiles.length > 0;
+            if (hasHash === hasTiles) {
               refuse();
               return;
             }
-            uniqueSpecsByHash.set(spec.contentHash, spec);
+            if (hasHash) {
+              if (spec.tiles !== undefined || !registerHashSpec(spec.contentHash!, spec.format, spec.width, spec.height)) {
+                refuse();
+                return;
+              }
+            } else {
+              if (
+                spec.contentHash !== undefined
+                || typeof spec.tileSize !== 'number'
+                || !Number.isInteger(spec.tileSize)
+                || spec.tileSize <= 0
+              ) {
+                refuse();
+                return;
+              }
+              for (const tile of spec.tiles!) {
+                if (!registerHashSpec(tile.contentHash, spec.format, tile.width, tile.height)) {
+                  refuse();
+                  return;
+                }
+              }
+            }
           }
 
           if (record.resourceHashes !== undefined) {
@@ -1642,21 +1831,25 @@ export class IndexedDbTileStore {
       return null;
     }
 
-    const resourcesByHash = new Map<string, LoadedRecoveryResourceRecord>();
-    for (const [hash, stored] of capturedRecordAndBlobs.storedByHash) {
-      const compressed = stored.data instanceof Uint8Array
+    const entries = [...capturedRecordAndBlobs.storedByHash.entries()];
+    const loadedBytes = await Promise.all(entries.map(async ([_hash, stored]) => (
+      stored.data instanceof Uint8Array
         ? stored.data.slice()
-        : new Uint8Array(await stored.data.arrayBuffer());
-      if (
-        compressed.byteLength !== stored.byteLength
-        || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-      ) {
+        : new Uint8Array(await stored.data.arrayBuffer())
+    )));
+    const resourcesByHash = new Map<string, LoadedRecoveryResourceRecord>();
+    for (let index = 0; index < entries.length; index += 1) {
+      const [hash, stored] = entries[index]!;
+      const compressed = loadedBytes[index]!;
+      // No byte-wise checksum on the main thread: decode verifies contentHash over the raw bytes once, in the worker.
+      if (compressed.byteLength !== stored.byteLength) {
         resourcesByHash.clear();
         return null;
       }
       resourcesByHash.set(hash, {
         contentHash: stored.contentHash,
         format: stored.format,
+        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
         width: stored.width,
         height: stored.height,
         rawByteLength: stored.rawByteLength,
@@ -1718,30 +1911,38 @@ export class IndexedDbTileStore {
 
   async loadCasResource(contentHash: string): Promise<LoadedRecoveryResourceRecord | null> {
     if (typeof contentHash !== 'string' || contentHash.length === 0) return null;
+    const loaded = await this.loadStoredResource(TILE_STORE, casResourceKey(contentHash), contentHash);
+    return loaded === 'missing' ? null : loaded;
+  }
+
+  /** One recovery resource. `'missing'` only when the store answered that it has none; null when it is damaged. Throws when the read failed. */
+  async loadRecoveryResource(contentHash: string): Promise<LoadedRecoveryResourceRecord | 'missing' | null> {
+    return this.loadStoredResource(RESOURCE_STORE, contentHash, contentHash);
+  }
+
+  private async loadStoredResource(store: string, key: string, contentHash: string): Promise<LoadedRecoveryResourceRecord | 'missing' | null> {
     const db = await this.open();
     let stored: unknown;
     try {
-      stored = await idbRequest<unknown>(
-        db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).get(casResourceKey(contentHash)),
-      );
+      stored = await idbRequest<unknown>(db.transaction(store, 'readonly').objectStore(store).get(key));
     } finally {
       this.release(db);
     }
+    if (stored === undefined) return 'missing';
     if (!isAdmissibleStoredResourceRecord(stored, contentHash)) {
       return null;
     }
     const compressed = stored.data instanceof Uint8Array
       ? stored.data.slice()
       : new Uint8Array(await stored.data.arrayBuffer());
-    if (
-      compressed.byteLength !== stored.byteLength
-      || computeCompressedPayloadChecksum(compressed) !== stored.compressedChecksum
-    ) {
+    // Integrity: decode verifies contentHash over the raw bytes (see decodeRecoveryPixelResource).
+    if (compressed.byteLength !== stored.byteLength) {
       return null;
     }
     return {
       contentHash: stored.contentHash,
       format: stored.format,
+      ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
       width: stored.width,
       height: stored.height,
       rawByteLength: stored.rawByteLength,

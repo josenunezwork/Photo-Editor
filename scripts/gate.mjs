@@ -461,6 +461,7 @@ export const UNIT_GUARDS = [
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
   ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
+  ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.
@@ -613,6 +614,9 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
+/** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
+export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
+
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
@@ -624,9 +628,10 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
     return match[1];
   });
-  // The package build is `tsc -b && vite build`; tsconfig.json covers src (typecheck) and vite.config.ts
-  // (typecheck:scripts), so when both run first the gate builds with Vite alone (about 42 s less per landing).
-  const viteOnly = scripts.build === 'tsc -b && vite build' && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
+  // The package build is `tsc -b` then Vite (VITE_PACKAGE_BUILDS: the bare `vite` bin, or Vite's own entry run by node);
+  // tsconfig.json covers src (typecheck) and vite.config.ts (typecheck:scripts), so when both run first the gate
+  // builds with Vite alone (about 42 s less per landing). Any other build script keeps `npm run build`.
+  const viteOnly = VITE_PACKAGE_BUILDS.has(scripts.build) && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
   return names.map((/** @type {string} */ name) => ({ name,
     ...(name === 'build' && viteOnly ? { command: process.execPath, args: ['scripts/gate/build.mjs'] }
       : { command: NPM, args: ['run', name, ...(name === 'docs:check' && !options.full ? ['--', '--landing'] : [])] }),
@@ -636,6 +641,40 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
     ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
     .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
+}
+
+/** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
+export const DESKTOP_TRIGGER_PATHS = ['desktop/', 'src/lib/platform/host/'];
+/** Shown when `desktop/node_modules` is missing, so the red verdict names the fix. */
+export const DESKTOP_INSTALL_HINT = 'desktop/node_modules is missing. Install it with: cp -cR ~/.gimpshop-tools/cache/desktop_node_modules/<hash>/node_modules desktop/node_modules'
+  + ' (the hash is the one folder in that cache), or ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix desktop';
+
+/** The desktop shell's own checks (tests, types, lint), each with its own exit code. A scoped landing runs them only
+ * when the change touches `desktop/**` or the host folder; `--full` always runs them. Missing dependencies are red, with
+ * the install hint, never a silent skip. CI never reaches this script (ci.yml has no gate step); under CI the step is
+ * skipped with a printed line so the Electron binary is never fetched.
+ * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed
+ * @param {string} [root] @param {Record<string, string | undefined>} [env]
+ * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
+ */
+export function desktopSteps(options, changed, root = ROOT, env = process.env) {
+  if (options.only) return { lines: [], steps: [] };
+  const trigger = changed?.find(file => DESKTOP_TRIGGER_PATHS.some(path => matches(file, path)));
+  const reason = options.full ? 'full' : changed === null ? 'changed files unknown' : trigger ? `changed: ${trigger}` : '';
+  if (!reason) return { lines: ['SKIP desktop: no desktop or host file changed'], steps: [] };
+  if (env.CI || env.GITHUB_ACTIONS) return { lines: ['SKIP desktop (ci)'], steps: [] };
+  const lines = [`SELECT desktop: ${reason}`];
+  if (!existsSync(resolve(root, 'desktop/node_modules'))) {
+    const script = `console.error(${JSON.stringify(`RED desktop: ${DESKTOP_INSTALL_HINT}`)}); process.exit(1);`;
+    return { lines, steps: [{ name: 'desktop:deps', command: process.execPath, args: ['-e', script], env: {}, deterministic: true }] };
+  }
+  const step = (/** @type {string} */ name, /** @type {string} */ command, /** @type {string[]} */ args) =>
+    ({ name: `desktop:${name}`, command, args, env: {}, deterministic: true, serialGroup: 'desktop' });
+  return { lines, steps: [
+    step('test', NPX, ['vitest', 'run', '--root', 'desktop', '--maxWorkers=2']),
+    step('tsc', NPX, ['tsc', '-p', 'desktop/tsconfig.json']),
+    step('eslint', NPX, ['eslint', 'desktop']),
+  ] };
 }
 
 /** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
@@ -961,6 +1000,8 @@ export async function main(argv = process.argv.slice(2)) {
   for (const group of plan) console.log(`${group.selected ? 'SELECT' : 'SKIP'} ${group.id}: ${group.selectionReason}. ${group.reason}`);
   const scriptPlan = scriptGroupSelection(selected, files, changed, unitFallback(options, changed, manifest) ?? (options.only ? `--only ${options.only}` : null));
   for (const line of scriptPlan.lines) console.log(line);
+  const desktop = desktopSteps(options, changed);
+  for (const line of desktop.lines) console.log(line);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1078,7 +1119,7 @@ export async function main(argv = process.argv.slice(2)) {
   let rest;
   if (overlapDiscovery) {
     const artifacts = buildChecks(true, []);
-    const initial = [...checks, ...artifacts].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const initial = [...checks, ...artifacts, ...desktop.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
     const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
@@ -1088,7 +1129,7 @@ export async function main(argv = process.argv.slice(2)) {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
     // Discovered first, so the static checks keep the serial order when units cannot shard.
-    const ordered = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
+    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits }), ...desktop.steps];
     const steps = [
       ...ordered,
       ...unitSteps.filter(step => !step.browser),

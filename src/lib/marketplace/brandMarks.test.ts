@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -36,7 +36,7 @@ vi.setConfig({ testTimeout: 120_000 });
 
 const SMB_ROOT = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+  devPhotosPath('smb'),
 ].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 function canvas(width: number, height: number, rgb: readonly [number, number, number] = [255, 255, 255], alpha = 255): BrandMarkRaster {
@@ -471,6 +471,25 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(islands).not.toBeNull();
     expect(islands!.islandCount).toBeGreaterThanOrEqual(5);
     expect(islands!.inkPixels).toBeGreaterThanOrEqual(6);
+  });
+
+  it('finds a stray mark the outline kept although the new background nearly matches its colour', () => {
+    const background = [200, 200, 200] as const;
+    const picture = canvas(320, 320, [...background]);
+    const alpha = new Float32Array(320 * 320);
+    const draw = (x: number, y: number, w: number, h: number, tone: number, cover: number) => {
+      const shown = Math.round(tone * cover + 200 * (1 - cover));
+      paintRect(picture, x, y, w, h, [shown, shown, shown]);
+      for (let v = y; v < y + h; v++) for (let u = x; u < x + w; u++) alpha[v * 320 + u] = cover;
+    };
+    const find = (old?: readonly [number, number, number]) =>
+      findRenderedDetachedIslands(picture.rgba, alpha, 320, 320, background, 1, old);
+    draw(82, 24, 154, 240, 120, 1);
+    draw(96, 290, 24, 2, 252, 0.1);
+    expect(find([255, 255, 255])).toBeNull();
+    draw(140, 290, 24, 2, 208, 0.6);
+    expect(find()).toBeNull();
+    expect(find([255, 255, 255])?.islandCount).toBe(1);
   });
 
   it('rejects a hand-made all-alpha or all-covered template and erases nothing when a screw sits in the logo box', () => {
@@ -1296,6 +1315,11 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
 
   // One test per logo and output width (plus one for the recolour/alter variants) so each has its own budget. Measured:
   // the whole sweep is ~28 s CPU for the synthetic logo alone (124 resample+match passes), far past any single wall budget.
+  // The boundaries (5, 6, 34, 35%), the 22% default, and every third percent between them; the old 5%..35% sweep took 31 resample+match
+  // passes per case and every width it found failing was one of these neighbours' rounding classes.
+  const sweepWidths = [5, 6, 8, 11, 14, 17, 20, 22, 23, 26, 29, 32, 34, 35];
+  // Resampling is a per-pixel JS loop; one placed size is reused by every case that lands on it.
+  const resampledLogoCache = new WeakMap<Uint8Array, Map<string, Uint8Array>>();
   it.each(
     ['synthetic-padded-243x59', 'lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png'].flatMap(
       logo => ([800, 1000, 1200, 1600, 'variants'] as const).map(testCase => [logo, testCase] as const),
@@ -1355,7 +1379,14 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       const placedH = Math.max(4, Math.round(placedW * (logo.height / logo.width)));
       const ix = Math.round(dim * insetX), iy = Math.round(dim * insetY);
       const ox = dim - ix - placedW, oy = dim - iy - placedH;
-      const resampled = resamplePlaced(logo.rgba, logo.width, logo.height, placedW, placedH);
+      const cacheKey = `${placedW}x${placedH}`;
+      const perLogo = resampledLogoCache.get(logo.rgba) ?? new Map<string, Uint8Array>();
+      resampledLogoCache.set(logo.rgba, perLogo);
+      let resampled = perLogo.get(cacheKey);
+      if (!resampled) {
+        resampled = resamplePlaced(logo.rgba, logo.width, logo.height, placedW, placedH);
+        perLogo.set(cacheKey, resampled);
+      }
       const photo = canvas(dim, dim);
       paintRect(photo, Math.round(dim * 0.24), Math.round(dim * 0.08), Math.round(dim * 0.42), Math.round(dim * 0.74), [62, 68, 76]);
       for (let y = 0; y < placedH; y++) {
@@ -1391,7 +1422,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     if (logoName === 'synthetic-padded-243x59') logos.push({ name: logoName, width: synthW, height: synthH, rgba: synthRgba });
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')) && existsSync(join(dir, 'lockers-logo-2026-transparent.png')));
     if (refDir) {
       for (const file of [logoName].filter(n => n.endsWith('.png'))) {
@@ -1403,7 +1434,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     for (const logo of logos) {
       for (const dim of testCase === 'variants' ? [] : [testCase]) {
         const misses: string[] = [];
-        for (let pct = 5; pct <= 35; pct++) {
+        for (const pct of sweepWidths) {
           const size = pct / 100;
           const { photo } = placeLogo(logo, dim, size);
           const hit = matchReplacementMarkOnSource(photo, {

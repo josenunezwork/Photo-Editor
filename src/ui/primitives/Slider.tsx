@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
-import { sliderDisabledLabel, sliderFillPercent, sliderValueText } from './sliderMeta';
+import { sliderDetent, sliderDisabledLabel, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
 import { Tooltip } from './Tooltip';
 
 interface SliderProps {
@@ -20,6 +20,24 @@ interface SliderProps {
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   valueText?: string;
+  /**
+   * Centre-zero parameters: the fill runs from this value to the thumb, a 1px tick marks it, and a pointer
+   * drag within 1% of the track's span snaps onto it. Keyboard steps never snap (a 0.05 step is under 1%).
+   */
+  origin?: number;
+  /**
+   * The value range the track spans, inside `min`/`max`: a softer on-screen mapping for parameters whose legal
+   * range is far wider than the useful one. The value itself (and `aria-valuenow`) is never clamped to it.
+   */
+  trackSpan?: readonly [number, number];
+  /** Shift held during a pointer drag moves the value at a quarter of the pointer's speed. */
+  fineDrag?: boolean;
+  /** Double-click on the thumb. */
+  onThumbDoubleClick?: () => void;
+  /** The id of a line that explains this control; it sets `aria-describedby` on the thumb. */
+  describedBy?: string;
+  /** The focusable thumb element, for callers that move focus here programmatically. */
+  thumbRef?: Ref<HTMLSpanElement>;
 }
 
 // UX9 G4 class 3: the thumb IS the element the census names `Opacity for layer …`, and it
@@ -28,8 +46,19 @@ interface SliderProps {
 // the box is the target (24px, the floor) and the dot is the paint (14px, the density the
 // panels were laid out at). On a coarse pointer both are 24, so touch renders byte-identically
 // to what shipped — the coarse band (`h-10` on the root) is still the finger's real target.
-const THUMB_BOX_CLASS = 'grid h-6 w-6 place-items-center rounded-full';
-const THUMB_DOT_CLASS = 'pointer-events-none block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm [--slider-dot-shift:10px] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center rounded-full';
+// The dot is white on both themes with the thumb shadow (dialog-language.md "Controls"). It rests at 16px; a fine pointer
+// hovering or pressing the band grows it by 1.15 (the `scale` property, so the shift transform below is untouched) inside a
+// 6px accent-veil halo, over 120ms and not at all under reduced motion. The grow is fine-pointer only so a sticky touch hover
+// cannot change the 24px coarse dot. A keyboard-focused thumb gets a two-ring halo (panel gap, then accent) around the dot.
+const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-[120ms] ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.15] [@media(pointer:fine)]:group-active:[scale:1.15] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// The value bubble: the kit tooltip's surface (raised panel, border, 11px text) sitting above the dot while a drag or a key
+// step is in progress, and mounted only then (at rest it would duplicate the readout's text). It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
+const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
+// 4px track, no border, the new translucent track token; the fill is the accent.
+const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-control-track';
+const FILL_CLASS = 'absolute h-full rounded-full bg-accent';
+const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary opacity-70';
 
 // `pointer-events-none` on the dot is load-bearing: Radix's Root ignores a pointer-down whose
 // target is a thumb (that starts a drag) and JUMPS the value for any other target, so a dot that
@@ -53,6 +82,16 @@ function thumbDotShiftStyle(value: number, min: number, max: number): { transfor
   return { transform: 'translateX(calc(var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
 }
 
+function bubbleStyle(value: number, min: number, max: number): { transform: string } {
+  const span = max - min;
+  const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));
+
+  return { transform: 'translateX(calc(-50% + var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
+}
+
+// How long the bubble lingers after the last step key is released, so a single tap is readable.
+const BUBBLE_LINGER_MS = 700;
+
 export function Slider({
   value,
   min = 0,
@@ -68,66 +107,165 @@ export function Slider({
   tooltip,
   tooltipSide = 'bottom',
   valueText,
+  origin,
+  trackSpan,
+  fineDrag = false,
+  onThumbDoubleClick,
+  describedBy,
+  thumbRef,
 }: SliderProps) {
   const disabledTooltipContent = disabledTooltip ?? tooltip;
+  // The value bubble shows while a pointer is down on the control or a step key is in use. Pure paint: it never gates a
+  // change or a commit.
+  const [bubbleOpen, setBubbleOpen] = useState(false);
+  const lingerTimer = useRef(null as ReturnType<typeof setTimeout> | null);
+  const clearLinger = () => {
+    if (lingerTimer.current !== null) clearTimeout(lingerTimer.current);
+    lingerTimer.current = null;
+  };
+  useEffect(() => clearLinger, []);
+  // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
+  // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
+  const heldKeys = useRef(new Set<string>());
+  const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
+  const trackMin = trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
+  const trackMax = trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
+  const shownValue = Math.min(trackMax, Math.max(trackMin, value));
+  const fill = origin === undefined
+    ? { left: 0, width: sliderFillPercent(value, trackMin, trackMax) }
+    : sliderOriginFill(value, origin, trackMin, trackMax);
+  const originPercent = origin === undefined ? null : sliderFillPercent(origin, trackMin, trackMax);
   // Layer opacity is the most-dragged control in the product and measured 14x14
   // in a 20px band on the touch tablet, failing the coarse target floor even
   // with the spacing exception. Radix's Root takes pointer-down anywhere in the
   // band, so the 40px band is the real target and the 24px thumb is what the
   // finger aims at. Fine-pointer rendering is untouched.
-  const rootClassName = 'relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
+  const rootClassName = 'group relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
   const displayValue = valueText ?? sliderValueText(value);
+  const fillStyle = { left: fill.left.toString() + '%', width: fill.width.toString() + '%' };
+  const tick = originPercent === null ? null : (
+    <span aria-hidden="true" className={ORIGIN_TICK_CLASS} data-slider-origin="" style={{ left: originPercent.toString() + '%' }} />
+  );
 
-  if (disabled && disabledTooltipContent) {
-    const fillPercent = sliderFillPercent(value, min, max);
+  // Disabled with a refusal to explain, the control stays the same Radix tree, enabled underneath, so a focused thumb
+  // keeps focus (and stays reachable by Tab to read the refusal) when its layer becomes refused. Radix's own
+  // `disabled` would drop the thumb's tabIndex. The captures below eat the press and the keys before Radix sees them.
+  const refused = disabled && Boolean(disabledTooltipContent);
+  const tooltipContent = disabled ? disabledTooltipContent : tooltip;
+  const keyboardSteps = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
 
-    return (
-      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-        <span
-          aria-disabled="true"
-          aria-label={sliderDisabledLabel(label, ariaLabel, displayValue)}
-          aria-orientation="horizontal"
-          aria-valuemax={max}
-          aria-valuemin={min}
-          aria-valuenow={value}
-          aria-valuetext={displayValue}
-          className={rootClassName + ' focus-ring cursor-not-allowed opacity-40'}
-          role="slider"
-          tabIndex={0}
-        >
-          <span className="relative h-1.5 grow overflow-hidden rounded-full border border-strong bg-input">
-            <span className="absolute h-full rounded-full bg-accent" style={{ width: fillPercent.toString() + '%' }} />
-          </span>
-          <span
-            aria-hidden="true"
-            className={THUMB_BOX_CLASS + ' pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2'}
-            style={{ left: fillPercent.toString() + '%' }}
-          >
-            <span className={THUMB_DOT_CLASS} />
-          </span>
-        </span>
-      </Tooltip>
-    );
-  }
+  const endPointer = () => {
+    const wasPointer = drag.current.active;
+    drag.current.active = false;
+    drag.current.start = false;
+    drag.current.lastRaw = null;
+    // A keyboard step also commits through here; its bubble hides on its own keyup/blur, not on that commit.
+    if (wasPointer) {
+      clearLinger();
+      setBubbleOpen(false);
+    }
+  };
 
   const control = (
     <SliderPrimitive.Root
       aria-label={ariaLabel ?? label}
-      className={rootClassName}
-      disabled={disabled}
-      max={max}
-      min={min}
+      // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
+      className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
+      disabled={disabled && !refused}
+      max={trackMax}
+      min={trackMin}
+      onKeyDownCapture={(event) => {
+        // The keys that could damage the document or the preview stay on the slider; tool letters still reach the editor.
+        // Digits (and Shift+digits) would set layer opacity or fill behind the thumb. Cmd/Ctrl+Z and Y would undo or redo
+        // under an open preview, so they are held back only while a gesture is in progress (pointer down, or a step key held).
+        // Decided on `event.key`, never `code`: with NumLock off a numpad key sends ArrowRight with code Numpad6.
+        // Shift+digit reports a symbol as `key`, so the top-row digit code is checked for it only (Numpad codes never are).
+        if ((/^[0-9]$/.test(event.key) || (event.shiftKey && /^Digit[0-9]$/.test(event.code || ''))) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          event.stopPropagation();
+          return;
+        }
+        if ((event.metaKey || event.ctrlKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())
+          && (drag.current.active || heldKeys.current.size > 0)) {
+          event.stopPropagation();
+          return;
+        }
+        if (!refused || !keyboardSteps.includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onPointerDownCapture={(event) => {
+        if (refused) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (event.button !== 0) return;
+        clearLinger();
+        setBubbleOpen(true);
+        // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
+        // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
+        // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
+        const rect = event.currentTarget.getBoundingClientRect();
+        const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : value;
+        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), step, trackMin), virtual: value };
+      }}
+      onPointerMoveCapture={(event) => {
+        drag.current.shift = event.shiftKey;
+        drag.current.start = false;
+      }}
+      onPointerUpCapture={endPointer}
+      onPointerCancelCapture={endPointer}
+      onLostPointerCapture={endPointer}
       onValueCommit={(next) => {
+        endPointer();
         if (!disabled) {
           onCommit?.(next[0] ?? value);
         }
       }}
       onValueChange={(next) => {
-        if (!disabled) {
-          onChange?.(next[0] ?? value);
+        if (disabled) return;
+        const raw = next[0] ?? value;
+        const state = drag.current;
+        if (!state.active) {
+          // A keyboard step from a value outside the soft span moves the real value by Radix's step instead of
+          // jumping it onto the span's end (+6 EV with a ±4 track: ArrowLeft gives 5.95, not 3.95).
+          onChange?.(value === shownValue ? raw : Math.min(max, Math.max(min, roundToStep(value + raw - shownValue, step, min))));
+          return;
         }
+        // Radix maps the pointer to an absolute value; the fine drag follows the pointer's travel instead, so
+        // Shift can be pressed and released mid-drag without the value jumping back under the pointer.
+        state.virtual = state.start || state.lastRaw === null
+          ? raw
+          : sliderFineDragValue(state.virtual, raw - state.lastRaw, fineDrag && state.shift, trackMin, trackMax);
+        state.lastRaw = raw;
+        onChange?.(sliderDetent(roundToStep(state.virtual, step, trackMin), origin, trackMin, trackMax));
+      }}
+      onBlurCapture={() => {
+        heldKeys.current.clear();
+        clearLinger();
+        setBubbleOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (keyboardSteps.includes(event.key)) {
+          heldKeys.current.add(event.key);
+          if (!disabled) {
+            clearLinger();
+            setBubbleOpen(true);
+          }
+        }
+        // Home and End reach the legal range, not the soft span's ends: the keyboard is the exact path. Taking the
+        // key here keeps Radix from moving the value to the span's end; the keyup below (or the deferring host) commits.
+        if (disabled || (trackMin === min && trackMax === max) || (event.key !== 'Home' && event.key !== 'End')) return;
+        event.preventDefault();
+        const target = event.key === 'Home' ? min : max;
+        if (target !== value) onChange?.(target);
       }}
       onKeyUp={(event) => {
+        heldKeys.current.delete(event.key);
+        if (keyboardSteps.includes(event.key) && heldKeys.current.size === 0 && !drag.current.active) {
+          clearLinger();
+          lingerTimer.current = setTimeout(() => { setBubbleOpen(false); }, BUBBLE_LINGER_MS);
+        }
         if (
           !disabled
           && !deferKeyboardCommit
@@ -140,20 +278,49 @@ export function Slider({
         }
       }}
       step={step}
-      value={[value]}
+      value={[shownValue]}
     >
-      <SliderPrimitive.Track data-slider-track="" className="relative h-1.5 grow overflow-hidden rounded-full border border-strong bg-input">
-        <SliderPrimitive.Range data-slider-range="" className="absolute h-full rounded-full bg-accent" />
+      <SliderPrimitive.Track data-slider-track="" className={TRACK_CLASS}>
+        {origin === undefined
+          ? <SliderPrimitive.Range data-slider-range="" className={FILL_CLASS} />
+          : <span data-slider-range="" className={FILL_CLASS} style={fillStyle} />}
       </SliderPrimitive.Track>
+      {tick}
       <SliderPrimitive.Thumb
-        aria-label={ariaLabel ?? label}
+        ref={thumbRef}
+        aria-describedby={describedBy}
+        aria-disabled={refused ? 'true' : undefined}
+        aria-label={refused ? sliderDisabledLabel(label, ariaLabel, displayValue) : ariaLabel ?? label}
+        aria-valuemax={max}
+        aria-valuemin={min}
+        aria-valuenow={value}
         aria-valuetext={displayValue}
-        className={THUMB_BOX_CLASS + ' focus-ring transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100'}
+        className={THUMB_BOX_CLASS + ' focus-ring'}
+        onDoubleClick={refused ? undefined : onThumbDoubleClick}
       >
-        <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(value, min, max)} />
+        <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
+        {bubbleOpen && !refused ? (
+          <span
+            aria-hidden="true"
+            className={BUBBLE_CLASS}
+            data-slider-bubble=""
+            style={bubbleStyle(shownValue, trackMin, trackMax)}
+          >
+            {displayValue}
+          </span>
+        ) : null}
       </SliderPrimitive.Thumb>
     </SliderPrimitive.Root>
   );
 
-  return tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{control}</Tooltip> : control;
+  // The wrapper depends only on whether there is anything to say, never on `disabled`, so a flip never remounts the thumb.
+  return tooltip || disabledTooltip ? (
+    // A refusal-only slider has nothing to say while enabled: keep the wrapper (so the thumb stays mounted) but closed.
+    <Tooltip content={tooltipContent} open={tooltipContent ? undefined : false} side={tooltipSide}>{control}</Tooltip>
+  ) : control;
+}
+
+function roundToStep(value: number, step: number, anchor: number): number {
+  if (!(step > 0)) return value;
+  return Number((anchor + Math.round((value - anchor) / step) * step).toFixed(6));
 }

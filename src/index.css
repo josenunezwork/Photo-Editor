@@ -1,4 +1,5 @@
 @import './theme/tokens.css';
+@import './theme/energy.css';
 
 @tailwind base;
 @tailwind components;
@@ -184,28 +185,49 @@
   }
 
   /*
-   * Hub: the notice seat row is 0 while the seat is empty, so the page sits right
-   * under the top bar. A notice arriving opens the row over 200 ms. In the editor the
-   * seat is a floating overlay (below), so none of this applies outside the hub.
+   * Hub: the seat floats too, so a Keep, rename or failure notice never moves the page
+   * under the pointer. It sits in the empty middle of the header row under the top bar,
+   * between Ask and Search library, and is narrow enough to clear both at 1280 px.
+   * The notice grid row stays 0px; the page takes the third row explicitly because the
+   * floating seat no longer holds the second one.
    */
   .app-chrome[data-hub-open='true'] {
     --hub-notice-row: 0px;
-    transition: grid-template-rows 200ms ease-out;
   }
 
-  .app-chrome[data-hub-open='true']:has(> .editor-notice-seat > :not(.sr-only)) {
-    --hub-notice-row: var(--editor-notice-h);
+  .app-chrome[data-hub-open='true'] > main {
+    grid-row: 3;
   }
 
-  /* The seat always holds a polite live region (sr-only); only visible children count. */
-  .app-chrome[data-hub-open='true'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat {
+    align-content: flex-start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    inset-inline: 0;
+    justify-content: flex-start;
+    margin-inline: auto;
+    max-height: 8rem;
+    overflow-x: hidden;
     padding: 0;
+    pointer-events: none;
+    position: absolute;
+    scrollbar-gutter: auto;
+    top: calc(var(--topbar-h) + 0.25rem);
+    width: min(40rem, calc(100% - 33rem));
+    z-index: 30;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .app-chrome[data-hub-open='true'] {
-      transition: none;
-    }
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
+    align-self: center;
+    border-radius: 0.625rem;
+    box-shadow: 0 6px 20px var(--shadow-floating);
+    flex: none;
+    height: 2.25rem;
+    pointer-events: auto;
+  }
+
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat > .sr-only {
+    box-shadow: none;
   }
 
   @media (pointer: coarse) {
@@ -240,9 +262,16 @@
     :is(.floating-material, [data-canvas-bottom-controls='true'],
         [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
       background-color: var(--bg-floating);
-      -webkit-backdrop-filter: blur(var(--material-blur));
-      backdrop-filter: blur(var(--material-blur));
+      -webkit-backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
+      backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
     }
+  }
+
+  /* Glass depth: a top highlight inside the edge, then a tight contact shadow under a soft, wide one. It is
+     written into the shadow utility's own variable, so a `ring-*` border on the same surface is kept. */
+  :is(.floating-material, [data-canvas-bottom-controls='true'],
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), 0 1px 2px rgba(0, 0, 0, 0.16), 0 12px 32px -8px var(--shadow-floating);
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -278,6 +307,249 @@
   input.numeric[type='number'] {
     appearance: textfield;
     -moz-appearance: textfield;
+  }
+
+  /*
+   * Control baseline (dialog-language.md "Controls"). Raw checkboxes, radios, switches, ranges, selects and colour
+   * inputs draw from the control tokens instead of the OS defaults, matching the Checkbox, RadioGroup, Switch, Slider,
+   * Select and ColorSwatch primitives (which are these same native inputs). Every selector sits inside `:where()`, so
+   * its specificity is 0 and any local class still wins; the primitives' own classes only add layout.
+   * Not styled here: `<select multiple>` / `size` list boxes (they keep the platform list).
+   */
+  :where(input[type='checkbox'], input[type='radio']) {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    flex-shrink: 0;
+    place-content: center;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 0;
+    border-radius: 4px;
+    background-color: var(--field-fill);
+    box-shadow: inset 0 0 0 1.5px var(--control-track);
+    color: #fff;
+    cursor: pointer;
+    vertical-align: middle;
+    transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+  }
+
+  :where(input[type='radio']) {
+    border-radius: 9999px;
+  }
+
+  :where(input[type='checkbox'], input[type='radio'])::before {
+    content: '';
+    width: 11px;
+    height: 11px;
+    background-color: currentColor;
+    transform: scale(0);
+  }
+
+  /* lucide `Check` at stroke 3; `indeterminate` is a lucide `Minus`. */
+  :where(input[type='checkbox'])::before {
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  :where(input[type='checkbox']:indeterminate)::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+  }
+
+  :where(input[type='radio'])::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+  }
+
+  :where(input[type='checkbox'], input[type='radio']):where(:hover) {
+    background-color: var(--control-fill-hover);
+  }
+
+  :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate, input[type='radio']:checked) {
+    background-color: var(--accent);
+    box-shadow: none;
+  }
+
+  :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate, input[type='radio']:checked):where(:hover) {
+    background-color: var(--accent-hover);
+  }
+
+  :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate, input[type='radio']:checked)::before {
+    transform: scale(1);
+    animation: pop-in var(--motion-fast) var(--ease-out);
+  }
+
+  @keyframes check-draw {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+  }
+
+  /* The check mark (and the dash) draws in left to right instead of popping; the radio dot keeps the pop. */
+  :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate)::before {
+    animation: check-draw var(--motion-base) var(--ease-out);
+  }
+
+  /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */
+  :where(input[type='checkbox'][role='switch']) {
+    display: inline-flex;
+    place-content: normal;
+    align-items: center;
+    width: 30px;
+    height: 18px;
+    padding: 2px;
+    border-radius: 9999px;
+    background-color: var(--control-track);
+    box-shadow: none;
+  }
+
+  :where(input[type='checkbox'][role='switch'])::before {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background-color: #fff;
+    box-shadow: var(--thumb-shadow);
+    -webkit-mask: none;
+    mask: none;
+    transform: none;
+    animation: none;
+    transition: transform var(--motion-base) cubic-bezier(0.34, 1.45, 0.64, 1), width var(--motion-fast) var(--ease-out);
+  }
+
+  :where(input[type='checkbox'][role='switch']):where(:hover)::before {
+    width: 15px;
+  }
+
+  :where(input[type='checkbox'][role='switch']:checked) {
+    background-color: var(--accent);
+  }
+
+  :where(input[type='checkbox'][role='switch']:checked)::before {
+    transform: translateX(12px);
+  }
+
+  :where(input[type='checkbox'][role='switch']:checked):where(:hover)::before {
+    transform: translateX(11px);
+  }
+
+  :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:disabled, [aria-disabled='true']) {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  /* Range: the Slider's 4px track and 14px white thumb (no fill; a raw range cannot paint one without script). */
+  :where(input[type='range']) {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 20px;
+    margin: 0;
+    background: transparent;
+    cursor: ew-resize;
+  }
+
+  :where(input[type='range'])::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--control-track);
+  }
+
+  :where(input[type='range'])::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--control-track);
+  }
+
+  :where(input[type='range'])::-moz-range-progress {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--accent);
+  }
+
+  :where(input[type='range'])::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: var(--thumb-shadow);
+    transition: box-shadow var(--motion-fast) var(--ease-out);
+  }
+
+  :where(input[type='range'])::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: var(--thumb-shadow);
+  }
+
+  :where(input[type='range']:hover:not(:disabled))::-webkit-slider-thumb {
+    box-shadow: 0 0 0 6px var(--accent-veil), var(--thumb-shadow);
+  }
+
+  /* Select: the filled field with a 14px chevron, so a raw select stops showing the OS bezel. */
+  :where(select:not([multiple], [size])) {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 28px;
+    padding: 0 26px 0 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background-color: var(--field-fill);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 8px center;
+    background-repeat: no-repeat;
+    background-size: 14px 14px;
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color var(--motion-fast) var(--ease-out);
+  }
+
+  :where(select:not([multiple], [size])):where(:hover:not(:disabled)) {
+    background-color: var(--control-fill-hover);
+  }
+
+  /* Colour: a 22px swatch, 1px hairline ring with a 3px gap, never the OS colour well's bezel. */
+  :where(input[type='color']) {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 22px;
+    height: 22px;
+    padding: 3px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    cursor: pointer;
+  }
+
+  :where(input[type='color']):where(:hover:not(:disabled)) {
+    box-shadow: inset 0 0 0 1px var(--control-track);
+  }
+
+  :where(input[type='color'])::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  :where(input[type='color'])::-webkit-color-swatch {
+    border: 0;
+    border-radius: 4px;
+  }
+
+  :where(input[type='color'])::-moz-color-swatch {
+    border: 0;
+    border-radius: 4px;
   }
 
   /*
@@ -507,8 +779,9 @@
 	    cursor: zoom-out;
 	  }
 
+		  /* Eyedropper: the hotspot is the tip, which is the pixel a click samples. */
 		  .cursor-picker-tool {
-		    cursor: crosshair;
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair;
 		  }
 
 		  .cursor-crop-move {
@@ -529,6 +802,11 @@
 
 		  .cursor-crop-nwse {
 		    cursor: nwse-resize;
+		  }
+
+		  /* Target: with Alt (or Set source armed) a Clone/Heal press picks the source point. */
+		  .cursor-clone-source {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair;
 		  }
 
 		  /* Curved double arrow: a press here turns the photo. */
@@ -872,61 +1150,8 @@
   }
 }
 
-/* On-photo engine working sheen and arrival reveal wipe, scoped to Ask signature tokens. */
-@keyframes engine-photo-sheen-sweep {
-  0% {
-    transform: translate3d(-110%, 0, 0);
-  }
-  100% {
-    transform: translate3d(110%, 0, 0);
-  }
-}
-
-.engine-photo-sheen {
-  background: color-mix(in srgb, var(--ask) 6%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 28%, transparent);
-}
-
-.engine-photo-sheen-band {
-  background: linear-gradient(
-    105deg,
-    transparent 16%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 41%,
-    color-mix(in srgb, var(--ask) 24%, transparent) 50%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 59%,
-    transparent 84%
-  );
-  will-change: transform;
-  animation: engine-photo-sheen-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes engine-result-wipe-in {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0% 0 0);
-  }
-}
-
-.engine-result-reveal {
-  will-change: clip-path;
-  animation: engine-result-wipe-in 450ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* A tile being worked on: a thin accent edge that travels along the bottom of its photo. */
-.project-tile-working-edge {
-  background: linear-gradient(90deg, transparent 0%, var(--accent, currentColor) 50%, transparent 100%);
-  background-size: 50% 100%;
-  background-repeat: no-repeat;
-  animation: project-tile-edge-travel calc(var(--motion-slow) * 6) var(--ease-out) infinite;
-}
-@keyframes project-tile-edge-travel {
-  from { background-position: -100% 0; }
-  to { background-position: 200% 0; }
-}
-
-/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a turning accent ring, Ready stays a solid dot. */
+/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a still ring in the Ask hue (the energy light
+   around the photo is the one thing that moves, docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md), Ready stays a solid dot. */
 .project-tile-run-dot {
   box-sizing: border-box;
   display: inline-block;
@@ -937,13 +1162,8 @@
   border: 1px solid var(--text-muted);
 }
 .project-tile-run-dot-working {
-  width: 0.5rem;
-  height: 0.5rem;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--accent);
-  animation: project-tile-dot-spin calc(var(--motion-slow) * 3) linear infinite;
+  border: 1.5px solid var(--ask);
 }
-@keyframes project-tile-dot-spin { to { transform: rotate(360deg); } }
 
 /* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
 [data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
@@ -954,8 +1174,6 @@
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
 @media (prefers-reduced-motion: reduce) {
-  .project-tile-run-dot-working { animation: none; border-color: var(--accent); }
-  .project-tile-working-edge { animation: none; background-size: 100% 100%; }
   .engine-photo-sheen-band,
   .engine-result-reveal {
     animation: none !important;

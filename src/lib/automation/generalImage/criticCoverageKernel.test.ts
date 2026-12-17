@@ -129,3 +129,48 @@ describe('spare slots go to the changes a capped coverage tile dropped', () => {
     expect(result.crops).toHaveLength(2);
   });
 });
+
+describe('the re-tile branch reports the changes its capped tiles dropped', () => {
+  // 2048 x 1024, limit 3 with three ranked crops: no room for full coverage, so the change is re-tiled into two
+  // 1024 px columns beside the reserved top crop; the left column's change spans 900 px and is cut to one 512 px window.
+  const scene = () => {
+    const width = 2048, height = 1024;
+    const before: Raster = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+    const after: Raster = { ...before, data: before.data.slice() };
+    for (let x = 60; x < 960; x += 60) paint(after, x, 500, 12, 0);
+    paint(after, 1500, 200, 40, 0);
+    const ranked = [
+      pair(before, after, 'crop-1', 'peak-change', { x: 1480, y: 180, width: 80, height: 80 }),
+      pair(before, after, 'crop-2', 'seam-ring', { x: 1490, y: 190, width: 60, height: 60 }),
+      pair(before, after, 'crop-3', 'protected-detail', { x: 1495, y: 195, width: 50, height: 50 }),
+    ];
+    return { before, after, ranked };
+  };
+
+  it('returns the crops main returns plus a non-empty uncovered list naming the cut-off specks', () => {
+    const { before, after, ranked } = scene();
+    const result = coverReviewChangesWithRemainder(before, after, ranked, 3, 'edit');
+    expect(result.crops).toEqual(coverReviewChanges(before, after, ranked, 3, 'edit'));
+    expect(result.crops.map(crop => crop.id)).toEqual(['crop-1', 'coverage-1']);
+    expect(result.crops[1]!.roi.width).toBeLessThanOrEqual(512);
+    expect(result.uncovered).toHaveLength(1);
+    const [gap] = result.uncovered;
+    const shown = result.crops[1]!.roi;
+    // Every speck left of or right of the 512 px window is listed; together 15 specks of 144 px were painted.
+    let dropped = 0;
+    for (let x = 60; x < 960; x += 60) if (x + 12 <= shown.x || x >= shown.x + shown.width) dropped += 144;
+    expect(dropped).toBeGreaterThan(0);
+    expect(gap!.changedPixels).toBe(dropped);
+    expect(gap!.roi.y).toBe(500);
+    expect(gap!.roi.height).toBe(12);
+    console.info(`re-tile uncovered: crops=${result.crops.length} window=x${shown.x}+${shown.width} uncovered=${JSON.stringify(result.uncovered)}`);
+  });
+
+  it('reports nothing when no re-tiled box is capped', () => {
+    const { before, after, ranked } = scene();
+    const small: Raster = { ...after, data: before.data.slice() };
+    paint(small, 300, 500, 12, 0);
+    paint(small, 1500, 200, 40, 0);
+    expect(coverReviewChangesWithRemainder(before, small, ranked, 3, 'edit').uncovered).toEqual([]);
+  });
+});

@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { createGeneralImagePreviewCrop, encodeGeneralImagePixels } from './pixels';
 
 vi.mock('@/lib/export/pngWriter', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/export/pngWriter')>();
-  return { ...actual, encodeRgba8Png: vi.fn(actual.encodeRgba8Png) };
+  return { ...actual, encodeRgba8PngFastBytes: vi.fn(actual.encodeRgba8PngFastBytes) };
 });
 
 describe('preview crop memo', () => {
   it('reuses a crop PNG per pixels object, bounded to 16 entries, and never shares a mutable preview', async () => {
     const pixels = encodeGeneralImagePixels(64, 4, new Uint8Array(64 * 4 * 4).fill(9))!;
-    const encode = vi.mocked(encodeRgba8Png); encode.mockClear();
+    const encode = vi.mocked(encodeRgba8PngFastBytes); encode.mockClear();
     const first = await createGeneralImagePreviewCrop(pixels, 'source', 'source', { x: 0, y: 0, width: 2, height: 2 });
     const again = await createGeneralImagePreviewCrop(pixels, 'source', 'source', { x: 0, y: 0, width: 2, height: 2 });
     expect(encode).toHaveBeenCalledTimes(1); expect(again).toEqual(first); expect(again).not.toBe(first); expect(again.crop).not.toBe(first.crop);

@@ -48,7 +48,7 @@ describe('Ask feel: Stop only while work runs', () => {
 describe('Ask feel: the working line can be read', () => {
   it('holds each stage on screen instead of flashing three in a row, and leaves at once when the work ends', () => {
     vi.useFakeTimers();
-    const line = () => document.querySelector('[data-ask-working="true"] span')?.textContent ?? null;
+    const line = () => document.querySelector('[data-ask-working="true"] p > span:last-child')?.textContent ?? null;
     const view = render(<AskExperience {...props({ view: running('interpreting') })} />);
     expect(line()).toBe(askStageCopy(running('interpreting')));
     // On the device the next two stages arrive within a few frames.
@@ -60,6 +60,25 @@ describe('Ask feel: the working line can be read', () => {
     // Once the first line has had its time, the line is the stage the work is at now; the one in between is never shown.
     act(() => { vi.advanceTimersByTime(400); });
     expect(line()).toBe(askStageCopy(running('rendering')));
+    // The answer takes the line's place, so a line that stayed on would only hold the answer back.
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
+    expect(line()).toBeNull();
+  });
+
+  it('shows no working line for a run that answers within 400 ms of starting', () => {
+    vi.useFakeTimers();
+    const line = () => document.querySelector('[data-ask-working="true"]');
+    const view = render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
+    view.rerender(<AskExperience {...props({ view: running('interpreting') })} />);
+    act(() => { vi.advanceTimersByTime(380); });
+    expect(line()).toBeNull();
+    view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(line()).toBeNull();
+    view.rerender(<AskExperience {...props({ view: running('interpreting') })} />);
+    // Work that does last is said, and its line leaves with the answer.
+    act(() => { vi.advanceTimersByTime(410); });
+    expect(line()).not.toBeNull();
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     expect(line()).toBeNull();
   });

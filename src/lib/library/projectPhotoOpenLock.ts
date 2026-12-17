@@ -99,6 +99,12 @@ export async function acquireOpeningProjectPhotoPresence(
   return releaseOpening;
 }
 
+/** True while an editor tab in this tab has the photo open or is opening it (the write gate only refuses other tabs). */
+export function isProjectPhotoOpenInThisTab(projectId: string, refId: string): boolean {
+  const key = projectPhotoLockKey(projectId, refId);
+  return syncedKeys.has(key) || (openingCounts.get(key) ?? 0) > 0;
+}
+
 export async function withProjectPhotoWrite<T>(projectId: string, refId: string, run: () => Promise<T>): Promise<T | ProjectPhotoWriteRefusal> {
   const locks = globalThis.navigator?.locks;
   if (!locks) return await anotherProjectTabDetected() ? 'peer-tab' : run();

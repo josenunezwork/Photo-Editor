@@ -1,4 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { RadioGroup } from '@/ui/primitives/RadioGroup';
+import { Select } from '@/ui/primitives/Select';
 import type { GeneralImageMethodEvidence, GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import { parseGeneralImageMethodQualification, parseStoredGeneralImageMethodQualification, sameGeneralImageMethodQualification, type GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import { matchesGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
@@ -37,6 +40,7 @@ interface Props {
 }
 
 /** This view requests storage only on an explicit gesture and keeps model text inert. */
+const NO_PROJECT = '__no-project__';
 export function GeneralImageMethods({ retrievalContext, projectId, projects, onProjectChange, starting, selectionMode, onSelectionModeChange, admitted, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
   const id = useId();
   const [library, setLibrary] = useState<readonly GeneralImageMethodVersion[] | null>(null);
@@ -236,29 +240,36 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
         {reviewedTexts.length ? <p className="break-words">{COPY.reviewedRequirements(reviewedTexts)}</p> : null}
         <GeneralImageMethodObservations observations={(method.learningObservations ?? []).filter(item => keyOf(item) === key)} disabled={learningDisabled || !(saved.has(key) || method.saved || retained?.qualified)} onRetain={observation => void retainObservation(method, observation)} />
         {retained ? <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={retained.observations} disabled={busy || starting} onRemove={index => void removeObservation(retained, index)} /> : null}
-        {retained?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void removeObservation(retained, null)}>{LEARNING_COPY.clear}</button></> : null}
+        {retained?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={busy || starting || undefined} onClick={() => void removeObservation(retained, null)}>{LEARNING_COPY.clear}</button></> : null}
         {definition ? <MethodInspector version={definition} context={retrievalContext} observedPreparation={controller?.methodEvidence?.(method.methodId, method.contentDigest)?.preparation ?? recordedQualification?.preparation} /> : null}
-        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !recordedQualification || !preparedSaveSupported} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
+        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={!recordedQualification || !preparedSaveSupported} aria-disabled={busy || undefined} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
         {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
       </article>;
     })}
     <section aria-label={COPY.project} className="grid gap-2 border-t border-border pt-2">
       <p className="font-medium text-primary">{COPY.project}</p>
-      {!started ? <label className="grid gap-1 text-primary">{COPY.chooseProject}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-primary" disabled={starting || busy} value={projectId ?? ''} onChange={event => { const id = event.target.value; onProjectChange(projects.some(project => project.id === id) ? id : null); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label> : null}
+      {!started ? <div className="grid gap-1 text-primary">{COPY.chooseProject}
+        <Select label={COPY.chooseProject} className="min-h-11" disabled={starting || busy} value={projectId ?? NO_PROJECT}
+          options={[{ value: NO_PROJECT, label: COPY.noProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]}
+          onChange={id => onProjectChange(projects.some(project => project.id === id) ? id : null)} />
+      </div> : null}
       {!projectId ? <p>{COPY.projectUnavailable}</p> : started && !canSave ? <p>{projectId !== assignmentProjectId ? COPY.staleProject : COPY.storageError}</p> : <>
-        {!started ? <><p>{COPY.projectDisclosure}</p><fieldset className="grid gap-1" disabled={busy || starting}><legend className="text-primary">{COPY.selectionMode}</legend><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'automatic'} onChange={() => onSelectionModeChange('automatic')} />{COPY.automatic}</label><p>{COPY.automaticMeaning}</p><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'manual'} onChange={() => onSelectionModeChange('manual')} />{COPY.manual}</label></fieldset></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
-        {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
+        {!started ? <><p>{COPY.projectDisclosure}</p><RadioGroup label={COPY.selectionMode} name={`${id}-mode`} rowClassName="min-h-11" disabled={busy || starting} value={selectionMode}
+          options={[{ value: 'automatic', label: COPY.automatic, description: COPY.automaticMeaning }, { value: 'manual', label: COPY.manual }]}
+          onValueChange={mode => onSelectionModeChange(mode as 'automatic' | 'manual')} /></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
+        {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={busy || starting || undefined} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
         {!started && library?.length === 0 && readOnlyHistory.length === 0 ? <p>{COPY.empty}</p> : null}
         {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library, retrievalContext) : library)?.map(version => {
           const key = keyOf(version);
           const checked = selected.some(item => keyOf(item) === key);
           return <article className="grid gap-1 rounded border border-border p-2" key={key}>
-            {selectionMode === 'manual' ? <label className="flex min-h-11 items-center gap-2 text-primary"><input aria-label={COPY.select(version.definition.name)} type="checkbox" checked={checked} disabled={busy || starting || (!checked && selected.length >= 8 && !selected.some(item => item.methodId === version.methodId))} onChange={event => onSelectedChange(event.target.checked ? [...selected.filter(item => item.methodId !== version.methodId), version] : selected.filter(item => keyOf(item) !== key), libraryFence)} />{COPY.select(version.definition.name)} · {COPY.version(version.version)}</label> : <p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p>}
+            {selectionMode === 'manual' ? <Checkbox rowClassName="min-h-11" aria-label={COPY.select(version.definition.name)} checked={checked} disabled={busy || starting || (!checked && selected.length >= 8 && !selected.some(item => item.methodId === version.methodId))} onChange={event => onSelectedChange(event.target.checked ? [...selected.filter(item => item.methodId !== version.methodId), version] : selected.filter(item => keyOf(item) !== key), libraryFence)}
+              label={<>{COPY.select(version.definition.name)} · {COPY.version(version.version)}</>} /> : <p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p>}
             <p>{qualificationLabel(libraryEvidence.find(item => keyOf(item) === key)?.summary.qualification, retrievalContext?.methodPreparedReference, retrievalContext?.methodSupportSet)}</p>
             <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={libraryLearning.find(item => keyOf(item) === key)?.observations ?? []} disabled={busy || starting} onRemove={index => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, index); }} />
-            {libraryLearning.find(item => keyOf(item) === key)?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, null); }}>{LEARNING_COPY.clear}</button></> : null}
+            {libraryLearning.find(item => keyOf(item) === key)?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={busy || starting || undefined} onClick={() => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, null); }}>{LEARNING_COPY.clear}</button></> : null}
             <MethodInspector version={version} context={retrievalContext} observedPreparation={libraryEvidence.find(item => keyOf(item) === key)?.summary.preparation} />
-            <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
+            <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={busy || starting || undefined} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
           </article>;
         }) : null}
         {!started && selectionMode === 'automatic' && library?.some(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable') ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COMPATIBILITY_COPY.excluded}</summary>{library.filter(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable').map(version => <article key={keyOf(version)} className="grid gap-1 rounded border border-border p-2"><p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p><GeneralImageMethodCompatibility method={version} context={retrievalContext} /></article>)}</details> : null}

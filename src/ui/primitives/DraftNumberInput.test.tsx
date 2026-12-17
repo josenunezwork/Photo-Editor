@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, type FormEvent } from 'react';
+import { createRef, useState, type FormEvent } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
@@ -13,6 +13,101 @@ afterEach(() => {
 });
 
 describe('DraftNumberInput', () => {
+  describe('canonical text when a draft ends', () => {
+    function StatefulField({ max, onCommit, start }: { max?: number; onCommit: (value: number) => void; start: number }) {
+      const [value, setValue] = useState(start);
+      return (
+        <DraftNumberInput
+          label="Spacing"
+          max={max}
+          onCommit={(next) => {
+            onCommit(next);
+            setValue(next);
+          }}
+          value={value}
+        />
+      );
+    }
+
+    it('rewrites "05" over 5 to "5" on blur without committing', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={5} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '05' } });
+      expect(input.value).toBe('05');
+      fireEvent.blur(input);
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('5');
+    });
+
+    it('commits "007" over 10 once as 7 and shows "7"', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={10} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '007' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onCommit).toHaveBeenCalledWith(7);
+      expect(input.value).toBe('7');
+    });
+
+    it('restores "10" after Escape reverts "010" outside a modal', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField onCommit={onCommit} start={10} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '010' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('10');
+    });
+
+    it('shows the clamped "200" after "999" with max 200', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField max={200} onCommit={onCommit} start={50} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '999' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).toHaveBeenCalledWith(200);
+      expect(input.value).toBe('200');
+    });
+
+    it('shows "200" after "0300" at max 200 is clamped to the current value without committing', async () => {
+      const user = userEvent.setup();
+      const onCommit = vi.fn();
+      render(<StatefulField max={200} onCommit={onCommit} start={200} />);
+      const input = screen.getByRole('spinbutton', { name: 'Spacing' }) as HTMLInputElement;
+
+      await user.click(input);
+      fireEvent.change(input, { target: { value: '0300' } });
+      fireEvent.blur(input);
+
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(input.value).toBe('200');
+    });
+
+    it('still forwards the caller inputRef to the input', () => {
+      const inputRef = createRef<HTMLInputElement>();
+      render(<DraftNumberInput inputRef={inputRef} label="Width" onCommit={vi.fn()} value={3} />);
+      expect(inputRef.current).toBe(screen.getByRole('spinbutton', { name: 'Width' }));
+    });
+  });
+
   it('does not overwrite an external value after an untouched focus and blur', () => {
     const onCommit = vi.fn();
     const view = render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
@@ -200,5 +295,82 @@ describe('DraftNumberInput', () => {
     expect(enabledInput.value).toBe('5');
     fireEvent.blur(enabledInput);
     expect(onCommit).not.toHaveBeenCalled();
+  });
+});
+
+describe('DraftNumberInput label scrub', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup(value = 10, extra: { min?: number; max?: number; step?: number } = {}) {
+    // jsdom ships no PointerEvent; without one fireEvent drops `clientX`.
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" min={0} max={500} step={1} {...extra} onCommit={onCommit} value={value} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    const grip = screen.getByText('Width');
+    return { grip, input, onCommit };
+  }
+
+  it('drags the label to change the value and commits once on release', () => {
+    const { grip, input, onCommit } = setup();
+    expect(grip.className).toContain('cursor-ew-resize');
+    expect(grip.hasAttribute('data-scrub-label')).toBe(true);
+
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 120, pointerId: 1 });
+    expect(input.value).toBe('15');
+    fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1 });
+    expect(input.value).toBe('20');
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(grip, { clientX: 140, pointerId: 1 });
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(20);
+    // The click that ends the drag does not hand the field the caret.
+    fireEvent.click(grip);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it('Shift is ten times coarser, Alt finer, and both stay inside the field bounds', () => {
+    const { grip, input, onCommit } = setup(10, { step: 0.5 });
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 108, pointerId: 1, shiftKey: true });
+    expect(input.value).toBe('20');
+    fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1, altKey: true });
+    expect(input.value).toBe('10.5');
+    fireEvent.pointerMove(grip, { clientX: 9000, pointerId: 1, shiftKey: true });
+    expect(input.value).toBe('500');
+    fireEvent.pointerUp(grip, { clientX: 9000, pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledWith(500);
+  });
+
+  it('Escape during a drag cancels: nothing commits and the field shows its value', () => {
+    const { grip, input, onCommit } = setup();
+    fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientX: 160, pointerId: 1 });
+    expect(input.value).toBe('25');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(grip, { clientX: 160, pointerId: 1 });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe('10');
+  });
+
+  it('a plain click on the label still focuses the field for typing', async () => {
+    const user = userEvent.setup();
+    const { grip, input, onCommit } = setup();
+    await user.click(grip);
+    expect(document.activeElement).toBe(input);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('a field without a visible label, or a disabled one, offers no grip', () => {
+    const onCommit = vi.fn();
+    const view = render(<DraftNumberInput aria-label="Stop" label="" onCommit={onCommit} value={1} />);
+    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
+    view.rerender(<DraftNumberInput disabled label="Width" onCommit={onCommit} value={1} />);
+    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
   });
 });

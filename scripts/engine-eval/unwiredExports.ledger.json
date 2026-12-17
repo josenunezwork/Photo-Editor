@@ -1,0 +1,123 @@
+[
+  {
+    "symbol": "rankCandidatesWithReviewer",
+    "file": "src/lib/automation/generalImage/reviewContract.ts",
+    "decision": "delete",
+    "reason": "Superseded by the task's rankLayerCandidates (passed to the flow at generalImageProgramTask.ts:2744, typed at layerProgramFlow.ts:782); no production caller since b33b30cb6f. Delete its type CandidateRankTransport with it.",
+    "sibling": "src/automationRuntime/generalImage/generalImageProgramTask.ts:1744"
+  },
+  {
+    "symbol": "createReviewer",
+    "file": "src/lib/automation/generalImage/reviewContract.ts",
+    "decision": "keep",
+    "reason": "Test helper: production calls reviewDraft directly; used by reviewContract.test.ts and layerProgramFlow.reviewFail.test.ts. The delete lane adds a Test-only: doc line.",
+    "sibling": "src/automationRuntime/generalImage/generalImageProgramTask.ts:1815"
+  },
+  {
+    "symbol": "createSteerEpochFence",
+    "file": "src/lib/automation/generalImage/layerProgramSteering.ts",
+    "decision": "delete",
+    "reason": "Superseded by the task's own isSteerEpochCurrent guard; no caller since 5dea1f267c.",
+    "sibling": "src/automationRuntime/generalImage/generalImageProgramTask.ts:2361"
+  },
+  {
+    "symbol": "diffLayerPrograms",
+    "file": "src/lib/automation/generalImage/layerProgramSteering.ts",
+    "decision": "delete",
+    "reason": "Cache-preserving replay is done by the per-layer hash (computeLayerHash, used at layerProgramRunner.ts:1850); applyLayerProgramDiff in layerProgramRepair.ts is a different, live function. Delete its type LayerProgramDiff with it.",
+    "sibling": "src/lib/automation/generalImage/layerProgramRunner.ts:489"
+  },
+  {
+    "symbol": "steerProgramStrength",
+    "file": "src/lib/automation/generalImage/layerProgramSteering.ts",
+    "decision": "delete",
+    "reason": "Production uses steerProgramStrengthFromBase.",
+    "sibling": "src/automationRuntime/generalImage/generalImageProgramTask.ts:2283"
+  },
+  {
+    "symbol": "findPaidEligibleConfirmedLayerIds",
+    "file": "src/lib/automation/generalImage/markGroundingConfirmation.ts",
+    "decision": "delete",
+    "reason": "One-line wrapper over evaluatePaidEligibleMarks, which the flow calls directly.",
+    "sibling": "src/automationRuntime/generalImage/layerProgramFlow.ts:3416"
+  },
+  {
+    "symbol": "formatPartialApplicationCriticFeedback",
+    "file": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
+    "decision": "delete",
+    "reason": "Orphaned by 43cb099422 (legacy loop deleted); the measurement itself stays live.",
+    "sibling": "src/lib/automation/generalImage/pixelPreparation.ts:181"
+  },
+  {
+    "symbol": "formatPartialApplicationPlannerFeedback",
+    "file": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
+    "decision": "delete",
+    "reason": "Orphaned by 43cb099422 (legacy loop deleted); the measurement itself stays live.",
+    "sibling": "src/lib/automation/generalImage/pixelPreparation.ts:181"
+  },
+  {
+    "symbol": "GENERAL_IMAGE_DEADLINE_RESERVE_COPY",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "GENERAL_IMAGE_BUDGET_DELIVERY_COPY",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "GENERAL_IMAGE_BUDGET_DELIVERY_CALLS",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "generalImageWithinDeadlineReserve",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "generalImageCycleEstimate",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "generalImageCycleFits",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "generalImageMinorFindingDelivery",
+    "file": "src/automationRuntime/generalImage/generalImageDeadlineReserve.ts",
+    "decision": "delete",
+    "reason": "Delete the whole module: no importer outside tests since 43cb099422 (Engine v3 D7 deleted the legacy loop); its \"runner mirrors these strings\" comment points at nothing."
+  },
+  {
+    "symbol": "measureCompressionArtefacts",
+    "file": "src/lib/automation/generalImage/compressionRepair.ts",
+    "decision": "wire",
+    "reason": "Producer for scene.compressionArtefacts, which the worker reads.",
+    "sibling": "scripts/generalImageWorker/modelContract.ts:2120",
+    "plannedBy": "compression-scene-flag-wire"
+  },
+  {
+    "symbol": "isTransientCandidateRefusal",
+    "file": "src/lib/automation/generalImage/sources/compete.ts",
+    "decision": "keep",
+    "reason": "Keep until the flow lane after tl11-paidlineage decides; the competition already rethrows the interruption itself. Delete the predicate if that lane drops the rung.",
+    "sibling": "src/lib/automation/generalImage/sources/compete.ts:1594",
+    "plannedBy": "tl11-paidlineage follow-up"
+  },
+  {
+    "symbol": "parseSourcePriorTable",
+    "file": "src/lib/automation/generalImage/sources/sourcePriorTable.ts",
+    "decision": "keep",
+    "reason": "Dormant: no table can prune while every live feature is unknown (shouldSkipSource returns unknown-feature; fitSourcePriors writes surfaceKind unknown).",
+    "sibling": "src/lib/automation/generalImage/sources/sourcePriorTable.ts:274"
+  }
+]

@@ -35,6 +35,25 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ask-action-hover:      #ff9674;
 --on-ask-action:          #2a160e;
 --ask-glow:               rgba(255, 122, 80, 0.22);
+--energy-a:              #ff9674;                    /* energy: light only while Ask works; a photo's own tones replace a and b inline */
+--energy-b:              #ffc27a;
+--energy-key:            rgba(255, 255, 255, 0.85);  /* neutral line under the light when the tones miss 3:1 */
+--energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
+--energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
+--energy-width:          2px;
+--energy-bloom:          8px;                        /* the wider, fainter band around the travelling light */
+--energy-drain:          560ms;                      /* the one flight to History after Keep */
+--energy-reach:          22px;
+--energy-turn:           2400ms;
+--energy-settle:         240ms;                      /* also how long a stopped edge stays to fade out */
+--energy-reveal:         520ms;
+--energy-step:           600ms;                      /* the light lengthening at a step change */
+--ai-working:            var(--ask);                 /* AI states: working, ready, advisory, error */
+--ai-ready:              var(--text-secondary);
+--ai-advisory:           var(--text-primary);
+--ai-advisory-surface:   var(--warn-surface);
+--ai-error:              var(--danger);
+--ai-error-raised:       #ff8279;                    /* clears 4.5:1 on raised and floating surfaces */
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -67,8 +86,10 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
---bg-floating:           color-mix(in srgb, var(--bg-canvas) 85%, transparent);
---material-blur:         20px;
+--bg-floating:           color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+--material-blur:         24px;
+--material-saturate:     180%;
+--material-highlight:    rgba(255, 255, 255, 0.08);  /* the glass's inner top edge */
 --shadow-raised:         rgba(0, 0, 0, 0.2);
 --shadow-floating:       rgba(0, 0, 0, 0.3);
 --shadow-modal:          rgba(0, 0, 0, 0.5);
@@ -79,12 +100,27 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-fast:            120ms;
 --motion-base:           180ms;
 --motion-slow:           240ms;
+--motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
+--motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
+--motion-ai-reveal:      480ms;
+--motion-ai-region:      420ms;
+--ease-ai:               cubic-bezier(0.32, 0.72, 0, 1);
+--ease-ai-settle:        cubic-bezier(0.16, 1, 0.3, 1);
 --motion-distance:       6px;
 --motion-scale:          0.96;
 --statusbar-h:           26px;
 --checker-tint:          rgba(255, 255, 255, 0.045);
+--bg-elevated:           #262628;                    /* dialog surface */
+--bg-dialog-footer:      #202022;
+--hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
+--field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
+--control-fill-hover:    rgba(255, 255, 255, 0.09);
+--control-track:         rgba(255, 255, 255, 0.14);  /* slider / switch track, checkbox ring */
+--shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+--thumb-shadow:          0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.25);
+--radius-dialog:         14px;
 ```
 
 `--bg-inset` holds nested editor controls and their labels, including tone, range, gradient and style editors.
@@ -122,6 +158,11 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
   --ask-glow: rgba(255, 122, 80, 0.22);
+  --energy-a: #a63811;
+  --energy-b: #b45309;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
@@ -156,6 +197,14 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --bg-elevated: #ffffff;
+  --bg-dialog-footer: #f7f7f8;
+  --hairline: rgba(0, 0, 0, 0.08);
+  --field-fill: rgba(0, 0, 0, 0.045);
+  --control-fill-hover: rgba(0, 0, 0, 0.07);
+  --control-track: rgba(0, 0, 0, 0.12);
+  --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 ```
 
@@ -174,6 +223,12 @@ raised panel 4.41:1 and frame on tint 4.71:1.
 Light mode uses `--ask: #a63811`, `--ask-hover: #8f2e0b`, `--ask-muted: #fbe6dc`, retaining the same bright
 action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
+
+Energy (ADR 0235, 0236, draft-energyrest) is the one way the app shows on-device or AI work in progress, in Ask and
+outside it: a Look run lights only the tiles it is making, with a small `EnergyEdge` (`size="small"`) beside the
+thumbnail; the project band's dot becomes `EnergyMark`, filling with the run's or Keep's share; a Look run's progress
+bars fill in `--ask`. Work that is not Ask's passes `ask={false}` so it never lights the Ask button. Waiting, done,
+skipped and failed tiles, and a band that only waits for the person, carry no colour.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
 folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
@@ -289,7 +344,9 @@ copy constants or template functions; they never quote the sentence.
   cosmetic "opens further input"; it never drives behavior (menu/command logic reads an explicit
   `opensDialog` field, not the label suffix).
 - **Case** — dialog titles and menu items are **Title Case** ("Close Document", "Export for Web…").
-  Tooltips and input placeholders are **sentence case**.
+  Tooltips and input placeholders are **sentence case**. Inline Ask cards (the Send card and its
+  follow-up offer) use **sentence case** for their controls and checkbox labels; the dialogs they open keep
+  Title Case titles.
 - **Terminal punctuation** — a single-sentence tooltip takes **no** trailing period; a standalone toast
   (a complete sentence shown on its own) **does** end with a period.
 - **Quotes** — use curly quotes (`“ ”`) for every quoted name **and** every echoed query, not straight

@@ -19,6 +19,18 @@ const MIN_SWEEP_LUMINANCE = 0.15;
 /** Most floor samples a mid-tone sweep may have off its median colour: grout, seams, grain and stone veins exceed it. */
 const MAX_SWEEP_OUTLIERS = 0.03;
 const AMBIENT_FLOOR = 0.04;
+/**
+ * Smallest backdrop share (255 - product alpha) for which a matte-edge pixel that fails the colour gate may still
+ * take its share of the shadow: below about 10% the share's darkening is under a level or two, and a matte that
+ * is only one or two levels off opaque marks a product pixel, not a mixed one.
+ */
+const MIN_EDGE_BACKDROP_SHARE = 26;
+/**
+ * Share of the unfaded cast a clipped white sweep keeps inside the contact band. Enough to lift every band pixel
+ * off pure white (census A01: 0.10 leaves 69 white band pixels, 0.15 and 0.20 leave the 20 the unfaded cast does);
+ * 0.20 for margin. The insertion bank's clipped sources pay 1.6-1.8 MAE for it against the full fade.
+ */
+const CONTACT_CAST_KEEP = 0.2;
 const SQRT2 = Math.SQRT2;
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
@@ -55,52 +67,96 @@ function subjectCrop(atlas: PartAtlas, grid: MatteGrid, image: Raster): { roi: P
   return alpha?.length === roi.width * roi.height ? { roi, alpha } : null;
 }
 
-function groundSupports(traced: Int32Array, scale: number) {
+/**
+ * Steepest a floor contact line may rise across the frame (about 14 degrees). A base edge that climbs faster is a
+ * tilted silhouette edge in the air, not a line of contact with the floor.
+ */
+const MAX_GROUND_SLOPE = 0.25;
+/** How far above the local ground line a base row may sit and still touch the floor, as a share of product height. */
+const GROUND_TOLERANCE = 0.05;
+
+/**
+ * Local ground line under every column: the lower envelope of the traced base, made of its shallow stretches and
+ * its deepest point. A column under a steep stretch takes the deeper of its nearest shallow stretches, extended.
+ */
+function groundLine(traced: Int32Array, inSegment: Uint8Array) {
+  const hull: number[] = [];
+  for (let x = 0; x < traced.length; x++) {
+    if (!inSegment[x]) continue;
+    // In image rows the envelope keeps the deepest points: drop a middle point on or above the chord.
+    while (hull.length >= 2) {
+      const a = hull[hull.length - 2]!, b = hull[hull.length - 1]!;
+      if ((b - a) * (traced[x]! - traced[a]!) - (traced[b]! - traced[a]!) * (x - a) < 0) break;
+      hull.pop();
+    }
+    hull.push(x);
+  }
+  let deepest = hull[0]!;
+  for (const x of hull) if (traced[x]! > traced[deepest]!) deepest = x;
+  const pieces: { start: number; end: number; slope: number }[] = [];
+  for (let index = 0; index < hull.length; index++) {
+    const a = hull[index]!, b = hull[index + 1];
+    if (a === deepest) pieces.push({ start: a, end: a, slope: 0 });
+    if (b === undefined) continue;
+    const slope = (traced[b]! - traced[a]!) / (b - a);
+    if (Math.abs(slope) <= MAX_GROUND_SLOPE) pieces.push({ start: a, end: b, slope });
+  }
+  const at = ({ start, slope }: (typeof pieces)[number], x: number) => traced[start]! + slope * (x - start);
+  const ground = new Float64Array(traced.length);
+  let next = 0;
+  for (let x = 0; x < traced.length; x++) {
+    while (next < pieces.length && pieces[next]!.end < x) next++;
+    const right = pieces[next];
+    if (right && right.start <= x) {
+      ground[x] = at(right, x);
+      continue;
+    }
+    const left = pieces[next - 1];
+    ground[x] = Math.max(left ? at(left, x) : -Infinity, right ? at(right, x) : -Infinity);
+  }
+  return ground;
+}
+
+function groundSupports(traced: Int32Array, scale: number, height: number) {
   const minWidth = Math.max(3, Math.round(scale * 0.024));
   const maxStep = Math.max(2, Math.round(scale * 0.015));
-  const segments: { start: number; end: number; bottom: number }[] = [];
-  let deepest = -1;
+  const segments: { start: number; end: number }[] = [];
+  const inSegment = new Uint8Array(traced.length);
   for (let x = 0; x < traced.length;) {
     const start = x++;
-    let bottom = traced[start]!;
-    if (bottom < 0) continue;
-    while (x < traced.length && traced[x]! >= 0 && Math.abs(traced[x]! - traced[x - 1]!) <= maxStep) {
-      bottom = Math.max(bottom, traced[x]!);
-      x++;
-    }
+    if (traced[start]! < 0) continue;
+    while (x < traced.length && traced[x]! >= 0 && Math.abs(traced[x]! - traced[x - 1]!) <= maxStep) x++;
     if (x - start < minWidth) continue;
-    segments.push({ start, end: x, bottom });
-    deepest = Math.max(deepest, bottom);
+    segments.push({ start, end: x });
+    inSegment.fill(1, start, x);
   }
+  if (!segments.length) return null;
 
-  const nearFloor = segments.filter(({ bottom }) => deepest - bottom <= scale * 0.18);
-  // A rail can be close to the floor but sit above the feet on both sides.
-  const withoutBridges = nearFloor.filter(({ bottom }, index) => {
-    const left = nearFloor[index - 1];
-    const right = nearFloor[index + 1];
-    return !left || !right || Math.min(left.bottom, right.bottom) - bottom <= maxStep;
-  });
-
+  // A column touches the floor when its base lies within the tolerance of the local ground line. Raised rails,
+  // a tilted product's rising edge and parts held above the floor sit higher and are not contact.
+  const ground = groundLine(traced, inSegment);
+  const tolerance = Math.max(maxStep, height * GROUND_TOLERANCE);
   const raw = new Int32Array(traced.length).fill(-1);
   const kept: { start: number; end: number }[] = [];
   let first = traced.length, last = -1, count = 0;
-  for (let index = 0; index < withoutBridges.length; index++) {
-    const { start, end, bottom } = withoutBridges[index]!;
-    const left = withoutBridges[index - 1];
-    const right = withoutBridges[index + 1];
-    // Check the ends after removing bridges, while allowing for the rise of a back foot in perspective.
-    const neighbour = !left ? right : !right ? left : undefined;
-    if (neighbour && neighbour.bottom - bottom > scale * 0.05) continue;
-    raw.set(traced.subarray(start, end), start);
-    kept.push({ start, end });
-    first = Math.min(first, start);
-    last = Math.max(last, end - 1);
-    count += end - start;
+  for (const segment of segments) {
+    for (let x = segment.start; x < segment.end;) {
+      const start = x;
+      while (x < segment.end && ground[x]! - traced[x]! <= tolerance) x++;
+      if (x - start >= minWidth) {
+        raw.set(traced.subarray(start, x), start);
+        kept.push({ start, end: x });
+        first = Math.min(first, start);
+        last = Math.max(last, x - 1);
+        count += x - start;
+      }
+      if (x === start) x++;
+    }
   }
   return count >= Math.max(5, scale * 0.05) ? { raw, kept, first, last } : null;
 }
 
-function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
+export function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
   const box = alphaBoundingBox(alpha, roi, 128);
   if (!box || box.width < 8 || box.height < 8 || roi.y + box.y + box.height >= sourceHeight) return null;
   const scale = Math.min(box.width, box.height);
@@ -118,7 +174,7 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
       break;
     }
   }
-  const supports = groundSupports(traced, scale);
+  const supports = groundSupports(traced, scale, box.height);
   if (!supports) return null;
   const { raw, kept, first, last } = supports;
 
@@ -143,22 +199,44 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
     const hi = Math.min(last + 1, x + radius + 1);
     curve[x] = (prefix[hi]! - prefix[lo]!) / (hi - lo);
   }
-  return { raw, curve, nearest, segments: kept, first, last, x: roi.x + box.x, scale };
+  return { raw, curve, nearest, segments: kept, first, last, x: roi.x + box.x, scale, height: box.height };
 }
 
 interface FloorEnvironment {
   readonly backdrop: Rgb;
+  readonly clippedFraction: number;
   readonly ambientTint: readonly [number, number, number];
 }
 
-function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): FloorEnvironment | null {
+type BaseContour = NonNullable<ReturnType<typeof baseContour>>;
+type SubjectCrop = NonNullable<ReturnType<typeof subjectCrop>>;
+
+/**
+ * Floor row for a sample `offset` rows below the traced base of column `x`. An out-of-focus base leaves a wide
+ * coverage ramp below its 50 % row; a sample inside that ramp mixes product into the floor colour. Such a sample
+ * is taken the same offset below the ramp's end, where the matte is clear. A sharp base is already clear there.
+ */
+function floorSampleRow(subject: SubjectCrop, base: BaseContour, x: number, offset: number): number {
+  const { roi, alpha } = subject;
+  const column = base.x + x - roi.x;
+  const covered = (y: number) => column >= 0 && column < roi.width && y >= roi.y && y < roi.y + roi.height
+    && alpha[(y - roi.y) * roi.width + column]! > 0;
+  const y = base.raw[x]! + offset;
+  if (!covered(y)) return y;
+  let clear = base.raw[x]! + 1;
+  while (covered(clear)) clear++;
+  return clear + offset;
+}
+
+function sampleFloorEnvironment(image: Raster, base: BaseContour, subject: SubjectCrop): FloorEnvironment | null {
   const samples: [number[], number[], number[]] = [[], [], []];
   const linSamples: { y: number; r: number; g: number; b: number }[] = [];
+  let clipped = 0;
   const stride = Math.max(1, Math.floor((base.last - base.first) / 40));
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
     for (const fraction of [0.06, 0.12, 0.18]) {
-      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * fraction));
+      const y = floorSampleRow(subject, base, x, Math.max(3, Math.round(base.scale * fraction)));
       if (y >= image.height) continue;
       const p = (y * image.width + base.x + x) * 4;
       if (image.data[p + 3] !== 255) continue;
@@ -166,6 +244,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
       samples[0].push(r);
       samples[1].push(g);
       samples[2].push(b);
+      if (Math.min(r, g, b) >= 253) clipped++;
       const lr = SRGB8_TO_LINEAR[r]!, lg = SRGB8_TO_LINEAR[g]!, lb = SRGB8_TO_LINEAR[b]!;
       linSamples.push({ y: LUMA_R * lr + LUMA_G * lg + LUMA_B * lb, r: lr, g: lg, b: lb });
     }
@@ -185,7 +264,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
   // Light sweeps keep the original admission unchanged. Darker or tinted sweeps must also be bright enough
   // for a shadow to read and free of texture the sparse quartiles can miss.
   if (channels.some(({ low }) => low < LIGHT_FLOOR)
-    && !plainMidToneSweep(image, base, [channels[0]!.median, channels[1]!.median, channels[2]!.median])) return null;
+    && !plainMidToneSweep(image, base, subject, [channels[0]!.median, channels[1]!.median, channels[2]!.median])) return null;
   const [red, green, blue] = channels.map(({ high }) => high) as [number, number, number];
 
   // Sample ambient shadow chromaticity C_sh when existing floor shading provides lit vs shaded contrast.
@@ -209,11 +288,11 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
       }
     }
   }
-  return { backdrop: [red, green, blue], ambientTint };
+  return { backdrop: [red, green, blue], clippedFraction: clipped / count, ambientTint };
 }
 
 /** Admits a darker or tinted sweep only when it is bright enough to show a shadow and densely plain. */
-function plainMidToneSweep(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>, median: Rgb): boolean {
+function plainMidToneSweep(image: Raster, base: BaseContour, subject: SubjectCrop, median: Rgb): boolean {
   const luminance = LUMA_R * SRGB8_TO_LINEAR[median[0]]! + LUMA_G * SRGB8_TO_LINEAR[median[1]]!
     + LUMA_B * SRGB8_TO_LINEAR[median[2]]!;
   if (luminance < MIN_SWEEP_LUMINANCE) return false;
@@ -223,7 +302,7 @@ function plainMidToneSweep(image: Raster, base: NonNullable<ReturnType<typeof ba
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
     for (let step = 2; step <= 10; step++) {
-      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * step * 0.02));
+      const y = floorSampleRow(subject, base, x, Math.max(3, Math.round(base.scale * step * 0.02)));
       if (y >= image.height) continue;
       const p = (y * image.width + base.x + x) * 4;
       if (image.data[p + 3] !== 255) continue;
@@ -250,9 +329,9 @@ export function renderStudioShadowPatch(
   if (!subject) throw refuse();
   const base = baseContour(subject.alpha, subject.roi, image.height);
   if (!base) throw refuse();
-  const env = sampleFloorEnvironment(image, base);
+  const env = sampleFloorEnvironment(image, base, subject);
   if (!env) throw refuse();
-  const { backdrop, ambientTint } = env;
+  const { backdrop, clippedFraction, ambientTint } = env;
 
   const { light, strength } = (source.params ?? {}) as { light?: string; strength?: number };
   const power = typeof strength === 'number' && Number.isFinite(strength)
@@ -271,6 +350,14 @@ export function renderStudioShadowPatch(
   const maxCastY = Math.ceil(2.6 * castLen);
   const maxSigma = sigma0 + kPen * maxCastY;
   const maxShear = Math.abs(shearX) * maxCastY;
+  // A clipped white sweep is overexposed: the studio light that blew it out also fills most of the cast
+  // shadow, so photographed shadows there are faint. Raise the cast's exposure with the clipped share
+  // (up to 1.5 EV-like headroom). The foot-contact AO is not ramped, so pure white keeps a readable contact.
+  const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
+  // The scene's contact-shadow band reaches 4.5% of product height below the base (3..18 working px), further
+  // than the AO's sigma. Inside that reach the faded cast keeps at least CONTACT_CAST_KEEP of its unfaded
+  // strength, so the band never stays pure white; that floor ramps out over one more reach.
+  const contactReach = Math.max(3 * gridScale, Math.min(18 * gridScale, base.height * 0.045));
 
   const data = crop.data.slice();
   const { roi } = crop;
@@ -294,6 +381,35 @@ export function renderStudioShadowPatch(
   const alpha = new Uint8Array(allowed.length);
   let changed = false;
   const castSigmaY = 0.62 * castLen;
+  const edgeReach = Math.ceil(4 * gridScale);
+  /** A mixed pixel holds at least its backdrop share of the sweep's light; a darker one is not over the sweep. */
+  const holdsBackdropShare = (p: number, productAlpha: number) => {
+    const share = 1 - productAlpha / 255;
+    for (let c = 0; c < 3; c++) {
+      if (SRGB8_TO_LINEAR[crop.data[p + c]!]! < 0.85 * share * SRGB8_TO_LINEAR[backdrop[c]!]!) return false;
+    }
+    return true;
+  };
+  /** True when the nearest ring of plain (alpha-0) pixels around a matte-edge pixel all pass the colour gate. */
+  const sweepBesideEdge = (x: number, y: number) => {
+    for (let r = 1; r <= edgeReach; r++) {
+      let seen = 0;
+      for (let ny = y - r; ny <= y + r; ny++) {
+        if (ny < firstY || ny >= endY) continue;
+        for (let nx = x - r; nx <= x + r; nx++) {
+          if (nx < firstX || nx >= endX || (Math.abs(nx - x) < r && Math.abs(ny - y) < r)) continue;
+          if (protect[(ny - firstY) * width + nx - firstX]) continue;
+          const q = (ny * roi.width + nx) * 4;
+          if (data[q + 3] !== 255) continue;
+          seen++;
+          if (Math.max(Math.abs(crop.data[q]! - backdrop[0]), Math.abs(crop.data[q + 1]! - backdrop[1]),
+            Math.abs(crop.data[q + 2]! - backdrop[2])) >= BACKDROP_TOLERANCE) return false;
+        }
+      }
+      if (seen) return true;
+    }
+    return false;
+  };
 
   for (let x = firstX; x < endX; x++) {
     const globalX = roi.x + x;
@@ -318,8 +434,14 @@ export function renderStudioShadowPatch(
 
       const red = data[p]!, green = data[p + 1]!, blue = data[p + 2]!;
       const delta = Math.max(Math.abs(red - backdrop[0]), Math.abs(green - backdrop[1]), Math.abs(blue - backdrop[2]));
-      if (delta >= BACKDROP_TOLERANCE) continue;
-      const floorWeight = Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
+      // A matte-edge pixel of a product unlike the sweep fails the colour gate on its product share alone.
+      // Judge its backdrop share by the plain floor beside it instead.
+      const besideEdge = delta >= BACKDROP_TOLERANCE;
+      if (besideEdge && !(productAlpha && 255 - productAlpha >= MIN_EDGE_BACKDROP_SHARE
+        && holdsBackdropShare(p, productAlpha) && sweepBesideEdge(x, y))) continue;
+      // On a matte-edge pixel the product share explains the colour difference and the matte already
+      // limits the write to the backdrop share, so only plain floor pixels fade by their distance.
+      const floorWeight = productAlpha ? 1 : Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
 
       const dy = globalY - contactBase;
       // Above-base feathering belongs to the traced foot. In a gap it would shade the air.
@@ -348,14 +470,45 @@ export function renderStudioShadowPatch(
         }
       }
 
+      if (sweepEv > 1) {
+        const keep = CONTACT_CAST_KEEP * Math.max(0, Math.min(1, 2 - Math.max(0, dy) / contactReach));
+        alphaCast = Math.max(keep * alphaCast, 1 - sweepEv * (1 - alphaCast));
+      }
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
-      data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));
-      data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[1]));
-      data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
+      let writeAlpha = coverage;
+      if (besideEdge && allowed[i]! >= 255 - productAlpha) {
+        // A dark product's edge holds less light than its backdrop share loses, so the patch cannot reach the
+        // truth at the backdrop-share weight. Remove exactly that share's lost light with a higher weight
+        // instead: out = in - (1-a)*B*(1-shade) per channel, which never touches the product share a*F.
+        const share = 1 - productAlpha / 255;
+        const value = [0, 1, 2].map(c => SRGB8_TO_LINEAR[data[p + c]!]!);
+        const loss = [0, 1, 2].map(c => share * SRGB8_TO_LINEAR[backdrop[c]!]!
+          * (1 - Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[c]!)));
+        let need = share;
+        for (let c = 0; c < 3; c++) if (value[c]! > 0) need = Math.max(need, loss[c]! / value[c]!);
+        writeAlpha = Math.min(255, Math.ceil(need * 255));
+        for (let c = 0; c < 3; c++) data[p + c] = encodeLinear(Math.max(0, value[c]! - loss[c]! * 255 / writeAlpha));
+      } else if (productAlpha) {
+        // A matte-edge pixel is part product. Shading all of it would darken the product's share too and
+        // leave a dark rim, so remove only the light the backdrop share loses: in - (1-a)*B*(1-shade) once
+        // composited at `coverage`, never below the product share.
+        const weight = coverage / 255;
+        const backdropShare = (1 - productAlpha / 255) / weight;
+        for (let c = 0; c < 3; c++) {
+          const value = SRGB8_TO_LINEAR[data[p + c]!]!;
+          const sweepLight = SRGB8_TO_LINEAR[backdrop[c]!]!;
+          const removed = sweepLight * (1 - Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[c]!));
+          data[p + c] = encodeLinear(Math.max(0, value - backdropShare * sweepLight, value - removed));
+        }
+      } else {
+        data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));
+        data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[1]));
+        data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
+      }
       if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
-        alpha[i] = coverage;
+        alpha[i] = writeAlpha;
         changed = true;
       }
     }

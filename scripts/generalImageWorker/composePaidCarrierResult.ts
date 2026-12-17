@@ -19,6 +19,8 @@ import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateC
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
+import { followLiftedShadow } from './followShadow';
+import { COLLATERAL_OBJECT_ERASED, measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
 export interface GeminiTaskRegions {
@@ -49,7 +51,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -98,6 +100,13 @@ export interface PaidCarrierComposition {
    * and protected pixels are never written. Omitted (or null) leaves the composition byte-identical to before.
    */
   readonly softZone?: GenerativeSoftZone | null;
+  /**
+   * Regional removals: where the zone may follow a shadow the reply lifted (followShadow.ts), on the target grid: 0 =
+   * never, 255 = fully, between = fading to the source. Omitted, the zone stays exactly as given.
+   */
+  readonly follow?: Uint8Array | null;
+  /** Follows lifted shadows although `FOLLOW_LIFTED_SHADOWS` is off; only the tests of following pass it. */
+  readonly followShadows?: boolean;
   /**
    * Development diagnostics only: filled with every regional check's measurement and, on a refusal, the refused check's
    * name, so a rejection can be read without the error text. Never read back by the composition.
@@ -200,8 +209,10 @@ function sameSurfaceUnderLight(a: Uint8Array, ai: number, b: Uint8Array, bi: num
  * where the zone stops (a straight band edge, a protect cut, a crop edge). The step measured across each same-surface
  * edge pixel is smoothed along the edge and faded into the zone over `rampPx`, so the generated light meets the
  * source's light with no visible line. Pixels outside the zone are never touched; real object edges are skipped.
+ * `settled` marks zone pixels whose outer edge has no step to fade: a followed shadow ends where the reply agrees with the
+ * photo. Sampled there, the few scattered differences are texture, and their box mean draws faint rectangles.
  */
-export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, width: number, height: number, rampPx: number): { pixels: Uint8Array; edgeSamples: number } {
+export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, width: number, height: number, rampPx: number, settled?: Uint8Array | null): { pixels: Uint8Array; edgeSamples: number } {
   const pixels = width * height;
   const inside = Uint8Array.from(zone, value => (value ? 1 : 0));
   const offset = [new Float32Array(pixels), new Float32Array(pixels), new Float32Array(pixels)] as const;
@@ -209,7 +220,7 @@ export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array,
   let edgeSamples = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x;
-    if (!inside[i]) continue;
+    if (!inside[i] || settled?.[i]) continue;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nx = x + dx * 2, ny = y + dy * 2;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
@@ -230,7 +241,8 @@ export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array,
   const out = new Uint8Array(generated);
   for (let i = 0; i < pixels; i++) {
     if (!inside[i] || distance[i]! > rampPx || den[i]! <= 1e-3) continue;
-    const fade = 1 - (distance[i]! - 1) / rampPx;
+    // Beside settled pixels an edge has few samples left: without this the last of them stops at its window in a visible line.
+    const fade = (1 - (distance[i]! - 1) / rampPx) * (settled ? Math.min(1, 2 * den[i]! * (2 * radius + 1)) : 1);
     if (fade <= 0) continue;
     for (let c = 0; c < 3; c++) {
       const value = generated[i * 4 + c]! + fade * fields[c]![i]! / den[i]!;
@@ -355,6 +367,56 @@ export interface GenerativeSoftZone {
   readonly core: Uint8Array;
   /** Pixels no write may touch (eroded product, on-product text, person marks), subtracted from zone and core. */
   readonly protectedPixels?: Uint8Array | null;
+  /** The whole area the reply may be written over, when that is not the mask it was sent with (`pasteBackArea`). */
+  readonly paste?: Uint8Array;
+}
+
+/** The blue plane of an encoded soft zone, or null when it names no paste-back area (then the mask itself is it). */
+export function softZonePastePlane(rgba: Uint8Array): Uint8Array | null {
+  const paste = Uint8Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4 + 2] ? 255 : 0);
+  return paste.some(Boolean) ? paste : null;
+}
+
+/**
+ * The masks a reply is composed with. A removal may be written over a wider area than the mask it was sent with, or keep
+ * out of a part of it; `paste` (target grid) replaces that mask from here on. It is cropped to the window the reply
+ * covers, so nothing is ever written where there is no reply. Call it only once the request is built.
+ */
+export function pasteBackArea<T extends Readonly<{ source: Uint8Array; mask: Uint8Array | null; width: number; height: number }>>(
+  sent: Readonly<{ mask: Uint8Array | null; target: T; focus: Readonly<{ x: number; y: number }> | null; width: number }>, paste: Uint8Array | null | undefined,
+): { mask: Uint8Array | null; target: T } {
+  const { mask, target, focus, width } = sent;
+  if (!paste || !mask || !target.mask || paste.length !== target.width * target.height) return { mask, target };
+  // The area is the mask itself: keep the mask as it was sent, with any soft edge it has.
+  if (paste.every((value, i) => !value === !target.mask![i * 4 + 3])) return { mask, target };
+  const window = new Uint8Array(target.mask.length), full = focus ? new Uint8Array(mask.length) : window;
+  for (let i = 0; i < paste.length; i++) {
+    if (!paste[i]) continue;
+    window.fill(255, i * 4, i * 4 + 4);
+    const at = focus ? ((focus.y + Math.floor(i / target.width)) * width + focus.x + i % target.width) * 4 : i * 4;
+    full.fill(255, at, at + 4);
+  }
+  return { mask: full, target: { ...target, mask: window } };
+}
+
+/** Levels within which a reply pixel counts as having kept the photo, when a whole-crop tone correction is judged. */
+const DRIFT_MATCHED_LEVELS = 12;
+/**
+ * How far a tone correction may raise the mean error (levels) of the zone pixels where the reply already matched the photo.
+ * The correction is fitted on the ring around the zone; where that ring is another surface (a bright wall around dark
+ * wood), it lifts the zone into a grey ghost. Measured on 69 saved replies: see ADR 0228.
+ */
+const DRIFT_MAX_ZONE_ERROR_RISE = 1.5;
+
+/** Mean error, in levels per channel, of `pixels` against the photo over the soft zone's pixels that `reply` kept. */
+function matchedZoneError(source: Uint8Array, reply: Uint8Array, pixels: Uint8Array, mask: Uint8Array, softZone: GenerativeSoftZone): number {
+  let sum = 0, count = 0;
+  for (let i = 0; i < softZone.core.length; i++) {
+    if (!mask[i * 4 + 3] || softZone.core[i] || softZone.protectedPixels?.[i] || maxChannelStep(source, reply, i) > DRIFT_MATCHED_LEVELS) continue;
+    for (let c = 0; c < 3; c++) sum += Math.abs(pixels[i * 4 + c]! - source[i * 4 + c]!);
+    count += 3;
+  }
+  return count ? sum / count : 0;
 }
 
 const SOFT_ZONE_RING_PX = 6;
@@ -542,6 +604,15 @@ function alphaMask(plane: Uint8Array): Uint8Array {
   return rgba;
 }
 
+/** A copy of the full-frame paste mask that also admits the pixels `added` marks on the focus window. */
+function widenFocusMask(mask: Uint8Array, added: Uint8Array, focus: GeminiFocusWindow, width: number): Uint8Array {
+  const out = mask.slice();
+  for (let y = 0; y < focus.height; y++) for (let x = 0; x < focus.width; x++) {
+    if (added[y * focus.width + x]) { const at = ((y + focus.y) * width + x + focus.x) * 4; out.fill(255, at, at + 4); }
+  }
+  return out;
+}
+
 export interface GenerativeZoneComposition {
   /** Target-grid source (RGBA). */
   readonly source: Uint8Array;
@@ -643,11 +714,43 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
 }
 
 /**
+ * Off: the follower judges a changed region as a whole, so a small thing in or beside a long shadow (text, a coin, a cable)
+ * that the reply erased went with it, though nobody asked for that. Turn it on only once such a thing is left alone; a
+ * shadow cut at the zone's edge is the smaller fault.
+ */
+const FOLLOW_LIFTED_SHADOWS = false;
+
+/**
  * The post-decode pipeline: drift measurement, the mask paste-back, screened-Poisson seam integration,
  * detail and spectral grain restoration, the detail guard, the focus-window paste and the optional gate.
  */
-export function composePaidCarrierResult(input: PaidCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
-  const { frame, source, mask, width, height, target, focus, fullFrame, gateMode } = input;
+export function composePaidCarrierResult(input: PaidCarrierComposition): PaidCarrierResult {
+  if (!input.follow?.some(share => share > 0)) return composeOnce(input);
+  if (!(input.followShadows ?? FOLLOW_LIFTED_SHADOWS)) {
+    const plain = composeOnce({ ...input, follow: null });
+    return { ...plain, measurements: { ...plain.measurements, followedShadowOff: 1 } };
+  }
+  // The later checks judge a followed shadow's pixels too, and may refuse a reply they accept without them. Following is
+  // an extra, so it never costs the person a result. Composing wipes the reply, so the second try needs its own copy.
+  const frame = input.frame.slice(), shadow = { followed: false };
+  try {
+    return composeOnce(input, shadow);
+  } catch (error) {
+    if (!shadow.followed || !(error instanceof ImageServiceFailure)) throw error;
+    if (input.checkTrace) delete input.checkTrace.rejectedCheck;
+    const plain = composeOnce({ ...input, frame, follow: null });
+    return { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1 } };
+  } finally {
+    frame.fill(0);
+  }
+}
+
+type PaidCarrierResult = { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null };
+
+function composeOnce(input: PaidCarrierComposition, followState?: { followed: boolean }): PaidCarrierResult {
+  const { frame, source, width, height, focus, fullFrame, gateMode } = input;
+  // Both grow together when the zone follows a lifted shadow: every later reader (soft zone, ring, locks) sees one zone.
+  let { mask, target } = input;
   const regions = fullFrame && input.taskRegions && taskRegionsFit(input.taskRegions, width, height) ? input.taskRegions : null;
   const regionMeasurement: Record<string, number> = input.taskRegions ? (regions ? { taskRegionsOracle: regions.oracle ? 1 : 0 } : { taskRegionsMismatch: 1 }) : {};
   // Without cited rects, boxes the prompt names (accepted only as a bounded set) stand in as the target.
@@ -715,6 +818,17 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
       ...(personMasks ? { personMasks } : {}),
     });
+    if (softZone && removalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.applied) {
+      const before = matchedZoneError(target.source, candidateForDrift, candidateForDrift, target.mask!, softZone);
+      const after = matchedZoneError(target.source, candidateForDrift, drift.pixels, target.mask!, softZone);
+      if (trace) Object.assign(trace, { driftZoneErrorBefore: before, driftZoneErrorAfter: after });
+      // A reply that would be refused uncorrected (6 is the refusal below) keeps its correction: a tint beats losing it.
+      if (after - before > DRIFT_MAX_ZONE_ERROR_RISE && drift.measurements.driftDeltaEOutsideBefore <= 6) {
+        drift.pixels.set(candidateForDrift);
+        drift = { pixels: drift.pixels, measurements: { ...drift.measurements,
+          driftDeltaEOutsideAfter: drift.measurements.driftDeltaEOutsideBefore, driftSkipCode: DRIFT_SKIP_CODE.zoneWorse } };
+      }
+    }
     if (trace) Object.assign(trace, drift.measurements);
     if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
@@ -766,6 +880,24 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         lockMeasurements.registrationScaleX = appliedGlobal.scaleX;
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
+    }
+    const shadow = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
+      zone: Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!),
+      follow: input.follow, protectedPixels: softZone?.protectedPixels, width: target.width, height: target.height }) : null;
+    if (shadow) {
+      const { followed } = shadow, zoneMask = target.mask!.slice();
+      for (let i = 0; i < followed.length; i++) {
+        if (!followed[i]) continue;
+        zoneMask.fill(255, i * 4, i * 4 + 4);
+        const share = input.follow![i]! / 255;
+        if (share < 1) for (let c = i * 4; c < i * 4 + 3; c++) {
+          registration.pixels[c] = Math.round(target.source[c]! + share * (registration.pixels[c]! - target.source[c]!));
+        }
+      }
+      target = { ...target, mask: zoneMask };
+      mask = focus && mask ? widenFocusMask(mask, followed, focus, width) : zoneMask;
+      lockMeasurements.followedShadowPixels = shadow.pixels;
+      if (followState) followState.followed = true;
     }
     // Soft zone: narrow the write scope to core plus the soft-zone pixels the carrier really changed, minus protected.
     let lockMask = target.mask;
@@ -829,7 +961,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     // Regional removals: fade the step at every zone edge (band, protect cut, crop) into the zone.
     if (checkRegion && authorizedMask !== null) {
       const membrane = blendZoneEdgeMembrane(target.source, seamBlended, authorizedMask, target.width, target.height,
-        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)));
+        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)), shadow?.followed);
       seamBlended = membrane.pixels;
       lockMeasurements.zoneEdgeMembraneSamples = membrane.edgeSamples;
     }
@@ -898,6 +1030,19 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         } catch (error) {
           if (trace) trace.rejectedCheck = 'hardware-inventory';
           throw error;
+        }
+        // A neighbouring object inside the zone (a bowl beside the watch) must survive the removal: its own colour, where
+        // the zone cuts it, must not be repainted as the surround. Runs only where the zone holds such a region;
+        // otherwise nothing is measured and the call is unchanged.
+        const objects = measureRemovalCollateralDraft(target.source, locked.pixels, target.mask!, lockMask, width, height, softZone);
+        if (objects) {
+          if (trace) Object.assign(trace, { collateralObjects: objects.regions.length, collateralObjectsErased: objects.erased,
+            collateralObjectsDetail: objects.regions.map(r => `${r.kind[0]}${r.pixels}c${r.continuesOut}h${r.held.toFixed(2)}m${r.moved.toFixed(2)}:${r.lostShare.toFixed(2)}/${r.borderSpread.toFixed(2)}${r.erased ? '!' : ''}`).join(' ') });
+          if (objects.erased > 0) {
+            const worst = objects.regions.find(region => region.erased)!;
+            if (trace) trace.rejectedCheck = COLLATERAL_OBJECT_ERASED;
+            throw new ImageServiceFailure('invalid', 'sent', `The result erased a neighbouring object in the marked area. [check ${COLLATERAL_OBJECT_ERASED}: erased=${objects.erased}, kind=${worst.kind}, lostPixels=${worst.lostPixels}, lostShare=${Math.round(worst.lostShare * 100) / 100}]`, undefined, 'overlay-structure-changed');
+          }
         }
       }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;

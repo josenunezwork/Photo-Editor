@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
+import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 
 function makeView(overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView {
@@ -61,6 +62,29 @@ describe('generalImageFailureHelp', () => {
     expect(generalImageAttentionSentence(view, null)).toBe(summary);
     expect(generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false }))
       .toMatchObject({ sentence: summary, action: 'change-request' });
+  });
+  it('says the photo was left alone when the person declined the whole-photo send', () => {
+    const view = makeView({ phase: 'unsupported', summary: PIXEL_LOCK_COPY.wholePhotoHoldLeftNote });
+    expect(generalImageAttentionSentence(view, null)).toBe(PIXEL_LOCK_COPY.wholePhotoHoldLeftNote);
+  });
+  it('says a whole-photo call was not possible, and how to allow it, when a limit alone kept it from being offered', () => {
+    const view = makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary: 'model words' });
+    const help = (wholePhotoBlocked: ReturnType<typeof generalImageWholePhotoBlock>, withoutImageService = false) =>
+      generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false, withoutImageService, wholePhotoBlocked })?.sentence;
+    // The engine allows $0.50 per image; the service needs $1.50 for a whole photo.
+    const engine = generalImageWholePhotoBlock({ maxCostMicrosPerCall: 500_000 }, 1_500_000, 500_000);
+    expect(engine).toEqual({ kind: 'engine-limit', neededMicros: 1_500_000, limitMicros: 500_000 });
+    expect(help(engine)).toBe(PIXEL_LOCK_COPY.wholePhotoEngineLimit('$1.50', '$0.50'));
+    // The engine allows $1.50; this request's image limit is $0.50.
+    const limit = generalImageWholePhotoBlock({ maxCostMicrosPerCall: 1_500_000 }, 1_500_000, 500_000);
+    expect(limit).toEqual({ kind: 'image-limit', neededMicros: 1_500_000, limitMicros: 500_000 });
+    expect(help(limit)).toBe(PIXEL_LOCK_COPY.wholePhotoImageLimit('$1.50', '$0.50'));
+    // Nothing in the way, no service, or the service off: the general lines stay.
+    expect(generalImageWholePhotoBlock({ maxCostMicrosPerCall: 1_500_000 }, 1_500_000, 2_000_000)).toBeNull();
+    expect(generalImageWholePhotoBlock(null, null, 2_000_000)).toBeNull();
+    expect(generalImageWholePhotoBlock({ maxCostMicrosPerCall: 500_000 }, 1_500_000, 0)).toBeNull();
+    expect(help(null)).toBe(RESULT_COPY.unsupported);
+    expect(help(engine, true)).toBe(RESULT_COPY.unsupportedWithoutImageService);
   });
   it('shows the measured glass limit and offers to change the request', () => {
     const view = makeView({ phase: 'unsupported', terminalReason: 'glass-pane-limit' });

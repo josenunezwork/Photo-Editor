@@ -1,0 +1,657 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import {
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  forgetSavedHotFolder,
+  hotFolderOutputName,
+  readSavedHotFolder,
+  runningHotFolder,
+  saveHotFolder,
+  subscribeHotFolders,
+  switchOffHotFolder,
+  switchOnHotFolder,
+  type HotFolderConfig,
+  type HotFolderDeps,
+  type HotFolderStatus,
+} from '@/lib/automation/project/hotFolder/hotFolder';
+import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { useLibraryStore } from '@/state/libraryStore';
+import { IconButton, Select } from '@/ui/primitives';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_HEADER_RICH_CLASS,
+  DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBTITLE_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogDetails,
+  DialogEmptyState,
+  DialogIconTile,
+  DialogStatRow,
+  type DialogFact,
+} from '@/ui/primitives/dialogParts';
+import { GHOST } from './projectButtonStyles';
+import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
+
+// The project page's watched folder (desktop app only). A person picks the folder, the Look and the
+// output folder name, then starts watching. Nothing renders in a browser: there is no `host.folders`.
+
+const SUBMIT_REASON_CLASS =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const INLINE_CONTROL_BUTTON_CLASS =
+  'focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] [@media(pointer:coarse)]:min-h-11';
+const SECONDARY_FOOTER_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98]`;
+const DANGER_FOOTER_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto rounded px-2.5 text-[12px] font-medium text-danger transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-danger-surface active:scale-[.98]`;
+
+const UI = {
+  close: 'Close watch folder dialog',
+  cancel: 'Close',
+  done: 'Done',
+  openLooks: 'Open Looks…',
+  retry: 'Try Again',
+  loadingLooks: 'Loading saved Looks…',
+  folderHeading: 'Folder',
+  statusHeading: 'Status',
+  activityHeading: 'Activity',
+  stateWatching: 'Watching',
+  statePaused: 'Paused',
+  statWaiting: 'Waiting',
+  statSaved: 'Saved',
+  statFailed: 'Could not add',
+  detailsSummary: 'How watched folders work',
+  detailLocalLabel: 'Photos stay on this device',
+  detailLocalValue: 'Nothing uploaded',
+  detailOutputLabel: 'Kept results saved inside folder',
+  detailOriginalsLabel: 'Originals are never changed',
+  detailOriginalsValue: 'Kept untouched',
+  subtitleSetup: (projectName: string) =>
+    projectName ? `${projectName} · runs locally` : 'Runs a saved Look locally on new photos',
+  subtitleWatching: (projectName: string, outputSubfolder: string) =>
+    `${projectName} · saves to ${outputSubfolder}`,
+  subtitlePaused: (projectName: string) => `${projectName} · paused`,
+} as const;
+
+function findEnabledLooksLauncher(): HTMLButtonElement | null {
+  try {
+    return document.querySelector<HTMLButtonElement>('[data-project-methods-open="true"]:not([aria-disabled="true"])');
+  } catch {
+    return null;
+  }
+}
+
+const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
+
+/** A kept result changes the photo's head; the hot folder compares this key to the one it saw on add. */
+function headOf(ref: LibraryDocumentRef): string {
+  const head = projectPhotoHead(ref);
+  return `${head?.tileDocumentId ?? ref.source.kind}:${head?.revisionAtAdd ?? ''}`;
+}
+
+/**
+ * The untouched project photo the import path matched `file` against: same exact name and the same
+ * source bytes, from the import path's own duplicate index. Null when it cannot be told.
+ */
+async function untouchedProjectCopy(file: File, documents: readonly LibraryDocumentRef[] | undefined): Promise<LibraryDocumentRef | null> {
+  const { buildExistingPhotoCandidateIndex, computeSourceByteHash, normalizeExactFileName } = await import('@/lib/library/bulkIngestDuplicates');
+  const hash = await computeSourceByteHash(file);
+  const candidates = hash ? buildExistingPhotoCandidateIndex(documents)?.get(normalizeExactFileName(file.name)) ?? [] : [];
+  const match = candidates.find(candidate => (candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash) === hash);
+  return match ? documents?.find(ref => ref.id === match.docId) ?? null : null;
+}
+
+/** The real collaborators: the existing import path and the existing Look run entry, loaded on first use. */
+function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, methodId: string,
+  submit: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod']): HotFolderDeps {
+  let ingestable = null as ((name: string) => boolean) | null;
+  void import('@/lib/library/bulkIngest').then(({ isIngestableFileName }) => { ingestable = isIngestableFileName; });
+  return {
+    folders,
+    isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
+    async addPhoto(file) {
+      const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+      const store = useLibraryStore.getState();
+      const written: LibraryDocumentRef[] = [];
+      const summary = await ingestFilesToProject([{ file }], projectId,
+        { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
+        { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
+      const ref = written[0];
+      if (ref) {
+        return { kind: 'added', documentId: ref.id, head: headOf(ref) };
+      }
+      if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
+      // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
+      const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
+      return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
+    },
+    async runLook(documentIds) {
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+        import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
+        import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
+        import('@/lib/library/projectPhotoPrepStore'),
+        import('@/lib/platform/fsAccess'),
+      ]);
+      const project = currentProject(projectId);
+      const saved = await readSavedProjectMethods(projectId);
+      const entry = saved?.methods.find(method => method.methodId === methodId)?.versions.at(-1);
+      if (!project || !entry || entry.stale) return 'failed';
+      const ids = documentIds.filter(id => project.documents.some(ref => ref.id === id));
+      if (!ids.length) return 'failed';
+      // The same policy as applying a Look to photos it has not covered yet: on this device, drafts to review.
+      const outcome = await startProjectMethodRun(projectId, ids.length, async (progress, signal) => {
+        const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, progress, {
+          browserOnly: true,
+          reviewDrafts: true,
+          ...(entry.markLearningDocumentIds?.length ? { markLearningDocumentIds: entry.markLearningDocumentIds } : {}),
+          ...(entry.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
+        }, signal, readValidPhotoPreps, ensureReadPermission);
+        signal.throwIfAborted();
+        const result = await submit(submission);
+        if (result.status === 'conflict') throw new Error('conflict');
+        return { jobId: result.job.id, unreadable };
+      });
+      return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
+    },
+    photoHead(documentId) {
+      const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
+      return ref ? headOf(ref) : null;
+    },
+    async exportPhoto(documentId) {
+      const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
+      if (!ref) return null;
+      const { projectDocumentToFile } = await import('@/lib/library/projectDocuments');
+      return projectDocumentToFile(ref);
+    },
+  };
+}
+
+function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'off' || b.kind === 'off') return true;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed) return false;
+  return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
+}
+
+function useHotFolderStatus(projectId: string): HotFolderStatus {
+  // `HotFolder.status()` allocates a fresh object per call; keep the previous reference while
+  // values match so `useSyncExternalStore` stays referentially stable instead of looping.
+  const cached = useRef<HotFolderStatus>(OFF);
+  return useSyncExternalStore(
+    subscribeHotFolders,
+    () => {
+      const next = runningHotFolder(projectId)?.status() ?? OFF;
+      if (!sameStatus(cached.current, next)) cached.current = next;
+      return cached.current;
+    },
+    () => OFF,
+  );
+}
+const OFF: HotFolderStatus = { kind: 'off' };
+
+/** Renders nothing unless the desktop shell offers folders. */
+export function HotFolderPanel({ project }: { readonly project: LibraryProject }) {
+  const folders = getPlatformHost().folders;
+  return folders ? <HotFolderPanelBody folders={folders} project={project} /> : null;
+}
+
+function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFoldersSection; readonly project: LibraryProject }) {
+  const coordinator = useAutomationJobCoordinator();
+  const status = useHotFolderStatus(project.id);
+  const [saved, setSaved] = useState(() => readSavedHotFolder(storage(), project.id));
+  const [grant, setGrant] = useState(() => (saved ? { id: saved.grantId, name: saved.grantName } : null));
+  const [methodId, setMethodId] = useState(saved?.methodId ?? '');
+  const [output, setOutput] = useState(saved?.outputSubfolder ?? HOT_FOLDER_DEFAULT_OUTPUT);
+  const [looks, setLooks] = useState<readonly { value: string; label: string }[] | null>(null);
+  const [readError, setReadError] = useState(false);
+  const [loadNonce, setLoadNonce] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const [canOpenLooks, setCanOpenLooks] = useState(false);
+  const [open, setOpen] = useState(false);
+  const live = useRef(true);
+  const popoverContentRef = useRef<HTMLDivElement | null>(null);
+  const chooseFolderButtonRef = useRef<HTMLButtonElement | null>(null);
+  const lookTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const recoverFolderButtonRef = useRef<HTMLButtonElement | null>(null);
+  const primaryActionRef = useRef<HTMLButtonElement | null>(null);
+  const emptyPrimaryRef = useRef<HTMLButtonElement | null>(null);
+  const titleId = useId();
+  const subtitleId = useId();
+  const reasonId = useId();
+  const outputReasonId = useId();
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  // Results kept from a hot-folder run are written out when the project changes.
+  useEffect(() => useLibraryStore.subscribe(() => { void runningHotFolder(project.id)?.collectKept(); }), [project.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setMessage(null);
+    setReadError(false);
+    setCanOpenLooks(findEnabledLooksLauncher() !== null);
+    void import('@/ui/projects/project-methods-lazy/projectMethodFlow')
+      .then(({ readSavedProjectMethods }) => readSavedProjectMethods(project.id))
+      .then((list) => {
+        if (cancelled) return;
+        if (!list) { setReadError(true); setLooks([]); return; }
+        const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
+        setReadError(false);
+        setMessage(null);
+        setLooks(options);
+        setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
+      }, () => { if (!cancelled) { setReadError(true); setLooks([]); } });
+    return () => { cancelled = true; };
+  }, [open, project.id, loadNonce]);
+
+  const active = status.kind !== 'off' ? runningHotFolder(project.id)?.config ?? saved : saved;
+  const isActive = Boolean(active && status.kind !== 'off');
+  const canWatch = looks !== null && looks.length > 0;
+  const outputName = hotFolderOutputName(output);
+  const folderName = grant?.name ?? '';
+  // Why Start Watching cannot go yet. The output reason is the line under its field, so it is not repeated.
+  const blocked = !grant ? COPY.chooseFolderFirst : !methodId ? COPY.chooseLook : !outputName ? COPY.outputInvalid : null;
+  const blockedId = blocked === COPY.outputInvalid ? outputReasonId : reasonId;
+
+  const focusInitialTarget = useCallback(() => {
+    if (isActive) {
+      (recoverFolderButtonRef.current ?? primaryActionRef.current ?? popoverContentRef.current)?.focus();
+      return;
+    }
+    if (looks && looks.length > 0) {
+      ((grant ? lookTriggerRef.current : chooseFolderButtonRef.current) ?? primaryActionRef.current)?.focus();
+      return;
+    }
+    if (looks && looks.length === 0) {
+      (emptyPrimaryRef.current ?? popoverContentRef.current)?.focus();
+      return;
+    }
+    // While saved Looks are still loading, keep focus on the popover surface — never on ×.
+    popoverContentRef.current?.focus();
+  }, [isActive, looks, grant]);
+
+  // Once saved Looks finish loading, hand focus from the container to the primary field or button without stealing user focus.
+  useEffect(() => {
+    if (!open || looks === null) return;
+    const surface = popoverContentRef.current;
+    if (!surface) return;
+    const focused = surface.ownerDocument.activeElement;
+    const focusedCloseButton = Boolean(
+      focused instanceof HTMLButtonElement && focused.getAttribute('aria-label') === UI.close,
+    );
+    if (!focused || focused === surface.ownerDocument.body || focused === surface || focusedCloseButton) {
+      focusInitialTarget();
+    }
+  }, [open, looks, focusInitialTarget]);
+
+  const choose = async () => {
+    setMessage(null);
+    const picked = await folders.pick({});
+    if (!live.current) return;
+    if (picked.ok) setGrant({ id: picked.value.id, name: picked.value.name });
+    else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
+  };
+
+  const start = async (config: HotFolderConfig) => {
+    saveHotFolder(storage(), config);
+    setSaved(config);
+    await switchOnHotFolder(config, hotFolderDeps(folders, project.id, config.methodId, coordinator.submitProjectMethod));
+  };
+
+  const startFromForm = () => {
+    if (!grant || !methodId || !outputName) return;
+    void start({ grantId: grant.id, grantName: grant.name, projectId: project.id, methodId, outputSubfolder: outputName });
+  };
+
+  const stop = async () => {
+    await switchOffHotFolder(project.id);
+    forgetSavedHotFolder(storage(), project.id);
+    setSaved(null);
+  };
+
+  const handleOpenLooks = () => {
+    setOpen(false);
+    findEnabledLooksLauncher()?.click();
+  };
+
+  // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
+  const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
+  const folderGone = status.kind === 'paused' && status.reason === 'gone';
+
+  // The watched folder was moved or deleted: pick it again and keep the same Look and output folder.
+  const chooseAgain = async () => {
+    if (!active) return;
+    setMessage(null);
+    const picked = await folders.pick({});
+    if (!live.current) return;
+    if (picked.ok) await start({ ...active, grantId: picked.value.id, grantName: picked.value.name });
+    else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
+  };
+
+  const detailFacts: readonly DialogFact[] = useMemo(() => [
+    { label: UI.detailLocalLabel, value: UI.detailLocalValue, tone: 'success' },
+    { label: UI.detailOutputLabel, value: outputName || HOT_FOLDER_DEFAULT_OUTPUT, tone: 'muted', glyph: FolderOpen },
+    { label: UI.detailOriginalsLabel, value: UI.detailOriginalsValue, tone: 'success' },
+  ], [outputName]);
+
+  const subtitle = active && status.kind === 'watching'
+    ? UI.subtitleWatching(project.name, active.outputSubfolder)
+    : active && status.kind === 'paused'
+      ? UI.subtitlePaused(project.name)
+      : UI.subtitleSetup(project.name);
+
+  const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button aria-label={hotFolderLaunchLabel(status)} className={GHOST} type="button">
+          <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+          {hotFolderLaunchLabel(status)}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          aria-describedby={subtitleId}
+          aria-labelledby={titleId}
+          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            focusInitialTarget();
+          }}
+          ref={popoverContentRef}
+          sideOffset={6}
+          tabIndex={-1}
+        >
+          <div className={DIALOG_HEADER_RICH_CLASS}>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <DialogIconTile icon={FolderOpen} tone={status.kind === 'paused' ? 'warn' : 'tool'} />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <h2 className={DIALOG_RICH_TITLE_CLASS} id={titleId}>{COPY.title}</h2>
+                <p className={DIALOG_SUBTITLE_CLASS} id={subtitleId}>{subtitle}</p>
+              </div>
+            </div>
+            <Popover.Close asChild>
+              <IconButton
+                className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                label={UI.close}
+                size="sm"
+              >
+                <X aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Popover.Close>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-1">
+            {active && status.kind !== 'off' ? (
+              <>
+                <section aria-label={UI.statusHeading} className="space-y-2">
+                  <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.statusHeading}</h3>
+                  <div className="space-y-2.5 rounded-floating bg-control-fill px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <FolderOpen
+                          aria-hidden="true"
+                          className={`h-4 w-4 shrink-0 ${status.kind === 'paused' ? 'text-warn' : 'text-success'}`}
+                          strokeWidth={2}
+                        />
+                        <span className="min-w-0 truncate text-[13px] font-medium text-primary">{active.grantName}</span>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium leading-4 ${status.kind === 'paused' ? 'bg-warn-surface text-warn' : 'bg-success-surface text-success'}`}
+                      >
+                        {status.kind === 'paused' ? UI.statePaused : UI.stateWatching}
+                      </span>
+                    </div>
+                    <p className="text-[12px] leading-5 text-secondary">
+                      {status.kind === 'paused'
+                        ? COPY.paused(status.reason, active.grantName, active.outputSubfolder)
+                        : runningLookName ? COPY.watching(active.grantName, runningLookName) : COPY.watchingNoLook(active.grantName)}
+                    </p>
+                    {folderGone ? (
+                      <div className="pt-0.5">
+                        <button
+                          className={INLINE_CONTROL_BUTTON_CLASS}
+                          onClick={() => { void chooseAgain(); }}
+                          ref={recoverFolderButtonRef}
+                          type="button"
+                        >
+                          {COPY.chooseFolder}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </section>
+
+                <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
+                  <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.activityHeading}</h3>
+                  <DialogStatRow
+                    label={UI.activityHeading}
+                    stats={[
+                      { label: UI.statWaiting, value: String(status.queued) },
+                      { label: UI.statSaved, value: String(status.done) },
+                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
+                    ]}
+                  />
+                  <p aria-live="polite" className="sr-only">{COPY.counts(status.queued, status.done, status.failed)}</p>
+                </section>
+
+                {activeAlert ? (
+                  <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
+                    <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" strokeWidth={2} />
+                    <span>{activeAlert}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : looks === null ? (
+              <p className="py-6 text-center text-[12px] text-secondary" role="status">{UI.loadingLooks}</p>
+            ) : !canWatch ? (
+              readError ? (
+                <div role="alert">
+                  <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
+                </div>
+              ) : (
+                <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+              )
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <span className={DIALOG_SECTION_LABEL_CLASS}>{UI.folderHeading}</span>
+                  <div className="flex min-h-10 items-center justify-between gap-2 rounded-floating bg-control-fill py-1.5 pl-3 pr-1.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <FolderOpen
+                        aria-hidden="true"
+                        className={`h-4 w-4 shrink-0 ${grant ? 'text-accent' : 'text-muted'}`}
+                        strokeWidth={2}
+                      />
+                      <span className={`min-w-0 truncate text-[13px] ${grant ? 'font-medium text-primary' : 'text-muted'}`}>
+                        {folderName || COPY.noFolder}
+                      </span>
+                    </div>
+                    <button
+                      className={INLINE_CONTROL_BUTTON_CLASS}
+                      onClick={() => { void choose(); }}
+                      ref={chooseFolderButtonRef}
+                      type="button"
+                    >
+                      {grant ? COPY.changeFolder : COPY.chooseFolder}
+                    </button>
+                  </div>
+                  {blocked === COPY.chooseFolderFirst ? (
+                    <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
+                  <Select
+                    className="h-8 w-full px-2.5 text-[13px]"
+                    label={COPY.look}
+                    onChange={(next) => { setMethodId(next); setMessage(null); }}
+                    options={[...looks]}
+                    triggerRef={lookTriggerRef}
+                    value={methodId}
+                  />
+                  {blocked === COPY.chooseLook ? (
+                    <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
+                  ) : null}
+                </div>
+
+                <label className="block space-y-1.5">
+                  <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.outputFolder}</span>
+                  <input
+                    aria-describedby={outputName ? undefined : outputReasonId}
+                    aria-invalid={outputName ? undefined : true}
+                    className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)]"
+                    onChange={event => setOutput(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        startFromForm();
+                      }
+                    }}
+                    type="text"
+                    value={output}
+                  />
+                  {!outputName ? (
+                    <p className="text-[11px] leading-4 text-danger" id={outputReasonId}>{COPY.outputInvalid}</p>
+                  ) : grant ? (
+                    <p className="text-[11px] leading-4 text-muted">{COPY.outputHint(grant.name, outputName)}</p>
+                  ) : null}
+                </label>
+
+                {message ? (
+                  <div className="flex items-start gap-2 rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">
+                    <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" strokeWidth={2} />
+                    <span>{message}</span>
+                  </div>
+                ) : null}
+
+                <DialogDetails summary={UI.detailsSummary}>
+                  <DialogChecklist facts={detailFacts} label={UI.detailsSummary} />
+                </DialogDetails>
+              </>
+            )}
+          </div>
+
+          <div className={DIALOG_PINNED_FOOTER_CLASS}>
+            {active && status.kind !== 'off' ? (
+              <>
+                <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
+                  {COPY.stop}
+                </button>
+                <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
+                  {UI.cancel}
+                </button>
+                {status.kind === 'watching' ? (
+                  <button
+                    className={SECONDARY_FOOTER_BUTTON_CLASS}
+                    onClick={() => { void runningHotFolder(project.id)?.pause(); }}
+                    ref={primaryActionRef}
+                    type="button"
+                  >
+                    {COPY.pause}
+                  </button>
+                ) : (
+                  <button
+                    className={DIALOG_SUBMIT_BUTTON_CLASS}
+                    onClick={() => { void runningHotFolder(project.id)?.start(); }}
+                    ref={primaryActionRef}
+                    type="button"
+                  >
+                    {COPY.resume}
+                  </button>
+                )}
+              </>
+            ) : looks === null ? (
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
+                {UI.cancel}
+              </button>
+            ) : !canWatch ? (
+              <>
+                {saved ? (
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
+                    {COPY.stop}
+                  </button>
+                ) : null}
+                {readError ? (
+                  <>
+                    <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
+                      {UI.cancel}
+                    </button>
+                    <button
+                      className={DIALOG_SUBMIT_BUTTON_CLASS}
+                      onClick={() => { setLooks(null); setLoadNonce(n => n + 1); }}
+                      ref={emptyPrimaryRef}
+                      type="button"
+                    >
+                      {UI.retry}
+                    </button>
+                  </>
+                ) : canOpenLooks ? (
+                  <>
+                    <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
+                      {UI.cancel}
+                    </button>
+                    <button
+                      className={DIALOG_SUBMIT_BUTTON_CLASS}
+                      onClick={handleOpenLooks}
+                      ref={emptyPrimaryRef}
+                      type="button"
+                    >
+                      {UI.openLooks}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className={DIALOG_SUBMIT_BUTTON_CLASS}
+                    onClick={() => setOpen(false)}
+                    ref={emptyPrimaryRef}
+                    type="button"
+                  >
+                    {UI.done}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {saved ? (
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
+                    {COPY.stop}
+                  </button>
+                ) : null}
+                <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
+                  {UI.cancel}
+                </button>
+                <button
+                  aria-describedby={blocked ? blockedId : undefined}
+                  aria-disabled={blocked ? 'true' : undefined}
+                  className={blocked ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
+                  onClick={startFromForm}
+                  ref={primaryActionRef}
+                  type="button"
+                >
+                  {saved ? COPY.resume : COPY.start}
+                </button>
+              </>
+            )}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

@@ -21,6 +21,7 @@ import { PNG } from 'pngjs';
 import { createServer, type ViteDevServer } from 'vite';
 
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
+import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../../cli/loopbackEgress';
 import { HARNESS_MODULES, harnessRun, harnessWarm, type HarnessResult, type Surface } from './harness';
 import { refuseHeldOutPath, validateManifest, type CompatManifest } from './manifest';
 import { aggregate, formatReport, HARNESS_ERROR_PREFIX, judgeFile, type ExportObservation, type OpenObservation, type Pixels, type ScoredFile, type SurfaceScore } from './score';
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
   const port = await freePort();
   let server = null as ViteDevServer | null;
   let browser = null as Browser | null;
+  let egressSink = null as EgressSink | null;
   const results: Record<Surface, ScoredFile[]> = { handle: [], snapshot: [] };
   const started = Date.now();
   try {
@@ -124,16 +126,17 @@ async function main(): Promise<void> {
     });
     await server.listen();
     const origin = `http://127.0.0.1:${port.toString()}`;
-    browser = await chromium.launch(headlessLaunchOptions({
-      channel: 'chromium',
-      args: ['--enable-webgl', '--ignore-gpu-blocklist', '--force-color-profile=srgb', '--disable-background-networking', '--disable-component-update'],
-    }));
-    const context = await browser.newContext();
-    await context.route('**/*', (route) => {
-      const url = route.request().url();
-      if (url.startsWith('blob:') || url.startsWith('data:') || new URL(url).origin === origin) return route.continue();
-      return route.abort();
+    // Only the Vite origin is reachable (blob:/data: never touch the network); everything else goes to a proxy that
+    // drops it, with no request interception pausing each module load over CDP (scripts/cli/loopbackEgress.ts).
+    egressSink = await startEgressSink();
+    browser = await chromium.launch({
+      ...headlessLaunchOptions({
+        channel: 'chromium',
+        args: ['--enable-webgl', '--ignore-gpu-blocklist', '--force-color-profile=srgb', '--disable-background-networking', '--disable-component-update'],
+      }),
+      proxy: loopbackOnlyProxy(origin, egressSink.port),
     });
+    const context = await browser.newContext();
     const page = await context.newPage();
     await page.addInitScript(() => { (globalThis as { __name?: unknown }).__name = (f: unknown) => f; });
     await page.goto(origin + '/compat-bench.html');
@@ -171,6 +174,7 @@ async function main(): Promise<void> {
     }
   } finally {
     await browser?.close().catch(() => undefined);
+    await egressSink?.close().catch(() => undefined);
     await server?.close().catch(() => undefined);
   }
 

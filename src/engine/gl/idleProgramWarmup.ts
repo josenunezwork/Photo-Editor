@@ -1,10 +1,11 @@
 import { registerProgramWarmup } from '@/lib/shell/programWarmupRequest';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
-import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode } from '@/engine/ops/registry';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { programsForNode, sharedPreviewPrograms, type ProgramRecipe } from '@/engine/ops/programPreparation';
 import type { ProgramCache } from './programCache';
 import { programDiagnostics } from './programDiagnostics';
+import { pollIssuedPrograms } from './program';
 
 /** Kept separate from the canvas: no textures, draws, document edits or history writes. */
 export class IdleProgramWarmup {
@@ -65,16 +66,16 @@ export class IdleProgramWarmup {
     const priority: AdjustmentOpType[] = ['color-temperature', 'vibrance', 'exposure', 'brightness-contrast',
       'clarity', 'sharpen', 'gaussian-blur', 'levels', 'channel-mixer', 'vignette', 'film-grain', 'sepia', 'glow', 'invert-perceptual'];
     // Ask uses an 8px clarity radius and a 1.5px sharpening radius; menus use registry defaults.
-    const askClarity = createAdjustmentNode('clarity');
+    const askClarity = createNewAdjustmentNode('clarity');
     askClarity.params.radius = 8;
-    const askSharpen = createAdjustmentNode('sharpen');
+    const askSharpen = createNewAdjustmentNode('sharpen');
     askSharpen.params.stdDev = 1.5;
     for (const recipe of sharedPreviewPrograms) {
       this.requested.add(recipe.key);
       this.queue.set(recipe.key, recipe);
     }
     this.enqueue(priority.map(type => type === 'clarity' ? askClarity : type === 'sharpen' ? askSharpen : createAdjustmentNode(type)), 4096, 4096);
-    this.enqueue([createAdjustmentNode('clarity'), createAdjustmentNode('sharpen')], 4096, 4096);
+    this.enqueue([createNewAdjustmentNode('clarity'), createNewAdjustmentNode('sharpen')], 4096, 4096);
     this.enqueue(OP_PRESETS.flatMap(preset => preset.nodes.map(entry => ({
       ...createAdjustmentNode(entry.type), params: { ...createAdjustmentNode(entry.type).params, ...entry.params },
     }))), 4096, 4096);
@@ -119,7 +120,8 @@ export class IdleProgramWarmup {
     this.task = null;
     if (this.stopped || this.gl.isContextLost()) return;
     if (this.pointerHeld || performance.now() - this.lastInput < 150 || this.isBusy()) { this.schedule(); return; }
-    this.pending = this.cache.poll();
+    // Built-in programs issued without a link check settle here once their parallel link is done.
+    this.pending = this.cache.poll() || pollIssuedPrograms(this.gl) > 0;
     let count = 0;
     for (const [key, recipe] of this.queue) {
       if (count >= 2 || (deadline.timeRemaining() < 2 && (!deadline.didTimeout || count > 0))) break;

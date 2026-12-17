@@ -414,5 +414,6 @@ describe('brand-mark set assembly', () => {
     expect(serializeBrandMarkSet(now.set)).toBe(serializeBrandMarkSet(old.set));
     expect(old.set.templates.length).toBeGreaterThan(0);
     expect(now.calls).toBeLessThanOrEqual(old.calls / 2);
-  });
+    // It counts comparisons, not time; the reference assembly alone takes ~10 s here and over 30 s on a CI runner.
+  }, 120_000);
 });

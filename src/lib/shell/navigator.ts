@@ -32,7 +32,10 @@ export interface NavigatorRect {
 
 export interface NavigatorViewSummary {
   ariaLabel: string;
+  /** "45% visible": the Navigator dock badge reads this one; keep its wording. */
   coverageLabel: string;
+  /** Bare "45%" for the panel's Coverage row, whose row label already says what it is. */
+  coveragePercentLabel: string;
   documentLabel: string;
   positionLabel: string;
   visibleLabel: string;
@@ -80,18 +83,24 @@ function panCenteredOn(documentX: number, documentY: number, canvasWidth: number
   };
 }
 
-function navigatorCoverageLabel(visibleArea: number, documentArea: number): string {
+function navigatorCoveragePercent(visibleArea: number, documentArea: number): string {
   if (visibleArea <= 0 || documentArea <= 0) {
-    return '0% visible';
+    return '0%';
   }
 
   const percent = clampNumber((visibleArea / documentArea) * 100, 0, 100);
 
   if (percent > 0 && percent < 0.1) {
-    return '<0.1% visible';
+    return '<0.1%';
   }
 
-  return (percent < 10 ? percent.toFixed(1) : Math.round(percent).toString()) + '% visible';
+  return (percent < 10 ? percent.toFixed(1) : Math.round(percent).toString()) + '%';
+}
+
+/** The legacy "x 100-500, y 50-300" range, kept only for the copied handoff text. */
+function navigatorRangeText(visible: NavigatorRect): string {
+  return 'x ' + visible.x.toString() + '-' + (visible.x + visible.w).toString() +
+    ', y ' + visible.y.toString() + '-' + (visible.y + visible.h).toString();
 }
 
 /**
@@ -255,9 +264,10 @@ export function navigatorViewSummary(
     return {
       ariaLabel: 'Open a document to use Navigator view details',
       coverageLabel: 'No coverage',
+      coveragePercentLabel: 'None',
       documentLabel: 'No document',
-      positionLabel: 'No visible document range',
-      visibleLabel: 'View unavailable',
+      positionLabel: 'Nothing visible',
+      visibleLabel: 'Unavailable',
       zoomLabel: 'No zoom',
     };
   }
@@ -266,14 +276,17 @@ export function navigatorViewSummary(
   const zoomPercent = Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? Math.round(viewport.zoom * 100) : 100;
   const zoomLabel = zoomPercent.toString() + '%';
   const documentLabel = dimensionText(documentWidth, documentHeight);
-  const visibleLabel = 'View ' + dimensionText(visible.w, visible.h);
-  const coverageLabel = navigatorCoverageLabel(visible.w * visible.h, documentWidth * documentHeight);
-  const positionLabel = 'x ' + visible.x.toString() + '-' + (visible.x + visible.w).toString() +
-    ', y ' + visible.y.toString() + '-' + (visible.y + visible.h).toString();
+  const visibleLabel = dimensionText(visible.w, visible.h);
+  const coveragePercentLabel = navigatorCoveragePercent(visible.w * visible.h, documentWidth * documentHeight);
+  const coverageLabel = coveragePercentLabel + ' visible';
+  const positionLabel = 'From ' + visible.x.toString() + ', ' + visible.y.toString() +
+    ' to ' + (visible.x + visible.w).toString() + ', ' + (visible.y + visible.h).toString();
 
   return {
-    ariaLabel: 'Navigator view at ' + zoomLabel + '; ' + visibleLabel + '; ' + coverageLabel + '; ' + positionLabel + '; document ' + documentLabel,
+    ariaLabel: 'Navigator view at ' + zoomLabel + ', showing ' + visibleLabel + ', ' + coveragePercentLabel +
+      ' of the document, ' + positionLabel.charAt(0).toLowerCase() + positionLabel.slice(1) + ', in a ' + documentLabel + ' document',
     coverageLabel,
+    coveragePercentLabel,
     documentLabel,
     positionLabel,
     visibleLabel,
@@ -315,9 +328,9 @@ export function navigatorViewCopyPayload(
       'Document size: ' + summary.documentLabel,
       'Canvas viewport: ' + dimensionText(Math.max(0, Math.round(canvasWidth)), Math.max(0, Math.round(canvasHeight))),
       'Zoom: ' + summary.zoomLabel,
-      'Visible document: ' + summary.visibleLabel.replace(/^View /, ''),
+      'Visible document: ' + (documentWidth > 0 && documentHeight > 0 ? summary.visibleLabel : 'unavailable'),
       'Visible coverage: ' + summary.coverageLabel,
-      'Visible range: ' + summary.positionLabel,
+      'Visible range: ' + (documentWidth > 0 && documentHeight > 0 ? navigatorRangeText(visible) : 'No visible document range'),
       'Visible origin: x ' + visible.x.toString() + ', y ' + visible.y.toString(),
       'Viewport pan: x ' + Math.round(viewport.panX).toString() + ', y ' + Math.round(viewport.panY).toString(),
     ].join('\n'),

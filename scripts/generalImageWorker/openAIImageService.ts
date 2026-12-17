@@ -13,7 +13,8 @@ import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/prot
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
+import { pasteZoneFacts, sentPasteZone } from './pasteZonePlanes';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
@@ -22,6 +23,7 @@ import type { GeneralImageImageService } from './mixedBackend';
 import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
 import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
+import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 
 const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
@@ -296,6 +298,11 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
       : { source: sourcePixels, mask: localMask, width, height };
     const compose = (candidate: Uint8Array) => {
+      // Read only here, after the reply: the mask, crop, size and quote never depend on where the reply may be written.
+      const pasteZone = sentPasteZone(request.pasteZone, focus);
+      const softZoneRgba = !pasteZone && request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
+      const paste = pasteBackArea({ mask: localMask, target, focus, width },
+        pasteZone ? pasteZone.paste : softZoneRgba && softZonePastePlane(focus ? cropGeminiFocusWindow(softZoneRgba, focus) : softZoneRgba));
       const providerAlphaPixels = flattenProviderAlpha(candidate, uploadSource);
       if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
       const mapping = focus?.mapping ?? null;
@@ -311,9 +318,10 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         }) : null;
         const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
         const composed = composePaidCarrierResult({
-          frame, source: sourcePixels, mask: localMask, width, height, target, focus,
+          frame, source: sourcePixels, mask: paste.mask, width, height, target: paste.target, focus,
           fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
+          ...(pasteZone ? { follow: pasteZone.follow } : {}),
           checkpoint: () => signal.throwIfAborted(),
         });
         return { ...composed, providerAlphaPixels };
@@ -386,6 +394,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       try { body = await encoded.blob(); }
       catch { throw new ImageServiceFailure('input', 'notSent'); }
       headers['Content-Type'] = body.type;
+      reportImageDispatchSize(carrierWidth, carrierHeight);
       await recordImageEscalation({
         recipient: OPENAI_IMAGES_EDITS_ENDPOINT, model, executionRevision: descriptor.executionRevision, requestBytes: body.size,
         crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
@@ -396,6 +405,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     try { await archivePaidProviderInputs(form); }
     catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    reportImageUploadStarting();
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();
@@ -533,7 +543,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const composed = compose(decoded.data);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };
+        const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...pasteZoneFacts(request.pasteZone), ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };
         const result: GeneralImageServiceResult = {
           pixels,
           summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

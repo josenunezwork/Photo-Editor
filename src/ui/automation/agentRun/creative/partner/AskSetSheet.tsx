@@ -10,16 +10,48 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
 import { initialAskSetScope } from './askSetProjectScope';
 import type { SnapshotFidelity } from '@/lib/library/types';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
+import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
+import { createAskSetPreviewTabs } from './askSetPreviewTabs';
 import { saveAskSetRecipe } from './askSetRecipe';
+
+/** Shown on a photo with no preview: it is never ticked, counted or run. */
+export const ASK_SET_LEFT_OUT = 'Preview failed, so this photo is left out.';
+
+/** Ask's composer when it is on screen and can take focus; the sheet hands focus back to it on close. */
+export function askComposerForFocus(): HTMLElement | null {
+  const composer = globalThis.document.querySelector<HTMLElement>('textarea[data-ask-composer="true"]');
+  return composer?.isConnected && !composer.matches(':disabled') && !composer.closest('[hidden], [inert]') ? composer : null;
+}
+
+/**
+ * After the preview tab closes settle (they switch tabs and re-render Ask, which can unmount what the Dialog
+ * restored), focus the composer, but only when focus fell on the floor: the same unclaimed rule as the Dialog restore.
+ */
+function returnFocusToComposerIfUnclaimed() {
+  globalThis.requestAnimationFrame(() => {
+    const active = globalThis.document.activeElement;
+    const claimed = active instanceof HTMLElement && active.isConnected
+      && active !== globalThis.document.body && active !== globalThis.document.documentElement
+      && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
+    if (!claimed) askComposerForFocus()?.focus();
+  });
+}
+
+/** A held Enter presses a button again and again. */
+function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.repeat && event.key === 'Enter') event.preventDefault();
+}
 
 export interface AskSetSheetProps {
   readonly look: KeptAskLook;
@@ -39,6 +71,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [preparedKey, setPreparedKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [processing, setProcessing] = useState<{ index: number; name: string } | null>(null);
+  // Stop was pressed: the photo in hand still finishes. `name` is captured at the press, before the run marks the rest.
+  const [stopping, setStopping] = useState<{ name?: string } | null>(null);
+  const [stopped, setStopped] = useState(false);
   const [outcomes, setOutcomes] = useState<readonly AskSetOutcome[] | null>(null);
   const [refresh, setRefresh] = useState(0);
   const preparationKey = `${scope}:${mode}:${refresh}`;
@@ -48,28 +83,38 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const [recipeName, setRecipeName] = useState(look.name);
   const [savedRecipeId, setSavedRecipeId] = useState<string | null>(null);
   const [recipeMessage, setRecipeMessage] = useState<string | null>(null);
+  const leftOutId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const run = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const busyRef = useRef(false);
   const knownTargets = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => () => { run.current?.abort(); }, []);
+  const [previewTabs] = useState(() => createAskSetPreviewTabs(() => actionsRef.current));
+  useEffect(() => {
+    previewTabs.mount();
+    return () => {
+      run.current?.abort();
+      previewTabs.leave(returnFocusToComposerIfUnclaimed);
+    };
+  }, [previewTabs]);
   useEffect(() => {
     const abort = new AbortController();
     setPreparing(true); setOutcomes(null);
-    const tabs = useDocumentTabsStore.getState();
-    const live = useEditorStore.getState().document;
-    const projectSnapshot = useLibraryStore.getState().projects.find(item => item.id === projectId);
-    const selectedIds = new Set(projectId ? projectPhotoSelection(projectId) : []);
-    const documents = scope === 'tabs' ? tabs.tabs.flatMap(tab => {
-      const document = tab.id === tabs.activeTabId ? live : tab.session?.document;
-      return document && document.id !== look.sourceDocumentId ? [{ id: tab.id, name: tab.title, document }] : [];
-    }) : [];
-    const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
-    const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
     setTargets([]);
-    void (async () => {
+    const preparation = (async () => {
+      await previewTabs.start();
+      if (abort.signal.aborted) return;
+      const tabs = useDocumentTabsStore.getState();
+      const live = useEditorStore.getState().document;
+      const projectSnapshot = useLibraryStore.getState().projects.find(item => item.id === projectId);
+      const selectedIds = new Set(projectId ? projectPhotoSelection(projectId) : []);
+      const documents = scope === 'tabs' ? tabs.tabs.flatMap(tab => {
+        const document = tab.id === tabs.activeTabId ? live : tab.session?.document;
+        return document && document.id !== look.sourceDocumentId ? [{ id: tab.id, name: tab.title, document }] : [];
+      }) : [];
+      const sourceRefId = getProjectDocumentLink(look.sourceDocumentId)?.refId;
+      const refs = scope !== 'tabs' ? projectSnapshot?.documents.filter(ref => ref.id !== sourceRefId && (scope === 'project' || selectedIds.has(ref.id))) ?? [] : [];
       const prepared: AskSetTarget[] = [];
       try {
         try { await actionsRef.current.prepareAskSetPaging?.(); } catch { /* Native tab admission reports unavailable paging per photo. */ }
@@ -78,7 +123,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           if (abort.signal.aborted) return;
           let target: AskSetTarget;
           try {
-            const item = entry.document ? { ...entry, document: entry.document } : await openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current);
+            const item = entry.document ? { ...entry, document: entry.document }
+              : await previewTabs.open(() => openAskSetProjectPhoto(projectSnapshot!, entry.id, actionsRef.current));
             if (abort.signal.aborted) return;
             const briefRules = mapProjectBriefRules(projectSnapshot?.brief);
             if (briefRules.protectLabelColours || briefRules.protectWhiteBackground) throw new Error(briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked : ASK_PROJECT_COPY.whiteBlocked);
@@ -93,31 +139,31 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           prepared.push(target); setTargets([...prepared]);
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-        const ids = prepared.map(item => item.id);
+        // Only previewed photos can be kept, so only they are ticked or remembered as seen.
+        const ids = prepared.filter(item => item.preview).map(item => item.id);
         const known = knownTargets.current;
         knownTargets.current = new Set(ids);
         setSelected(current => reconcileAskSetSelection(ids, known, current));
       } finally {
-        if (scope !== 'tabs' && tabs.activeTabId && useDocumentTabsStore.getState().tabs.some(tab => tab.id === tabs.activeTabId)) {
-          try { await actionsRef.current.switchDocumentTab(tabs.activeTabId); } catch { /* Opened previews remain available in their tabs. */ }
-        }
+        // Once the sheet is gone, leaving it goes back instead, in its turn.
+        if (!abort.signal.aborted) await previewTabs.returnHome();
         if (!abort.signal.aborted) { setPreparedKey(`${scope}:${mode}:${refresh}`); setPreparing(false); }
       }
     })();
+    previewTabs.trackPreparation(preparation);
     return () => abort.abort();
-  }, [look, mode, refresh, scope, projectId]);
+  }, [look, mode, previewTabs, refresh, scope, projectId]);
 
   const apply = async () => {
     if (busyRef.current || !ready || adding || outcomes) return;
-    busyRef.current = true; setRunning(true);
+    busyRef.current = true; setRunning(true); setStopped(false);
     const controller = new AbortController();
     run.current = controller;
-    const sourceTab = useDocumentTabsStore.getState().activeTabId;
     try {
-      const result = await applyAskSet(look, targets.filter(item => selected.has(item.id)), controller.signal, {
+      const result = await applyAskSet(look, keepTargets, controller.signal, {
         switchTo: async id => {
           if (!useDocumentTabsStore.getState().tabs.some(tab => tab.id === id)) throw new Error(COPY.missing);
-          await actionsRef.current.switchDocumentTab(id);
+          await previewTabs.switchTo(id);
           if (useDocumentTabsStore.getState().activeTabId !== id) throw new Error(COPY.loadFailed);
         },
         current: () => useEditorStore.getState().document,
@@ -159,11 +205,14 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       });
       setOutcomes(result);
     } finally {
-      try {
-        if (sourceTab && useDocumentTabsStore.getState().tabs.some(tab => tab.id === sourceTab)) await actionsRef.current.switchDocumentTab(sourceTab);
-      } catch { /* Applied documents remain reviewable if the original tab cannot be restored. */ }
-      run.current = null; busyRef.current = false; setRunning(false);
+      await previewTabs.returnHome();
+      run.current = null; busyRef.current = false; setRunning(false); setStopping(null);
     }
+  };
+  const stop = () => {
+    if (stopping || !run.current) return;
+    setStopping({ name: processing?.name }); setStopped(true);
+    run.current.abort();
   };
   const add = async (files: readonly File[]) => {
     if (busyRef.current) return;
@@ -181,19 +230,29 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       setFileFailures(current => [...current, ...failed]); setScope('tabs'); setRefresh(value => value + 1);
     } finally { busyRef.current = false; setAdding(false); }
   };
-  const previewCount = targets.filter(item => selected.has(item.id) && item.preview).length;
+  // One set drives the button count, the run and the progress denominator.
+  const keepTargets = targets.filter(item => selected.has(item.id) && item.preview);
+  const previewCount = keepTargets.length;
   const applied = outcomes?.filter(item => item.applied).length ?? 0;
   const skipped = outcomes?.filter(item => !item.applied) ?? [];
   const saved = outcomes?.filter(item => item.saved).length ?? 0;
   const storageRefusals = outcomes?.filter(item => item.storageFull) ?? [];
-  const failures = outcomes?.filter(item => item.reason && !item.storageFull) ?? [];
-  return <Dialog open title={COPY.title} description={COPY.description} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
+  const notStarted = outcomes?.filter(item => item.reason === COPY.stopped).length ?? 0;
+  // Photos the Stop never reached are counted in the summary, not listed one by one.
+  const failures = outcomes?.filter(item => item.reason && !item.storageFull && item.reason !== COPY.stopped) ?? [];
+  const summary = stopped ? scope === 'tabs' ? COPY.stoppedSummary(applied, notStarted) : COPY.stoppedSavedSummary(saved, applied, notStarted)
+    : scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length);
+  return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) onClose(); }} dismissable={!running && !adding && !preparing}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
-      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? COPY.progress(processing?.index ?? 0, selected.size, processing?.name)
-        : outcomes ? scope === 'tabs' ? COPY.summary(applied, skipped.length) : COPY.savedSummary(saved, applied, skipped.length) : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
-      {running ? <button className={ASK_CONTROL_CLASS} onClick={() => run.current?.abort()}>{COPY.stop}</button>
-        : outcomes ? <button className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button>
-        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || adding || !previewCount} onClick={() => { void apply(); }}>{COPY.keepCount(previewCount)}</button>}
+      <p role="status" className="mr-auto text-[12px] text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
+        : outcomes ? summary : !ready ? COPY.preparing : COPY.reviewCount(previewCount, targets.length)}</p>
+      {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
+          The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
+      {running ? <button className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={stopping ? true : undefined}
+          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}>{stopping ? COPY.stopping : COPY.stop}</button>
+        : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
+        : <button className={`${ASK_PRIMARY_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-ask-action`} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
+          onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
@@ -206,44 +265,52 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
           openProjectsForStorage();
         }}>{OPEN_PROJECTS_FOR_STORAGE}</button>
       </div> : null}
-      <label className="grid gap-1 text-[13px]">{COPY.targets}
-        <select aria-label={COPY.targets} className={ASK_CONTROL_CLASS} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={event => setScope(event.target.value as typeof scope)}>
-          <option value="tabs">{COPY.tabs}</option><option value="project" disabled={!project}>{COPY.project}</option>
-          <option value="selection" disabled={!project || !projectPhotoSelection(project.id).length}>{COPY.selection}</option>
-        </select>
-      </label>
+      <div className="grid gap-1 text-[13px]">{COPY.targets}
+        <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.targets} value={scope} disabled={running || adding || preparing || !!outcomes} onChange={value => setScope(value as typeof scope)}
+          options={[{ value: 'tabs', label: COPY.tabs }, { value: 'project', label: COPY.project, disabled: !project },
+            { value: 'selection', label: COPY.selection, disabled: !project || !projectPhotoSelection(project.id).length }]} />
+      </div>
       {scope !== 'tabs' ? <>
         <p className="text-[12px] text-secondary">{COPY.projectMeaning}</p>
-        <label className="grid gap-1 text-[12px]">{COPY.fidelity}<select aria-label={COPY.fidelity} className={ASK_CONTROL_CLASS} value={fidelity} disabled={running || !!outcomes} onChange={event => setFidelity(event.target.value as SnapshotFidelity)}>
-          <option value="editable">{COPY.editable}</option><option value="flattened">{COPY.rendered}</option>
-        </select></label>
+        <div className="grid gap-1 text-[12px]">{COPY.fidelity}
+          <Select className="[@media(pointer:coarse)]:min-h-11" label={COPY.fidelity} value={fidelity} disabled={running || !!outcomes} onChange={value => setFidelity(value as SnapshotFidelity)}
+            options={[{ value: 'editable', label: COPY.editable }, { value: 'flattened', label: COPY.rendered }]} />
+        </div>
         {fidelity === 'flattened' ? <p className="text-[12px] text-secondary">{COPY.renderedMeaning}</p> : null}
       </> : null}
-      <label className="flex items-center gap-2 text-[13px]">
-        <input type="checkbox" role="switch" checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} />
-        {COPY.match}
-      </label>
+      <Switch label={COPY.match} checked={mode === 'match'} disabled={running || adding || preparing || !!outcomes} onChange={event => setMode(event.target.checked ? 'match' : 'same')} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" />
       <p className="text-[12px] text-secondary">{mode === 'same' ? `${COPY.same}: ${COPY.sameMeaning}` : COPY.matchMeaning}</p>
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-        {targets.map(target => <label key={target.id} className="grid min-w-0 gap-1 text-[12px]">
-          <span className="relative aspect-square overflow-hidden rounded border border-border bg-canvas">
-            {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
-            <input type="checkbox" aria-label={target.name} checked={selected.has(target.id)} disabled={running || adding || preparing || !!outcomes}
-              className="absolute left-1 top-1" onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })} />
-          </span>
-          <span className="break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
+        {targets.map((target, index) => <div key={target.id} className="grid min-w-0 content-start gap-1 text-[12px]">
+          <Checkbox
+            aria-label={target.name}
+            aria-describedby={target.preview ? undefined : `${leftOutId}-${index}`}
+            checked={!!target.preview && selected.has(target.id)}
+            disabled={!target.preview || running || adding || preparing || !!outcomes}
+            className="min-w-0"
+            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10"
+            label={<>
+              <span className="block aspect-square overflow-hidden rounded border border-border bg-canvas">
+                {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
+              </span>
+              <span className="mt-1 block break-words [overflow-wrap:anywhere]" title={target.name}>{target.name}</span>
+            </>}
+            onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(target.id); else next.delete(target.id); return next; })}
+          />
           {target.reason ? <span className="text-secondary">{target.reason}</span> : null}
-        </label>)}
+          {target.preview ? null : <span id={`${leftOutId}-${index}`} className="text-secondary">{ASK_SET_LEFT_OUT}</span>}
+        </div>)}
       </div>
       {!targets.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
       <input hidden ref={picker} type="file" accept="image/*" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void add(files); }} />
-      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={running || adding || preparing || !!outcomes} onClick={() => picker.current?.click()}>{COPY.add}</button>
+      <button type="button" className={`${ASK_CONTROL_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={!!outcomes} aria-disabled={running || adding || preparing || undefined}
+        onClick={() => { if (!running && !adding && !preparing) picker.current?.click(); }}>{COPY.add}</button>
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
       {!running && failures.length > 0 ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
         <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="rounded border border-border bg-input px-2 py-1" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
-        <button type="button" disabled={running || adding || !recipeName.trim() || recipeMessage === COPY.recipeSaved} className={ASK_CONTROL_CLASS}
-          onClick={() => { try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
+        <button type="button" disabled={!recipeName.trim()} aria-disabled={running || adding || recipeMessage === COPY.recipeSaved || undefined} className={`${ASK_CONTROL_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          onClick={() => { if (running || adding || recipeMessage === COPY.recipeSaved) return; try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
       </div>
       <p className="text-[12px] text-secondary">{COPY.recipeMeaning}</p>
       {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border bg-input px-2 py-1" /></label> : null}

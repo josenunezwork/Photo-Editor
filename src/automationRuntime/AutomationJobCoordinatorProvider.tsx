@@ -2,10 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
+import { createRunProgressReporter, type RunProgressCounts, type RunProgressReporter } from '@/lib/platform/runProgressNotice';
+import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishEnding, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { getPreset } from '@/engine/ops/presets';
 import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
+import type { ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
+import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { ProjectMethodContextShadow } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import {
   AutomationJobCoordinator,
   automationJobsDatabase,
@@ -46,6 +52,8 @@ import {
 } from '@/lib/automation/core/sourceFileWitness';
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
@@ -79,6 +87,24 @@ export interface AutomationJobCoordinatorContextValue {
 export interface AutomationJobRunnerState {
   capability: AutomationExecutionCapability;
   latestPumpFailure: string | null;
+}
+
+/**
+ * The runner state after a pump pass or poll. It returns `current` itself when
+ * nothing a consumer can see changed, so a routine pass does not republish the
+ * coordinator value and re-render every consumer.
+ */
+export function nextAutomationJobRunnerState(
+  current: AutomationJobRunnerState,
+  capability: AutomationExecutionCapability,
+  latestPumpFailure: string | null = current.latestPumpFailure,
+): AutomationJobRunnerState {
+  const previous = current.capability;
+  const sameCapability = previous.available
+    ? capability.available && previous.mode === capability.mode
+    : !capability.available && previous.reason === capability.reason;
+  if (sameCapability && current.latestPumpFailure === latestPumpFailure) return current;
+  return { capability, latestPumpFailure };
 }
 
 export function automationJobRunnerMessage(runner: AutomationJobRunnerState): string | null {
@@ -348,6 +374,103 @@ export function runningHereProgress(jobs: readonly AutomationJobRecord[], ownerI
   return Math.floor((settled / job.steps.length) * 100);
 }
 
+/** The counts the desktop Dock badge and menu-bar item show for the run working in this tab; `null` when none or unknown. */
+export function runningHereCounts(jobs: readonly AutomationJobRecord[], ownerId: string): RunProgressCounts | null {
+  const job = jobs.find((candidate) => candidate.status === 'running' && candidate.lease.ownerId === ownerId);
+  if (!job || job.status !== 'running') return null;
+  const summary = job.batchSummary;
+  if (summary && summary.total > 0) return { done: summary.completed, total: summary.total, held: summary.needsCheck ?? 0 };
+  if (job.steps.length === 0) return null;
+  return { done: job.steps.filter((step) => step.status === 'succeeded' || step.status === 'skipped').length, total: job.steps.length, held: 0 };
+}
+
+/** One string for the counts, so a store selector re-renders only when a count changes. */
+export function runningHereCountsKey(jobs: readonly AutomationJobRecord[], ownerId: string): string | null {
+  const counts = runningHereCounts(jobs, ownerId);
+  return counts === null ? null : `${counts.done}/${counts.total}/${counts.held}`;
+}
+
+/** The id of the run working in this tab, or `null`. */
+export function runningHereJobId(jobs: readonly AutomationJobRecord[], ownerId: string): string | null {
+  return jobs.find((candidate) => candidate.status === 'running' && candidate.lease.ownerId === ownerId)?.id ?? null;
+}
+
+/** How a run that left `running` ended, for the away notice; `null` while it is still queued or running. */
+export function runFinishEnding(job: AutomationJobRecord | undefined): RunFinishEnding | null {
+  if (!job) return null;
+  const counts = { ready: job.batchSummary?.processed ?? 0, needsCheck: job.batchSummary?.needsCheck ?? 0 };
+  switch (job.status) {
+    case 'succeeded': return { kind: 'finished', ...counts };
+    case 'failed':
+    case 'cancelled': return { kind: 'stopped', ...counts };
+    case 'paused':
+    case 'interrupted': return { kind: 'paused', reason: job.methodHold?.kind === 'storage-full' ? 'storage-full' : 'needs-you', ...counts };
+    case 'queued':
+    case 'running': return null;
+  }
+}
+
+/** The name of the project a run worked on, from the library as it is now; `null` for a run with no project. */
+export function runFinishProjectName(
+  job: AutomationJobRecord,
+  projects: readonly Pick<LibraryProject, 'id' | 'name'>[] = useLibraryStore.getState().projects,
+): string | null {
+  const target = job.plan?.target;
+  if (target?.kind !== 'project') return null;
+  return projects.find((project) => project.id === target.projectId)?.name ?? null;
+}
+
+/**
+ * The default click route for a finish notice: the project's page in the hub, then its Review for that job.
+ * `openProjectHub` keeps its own export-departure guard. A project deleted since the run ended gets nothing here.
+ */
+export function openRunFinishProject(projectId: string, jobId: string): void {
+  if (!useLibraryStore.getState().projects.some((project) => project.id === projectId)) return;
+  // The Review request waits for the hub to move, so declining the export-departure prompt leaves nothing queued.
+  openProjectHub({ section: 'projects', projectId, onApplied: () => requestProjectMethodReview(projectId, jobId) });
+}
+
+export interface RunFinishWatch {
+  /** The run working in this tab now (`null`: none). Sends one notice when a run goes to none. */
+  update(runningJobId: string | null): void;
+}
+
+/**
+ * Watches the run in this tab and, when it ends, reads that job's end state and hands it to the notifier
+ * (which sends only while the tab is hidden and permission is granted). A run handing straight to the next
+ * job is not an ending. Teardown sends nothing: the provider disposes the notifier instead.
+ */
+export function createRunFinishWatch(
+  readJob: (jobId: string) => AutomationJobRecord | undefined,
+  notifier: Pick<RunFinishNotifier, 'notify' | 'clear'>,
+  /** The run's project name, read when the run ends (never stored on the job); `null` when unknown. */
+  projectName?: (job: AutomationJobRecord) => string | null | undefined,
+  /** Where a click on the notice goes: the run's project and job. Passed only for a run whose project still exists. */
+  open?: (projectId: string, jobId: string) => void,
+): RunFinishWatch {
+  let previous = null as string | null;
+  return {
+    update(current) {
+      const ended = previous;
+      previous = current;
+      if (current !== null) {
+        if (ended === null) notifier.clear();
+        return;
+      }
+      if (ended === null) return;
+      const job = readJob(ended);
+      const ending = runFinishEnding(job);
+      if (!ending) return;
+      const name = job && projectName ? projectName(job) : null;
+      const target = job?.plan?.target;
+      const projectId = target?.kind === 'project' ? target.projectId : null;
+      if (name && open && projectId !== null) notifier.notify(ended, ending, name, () => open(projectId, ended));
+      else if (name) notifier.notify(ended, ending, name);
+      else notifier.notify(ended, ending);
+    },
+  };
+}
+
 const RUN_TITLE_PREFIX = /^\d{1,3}% · /u;
 /** The arrival notice's leading marker; the progress prefix sits after it, never before it. */
 const READY_TITLE_PREFIX = GENERAL_IMAGE_AWAY_TITLE_PREFIX;
@@ -587,6 +710,45 @@ export function liveCaptureLibrarySnapshot(
  * fence remains the cross-tab authority; this provider merely supplies a
  * foreground runtime and refreshes the visual cache from IDs-only signals.
  */
+export interface ProjectMethodContextShadowDeps {
+  readonly loadProject: (projectId: string) => Promise<LibraryProject | null>;
+  readonly database: Pick<AutomationJobsDatabase, 'list' | 'listItems' | 'readMethodCandidate'>;
+  /** Defaults to `readProjectContextEvents` (lazy). */
+  readonly readEvents?: (project: LibraryProject, lookId: string,
+    deps: { readonly database: ProjectMethodContextShadowDeps['database'] }) => Promise<ProjectContextEvent[]>;
+  /** Defaults to `recordContextNote` in localStorage (lazy). */
+  readonly recordNote?: (projectId: string, note: ContextNoteV1, now: number) => boolean;
+  readonly now?: () => number;
+}
+
+/**
+ * The project run's shadow context port: once per run, the project's decisions for the run's own Look (the job's
+ * `plan.recipeId`) become adjustments, and held photos' notes go to the capped notes store. Reads only; nothing it
+ * returns decides output, and a failure anywhere is a run with no notes.
+ */
+export function createProjectMethodContextShadow(deps: ProjectMethodContextShadowDeps) {
+  const now = deps.now ?? Date.now;
+  return async (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string }):
+  Promise<ProjectMethodContextShadow | null> => {
+    const project = await deps.loadProject(run.projectId);
+    if (!project) return null;
+    const [{ buildProjectContext }, { inferProjectAdjustments }, readEvents, recordNote] = await Promise.all([
+      import('@/lib/automation/project/context/projectContext'),
+      import('@/lib/automation/project/context/projectInference'),
+      deps.readEvents ?? import('@/ui/projects/project-methods-lazy/projectContextSources').then(m => m.readProjectContextEvents),
+      deps.recordNote ?? import('@/lib/automation/project/context/contextNotesStore').then(m => m.recordContextNote),
+    ]);
+    const events = await readEvents(project, run.lookId, { database: deps.database });
+    const adjustments = inferProjectAdjustments(buildProjectContext(events, now()));
+    return {
+      adjustments,
+      recordContextNote: (note) => {
+        if (note.jobId === run.jobId) recordNote(run.projectId, note, now());
+      },
+    };
+  };
+}
+
 export function AutomationJobCoordinatorProvider({ children }: { children: ReactNode }) {
   const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null }));
   const canvasActions = useCanvasActions();
@@ -714,6 +876,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
             { useWorkers: true },
           );
         },
+        contextShadow: createProjectMethodContextShadow({ loadProject: loadProjectStrict, database: automationJobsDatabase }),
       },
       // CR9 — the session grant gate. Every dependency is read LIVE at call
       // time rather than captured here, because this coordinator is built once
@@ -745,6 +908,42 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   useEffect(() => {
     presenceRef.current?.update(runningHere);
   }, [runningHere]);
+  // Run progress for the desktop Dock badge and menu-bar item; a browser has no such host section.
+  const runningHereCountsText = useAutomationJobsStore((state) => runningHereCountsKey(state.jobs, ownerIdRef.current!));
+  const progressReporterRef = useRef<RunProgressReporter | null>(null);
+  useEffect(() => {
+    const reporter = createRunProgressReporter();
+    progressReporterRef.current = reporter;
+    return () => {
+      progressReporterRef.current = null;
+      reporter.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    const [done, total, held] = (runningHereCountsText ?? '').split('/').map(Number);
+    progressReporterRef.current?.report(runningHereCountsText === null ? null : { done: done!, total: total!, held: held! });
+  }, [runningHereCountsText]);
+  const runningHereJob = useAutomationJobsStore((state) => runningHereJobId(state.jobs, ownerIdRef.current!));
+  const finishWatchRef = useRef<RunFinishWatch | null>(null);
+  useEffect(() => {
+    const notifier = createRunFinishNotifier(browserRunFinishEnvironment());
+    let mounted = true;
+    finishWatchRef.current = createRunFinishWatch(
+      (jobId) => useAutomationJobsStore.getState().jobs.find((job) => job.id === jobId),
+      notifier,
+      runFinishProjectName,
+      (projectId, jobId) => { if (mounted) openRunFinishProject(projectId, jobId); },
+    );
+    return () => {
+      mounted = false;
+      finishWatchRef.current = null;
+      notifier.dispose();
+    };
+  }, []);
+  // Declared after the presence effect so the progress prefix is gone before the done marker goes on.
+  useEffect(() => {
+    finishWatchRef.current?.update(runningHereJob);
+  }, [runningHereJob]);
 
   pumpRef.current = async () => {
     if (pumpRunningRef.current || !mountedRef.current) return;
@@ -760,13 +959,13 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       while (mountedRef.current) {
         const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE));
         if (!mountedRef.current) break;
-        setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null });
+        setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), null));
         await refreshRef.current();
         if (result.status !== 'ran') break;
       }
     } catch (error) {
       if (!mountedRef.current) return;
-      setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: error instanceof Error ? error.message : 'The local runner stopped unexpectedly.' });
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), error instanceof Error ? error.message : 'The local runner stopped unexpectedly.'));
       await refreshRef.current();
     } finally {
       pumpRunningRef.current = false;
@@ -792,7 +991,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     void (async () => {
       await useAutomationJobsStore.getState().hydrate();
       if (!active) return;
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       schedulePump();
     })();
 
@@ -802,7 +1001,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     // browser so expired leases and externally queued jobs are rediscovered.
     const pollId = window.setInterval(() => {
       if (!active) return;
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       void refreshRef.current();
       schedulePump();
     }, FALLBACK_POLL_MS);
@@ -894,7 +1093,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     } catch (error) {
       // `runExclusive` records a rejected initial Web Locks request. Reflect
       // that immediately instead of waiting for the next background pump.
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       throw error;
     }
   }, [announceMutation]);

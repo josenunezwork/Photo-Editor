@@ -170,6 +170,28 @@ describe('brush changed-since-flush uploads', () => {
     unmount();
   });
 
+  it('keeps a stroke under a selection on the GPU dab path and hands the flush its selection', () => {
+    const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
+    const bridge = { ...bridgeRecorder(), applyGpuBrushDabs };
+    const selection = createSelectionFromMask(96, 96, new Float32Array(96 * 96).fill(1));
+    useEditorStore.setState({
+      resourceBridge: bridge,
+      document: { ...createBlankDocument(96, 96, 'gpu-selection'), selection },
+      toolOptions: { ...useEditorStore.getState().toolOptions, symmetryMode: 'off', brushSize: 6, brushSpacing: 100, brushSmoothing: 0 },
+    });
+    const { result, unmount } = renderHook(useHarness);
+
+    act(() => result.current.onPointerDown(event('pointerdown', 10, 20)));
+    expect(applyGpuBrushDabs).toHaveBeenCalledTimes(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[7]).toHaveLength(1);
+    expect(applyGpuBrushDabs.mock.calls[0]?.[14]).toEqual({ selection, shiftX: 0, shiftY: 0 });
+    // No per-pixel CPU coverage was stamped or uploaded.
+    expect(bridge.applyCoverageRegion).not.toHaveBeenCalled();
+
+    act(() => result.current.endPointer(event('pointercancel', 10, 20)));
+    unmount();
+  });
+
   it('batches coalesced pointer moves into one per-frame GPU dab flush', () => {
     const applyGpuBrushDabs = vi.fn<NonNullable<LayerResourceBridge['applyGpuBrushDabs']>>(() => true);
     const bridge = { ...bridgeRecorder(), applyGpuBrushDabs };

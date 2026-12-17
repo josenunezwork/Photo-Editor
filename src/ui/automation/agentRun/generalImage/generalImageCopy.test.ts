@@ -19,11 +19,11 @@ describe('generalImageProgramFindingCopy', () => {
 
 it('discloses the true per-image hold without clamping it to a smaller allowance and appends typical cost only when device receipts exist', () => {
   const withoutReceipts = generalImageCostDisclosure(1_000_000, { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixture' });
-  expect(withoutReceipts).toContain('Up to $1.50 is held for each image; you pay what the service reports.');
+  expect(withoutReceipts).toContain('Never more than $1.50 for each image; you pay what the service reports.');
   expect(withoutReceipts).not.toContain('so far');
   expect(withoutReceipts).toContain('An empty reply may retry once within your spending limit.');
   const withReceipts = generalImageCostDisclosure(2_000_000, { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixture' }, 47_000);
-  expect(withReceipts).toContain('Up to $1.50 is held for each image; you pay what the service reports (about $0.047 so far).');
+  expect(withReceipts).toContain('Never more than $1.50 for each image; you pay what the service reports (about $0.047 so far).');
 });
 
 it('limits the image-cap disclosure to requests with image sharing enabled',()=>{

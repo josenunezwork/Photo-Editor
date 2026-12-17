@@ -180,8 +180,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('reports a rejected color write with the affected project name', () => {
     // One handler serves every choice in Project options › Color Label, No color included.
-    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(project.id, colorTag).catch(() => {');
-    expect(PROJECT_DETAIL_SOURCE).toContain("PROJECT_DETAIL_COPY.colorSaveFailed(project.name), 'error'");
+    // The toast's Undo reports a failure the same way; ProjectDetail.colorToast.test.tsx drives the handler itself.
+    expect(PROJECT_DETAIL_SOURCE).toContain("const colorFailed = () => actions?.showToast(PROJECT_DETAIL_COPY.colorSaveFailed(name), 'error');");
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, colorTag).then(() => {');
+    expect(PROJECT_DETAIL_SOURCE).toContain('}).catch(colorFailed);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setProjectColor(projectId, previous).catch(colorFailed);');
   });
 
   it('keeps the project automation action at 44px on a coarse pointer, enabled or refused', () => {
@@ -191,7 +194,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
     expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{bandFillsPrimary \? HEADER_SECONDARY : HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
     // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<button\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<Tooltip content=\{exportPhotosRefusal\}[^>]*>\s+<button\s+aria-disabled=\{exportPhotosRefusal !== null \|\| undefined\}\s+aria-label=\{refusedProjectControlName\(PROJECT_DETAIL_COPY\.exportPhotos, exportPhotosRefusal\)\}\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
     expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
@@ -265,7 +268,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('rename.cancelDraft()');
     expect(PROJECT_DETAIL_SOURCE).toContain('readOnly={rename.readOnly}');
     expect(PROJECT_DETAIL_SOURCE).toContain('value={rename.view?.name ?? project.name}');
-    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />');
   });
 
   it('moves local projects to trash without deleting their Cloud backup', () => {

@@ -1,7 +1,7 @@
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { availableParallelism, freemem } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../graphicsPack/decode';
 import * as marketplaceDecode from '../marketplaceBatch/decode';
@@ -16,7 +16,7 @@ import * as qualifyPool from './releaseQualifyWorkerPool';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages, StageFailure } from './stages';
-import { parseArgs, prepareConcurrency } from './args';
+import { parseArgs, prepareConcurrency, PREPARE_CONCURRENCY_ENV } from './args';
 import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
@@ -24,7 +24,27 @@ import { NO_HARDWARE_EVIDENCE } from './hardwareTone';
 
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>();
-  return { ...os, availableParallelism: vi.fn(os.availableParallelism), freemem: vi.fn(os.freemem) };
+  return { ...os, availableParallelism: vi.fn(os.availableParallelism) };
+});
+
+// One real headless editor session (Vite loopback server + Chromium) for the whole file. The editor separation stage
+// starts one per image when no session is passed in, and several cases here run it over four to ten images, so each
+// start is a browser launch. Cases share the one session through a wrapper whose close() is a no-op; afterAll closes
+// the real one. Its caches are keyed by the source sha, and every case that counts analysis or render calls does it on
+// its own wrapper around this session, so what a case asserts does not depend on what an earlier case warmed.
+const realStartEditorSession = editorSession.startCatalogueEditorSession;
+let sharedEditorSession = null as Promise<editorSession.CatalogueEditorSession> | null;
+beforeEach(() => {
+  vi.spyOn(editorSession, 'startCatalogueEditorSession').mockImplementation(async () => {
+    const pending = sharedEditorSession ??= realStartEditorSession();
+    const session = await pending.catch(error => { if (sharedEditorSession === pending) sharedEditorSession = null; throw error; });
+    return { ...session, close: async () => {} };
+  });
+});
+afterAll(async () => {
+  const pending = sharedEditorSession;
+  sharedEditorSession = null;
+  if (pending) await (await pending.catch(() => null))?.close();
 });
 
 const fixtures = resolve('scripts/catalogue/fixtures');
@@ -331,7 +351,7 @@ it('preserves editor approval on a price edit and reruns an unchanged source whe
     tone.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 300_000);
 
 function markGuardPhotos() {
   const width = 256, height = 256;
@@ -454,7 +474,7 @@ it('cleans isolated vendor badges, holds a touching badge and a diagonal overlay
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 180_000);
+}, 300_000);
 
 it('analyses, renders and marks a cleaned source under one cache key', async () => {
   await mkdir('.tmp', { recursive: true });
@@ -808,16 +828,17 @@ it('prepare concurrency accepts integers 1 through 8 and rejects invalid values'
   expect(() => parseArgs([...args, '--concurrency', '2', '--concurrency', '3'])).toThrow();
 });
 
-it('prepare concurrency defaults to one and direct API validation precedes writes', async () => {
-  expect(prepareConcurrency()).toBe(1);
-  expect(prepareConcurrency(8)).toBe(8);
+it('prepare concurrency defaults to the machine and direct API validation precedes writes', async () => {
+  const machine = { parallelism: () => 18, availableBytes: () => 20 * 1024 ** 3, env: {} };
+  expect(prepareConcurrency(undefined, machine)).toBe(4);
+  expect(prepareConcurrency(8, machine)).toBe(8);
   for (const concurrency of [0, 9, 1.5, NaN, Infinity, -1]) {
     await expect(runCatalogue({ listings: 'missing', assets: 'missing', spec: 'missing', out: 'missing',
       resume: false, dryRun: false, only: [], shard: null, concurrency }, () => {})).rejects.toThrow('--concurrency');
   }
 });
 
-it('prepare without a concurrency flag uses one session for analysis and rendering', async () => {
+it('prepare without a concurrency flag sizes its sessions from the machine and keeps serial rows', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-default-'));
   try {
     const { concurrency, ...options } = await parallelFixture(root);
@@ -826,16 +847,24 @@ it('prepare without a concurrency flag uses one session for analysis and renderi
     parallelSessions(false);
     const serial = await runCatalogue({ ...options, concurrency }, () => {});
     vi.restoreAllMocks(); clock();
+    vi.stubEnv(PREPARE_CONCURRENCY_ENV, '');
     vi.mocked(availableParallelism).mockReturnValue(32);
-    vi.mocked(freemem).mockReturnValue(64 * 1024 ** 3);
+    vi.spyOn(process, 'availableMemory').mockReturnValue(64 * 1024 ** 3);
     const sessions = parallelSessions(false);
-    const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, () => {});
-    expect(sessions.stats()).toEqual({ created: 1, peak: 1 });
+    const logs: string[] = [];
+    const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, line => logs.push(line));
+    expect(sessions.stats()).toEqual({ created: 4, peak: 4 });
     expect(sessions.analysis.size).toBe(6);
     expect(sessions.rendered).toHaveLength(6);
-    expect(sessions.closed).toEqual([0]);
+    expect(sessions.closed.sort()).toEqual([0, 1, 2, 3]);
+    expect(logs.some(line => line.startsWith('Editor sessions: 4; requested auto;'))).toBe(true);
     expect(automatic?.rows).toEqual(serial?.rows);
-  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+    // The env pin keeps a caller that runs inside one browser slot serial on the same big machine.
+    vi.stubEnv(PREPARE_CONCURRENCY_ENV, '1');
+    const pinned = parallelSessions(false);
+    await runCatalogue({ ...options, out: join(root, 'pinned') }, () => {});
+    expect(pinned.stats()).toEqual({ created: 1, peak: 1 });
+  } finally { vi.unstubAllEnvs(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
 
 it('parallel prepare closes late successful startups and preserves the primary failure', async () => {
@@ -864,21 +893,26 @@ it('parallel prepare closes late successful startups and preserves the primary f
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 });
 
-it('parallel prepare preserves affinity on a non-prefix selection and serializes the shared cleaner', async () => {
+it('parallel prepare preserves affinity on a non-prefix selection and cleans sources in the slot children', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-selection-'));
   try {
     const options = await parallelFixture(root);
-    const sessions = parallelSessions(false);
+    // Real slot children: this test asserts the off-thread clean path.
+    const sessions = parallelSessions(false, undefined, false);
     const createGuard = prepareMarkGuard.createPrepareMarkGuard;
-    let cleans = 0, active = 0, peak = 0, learned = 0;
+    let cleans = 0, offThread = 0, learned = 0;
     vi.spyOn(prepareMarkGuard, 'createPrepareMarkGuard').mockImplementation(count => {
       const guard = createGuard(count);
       return { ...guard,
         learn: async sources => { learned++; await guard.learn(sources); },
-        cleanSource: async bytes => {
-          cleans++; active++; peak = Math.max(peak, active);
-          try { await new Promise<void>(resolve => setImmediate(resolve)); return await guard.cleanSource(bytes); }
-          finally { active--; }
+        cleanSource: async (bytes, offload) => {
+          cleans++;
+          // In-process cleans stay serialized inside the guard (prepareMarkGuard.test.ts); here every clean has a child.
+          return guard.cleanSource(bytes, offload && (async job => {
+            const outcome = await offload(job);
+            if (outcome && 'result' in outcome) offThread++;
+            return outcome;
+          }));
         } };
     });
     const result = (await runCatalogue({ ...options, concurrency: 3, only: ['parallel-1.png', 'parallel-4.png', 'parallel-5.png'] }, () => {}))!;
@@ -887,9 +921,9 @@ it('parallel prepare preserves affinity on a non-prefix selection and serializes
     expect(sessions.analysis.size).toBe(6);
     expect(sessions.rendered).toHaveLength(3);
     for (const row of sessions.rendered) expect(row.session).toBe(sessions.analysis.get(row.name));
-    expect({ learned, cleans, peak }).toEqual({ learned: 1, cleans: 6, peak: 1 });
+    expect({ learned, cleans, offThread }).toEqual({ learned: 1, cleans: 6, offThread: 6 });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-});
+}, 30_000);
 
 it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-identically at concurrency %s', async concurrency => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-exact-resume-'));

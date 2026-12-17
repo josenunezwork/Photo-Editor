@@ -20,13 +20,25 @@ export const EXPORT_FLOW_COPY = {
   squareHint: 'Fits the whole photo inside a square without cropping.',
   metadata: 'Metadata',
   keep: 'Keep',
-  stripLocation: 'Strip location',
+  stripLocation: 'Keep author and copyright',
   stripAll: 'Strip all',
-  privacy: 'Source location, camera details and timestamps are never copied. Only the authorship fields below can be kept.',
-  color: 'Color: sRGB for screens and the web. The original color profile is not copied.',
+  privacy: 'Location and camera details are always removed. Only the author and copyright below can be kept.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
+  outputSize: 'Output size',
+  moreSizes: 'Scale, width and height',
+  matteTransparent: 'Transparent',
+  matteWhite: 'White',
+  matteBlack: 'Black',
+  fill: 'Fill',
+  background: 'Background',
+  authorship: 'Author and copyright',
 };
+
+/** Said under Fill when the format cannot keep transparency. */
+export function exportFillNote(format: string): string {
+  return format.toUpperCase() + ' has no transparency; transparent areas are filled with this color.';
+}
 
 export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const original = QUICK_EXPORT_PRESETS.find((value) => value.id === preset.id);

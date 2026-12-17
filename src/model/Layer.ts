@@ -758,10 +758,11 @@ export interface RasterSourceProvenance {
     readonly type: string;
     readonly byteSize: number;
     readonly lastModified: number | null;
+    /** Null when the file could no longer be read to fingerprint it; the open itself went ahead. */
     readonly fingerprint: {
       readonly algorithm: RasterSourceFingerprintAlgorithm;
       readonly value: string;
-    };
+    } | null;
   };
   readonly capabilities: {
     /** The decoded raster is carried with the editor document/project. */
@@ -1005,9 +1006,29 @@ export function startingTextFontSize(width: number, height: number): number {
   return Math.max(24, Math.min(400, Math.round(Math.min(width, height) * 0.05 / 6) * 6));
 }
 
+/** The words a new text layer gets when none are typed; the Add Text Layer box shows them as a placeholder. */
+export const DEFAULT_TEXT_CONTENT = 'New text';
+
+/**
+ * A name for the next text layer, numbered from the text layers already in the
+ * document: the first is "Text", then "Text 2", "Text 3", skipping any taken name.
+ */
+export function textLayerNameDraft(layers: ReadonlyArray<Pick<Layer, 'name' | 'text'>>): string {
+  const names = new Set(layers.map((layer) => layer.name));
+  let index = layers.filter((layer) => layer.text).length + 1;
+  let name = index === 1 ? 'Text' : 'Text ' + index.toString();
+
+  while (names.has(name)) {
+    index += 1;
+    name = 'Text ' + index.toString();
+  }
+
+  return name;
+}
+
 export function createTextContent(width: number, height: number): TextContent {
   return {
-    content: 'New text',
+    content: DEFAULT_TEXT_CONTENT,
     fontFamily: 'Inter, system-ui, sans-serif',
     fontSize: startingTextFontSize(width, height),
     color: '#ffffff',

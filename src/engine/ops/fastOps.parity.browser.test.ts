@@ -8,11 +8,11 @@ let browser: Browser;
 beforeAll(async () => {
   host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   browser = host.browser;
-});
+}, 60_000);
 
 afterAll(async () => {
   await host?.close();
-});
+}, 60_000);
 
 describe('fast spatial ops numerical parity against exact reference paths', () => {
   it('keeps fast pyramid Gaussian within 1/255 of exact GIMP FIR across radii, borders, anisotropy, and alpha', async () => {

@@ -90,7 +90,7 @@ describe('serialized prior tables carry physical classes only', () => {
     ['an extra top-level field', (v: TableJson) => { v.photos = [hash]; }],
     ['an extra counts field', (v: TableJson) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]!['op:remove-mark']!.box = [1, 2, 3, 4]; }],
     ['a fractional count', (v: TableJson) => { v.cells[sourcePriorClassKey(OPAQUE_SAM)]!['op:remove-mark']!.refused = 2.5; }],
-    ['a revision with a path', (v: TableJson) => { v.toolkitRevision = '/Users/someone/run'; }],
+    ['a revision with a path', (v: TableJson) => { v.toolkitRevision = '/Users/person/run'; }],
   ])('refuses %s', (_label, edit) => {
     expect(() => parseSourcePriorTable(mutate(edit))).toThrow(/Refused source prior table/);
   });

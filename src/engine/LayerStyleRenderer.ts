@@ -23,7 +23,7 @@ void main() {
 }
 `;
 
-// Composite a flat-colored style (using uStyle's alpha channel as coverage) over the backdrop, Normal/src-over.
+// Composite a flat-colored style (using uStyle's red or alpha channel as coverage) over the backdrop, Normal/src-over.
 const styleOverFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -34,11 +34,14 @@ uniform sampler2D uClipBase;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uHasClipBase;
+uniform int uStyleRedChannel;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
-  float a = clamp(texture(uStyle, vUv).a * uOpacity * clipBase, 0.0, 1.0);
+  vec4 styleSample = texture(uStyle, vUv);
+  float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
+  float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (uColor * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
   outColor = vec4(outRgb, outA);
@@ -46,6 +49,7 @@ void main() {
 `;
 
 // Stroke: coverage = how close this pixel is to the alpha edge of uSource (ring-sampled), used with styleOver.
+// Writes coverage to both .r (for R8 cache targets) and .a (for RGBA pool fallback targets).
 const styleStrokeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -73,11 +77,12 @@ void main() {
   if (uPlacement == 0) cov = inside * (1.0 - minIn);
   else if (uPlacement == 1) cov = outside * maxOut;
   else cov = max(inside * (1.0 - minIn), outside * maxOut);
-  outColor = vec4(0.0, 0.0, 0.0, clamp(cov, 0.0, 1.0));
+  float c = clamp(cov, 0.0, 1.0);
+  outColor = vec4(c, 0.0, 0.0, c);
 }
 `;
 
-// Color overlay: tint the layer within its alpha (coverage = layer alpha), used with styleOver.
+// Color/gradient overlay alpha & blur-to-R8 pack: extracts uSource.a into both .r (R8 cache) and .a (RGBA fallback).
 const styleOverlayAlphaFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -85,7 +90,8 @@ in vec2 vUv;
 uniform sampler2D uSource;
 out vec4 outColor;
 void main() {
-  outColor = vec4(0.0, 0.0, 0.0, texture(uSource, vUv).a);
+  float a = texture(uSource, vUv).a;
+  outColor = vec4(a, 0.0, 0.0, a);
 }
 `;
 
@@ -109,7 +115,8 @@ void main() {
     s += texture(uSource, vUv + d).a;
   }
   s /= 8.0;
-  outColor = vec4(0.0, 0.0, 0.0, clamp(a - s, 0.0, 1.0));
+  float c = clamp(a - s, 0.0, 1.0);
+  outColor = vec4(c, 0.0, 0.0, c);
 }
 `;
 
@@ -130,7 +137,8 @@ void main() {
     float ang = float(i) / 12.0 * TAU;
     mn = min(mn, texture(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
   }
-  outColor = vec4(0.0, 0.0, 0.0, clamp(a * (1.0 - mn), 0.0, 1.0));
+  float c = clamp(a * (1.0 - mn), 0.0, 1.0);
+  outColor = vec4(c, 0.0, 0.0, c);
 }
 `;
 
@@ -215,11 +223,14 @@ uniform vec3 uColor2;
 uniform float uAngle;
 uniform float uOpacity;
 uniform int uHasClipBase;
+uniform int uStyleRedChannel;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
-  float a = clamp(texture(uStyle, vUv).a * uOpacity * clipBase, 0.0, 1.0);
+  vec4 styleSample = texture(uStyle, vUv);
+  float styleCov = (uStyleRedChannel == 1) ? styleSample.r : styleSample.a;
+  float a = clamp(styleCov * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
   vec2 dir = vec2(cos(rad), sin(rad));
   float t = clamp(dot(vUv - 0.5, dir) + 0.5, 0.0, 1.0);
@@ -251,7 +262,43 @@ void main() {
 `;
 
 
-/** Owns layer-style shaders, passes, and pooled intermediate resources. */
+/** Default VRAM cap for cached layer-style coverage textures (128 MiB). */
+export const DEFAULT_MAX_STYLE_CACHE_BYTES = 128 * 1024 * 1024;
+
+export interface LayerStyleRenderContext {
+  readonly sourceRevision?: number;
+  readonly maskTexture?: Texture | null;
+  readonly effectsKey?: string;
+  readonly exactSpatialOps?: boolean;
+}
+
+interface StyleCacheFormatSpec {
+  readonly internalFormat: number;
+  readonly format: number;
+  readonly type: number;
+  readonly bytesPerPixel: number;
+  readonly useRedChannel: boolean;
+}
+
+interface CachedStyleEntry {
+  readonly layerId: string;
+  readonly slotKey: string;
+  fullKey: string;
+  readonly framebuffer: Framebuffer;
+  readonly width: number;
+  readonly height: number;
+  readonly internalFormat: number;
+  readonly bytes: number;
+  readonly useRedChannel: boolean;
+}
+
+interface ResolvedStyleCoverage {
+  readonly texture: Texture;
+  readonly pooled: Framebuffer | null;
+  readonly useRedChannel: boolean;
+}
+
+/** Owns layer-style shaders, passes, cached coverage textures, and pooled intermediate resources. */
 export class LayerStyleRenderer {
   private readonly styleAlphaProgram: Program;
   private readonly styleOverProgram: Program;
@@ -263,6 +310,11 @@ export class LayerStyleRenderer {
   private readonly styleBevelProgram: Program;
   private readonly styleBevelOverProgram: Program;
   private readonly styledLayerFadeProgram: Program;
+  private readonly maxCacheBytes: number;
+  private readonly styleCache = new Map<string, CachedStyleEntry>();
+  private readonly layerSlotKeys = new Map<string, Set<string>>();
+  private readonly textureHandleIds = new WeakMap<WebGLTexture, number>();
+  private nextTextureHandleId = 1;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -278,8 +330,10 @@ export class LayerStyleRenderer {
       layerIsDocument: boolean,
       clipBase: Texture | null,
     ) => boolean,
-    private readonly copyTexture: (source: Texture, destination: Texture) => void,
+    _copyTexture?: (source: Texture, destination: Texture) => void,
+    maxCacheBytes = DEFAULT_MAX_STYLE_CACHE_BYTES,
   ) {
+    this.maxCacheBytes = Math.max(0, maxCacheBytes);
     this.styleAlphaProgram = new Program(gl, fullscreenVertexShader, styleAlphaFragmentShader);
     this.styleOverProgram = new Program(gl, fullscreenVertexShader, styleOverFragmentShader);
     this.styleStrokeProgram = new Program(gl, fullscreenVertexShader, styleStrokeFragmentShader);
@@ -292,7 +346,40 @@ export class LayerStyleRenderer {
     this.styledLayerFadeProgram = new Program(gl, fullscreenVertexShader, styledLayerFadeFragmentShader);
   }
 
+  /** Retained VRAM currently held by cached style coverage textures, in bytes. */
+  retainedBytes(): number {
+    let bytes = 0;
+    for (const entry of this.styleCache.values()) {
+      bytes += entry.bytes;
+    }
+    return bytes;
+  }
+
+  /** Destroys and evicts every cached style coverage texture for `layerId`. O(1) when uncached. */
+  invalidateLayer(layerId: string): void {
+    const slotKeys = this.layerSlotKeys.get(layerId);
+    if (!slotKeys) return;
+    for (const slotKey of slotKeys) {
+      const entry = this.styleCache.get(slotKey);
+      if (entry) {
+        this.styleCache.delete(slotKey);
+        entry.framebuffer.destroy();
+      }
+    }
+    this.layerSlotKeys.delete(layerId);
+  }
+
+  /** Destroys and evicts every cached style coverage texture across all layers. */
+  invalidateAll(): void {
+    for (const entry of this.styleCache.values()) {
+      entry.framebuffer.destroy();
+    }
+    this.styleCache.clear();
+    this.layerSlotKeys.clear();
+  }
+
   dispose(): void {
+    this.invalidateAll();
     this.styleAlphaProgram.destroy();
     this.styleOverProgram.destroy();
     this.styleStrokeProgram.destroy();
@@ -335,9 +422,13 @@ export class LayerStyleRenderer {
     }
   }
 
-  private buildStrokeOrOverlay(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    try {
+  private renderStrokeOrOverlayInto(
+    target: Framebuffer,
+    effected: Texture,
+    width: number,
+    height: number,
+    style: Layer['styles'][number],
+  ): void {
     target.bind();
 
     if (style.type === 'stroke') {
@@ -382,12 +473,25 @@ export class LayerStyleRenderer {
       this.styleOverlayAlphaProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.quad.drawFullscreen(this.styleOverlayAlphaProgram);
     }
+  }
 
-    return target;
+  private buildStrokeOrOverlay(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    try {
+      this.renderStrokeOrOverlayInto(target, effected, width, height, style);
+      return target;
     } catch (error) {
       this.pool.release(target);
       throw error;
     }
+  }
+
+  private packAlphaToTarget(source: Texture, target: Framebuffer): void {
+    target.bind();
+    this.styleOverlayAlphaProgram.use();
+    source.bind(0);
+    this.styleOverlayAlphaProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.styleOverlayAlphaProgram);
   }
 
   private compositeGradientOver(
@@ -399,6 +503,7 @@ export class LayerStyleRenderer {
     angle: number,
     opacity: number,
     clipBase: Texture | null,
+    useRedChannel = false,
   ): void {
     target.bind();
     this.styleGradientOverProgram.use();
@@ -410,6 +515,7 @@ export class LayerStyleRenderer {
     this.styleGradientOverProgram.setUniform('uColor2', color2);
     this.styleGradientOverProgram.setUniform('uAngle', angle);
     this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+    this.styleGradientOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
 
     if (clipBase) {
       clipBase.bind(2);
@@ -461,6 +567,7 @@ export class LayerStyleRenderer {
     color: [number, number, number],
     opacity: number,
     clipBase: Texture | null,
+    useRedChannel = false,
   ): void {
     target.bind();
     this.styleOverProgram.use();
@@ -470,6 +577,7 @@ export class LayerStyleRenderer {
     this.styleOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
     this.styleOverProgram.setUniform('uColor', color);
     this.styleOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+    this.styleOverProgram.setUniform('uStyleRedChannel', { kind: 'int', value: useRedChannel ? 1 : 0 });
 
     if (clipBase) {
       clipBase.bind(2);
@@ -517,6 +625,280 @@ export class LayerStyleRenderer {
     }
   }
 
+  private textureHandleId(texture: Texture | null | undefined): number {
+    if (!texture) return 0;
+    let id = this.textureHandleIds.get(texture.handle);
+    if (id === undefined) {
+      id = this.nextTextureHandleId++;
+      this.textureHandleIds.set(texture.handle, id);
+    }
+    return id;
+  }
+
+  private styleCacheFormat(styleType: Layer['styles'][number]['type']): StyleCacheFormatSpec {
+    const gl = this.gl;
+    if (styleType === 'bevel-emboss') {
+      if (typeof gl.RG8 === 'number' && typeof gl.RG === 'number') {
+        return { internalFormat: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE, bytesPerPixel: 2, useRedChannel: false };
+      }
+      return { internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, bytesPerPixel: 4, useRedChannel: false };
+    }
+    if (typeof gl.R8 === 'number' && typeof gl.RED === 'number') {
+      return { internalFormat: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, bytesPerPixel: 1, useRedChannel: true };
+    }
+    return { internalFormat: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, bytesPerPixel: 4, useRedChannel: false };
+  }
+
+  private buildLayerBaseKey(
+    layer: Layer,
+    effected: Texture,
+    document: Document,
+    context: LayerStyleRenderContext | undefined,
+  ): string {
+    const sourceRevision = context?.sourceRevision ?? 0;
+    const effectsKey = context?.effectsKey !== undefined
+      ? context.effectsKey
+      : layer.effects.some((effect) => effect.enabled)
+        ? JSON.stringify(layer.effects.filter((effect) => effect.enabled))
+        : '';
+    const quadKey = layer.quad
+      ? layer.quad.corners.map((c) => `${c.x},${c.y}`).join(';')
+      : '';
+    let maskKey = '0';
+    if (layer.hasMask && layer.maskEnabled) {
+      const mask = context?.maskTexture ?? null;
+      const mp = layer.maskProperties;
+      maskKey = `1:${this.textureHandleId(mask)}:${mask?.width ?? 0}x${mask?.height ?? 0}:${mask?.storageMutationGeneration ?? 0}:${mp?.inverted ? 1 : 0}:${mp?.feather ?? 0}:${mp?.density ?? 1}:${mp?.offset?.x ?? 0},${mp?.offset?.y ?? 0}`;
+    }
+    return [
+      layer.id,
+      `${document.width}x${document.height}`,
+      `${this.textureHandleId(effected)}:${effected.width}x${effected.height}:${effected.storageMutationGeneration}:${sourceRevision}`,
+      effectsKey,
+      `${layer.offset.x},${layer.offset.y},${layer.size.w},${layer.size.h},${layer.rotation},${quadKey}`,
+      maskKey,
+    ].join('|');
+  }
+
+  private buildStylePassKey(style: Layer['styles'][number]): string {
+    if (style.type === 'drop-shadow') {
+      return `drop-shadow:${Number(style.params.distance ?? 8)}:${Number(style.params.angle ?? 135)}:${Number(style.params.size ?? 8)}`;
+    }
+    if (style.type === 'outer-glow') {
+      return `outer-glow:${Number(style.params.size ?? 14)}`;
+    }
+    if (style.type === 'stroke') {
+      return `stroke:${String(style.params.placement ?? 'outside')}:${Math.max(1, Number(style.params.width ?? 3))}`;
+    }
+    if (style.type === 'inner-shadow') {
+      return `inner-shadow:${Number(style.params.angle ?? 135)}:${Number(style.params.distance ?? 8)}:${Math.max(0.5, Number(style.params.size ?? 6))}`;
+    }
+    if (style.type === 'inner-glow') {
+      return `inner-glow:${Math.max(0.5, Number(style.params.size ?? 14))}`;
+    }
+    if (style.type === 'bevel-emboss') {
+      return `bevel-emboss:${Number(style.params.angle ?? 135)}:${Math.max(0.5, Number(style.params.size ?? 8))}:${Math.max(0, Number(style.params.depth ?? 1))}`;
+    }
+    return 'overlay-alpha';
+  }
+
+  private deleteCacheEntry(entry: CachedStyleEntry, destroyFramebuffer = true): void {
+    this.styleCache.delete(entry.slotKey);
+    const layerSlots = this.layerSlotKeys.get(entry.layerId);
+    if (layerSlots) {
+      layerSlots.delete(entry.slotKey);
+      if (layerSlots.size === 0) {
+        this.layerSlotKeys.delete(entry.layerId);
+      }
+    }
+    if (destroyFramebuffer) {
+      entry.framebuffer.destroy();
+    }
+  }
+
+  private registerCacheEntry(entry: CachedStyleEntry): void {
+    this.styleCache.set(entry.slotKey, entry);
+    let layerSlots = this.layerSlotKeys.get(entry.layerId);
+    if (!layerSlots) {
+      layerSlots = new Set();
+      this.layerSlotKeys.set(entry.layerId, layerSlots);
+    }
+    layerSlots.add(entry.slotKey);
+  }
+
+  private pruneRemovedLayerSlots(layerId: string, activeSlotKeys: ReadonlySet<string>): void {
+    const layerSlots = this.layerSlotKeys.get(layerId);
+    if (!layerSlots) return;
+    for (const slotKey of [...layerSlots]) {
+      if (!activeSlotKeys.has(slotKey)) {
+        const entry = this.styleCache.get(slotKey);
+        if (entry) {
+          this.deleteCacheEntry(entry, true);
+        } else {
+          layerSlots.delete(slotKey);
+        }
+      }
+    }
+    if (layerSlots.size === 0) {
+      this.layerSlotKeys.delete(layerId);
+    }
+  }
+
+  private evictForIncoming(
+    incomingBytes: number,
+    protectedSlotKeys: ReadonlySet<string>,
+    width: number,
+    height: number,
+    internalFormat: number,
+  ): { fits: boolean; recycled: Framebuffer | null } {
+    let totalBytes = this.retainedBytes();
+    if (totalBytes + incomingBytes <= this.maxCacheBytes) {
+      return { fits: true, recycled: null };
+    }
+    let recycled = null as Framebuffer | null;
+    for (const entry of [...this.styleCache.values()]) {
+      if (totalBytes + incomingBytes <= this.maxCacheBytes) break;
+      if (protectedSlotKeys.has(entry.slotKey)) continue;
+      totalBytes -= entry.bytes;
+      const canRecycle =
+        recycled === null
+        && entry.width === width
+        && entry.height === height
+        && entry.internalFormat === internalFormat;
+      this.deleteCacheEntry(entry, !canRecycle);
+      if (canRecycle) {
+        recycled = entry.framebuffer;
+      }
+    }
+    if (totalBytes + incomingBytes <= this.maxCacheBytes) {
+      return { fits: true, recycled };
+    }
+    recycled?.destroy();
+    return { fits: false, recycled: null };
+  }
+
+  private resolveStyleCoverage(
+    layerId: string,
+    slotKey: string,
+    fullKey: string,
+    style: Layer['styles'][number],
+    isBelow: boolean,
+    width: number,
+    height: number,
+    exactSpatialOps: boolean,
+    protectedSlotKeys: ReadonlySet<string>,
+    getStyleSource: () => Framebuffer,
+  ): ResolvedStyleCoverage {
+    const spec = this.styleCacheFormat(style.type);
+    const incomingBytes = width * height * spec.bytesPerPixel;
+    const canCache = !exactSpatialOps && this.maxCacheBytes > 0 && incomingBytes <= this.maxCacheBytes;
+
+    if (canCache) {
+      const existing = this.styleCache.get(slotKey);
+      if (existing && existing.fullKey === fullKey) {
+        // Touch LRU order without recreating any GL resource.
+        this.styleCache.delete(slotKey);
+        this.styleCache.set(slotKey, existing);
+        return { texture: existing.framebuffer.texture, pooled: null, useRedChannel: existing.useRedChannel };
+      }
+
+      const styleSource = getStyleSource();
+      let reuseExisting = null as CachedStyleEntry | null;
+      let targetFb = null as Framebuffer | null;
+
+      if (
+        existing
+        && existing.width === width
+        && existing.height === height
+        && existing.internalFormat === spec.internalFormat
+      ) {
+        // Reuse the existing slot's FBO in place (zero createFramebuffer / checkFramebufferStatus while dragging sliders).
+        existing.fullKey = '';
+        reuseExisting = existing;
+        targetFb = existing.framebuffer;
+      } else {
+        if (existing) {
+          this.deleteCacheEntry(existing, true);
+        }
+        const { fits, recycled } = this.evictForIncoming(
+          incomingBytes,
+          protectedSlotKeys,
+          width,
+          height,
+          spec.internalFormat,
+        );
+        if (fits) {
+          targetFb = recycled ?? Framebuffer.create(this.gl, {
+            width,
+            height,
+            internalFormat: spec.internalFormat,
+            format: spec.format,
+            type: spec.type,
+            filter: this.gl.NEAREST,
+            wrap: this.gl.CLAMP_TO_EDGE,
+          });
+        }
+      }
+
+      if (targetFb) {
+        try {
+          if (isBelow) {
+            const blurred = this.buildShadowOrGlow(styleSource.texture, width, height, style);
+            try {
+              this.packAlphaToTarget(blurred.texture, targetFb);
+            } finally {
+              this.pool.release(blurred);
+            }
+          } else {
+            this.renderStrokeOrOverlayInto(targetFb, styleSource.texture, width, height, style);
+          }
+        } catch (error) {
+          if (reuseExisting) {
+            this.deleteCacheEntry(reuseExisting, true);
+          } else {
+            targetFb.destroy();
+          }
+          throw error;
+        }
+
+        if (reuseExisting) {
+          reuseExisting.fullKey = fullKey;
+          this.styleCache.delete(slotKey);
+          this.styleCache.set(slotKey, reuseExisting);
+          return { texture: reuseExisting.framebuffer.texture, pooled: null, useRedChannel: reuseExisting.useRedChannel };
+        }
+
+        const entry: CachedStyleEntry = {
+          layerId,
+          slotKey,
+          fullKey,
+          framebuffer: targetFb,
+          width,
+          height,
+          internalFormat: spec.internalFormat,
+          bytes: incomingBytes,
+          useRedChannel: spec.useRedChannel,
+        };
+        this.registerCacheEntry(entry);
+        return { texture: entry.framebuffer.texture, pooled: null, useRedChannel: entry.useRedChannel };
+      }
+    }
+
+    if (!exactSpatialOps && !canCache) {
+      const stale = this.styleCache.get(slotKey);
+      if (stale) {
+        this.deleteCacheEntry(stale, true);
+      }
+    }
+
+    // Uncached fallback (exactSpatialOps, single entry larger than cap, or same-render overflow).
+    const styleSource = getStyleSource();
+    const pooled = isBelow
+      ? this.buildShadowOrGlow(styleSource.texture, width, height, style)
+      : this.buildStrokeOrOverlay(styleSource.texture, width, height, style);
+    return { texture: pooled.texture, pooled, useRedChannel: false };
+  }
+
   render(
     base: Framebuffer,
     target: Framebuffer,
@@ -524,13 +906,25 @@ export class LayerStyleRenderer {
     effected: Texture,
     document: Document,
     clipBase: Texture | null,
+    context?: LayerStyleRenderContext,
   ): boolean {
     const width = document.width;
     const height = document.height;
     const styles = layer.styles.filter((style) => style.enabled);
-    const below = styles.filter((style) => style.type === 'drop-shadow' || style.type === 'outer-glow');
-    const above = styles.filter(
-      (style) =>
+    const seenIds = new Map<string, number>();
+    const keyedStyles = styles.map((style) => {
+      const rawId = style.id || style.type;
+      const occurrence = seenIds.get(rawId) ?? 0;
+      seenIds.set(rawId, occurrence + 1);
+      const slotKey = `${layer.id}\0${rawId}#${occurrence}`;
+      return { style, slotKey };
+    });
+    const activeSlotKeys = new Set(keyedStyles.map((item) => item.slotKey));
+    this.pruneRemovedLayerSlots(layer.id, activeSlotKeys);
+
+    const below = keyedStyles.filter(({ style }) => style.type === 'drop-shadow' || style.type === 'outer-glow');
+    const above = keyedStyles.filter(
+      ({ style }) =>
         style.type === 'inner-shadow' ||
         style.type === 'inner-glow' ||
         style.type === 'bevel-emboss' ||
@@ -538,85 +932,138 @@ export class LayerStyleRenderer {
         style.type === 'color-overlay' ||
         style.type === 'gradient-overlay',
     );
-    const styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document);
+    const exactSpatialOps = context?.exactSpatialOps ?? (this.ops.isExactSpatialOps?.() ?? false);
+    const baseKey = this.buildLayerBaseKey(layer, effected, document, context);
+    const directToTarget = layer.opacity >= 1;
+
+    let styleSource = null as Framebuffer | null;
+    const getStyleSource = (): Framebuffer => {
+      if (!styleSource) {
+        styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document);
+      }
+      return styleSource;
+    };
 
     let acc: Framebuffer = base;
     const advance = (next: Framebuffer) => {
-      if (acc !== base) {
+      if (acc !== base && acc !== target) {
         this.pool.release(acc);
       }
       acc = next;
     };
 
     try {
-      for (const style of below) {
-        const styleTex = this.buildShadowOrGlow(styleSource.texture, width, height, style);
-        let next: Framebuffer | null = null;
+      for (const { style, slotKey } of below) {
+        const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
+        const coverage = this.resolveStyleCoverage(
+          layer.id,
+          slotKey,
+          fullKey,
+          style,
+          true,
+          width,
+          height,
+          exactSpatialOps,
+          activeSlotKeys,
+          getStyleSource,
+        );
+        let next = null as Framebuffer | null;
         try {
           next = this.pool.acquire(width, height);
-          this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#000000')), Number(style.params.opacity ?? 0.55), clipBase);
+          this.compositeStyleOver(
+            acc,
+            next,
+            coverage.texture,
+            this.styleColorLinear(String(style.params.color ?? '#000000')),
+            Number(style.params.opacity ?? 0.55),
+            clipBase,
+            coverage.useRedChannel,
+          );
         } catch (error) {
           if (next) this.pool.release(next);
           throw error;
         } finally {
-          this.pool.release(styleTex);
+          if (coverage.pooled) this.pool.release(coverage.pooled);
         }
-        if (!next) throw new Error('Layer-style intermediate target was not acquired.');
         advance(next);
       }
 
-      const layerResult = this.pool.acquire(width, height);
+      const drawLayerIntoTarget = directToTarget && above.length === 0;
+      const layerResult = drawLayerIntoTarget ? target : this.pool.acquire(width, height);
       try {
         const fullOpacityLayer = layer.opacity < 1 ? { ...layer, opacity: 1 } : layer;
         this.drawTextureLayer(acc, layerResult, effected, fullOpacityLayer, document, false, clipBase);
       } catch (error) {
-        this.pool.release(layerResult);
+        if (!drawLayerIntoTarget) {
+          this.pool.release(layerResult);
+        }
         throw error;
       }
       advance(layerResult);
 
-      for (const style of above) {
-        const styleTex = this.buildStrokeOrOverlay(styleSource.texture, width, height, style);
-        let next: Framebuffer | null = null;
+      for (let index = 0; index < above.length; index += 1) {
+        const { style, slotKey } = above[index]!;
+        const writeIntoTarget = directToTarget && index === above.length - 1;
+        const fullKey = `${baseKey}\0${this.buildStylePassKey(style)}`;
+        const coverage = this.resolveStyleCoverage(
+          layer.id,
+          slotKey,
+          fullKey,
+          style,
+          false,
+          width,
+          height,
+          exactSpatialOps,
+          activeSlotKeys,
+          getStyleSource,
+        );
+        let next = null as Framebuffer | null;
 
         try {
-        next = this.pool.acquire(width, height);
-        if (style.type === 'gradient-overlay') {
-          this.compositeGradientOver(
-            acc,
-            next,
-            styleTex.texture,
-            this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
-            this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
-            Number(style.params.angle ?? 90),
-            Number(style.params.opacity ?? 0.85),
-            clipBase,
-          );
-        } else if (style.type === 'bevel-emboss') {
-          this.compositeBevelOver(
-            acc,
-            next,
-            styleTex.texture,
-            this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
-            this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
-            Number(style.params.opacity ?? 0.75),
-            clipBase,
-          );
-        } else {
-          this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1), clipBase);
-        }
-
+          next = writeIntoTarget ? target : this.pool.acquire(width, height);
+          if (style.type === 'gradient-overlay') {
+            this.compositeGradientOver(
+              acc,
+              next,
+              coverage.texture,
+              this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
+              this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
+              Number(style.params.angle ?? 90),
+              Number(style.params.opacity ?? 0.85),
+              clipBase,
+              coverage.useRedChannel,
+            );
+          } else if (style.type === 'bevel-emboss') {
+            this.compositeBevelOver(
+              acc,
+              next,
+              coverage.texture,
+              this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
+              this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
+              Number(style.params.opacity ?? 0.75),
+              clipBase,
+            );
+          } else {
+            this.compositeStyleOver(
+              acc,
+              next,
+              coverage.texture,
+              this.styleColorLinear(String(style.params.color ?? '#ffffff')),
+              Number(style.params.opacity ?? 1),
+              clipBase,
+              coverage.useRedChannel,
+            );
+          }
         } catch (error) {
-          if (next) this.pool.release(next);
+          if (next && !writeIntoTarget) this.pool.release(next);
           throw error;
         } finally {
-          this.pool.release(styleTex);
+          if (coverage.pooled) this.pool.release(coverage.pooled);
         }
-        if (!next) throw new Error('Layer-style intermediate target was not acquired.');
         advance(next);
       }
 
-      if (layer.opacity < 1) {
+      if (!directToTarget) {
         // Keep the real backdrop in the style and layer passes so blend modes and Blend If see it.
         // Mixing the completed composite once prevents overlapping styles from stacking opacity.
         target.bind();
@@ -627,16 +1074,16 @@ export class LayerStyleRenderer {
         this.styledLayerFadeProgram.setUniform('uStyled', { kind: 'sampler2D', value: 1 });
         this.styledLayerFadeProgram.setUniform('uOpacity', layer.opacity);
         this.quad.drawFullscreen(this.styledLayerFadeProgram);
-      } else {
-        this.copyTexture(acc.texture, target.texture);
       }
       return true;
     } finally {
-      if (acc !== base) {
+      if (acc !== base && acc !== target) {
         this.pool.release(acc);
       }
 
-      this.pool.release(styleSource);
+      if (styleSource) {
+        this.pool.release(styleSource);
+      }
     }
   }
 

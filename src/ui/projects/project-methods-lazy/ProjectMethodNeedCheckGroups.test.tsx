@@ -134,14 +134,17 @@ describe('ProjectMethodNeedCheckGroups', () => {
     fireEvent.click(screen.getByRole('menuitem', {
       name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['outline-uncertain'].title),
     }));
-    expect(download).toHaveBeenLastCalledWith('check-list.csv', expect.stringContaining('Photo a,Unclear edges,320,320'), 'text/csv;charset=utf-8');
+    expect(download).toHaveBeenLastCalledWith('shop-catalogue-check-list-outline-uncertain.csv', expect.stringContaining('Photo a,Unclear edges,320,320'), 'text/csv;charset=utf-8');
     expect(download.mock.lastCall?.[1]).not.toContain('Photo b');
     openMore(document.querySelector<HTMLElement>('[data-project-method-check-group="would-enlarge"]')!);
     fireEvent.click(screen.getByRole('menuitem', {
       name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['would-enlarge'].title),
     }));
+    expect(download.mock.lastCall?.[0]).toBe('shop-catalogue-check-list-would-enlarge.csv');
     expect(download.mock.lastCall?.[1]).toContain('Photo b,Too small,320,320');
     expect(download.mock.lastCall?.[1]).not.toContain('Photo a');
+    fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }));
+    expect(download.mock.lastCall?.[0]).toBe('shop-catalogue-check-list.csv');
   });
 
   it('steps across reason groups, opens a collapsed group and leaves text entry alone', () => {

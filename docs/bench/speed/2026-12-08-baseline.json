@@ -1,0 +1,296 @@
+{
+  "schema": "speed-bench-v1",
+  "createdAt": "2026-12-09T05:30:30.948Z",
+  "previewCommit": "556f2b28b",
+  "checkoutCommit": "556f2b28bca852fa52701a1e5f69e1298012c4fe",
+  "checkoutDirty": false,
+  "machine": {
+    "platform": "darwin",
+    "release": "27.3.0",
+    "arch": "arm64",
+    "cpuModel": "Apple M5 Pro",
+    "cpuCount": 18,
+    "memoryGiB": 64
+  },
+  "node": "v26.12.1",
+  "chromium": "149.0.7827.55",
+  "profile": "none",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "runsPerStep": 5,
+  "inputs": {
+    "count": 30,
+    "totalBytes": 1713697,
+    "digest": "311eaa66c3ccee50e201f9f70997e47926c1f6f1853d8d01896a333c5cb8aab3",
+    "files": [
+      {
+        "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+        "bytes": 21332
+      },
+      {
+        "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+        "bytes": 51751
+      },
+      {
+        "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+        "bytes": 69572
+      },
+      {
+        "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+        "bytes": 70960
+      },
+      {
+        "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+        "bytes": 140855
+      },
+      {
+        "sha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+        "bytes": 40281
+      },
+      {
+        "sha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+        "bytes": 49504
+      },
+      {
+        "sha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+        "bytes": 87744
+      },
+      {
+        "sha256": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
+        "bytes": 28332
+      },
+      {
+        "sha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+        "bytes": 21414
+      },
+      {
+        "sha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+        "bytes": 142175
+      },
+      {
+        "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+        "bytes": 73133
+      },
+      {
+        "sha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+        "bytes": 92718
+      },
+      {
+        "sha256": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
+        "bytes": 51954
+      },
+      {
+        "sha256": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+        "bytes": 67932
+      },
+      {
+        "sha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+        "bytes": 50410
+      },
+      {
+        "sha256": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
+        "bytes": 55901
+      },
+      {
+        "sha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+        "bytes": 81001
+      },
+      {
+        "sha256": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
+        "bytes": 54795
+      },
+      {
+        "sha256": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
+        "bytes": 44525
+      },
+      {
+        "sha256": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
+        "bytes": 28555
+      },
+      {
+        "sha256": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
+        "bytes": 45751
+      },
+      {
+        "sha256": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
+        "bytes": 76128
+      },
+      {
+        "sha256": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
+        "bytes": 45658
+      },
+      {
+        "sha256": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
+        "bytes": 29013
+      },
+      {
+        "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+        "bytes": 73133
+      },
+      {
+        "sha256": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
+        "bytes": 33332
+      },
+      {
+        "sha256": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
+        "bytes": 25683
+      },
+      {
+        "sha256": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
+        "bytes": 33399
+      },
+      {
+        "sha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+        "bytes": 26756
+      }
+    ]
+  },
+  "cli": {
+    "command": "npm run --silent catalogue:release -- --in <staged inputs> --out <fresh folder>",
+    "exitCodes": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "released": [
+      24,
+      24,
+      24,
+      24,
+      24
+    ],
+    "held": [
+      6,
+      6,
+      6,
+      6,
+      6
+    ]
+  },
+  "steps": {
+    "cold-start": {
+      "median": 0.183,
+      "max": 0.23,
+      "min": 0.16,
+      "spread": 0.07,
+      "runs": [
+        0.23,
+        0.16,
+        0.194,
+        0.183,
+        0.165
+      ]
+    },
+    "import-folder": {
+      "median": 0.416,
+      "max": 0.461,
+      "min": 0.356,
+      "spread": 0.105,
+      "runs": [
+        0.434,
+        0.416,
+        0.356,
+        0.461,
+        0.39
+      ]
+    },
+    "first-thumbnail": {
+      "median": 0.371,
+      "max": 0.429,
+      "min": 0.329,
+      "spread": 0.1,
+      "runs": [
+        0.373,
+        0.371,
+        0.329,
+        0.429,
+        0.345
+      ]
+    },
+    "open-photo": {
+      "median": 0.543,
+      "max": 0.583,
+      "min": 0.511,
+      "spread": 0.072,
+      "runs": [
+        0.563,
+        0.583,
+        0.511,
+        0.543,
+        0.512
+      ]
+    },
+    "apply-edit": {
+      "median": 0.381,
+      "max": 0.382,
+      "min": 0.378,
+      "spread": 0.004,
+      "runs": [
+        0.378,
+        0.381,
+        0.381,
+        0.38,
+        0.382
+      ]
+    },
+    "export-batch": {
+      "median": 0.509,
+      "max": 0.629,
+      "min": 0.476,
+      "spread": 0.152,
+      "runs": [
+        0.54,
+        0.509,
+        0.629,
+        0.509,
+        0.476
+      ]
+    },
+    "cli-batch": {
+      "median": 141.102,
+      "max": 173.015,
+      "min": 65.292,
+      "spread": 107.723,
+      "runs": [
+        65.292,
+        141.102,
+        173.015,
+        171.105,
+        121.457
+      ]
+    }
+  },
+  "totalSeconds": 143.134,
+  "worstStep": "cli-batch",
+  "nonLoopbackRequests": 0,
+  "cpuProfile": {
+    "step": "cli-batch",
+    "profiles": 17,
+    "totalMs": 304256.059,
+    "gcMs": 26724.784,
+    "hotSpots": [
+      {
+        "functionName": "estimateStudioSweepField",
+        "location": "src/lib/marketplace/plainBackgroundCutout.ts:380",
+        "selfMs": 16118.86,
+        "selfShare": 0.053
+      },
+      {
+        "functionName": "labelComponents",
+        "location": "src/lib/pixelOps/connectedComponents.ts:16",
+        "selfMs": 14519.351,
+        "selfShare": 0.048
+      },
+      {
+        "functionName": "pass",
+        "location": "src/lib/marketplace/morphology.ts:24",
+        "selfMs": 12393.986,
+        "selfShare": 0.041
+      }
+    ]
+  }
+}

@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   clampZoomPercent,
   formatZoomPercent,
+  isZoomPercentOutOfRange,
   nextZoomPercent,
   parseZoomPercentInput,
+  parseZoomPercentRaw,
+  ZOOM_PERCENT_MAX,
+  ZOOM_PERCENT_MIN,
   viewportActualSizeButtonLabel,
   viewportZoomActionLabel,
   viewportZoomActionTooltip,
@@ -28,6 +32,32 @@ describe('formatZoomPercent', () => {
   it('formats zoom scale as a rounded percent string', () => {
     expect(formatZoomPercent(1)).toBe('100');
     expect(formatZoomPercent(1.256)).toBe('126');
+  });
+});
+
+describe('parseZoomPercentRaw', () => {
+  it('returns the typed percent without clamping or rounding', () => {
+    expect(parseZoomPercentRaw('10000')).toBe(10000);
+    expect(parseZoomPercentRaw(' 0% ')).toBe(0);
+    expect(parseZoomPercentRaw('150.4')).toBe(150.4);
+  });
+
+  it('rejects blank and non-numeric text like the clamping parser', () => {
+    expect(parseZoomPercentRaw('')).toBeNull();
+    expect(parseZoomPercentRaw('abc')).toBeNull();
+    expect(parseZoomPercentRaw('Infinity')).toBeNull();
+  });
+});
+
+describe('isZoomPercentOutOfRange', () => {
+  it('flags only percents the camera range cuts, not rounding', () => {
+    expect([ZOOM_PERCENT_MIN, ZOOM_PERCENT_MAX]).toEqual([2, 6400]);
+    expect(isZoomPercentOutOfRange(10000)).toBe(true);
+    expect(isZoomPercentOutOfRange(0)).toBe(true);
+    expect(isZoomPercentOutOfRange(1.5)).toBe(true);
+    expect(isZoomPercentOutOfRange(2)).toBe(false);
+    expect(isZoomPercentOutOfRange(6400)).toBe(false);
+    expect(isZoomPercentOutOfRange(150.4)).toBe(false);
   });
 });
 

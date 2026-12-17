@@ -1,5 +1,6 @@
 import workerUrl from './subjectCutout.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import {
@@ -7,13 +8,19 @@ import {
   type SubjectCutoutSource,
   type computeSubjectCutout,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutoutLocal';
+import type { PointObjectJobInput, PointObjectJobResult, PointObjectSample } from './pointObjectWorkerJob';
 type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
-  { kind: 'warm' } | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true }
+  | { kind: 'warm' }
+  | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true; reportPersonMatte?: true }
+  | { kind: 'point-object'; job: PointObjectJobInput }
+  | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
 );
 export type SubjectCutoutWorkerResponse = { id: number } & (
-  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence }
+  | { ok: true; result: SubjectCutoutResult; faceGrid?: FaceConfidenceGridV1 | null; refusalReason?: SubjectCutoutRefusalReason | null; busyScene?: BusySubjectSceneEvidence; personMatte?: Uint8Array | null }
+  | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
+  | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: false; error: string }
 );
 
@@ -25,21 +32,84 @@ export function createSubjectCutoutWorker(): Worker {
   return createLiteRtWorker(workerUrl);
 }
 
-let worker: Worker | null = null;
-let serial = 0;
-const pending = new Map<number, {
-  resolve: (result: SubjectCutoutResult) => void;
-  reject: (error: Error) => void;
-  cleanup: () => void;
-  onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
-  onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
-  onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
-}>();
+/**
+ * One worker and its requests. Subject cutouts (photo preparation, starter previews, Select Subject) run in one; Ask
+ * Point picks in their own, so a click is never queued behind a full-size cutout that cannot yield (a pick measured
+ * 1.4-3.3 s while starter previews ran in a shared worker, about 0.2 s once its matte is ready).
+ */
+interface WorkerLane {
+  worker: Worker | null;
+  /** The `sampleKey` of the pixels the live worker holds for Point picks; cleared whenever that worker goes. */
+  residentSampleKey: string | null;
+  readonly pending: Map<number, {
+    settle: (data: SubjectCutoutWorkerResponse) => void;
+    reject: (error: Error) => void;
+    cleanup: () => void;
+  }>;
+}
 
-function stop(error: Error): void {
-  worker?.terminate(); worker = null;
-  for (const request of pending.values()) { request.cleanup(); request.reject(error); }
-  pending.clear();
+const cutoutLane: WorkerLane = { worker: null, residentSampleKey: null, pending: new Map() };
+const pointLane: WorkerLane = { worker: null, residentSampleKey: null, pending: new Map() };
+let serial = 0;
+
+function dropWorker(lane: WorkerLane, target: Worker): void {
+  target.terminate();
+  if (lane.worker === target) { lane.worker = null; lane.residentSampleKey = null; }
+}
+
+function stop(lane: WorkerLane, error: Error): void {
+  lane.worker?.terminate(); lane.worker = null; lane.residentSampleKey = null;
+  for (const request of lane.pending.values()) { request.cleanup(); request.reject(error); }
+  lane.pending.clear();
+}
+
+function liveWorker(lane: WorkerLane): Worker {
+  if (lane.worker) return lane.worker;
+  const created = createSubjectCutoutWorker();
+  lane.worker = created;
+  lane.residentSampleKey = null;
+  created.onmessage = ({ data }: MessageEvent<SubjectCutoutWorkerResponse>) => {
+    const request = lane.pending.get(data.id);
+    if (!request) return;
+    lane.pending.delete(data.id); request.cleanup();
+    request.settle(data);
+  };
+  // A start that failed or timed out says so, and callers show it as such; a crash stays a plain failure.
+  created.onerror = (event?: ErrorEvent) => {
+    const message = event?.message;
+    if (lane.worker === created) stop(lane, new Error(isModelStartFailure(message) ? message! : 'subject-cutout-unavailable'));
+  };
+  return created;
+}
+
+/**
+ * Posts one request and settles it from the worker's reply. Cancelling the only request in flight terminates the
+ * worker, which also stops WASM or JS work that cannot poll an AbortSignal; otherwise the worker is told to cancel.
+ */
+function post<T>(
+  lane: WorkerLane,
+  build: (id: number, wasmUrl: string) => { request: SubjectCutoutWorkerRequest; transfer?: Transferable[] },
+  signal: AbortSignal,
+  settle: (data: SubjectCutoutWorkerResponse, resolve: (value: T) => void, reject: (error: Error) => void) => void,
+): Promise<T> {
+  signal.throwIfAborted();
+  const target = liveWorker(lane), id = ++serial, { pending } = lane;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      const request = pending.get(id);
+      if (!request) return;
+      pending.delete(id); request.cleanup(); reject(new DOMException('Cancelled', 'AbortError'));
+      if (pending.size === 0) dropWorker(lane, target);
+      else target.postMessage({ kind: 'cancel', id });
+    };
+    pending.set(id, { settle: data => settle(data, resolve, reject), reject, cleanup: () => signal.removeEventListener('abort', abort) });
+    signal.addEventListener('abort', abort, { once: true });
+    const { request, transfer } = build(id, new URL('litert-wasm/', document.baseURI).toString());
+    try { if (transfer?.length) target.postMessage(request, transfer); else target.postMessage(request); }
+    catch { pending.delete(id); signal.removeEventListener('abort', abort); reject(new Error('subject-cutout-unavailable'));
+      if (pending.size === 0) dropWorker(lane, target);
+    }
+  });
 }
 
 /** No pixels leave the page: the worker only loads bundled same-origin model assets. */
@@ -49,45 +119,16 @@ export function runSubjectCutoutWorker(
   onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void,
   onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void,
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
+  onPersonMatte?: (matte: Uint8Array | null) => void,
 ): Promise<SubjectCutoutResult> {
-  signal.throwIfAborted();
-  if (!worker) {
-    worker = createSubjectCutoutWorker();
-    worker.onmessage = ({ data }: MessageEvent<SubjectCutoutWorkerResponse>) => {
-      const request = pending.get(data.id);
-      if (!request) return;
-      pending.delete(data.id); request.cleanup();
-      if (data.ok) {
-        const reported = data.result ? null : (data.refusalReason ?? null);
-        request.onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
-        request.onRefusalReason?.(reported);
-        if (data.busyScene) request.onBusyScene?.(data.busyScene);
-        request.resolve(data.result);
-      }
-      else request.reject(new Error(data.error));
-    };
-    const created = worker;
-    worker.onerror = () => { if (worker === created) stop(new Error('subject-cutout-unavailable')); };
-  }
-  const target = worker, id = ++serial;
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      const request = pending.get(id);
-      if (!request) return;
-      pending.delete(id); request.cleanup(); reject(new DOMException('Cancelled', 'AbortError'));
-      // Terminating an unobserved compile also stops WASM work that cannot poll an AbortSignal.
-      if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }
-      else target.postMessage({ kind: 'cancel', id });
-    };
-    pending.set(id, { resolve, reject, cleanup: () => signal.removeEventListener('abort', abort), onFaceGrid, onRefusalReason, onBusyScene });
-    signal.addEventListener('abort', abort, { once: true });
-    const wasmUrl = new URL('litert-wasm/', document.baseURI).toString();
-    const request: SubjectCutoutWorkerRequest = source
+  return post<SubjectCutoutResult>(cutoutLane, (id, wasmUrl) => ({
+    request: source
       ? {
           id,
           wasmUrl,
           kind: 'cutout',
           ...(onBusyScene ? { reportBusyScene: true } : {}),
+          ...(onPersonMatte ? { reportPersonMatte: true } : {}),
           source: {
             width: source.width,
             height: source.height,
@@ -96,10 +137,102 @@ export function runSubjectCutoutWorker(
             ...(source.hint ? { hint: source.hint } : {}),
           },
         }
-      : { id, wasmUrl, kind: 'warm' };
-    try { target.postMessage(request); }
-    catch { pending.delete(id); signal.removeEventListener('abort', abort); reject(new Error('subject-cutout-unavailable'));
-      if (pending.size === 0) { target.terminate(); if (worker === target) worker = null; }
-    }
+      : { id, wasmUrl, kind: 'warm' },
+  }), signal, (data, resolve, reject) => {
+    if (!data.ok) { reject(new Error(data.error)); return; }
+    if ('kind' in data) { reject(new Error('subject-cutout-unavailable')); return; }
+    const reported = data.result ? null : (data.refusalReason ?? null);
+    onFaceGrid?.(data.faceGrid ?? data.result?.faceGrid ?? null);
+    onRefusalReason?.(reported);
+    if (data.busyScene) onBusyScene?.(data.busyScene);
+    onPersonMatte?.(data.personMatte ?? null);
+    resolve(data.result);
   });
+}
+
+/** True when the live worker already holds the pixels named by `sampleKey`, so a pick need not read or send them. */
+export function pointObjectSampleResident(sampleKey: string): boolean {
+  return pointLane.worker !== null && pointLane.residentSampleKey === sampleKey;
+}
+
+function transferableSample(sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>): PointObjectSample {
+  const { data } = sample;
+  const whole = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer;
+  // The readback is made for this pick, so its buffer moves to the worker; a view into a larger buffer is copied once.
+  const bytes = whole ? new Uint8Array(data.buffer, 0, data.byteLength) : new Uint8Array(data);
+  return { width: sample.width, height: sample.height, data: bytes };
+}
+
+/** Loads the subject model in the Point pick worker ahead of the first click. Never rejects. */
+export async function warmPointObjectWorker(): Promise<void> {
+  try {
+    await post<void>(pointLane, (id, wasmUrl) => ({ request: { id, wasmUrl, kind: 'warm' } }), new AbortController().signal,
+      (data, resolve, reject) => { if (data.ok) resolve(); else reject(new Error(data.error)); });
+  } catch {
+    // The first pick loads the model itself.
+  }
+}
+
+/**
+ * Sends the photo's pixels to the worker and starts their subject matte, so the first Point click (or Brush stroke)
+ * on this revision skips it: the matte is about a second of a pick's time and does not depend on the click. Reads
+ * and sends the pixels only when the worker does not hold `sampleKey` already; does nothing when it does (a prepare
+ * or a pick on the same photo already started the matte). False when no pixels could be read. Never throws.
+ */
+export function preparePointObjectWorker(
+  job: Readonly<{ sampleKey: string; documentId: string }>,
+  readSample: () => Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null,
+): boolean {
+  if (pointObjectSampleResident(job.sampleKey)) return true;
+  try {
+    const raw = readSample();
+    if (!raw || raw.width <= 0 || raw.height <= 0) return false;
+    const sample = transferableSample(raw);
+    void post<boolean>(pointLane, (id, wasmUrl) => {
+      pointLane.residentSampleKey = job.sampleKey;
+      return {
+        request: { id, wasmUrl, kind: 'point-object-prepare', job: { sampleKey: job.sampleKey, documentId: job.documentId, sample } },
+        transfer: [sample.data.buffer],
+      };
+    }, new AbortController().signal, (data, resolve) => {
+      resolve(data.ok && 'kind' in data && data.kind === 'point-object-prepare' && data.prepared);
+    }).catch(() => false);
+    return true;
+  } catch {
+    // A prepare is only a head start; the click reads and sends the pixels itself.
+    return false;
+  }
+}
+
+/**
+ * Runs an Ask Point pick in the subject-cutout worker, next to its retained subject model. The photo's pixels are
+ * read (`readSample`) and transferred only when the worker does not already hold `sampleKey`. Resolves null when no
+ * pixels could be read; rejects with an AbortError when `signal` aborts, and with an Error when the worker fails.
+ */
+export async function runPointObjectWorker(
+  job: Omit<PointObjectJobInput, 'sample'>,
+  readSample: () => Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null,
+  signal: AbortSignal,
+): Promise<PointObjectJobResult | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const resident = attempt === 0 && pointObjectSampleResident(job.sampleKey);
+    const raw = resident ? null : readSample();
+    if (!resident && !raw) return null;
+    signal.throwIfAborted();
+    const sample = raw ? transferableSample(raw) : null;
+    const pick = await post<PointObjectJobResult | 'sample-missing'>(pointLane, (id, wasmUrl) => {
+      if (sample) pointLane.residentSampleKey = job.sampleKey;
+      return {
+        request: { id, wasmUrl, kind: 'point-object', job: { ...job, sample } },
+        ...(sample ? { transfer: [sample.data.buffer] } : {}),
+      };
+    }, signal, (data, resolve, reject) => {
+      if (!data.ok) reject(new Error(data.error));
+      else if (!('kind' in data) || data.kind !== 'point-object') reject(new Error('subject-cutout-unavailable'));
+      else resolve(data.pick);
+    });
+    if (pick !== 'sample-missing') return pick;
+    pointLane.residentSampleKey = null;
+  }
+  throw new Error('subject-cutout-unavailable');
 }

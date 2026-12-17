@@ -1,6 +1,6 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 
-import { ImageIcon, Loader2 } from 'lucide-react';
+import { ImageIcon } from 'lucide-react';
 
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -27,6 +27,7 @@ import {
   CULL_PREVIEW_ZOOMED,
   CULL_PREVIEW_ZOOMED_INACTIVE,
 } from './cullPreviewCopy';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export function CullPreviewPane({
   current,
@@ -117,22 +118,29 @@ export function CullPreviewPane({
         )}
       </div>
       <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
-        <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true" role="status">
-          {preview.pixels
-            ? zoomed
-              ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
-              : isSnapshot || preview.pixels.previewKind === 'saved-composite'
-                ? CULL_PREVIEW_SAVED_COMPOSITE : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED
-            : isHandle ? hasStoredThumbnail ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
-              : isSnapshot && hasStoredThumbnail
-                ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
-                : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
-                : null}
-        </span>
+        <div className="flex flex-col items-center">
+          {preview.pixels ? (
+            // Not a live region: the same hint under every photo must not be re-announced on each arrow press.
+            <span className="text-[11px] leading-4 text-on-canvas" data-cull-preview-kind="true">
+              {zoomed
+                ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
+                : preview.pixels.previewKind === 'saved-composite'
+                  ? CULL_PREVIEW_SAVED_COMPOSITE : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED}
+            </span>
+          ) : null}
+          <span aria-live="polite" className="text-[11px] leading-4 text-on-canvas" data-cull-preview-status="true" role="status">
+            {preview.pixels ? null
+              : isHandle ? hasStoredThumbnail ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
+                : isSnapshot && hasStoredThumbnail
+                  ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
+                  : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
+                  : null}
+          </span>
+        </div>
         <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
           {preview.loading ? (
             <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
-              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
               {CULL_PREVIEW_LOADING}
             </span>
           ) : null}

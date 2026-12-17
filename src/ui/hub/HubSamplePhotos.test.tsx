@@ -30,7 +30,30 @@ describe('local sample entry', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleLandscape) }));
     expect(openFileByMode).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.sampleFailure, 'error');
-    expect(screen.getAllByRole('button').every(button => !button.hasAttribute('disabled'))).toBe(true);
+    expect(screen.getAllByRole('button').every(button => !button.hasAttribute('disabled') && button.getAttribute('aria-disabled') === 'false')).toBe(true);
+  });
+
+  it('keeps keyboard focus on the chosen sample through a failed open, and starts only one open while busy', async () => {
+    let finish = (_: unknown) => {};
+    const fetch = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    vi.stubGlobal('fetch', fetch);
+    const user = userEvent.setup();
+    render(<HubSamplePhotos />);
+    const button = screen.getByRole('button', { name: START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus) });
+    await user.click(button);
+    expect(document.activeElement).toBe(button);
+    // Busy: announced as unavailable but still focusable (a natively disabled button drops focus to the page).
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await user.click(button);
+    expect(fetch).toHaveBeenCalledOnce();
+    // Whatever drops focus while the open runs, a failure puts it back on the sample.
+    button.blur();
+    finish({ ok: false });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.sampleFailure, 'error'));
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
+    expect(document.activeElement).toBe(button);
+    expect(openFileByMode).not.toHaveBeenCalled();
   });
 
   it('preloads editor chrome and fetches once on hover, then holds the sample thumbnail for the transition', async () => {

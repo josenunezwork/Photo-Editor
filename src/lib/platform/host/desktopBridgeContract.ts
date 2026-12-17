@@ -1,0 +1,948 @@
+// The desktop bridge contract: the one trust boundary between the editor and a desktop shell.
+//
+// This file imports nothing, so the desktop main process and preload compile it as is. Main runs
+// `parseRequest` on every renderer payload before acting; the renderer runs `parseResponse` on every
+// reply before using it. Both reject anything that is not exactly the documented shape: extra keys,
+// wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
+// Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
+// No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
+// `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
+// Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
+// channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
+
+export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
+export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
+export const DESKTOP_BRIDGE_VERSION = 1 as const;
+export const DESKTOP_SECTIONS = Object.freeze([
+  'window', 'folders', 'engine', 'awake', 'image',
+  'keys', 'notify', 'models', 'files', 'memory', 'ai', 'photos', 'login', 'accounts',
+] as const);
+export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
+
+/** Largest single read or write that crosses the bridge. */
+export const DESKTOP_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
+/** Longest relative path, in UTF-16 code units. */
+export const DESKTOP_MAX_PATH_LENGTH = 1024;
+/** Deepest folder walk `folders.entries` may ask for. */
+export const DESKTOP_MAX_DEPTH = 6;
+/** Most entries one `folders.entries` reply may carry. */
+export const DESKTOP_MAX_FILES = 5000;
+/** Longest folder display name. */
+export const DESKTOP_MAX_NAME_LENGTH = 255;
+/** Most grants one `folders.grants` reply may carry. */
+export const DESKTOP_MAX_GRANTS = 256;
+/** Most changed paths one `folders.changed` event may carry. */
+export const DESKTOP_MAX_CHANGED_PATHS = 1000;
+/** Widest or tallest picture `image.decodeHeic` may answer (HEIF's own grid limit is far below this). */
+export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
+/** Longest engine pairing token. */
+export const DESKTOP_MAX_TOKEN_LENGTH = 512;
+
+export const DESKTOP_ERROR_CODES = Object.freeze([
+  'bad-request', 'bad-reply', 'unavailable', 'cancelled', 'denied', 'not-found', 'exists',
+  'too-large', 'not-configured', 'port-busy', 'failed',
+  // A grant whose folder was moved, deleted or replaced: offer "pick the folder again".
+  'gone',
+  // An `ai.run` or `models.segment` that ran out of time.
+  'timeout',
+] as const);
+export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
+export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
+export type DesktopReply<T> = { readonly ok: true; readonly value: T } | DesktopError;
+
+export const DESKTOP_ENGINE_STATES = Object.freeze([
+  'not-configured', 'stopped', 'starting', 'running', 'draining', 'port-busy', 'failed',
+] as const);
+export type DesktopEngineState = (typeof DESKTOP_ENGINE_STATES)[number];
+
+export interface DesktopCapabilities { readonly version: typeof DESKTOP_BRIDGE_VERSION; readonly sections: readonly DesktopSection[] }
+export interface DesktopFolderGrant { readonly id: string; readonly name: string }
+export interface DesktopFolderEntry { readonly path: string; readonly kind: 'file' | 'folder'; readonly size: number; readonly modified: number }
+export interface DesktopEngineStatus { readonly state: DesktopEngineState }
+
+/** What the preload exposes as `globalThis[DESKTOP_BRIDGE_GLOBAL]`, frozen. */
+export interface DesktopBridge {
+  readonly version: typeof DESKTOP_BRIDGE_VERSION;
+  invoke(channel: string, request: unknown): Promise<unknown>;
+  /** Subscribes to an allowlisted event; returns the unsubscribe. */
+  on(event: string, listener: (payload: unknown) => void): () => void;
+}
+
+// --- Wave 3 sections (docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) --------------------------------------
+
+/** Providers whose keys `keys.*` may hold: the browser providers today; a new one is one entry here. */
+export const DESKTOP_KEY_PROVIDERS = Object.freeze(['openai', 'gemini'] as const);
+export type DesktopKeyProvider = (typeof DESKTOP_KEY_PROVIDERS)[number];
+/** A stored provider key's length bounds, as the page's own key store. */
+export const DESKTOP_MIN_KEY_LENGTH = 20;
+export const DESKTOP_MAX_KEY_LENGTH = 512;
+/** Longest notification title and body. */
+export const DESKTOP_MAX_NOTICE_TITLE_LENGTH = 128;
+export const DESKTOP_MAX_NOTICE_BODY_LENGTH = 1024;
+/** Largest count `notify.progress` may show. */
+export const DESKTOP_MAX_PROGRESS_COUNT = 1_000_000;
+export const DESKTOP_MODELS = Object.freeze(['isnet', 'sam31'] as const);
+export type DesktopModel = (typeof DESKTOP_MODELS)[number];
+/**
+ * SHA-256 of the SAM 3.1 checkpoint the desktop `models` section downloads and verifies. A copy of
+ * `SAM31_CHECKPOINT_SHA256` in src/lib/segmentation/localSamIdentity.ts, because this file imports nothing;
+ * desktopBridgeContract.samIdentity.test.ts pins the two equal.
+ */
+export const DESKTOP_SAM31_CHECKPOINT_SHA256 = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6' as const;
+/** Widest or tallest picture `models.segment` takes; the transfer cap bounds the area. */
+export const DESKTOP_MAX_SEGMENT_EDGE = 16_384;
+export const DESKTOP_MAX_SEGMENT_POINTS = 64;
+/** Most alternative masks one `models.segment` reply may carry (SAM's interactive alternatives). */
+export const DESKTOP_MAX_SEGMENT_MASKS = 4;
+/** Most files one `files.takeOpened` reply (or `files.opened` event) may carry. */
+export const DESKTOP_MAX_OPENED_FILES = 100;
+export const DESKTOP_AI_CLIS = Object.freeze(['codex', 'claude', 'agy'] as const);
+export type DesktopAiCli = (typeof DESKTOP_AI_CLIS)[number];
+export const DESKTOP_MAX_AI_LOCAL = 32;
+export const DESKTOP_MAX_AI_LABEL_LENGTH = 128;
+/** Longest `ai.run` prompt: two bytes a character must fit the shell router's 64 KB structured budget. */
+export const DESKTOP_MAX_AI_PROMPT_LENGTH = 24_576;
+export const DESKTOP_MAX_AI_REPLY_LENGTH = 1_048_576;
+export const DESKTOP_MAX_AI_IMAGES = 8;
+export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
+export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
+/** Most items one `photos.pick` may ask for or answer. */
+export const DESKTOP_MAX_PHOTOS = 100;
+
+export interface DesktopProgress { readonly done: number; readonly total: number; readonly held: number }
+export interface DesktopNamedFile { readonly name: string; readonly bytes: Uint8Array }
+export interface DesktopSegmentPoint { readonly x: number; readonly y: number; readonly positive: boolean }
+/** A box prompt in whole pixels: edges, so `0 <= x0 < x1 <= width` and `0 <= y0 < y1 <= height`. */
+export interface DesktopSegmentBox { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+export interface DesktopSegmentRequest {
+  readonly model: DesktopModel;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly points?: readonly DesktopSegmentPoint[];
+  readonly box?: DesktopSegmentBox;
+}
+/** One alternative: `alpha` is width x height bytes, `score` the model's own confidence in 0..1. */
+export interface DesktopSegmentMask { readonly alpha: Uint8Array; readonly score: number }
+/**
+ * `alpha` is the best mask. `masks` (1 to DESKTOP_MAX_SEGMENT_MASKS, in the model's order) are its alternatives when
+ * the model has them; `alpha` and every mask together stay within the transfer cap.
+ */
+export interface DesktopSegmentReply {
+  readonly width: number;
+  readonly height: number;
+  readonly alpha: Uint8Array;
+  readonly masks?: readonly DesktopSegmentMask[];
+}
+/**
+ * Per-CLI listing status the shell sends with `ai.list`. `needs-check`: listed, but the shell checks the CLI's tools
+ * inside each consented run and may refuse it there (codex). `offered`: runs as listed. Absent (an older shell): the
+ * renderer keeps its own rule.
+ */
+export const DESKTOP_AI_CLI_STATUSES = Object.freeze(['offered', 'needs-check'] as const);
+export type DesktopAiCliStatus = (typeof DESKTOP_AI_CLI_STATUSES)[number];
+export interface DesktopAiCatalog {
+  readonly clis: readonly { readonly id: DesktopAiCli; readonly version: string; readonly status?: DesktopAiCliStatus }[];
+  readonly local: readonly { readonly id: string; readonly label: string }[];
+}
+export interface DesktopAiRunRequest {
+  /** Minted by the page (32 lowercase hex) so `ai.cancel` can name the run. */
+  readonly runId: string;
+  readonly id: string;
+  readonly model?: string;
+  readonly prompt: string;
+  readonly images?: readonly Uint8Array[];
+  readonly timeoutMs: number;
+}
+
+// --- One-app sections (docs/adr/0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md): accounts, key hint and test, engine setup ------
+
+/** The command-line tools whose sign-in state `accounts.*` reports. State only: no credential ever crosses. */
+export const DESKTOP_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
+export type DesktopAccountCliId = (typeof DESKTOP_ACCOUNT_CLIS)[number];
+export const DESKTOP_ACCOUNT_SIGNED_IN = Object.freeze(['yes', 'no', 'unknown'] as const);
+export interface DesktopAccountCli {
+  readonly id: DesktopAccountCliId;
+  readonly installed: boolean;
+  readonly version?: string;
+  readonly signedIn: (typeof DESKTOP_ACCOUNT_SIGNED_IN)[number];
+}
+export interface DesktopAccountList { readonly clis: readonly DesktopAccountCli[] }
+/** Outcome of a $0 key test; never carries the key or the provider's message. */
+export const DESKTOP_KEY_TEST_RESULTS = Object.freeze(['ok', 'rejected', 'rate-limited', 'unreachable', 'failed'] as const);
+export interface DesktopKeyHint { readonly provider: DesktopKeyProvider; readonly hint: string }
+export const DESKTOP_ENGINE_PLANNERS = Object.freeze(['claude-cli', 'codex-cli', 'agy-cli', 'openai', 'gemini'] as const);
+export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
+export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
+export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
+export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
+/**
+ * `planner.chosen: null` is the needs-account state. `planner.saved` is the person's saved choice (null when none,
+ * absent from an older main process); it may name a planner no longer in `choices`. `chosen !== saved` means an
+ * automatic pick, which the desktop makes only for a CLI whose sign-in is confirmed.
+ */
+export interface DesktopEngineSetup {
+  readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
+  readonly sandbox: (typeof DESKTOP_ENGINE_SANDBOXES)[number];
+  readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[]; readonly saved?: DesktopEnginePlanner | null };
+  readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
+  readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
+}
+export interface DesktopEngineConfigure {
+  readonly planner?: DesktopEnginePlanner;
+  readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean };
+}
+
+export interface DesktopPhotoItem { readonly name: string; readonly bytes: Uint8Array; readonly width?: number; readonly height?: number }
+
+// --- Primitive checks -------------------------------------------------------------------------
+
+type Rec = Readonly<Record<string, unknown>>;
+
+// eslint-disable-next-line no-restricted-syntax -- this file must import nothing (desktop main and preload compile it alone), and it is stricter than the shared tier: only Object.prototype or null prototypes, never arrays.
+function isRecord(value: unknown): value is Rec {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+/** A plain object with exactly the required keys plus any of the optional ones, nothing else. */
+function hasExactKeys(value: unknown, required: readonly string[], optional: readonly string[] = []): value is Rec {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  if (Object.getOwnPropertySymbols(value).length > 0) return false;
+  for (const key of required) if (!Object.prototype.hasOwnProperty.call(value, key)) return false;
+  return keys.every(key => required.includes(key) || optional.includes(key));
+}
+
+function isCount(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+}
+
+function isPositiveCount(value: unknown, max: number): value is number {
+  return isCount(value, max) && value >= 1;
+}
+
+function isTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isBytes(value: unknown): value is Uint8Array {
+  return value instanceof Uint8Array && value.byteLength <= DESKTOP_MAX_TRANSFER_BYTES;
+}
+
+function isName(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= DESKTOP_MAX_NAME_LENGTH
+    && !value.includes('\0') && !value.includes('/') && !value.includes('\\');
+}
+
+function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (values as readonly string[]).includes(value);
+}
+
+// Anything a Windows or POSIX resolver could read as leaving the grant: a colon (drive letters,
+// drive-relative `C:x`, NTFS streams `a:x`), a backslash, NUL or another control character.
+const UNSAFE_PATH_CHARACTER = /[:\\\u0000-\u001f\u007f]/u;
+// Windows device names (with any extension) and a trailing dot or space, which Windows strips, so
+// `a.jpg.` or `a.jpg ` would name a different file than the one checked.
+const UNSAFE_SEGMENT = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)|[. ]$/iu;
+
+/**
+ * A relative POSIX path inside a granted folder: 1 to 1,024 characters, no leading slash (so no
+ * absolute or UNC path), no colon, backslash, NUL or control character, no empty segment, no
+ * segment ending in a dot or space (which covers `.` and `..`), and no Windows device name.
+ */
+export function isSafeRelativePath(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (value.length === 0 || value.length > DESKTOP_MAX_PATH_LENGTH) return false;
+  if (UNSAFE_PATH_CHARACTER.test(value) || value.startsWith('/')) return false;
+  return value.split('/').every(segment => segment !== '' && !UNSAFE_SEGMENT.test(segment));
+}
+
+/** Grant and hold ids are 32 lowercase hex characters minted by main. */
+export function isGrantId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/u.test(value);
+}
+
+function isGrant(value: unknown): value is DesktopFolderGrant {
+  return hasExactKeys(value, ['id', 'name']) && isGrantId(value.id) && isName(value.name);
+}
+
+function isEntry(value: unknown): value is DesktopFolderEntry {
+  return hasExactKeys(value, ['path', 'kind', 'size', 'modified'])
+    && isSafeRelativePath(value.path)
+    && (value.kind === 'file' || value.kind === 'folder')
+    && isCount(value.size, Number.MAX_SAFE_INTEGER)
+    && isTime(value.modified);
+}
+
+function isEngineStatus(value: unknown): value is DesktopEngineStatus {
+  return hasExactKeys(value, ['state']) && isOneOf(DESKTOP_ENGINE_STATES, value.state);
+}
+
+function arrayOf<T>(value: unknown, max: number, item: (entry: unknown) => entry is T): value is readonly T[] {
+  if (!Array.isArray(value) || value.length > max) return false;
+  // A hole is not an entry: `every` skips holes, so check each index by hand.
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(value, index) || !item(value[index])) return false;
+  }
+  return true;
+}
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+/** A PNG whose IHDR (the first chunk, as the format requires) states exactly `width` by `height`. */
+function isPngOfSize(bytes: Uint8Array, width: number, height: number): boolean {
+  if (bytes.byteLength < 33 || !PNG_SIGNATURE.every((byte, at) => bytes[at] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8) !== 13 || String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!) !== 'IHDR') return false;
+  return view.getUint32(16) === width && view.getUint32(20) === height;
+}
+
+// --- Wave 3 section checks ---------------------------------------------------------------------
+
+// Whitespace, control (Cc) and invisible format (Cf) characters: the provider-key shape rule.
+const FORBIDDEN_KEY_CHARACTER = /[\s\p{Cc}\p{Cf}]/u;
+const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u;
+// A scheme with `//`, a bare `www.` host, or a scheme that runs or reads something on its own.
+const URL_LIKE = /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:javascript|data|file|mailto|vbscript):/iu;
+const NOTICE_TAG = /^[A-Za-z0-9._:-]{1,64}$/u;
+// Starts with a letter or digit, so a CLI never reads it as a flag.
+const AI_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
+const AI_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/u;
+const PRINTABLE_VERSION = /^[\x20-\x7e]{1,64}$/u;
+
+function isKeyProvider(value: unknown): value is DesktopKeyProvider {
+  return isOneOf(DESKTOP_KEY_PROVIDERS, value);
+}
+
+/** A provider key of the stored shape. Never reads more of the value than its length and characters. */
+function isProviderKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= DESKTOP_MIN_KEY_LENGTH && value.length <= DESKTOP_MAX_KEY_LENGTH
+    && !FORBIDDEN_KEY_CHARACTER.test(value);
+}
+
+function isNoticeText(value: unknown, min: number, max: number, newlines: boolean): value is string {
+  if (typeof value !== 'string' || value.length < min || value.length > max) return false;
+  const checked = newlines ? value.replace(/\n/gu, '') : value;
+  return !CONTROL_OR_FORMAT.test(checked) && !URL_LIKE.test(value);
+}
+
+function isNoticeTag(value: unknown): value is string {
+  return typeof value === 'string' && NOTICE_TAG.test(value);
+}
+
+/**
+ * One file name with no folder part: a safe relative path of a single segment (so no slash,
+ * backslash, colon, NUL, control character, device name, `.`/`..` or trailing dot or space), at
+ * most 255 characters, and no invisible format character (a bidi override can disguise `.exe`).
+ */
+export function isSafeFileName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= DESKTOP_MAX_NAME_LENGTH && !value.includes('/')
+    && isSafeRelativePath(value) && !/\p{Cf}/u.test(value);
+}
+
+function isNonEmptyBytes(value: unknown): value is Uint8Array {
+  return isBytes(value) && value.byteLength > 0;
+}
+
+function withinTransferCap(items: readonly { readonly bytes: Uint8Array }[]): boolean {
+  let total = 0;
+  for (const item of items) {
+    total += item.bytes.byteLength;
+    if (total > DESKTOP_MAX_TRANSFER_BYTES) return false;
+  }
+  return true;
+}
+
+function isNamedFile(value: unknown): value is DesktopNamedFile {
+  return hasExactKeys(value, ['name', 'bytes']) && isSafeFileName(value.name) && isBytes(value.bytes);
+}
+
+function isPhotoItem(value: unknown): value is DesktopPhotoItem {
+  if (!hasExactKeys(value, ['name', 'bytes'], ['width', 'height'])) return false;
+  if (!isSafeFileName(value.name) || !isNonEmptyBytes(value.bytes)) return false;
+  const edgeOk = (key: 'width' | 'height') => !Object.prototype.hasOwnProperty.call(value, key)
+    || isPositiveCount(value[key], DESKTOP_MAX_IMAGE_EDGE);
+  return edgeOk('width') && edgeOk('height');
+}
+
+function copyPhotoItem(item: DesktopPhotoItem): DesktopPhotoItem {
+  return {
+    name: item.name,
+    bytes: item.bytes,
+    ...(item.width === undefined ? {} : { width: item.width }),
+    ...(item.height === undefined ? {} : { height: item.height }),
+  };
+}
+
+function isSegmentPoint(value: unknown, width: number, height: number): value is DesktopSegmentPoint {
+  return hasExactKeys(value, ['x', 'y', 'positive'])
+    && typeof value.x === 'number' && Number.isFinite(value.x) && value.x >= 0 && value.x < width
+    && typeof value.y === 'number' && Number.isFinite(value.y) && value.y >= 0 && value.y < height
+    && typeof value.positive === 'boolean';
+}
+
+function isSegmentBox(value: unknown, width: number, height: number): value is DesktopSegmentBox {
+  return hasExactKeys(value, ['x0', 'y0', 'x1', 'y1'])
+    && isCount(value.x0, width) && isCount(value.x1, width) && value.x0 < value.x1
+    && isCount(value.y0, height) && isCount(value.y1, height) && value.y0 < value.y1;
+}
+
+function isSegmentMask(value: unknown, pixels: number): value is DesktopSegmentMask {
+  return hasExactKeys(value, ['alpha', 'score'])
+    && isBytes(value.alpha) && value.alpha.byteLength === pixels
+    && typeof value.score === 'number' && Number.isFinite(value.score) && value.score >= 0 && value.score <= 1;
+}
+
+function isAiId(value: unknown): value is string {
+  return typeof value === 'string' && AI_ID.test(value);
+}
+
+function isAiModel(value: unknown): value is string {
+  return typeof value === 'string' && AI_MODEL.test(value);
+}
+
+function isAiPrompt(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= DESKTOP_MAX_AI_PROMPT_LENGTH && !value.includes('\0');
+}
+
+function isAiCli(value: unknown): value is DesktopAiCatalog['clis'][number] {
+  return hasExactKeys(value, ['id', 'version'], ['status']) && isOneOf(DESKTOP_AI_CLIS, value.id)
+    && typeof value.version === 'string' && PRINTABLE_VERSION.test(value.version)
+    && (!Object.prototype.hasOwnProperty.call(value, 'status') || isOneOf(DESKTOP_AI_CLI_STATUSES, value.status));
+}
+
+function isAiLocal(value: unknown): value is DesktopAiCatalog['local'][number] {
+  return hasExactKeys(value, ['id', 'label']) && isAiId(value.id)
+    && typeof value.label === 'string' && value.label.length >= 1 && value.label.length <= DESKTOP_MAX_AI_LABEL_LENGTH
+    && !CONTROL_OR_FORMAT.test(value.label);
+}
+
+// --- One-app section checks ---------------------------------------------------------------------
+
+// A digit-led version such as 2.1.0 or 2.1.0+b3: API keys and tokens start with letters and carry no short suffix.
+const ACCOUNT_VERSION = /^\d{1,4}(?:\.\d{1,6}){0,3}(?:[+-][0-9A-Za-z.]{1,16})?$/u;
+const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
+const hasKey = (value: Rec, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+
+function isAccountCli(value: unknown): value is DesktopAccountCli {
+  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
+    && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
+    && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)))
+    // A CLI that is not installed cannot be signed in, and has no version to report.
+    && (value.installed === true || (value.signedIn !== 'yes' && !hasKey(value, 'version')));
+}
+
+function isKeyHint(value: unknown): value is DesktopKeyHint {
+  return hasExactKeys(value, ['provider', 'hint']) && isKeyProvider(value.provider)
+    && typeof value.hint === 'string' && KEY_HINT.test(value.hint);
+}
+
+function isEnginePlanner(value: unknown): value is DesktopEnginePlanner {
+  return isOneOf(DESKTOP_ENGINE_PLANNERS, value);
+}
+
+const accountList: Parse<DesktopAccountList> = input => {
+  if (!hasExactKeys(input, ['clis'])) return undefined;
+  const clis = input.clis;
+  if (!arrayOf(clis, DESKTOP_ACCOUNT_CLIS.length, isAccountCli) || new Set(clis.map(cli => cli.id)).size !== clis.length) return undefined;
+  return {
+    clis: clis.map(cli => ({
+      id: cli.id, installed: cli.installed,
+      ...(cli.version === undefined ? {} : { version: cli.version }),
+      signedIn: cli.signedIn,
+    })),
+  };
+};
+
+const engineSetup: Parse<DesktopEngineSetup> = input => {
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'])) return undefined;
+  const { runtime, sandbox, planner, keyUse, nativeModels } = input;
+  if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
+  if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
+  if (!hasExactKeys(planner, ['chosen', 'choices'], ['saved']) || !(planner.chosen === null || isEnginePlanner(planner.chosen))) return undefined;
+  const hasSaved = Object.prototype.hasOwnProperty.call(planner, 'saved');
+  if (hasSaved && !(planner.saved === null || isEnginePlanner(planner.saved))) return undefined;
+  if (!arrayOf(planner.choices, DESKTOP_ENGINE_PLANNERS.length, isEnginePlanner) || new Set(planner.choices).size !== planner.choices.length) return undefined;
+  if (!hasExactKeys(keyUse, ['openai', 'gemini']) || typeof keyUse.openai !== 'boolean' || typeof keyUse.gemini !== 'boolean') return undefined;
+  // The chosen planner is one of the choices, and a key-backed planner needs its key switch on.
+  if (planner.chosen !== null && !planner.choices.includes(planner.chosen)) return undefined;
+  if ((planner.chosen === 'openai' && !keyUse.openai) || (planner.chosen === 'gemini' && !keyUse.gemini)) return undefined;
+  return {
+    runtime, sandbox, nativeModels,
+    planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
+    keyUse: { openai: keyUse.openai, gemini: keyUse.gemini },
+  };
+};
+
+// --- Request and response parsers ------------------------------------------------------------
+
+type Parse<T> = (input: unknown) => T | undefined;
+
+const empty: Parse<Readonly<Record<string, never>>> = input => (hasExactKeys(input, []) ? {} : undefined);
+const nothing: Parse<null> = input => (input === null ? null : undefined);
+const grantOnly: Parse<{ readonly grantId: string }> = input => (
+  hasExactKeys(input, ['grantId']) && isGrantId(input.grantId) ? { grantId: input.grantId } : undefined
+);
+const engineStatus: Parse<DesktopEngineStatus> = input => (isEngineStatus(input) ? { state: input.state } : undefined);
+const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => (
+  hasExactKeys(input, ['provider']) && isKeyProvider(input.provider) ? { provider: input.provider } : undefined
+);
+const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
+  hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
+);
+
+/**
+ * Every channel the bridge carries, with its section and its request/response parsers. A channel
+ * belongs to a section; `capabilities` belongs to the bridge itself and is always present.
+ */
+export const DESKTOP_CHANNELS = Object.freeze({
+  capabilities: {
+    section: null,
+    request: empty,
+    response: (input: unknown): DesktopCapabilities | undefined => {
+      if (!hasExactKeys(input, ['version', 'sections']) || input.version !== DESKTOP_BRIDGE_VERSION) return undefined;
+      const sections = input.sections;
+      if (!arrayOf(sections, DESKTOP_SECTIONS.length, (entry): entry is DesktopSection => isOneOf(DESKTOP_SECTIONS, entry))) return undefined;
+      if (new Set(sections).size !== sections.length) return undefined;
+      return { version: DESKTOP_BRIDGE_VERSION, sections: [...sections] };
+    },
+  },
+  'window.focus': { section: 'window', request: empty, response: nothing },
+  'folders.pick': {
+    section: 'folders',
+    request: empty,
+    response: (input: unknown): DesktopFolderGrant | undefined => (isGrant(input) ? { id: input.id, name: input.name } : undefined),
+  },
+  'folders.grants': {
+    section: 'folders',
+    request: empty,
+    response: (input: unknown): readonly DesktopFolderGrant[] | undefined => (
+      arrayOf(input, DESKTOP_MAX_GRANTS, isGrant) ? input.map(grant => ({ id: grant.id, name: grant.name })) : undefined
+    ),
+  },
+  'folders.entries': {
+    section: 'folders',
+    request: (input: unknown): { readonly grantId: string; readonly maxDepth: number; readonly maxFiles: number } | undefined => (
+      hasExactKeys(input, ['grantId', 'maxDepth', 'maxFiles']) && isGrantId(input.grantId)
+        && isCount(input.maxDepth, DESKTOP_MAX_DEPTH) && isPositiveCount(input.maxFiles, DESKTOP_MAX_FILES)
+        ? { grantId: input.grantId, maxDepth: input.maxDepth, maxFiles: input.maxFiles }
+        : undefined
+    ),
+    response: (input: unknown): readonly DesktopFolderEntry[] | undefined => (
+      arrayOf(input, DESKTOP_MAX_FILES, isEntry)
+        ? input.map(entry => ({ path: entry.path, kind: entry.kind, size: entry.size, modified: entry.modified }))
+        : undefined
+    ),
+  },
+  'folders.read': {
+    section: 'folders',
+    request: (input: unknown): { readonly grantId: string; readonly path: string } | undefined => (
+      hasExactKeys(input, ['grantId', 'path']) && isGrantId(input.grantId) && isSafeRelativePath(input.path)
+        ? { grantId: input.grantId, path: input.path }
+        : undefined
+    ),
+    response: (input: unknown): Uint8Array | undefined => (isBytes(input) ? input : undefined),
+  },
+  'folders.write': {
+    section: 'folders',
+    // Exclusive by default (`exists` when the name is taken). `replace: true` (only the literal `true`)
+    // publishes atomically over an existing file, so an export re-run can overwrite its own output.
+    // `createParents: true` (only the literal `true`) first makes the path's missing folders inside the
+    // grant, so an export can land in a new subfolder; without it the parent folder must already exist.
+    request: (input: unknown): {
+      readonly grantId: string;
+      readonly path: string;
+      readonly bytes: Uint8Array;
+      readonly replace?: true;
+      readonly createParents?: true;
+    } | undefined => {
+      if (!hasExactKeys(input, ['grantId', 'path', 'bytes'], ['replace', 'createParents'])) return undefined;
+      if (!isGrantId(input.grantId) || !isSafeRelativePath(input.path) || !isBytes(input.bytes)) return undefined;
+      const hasReplace = Object.prototype.hasOwnProperty.call(input, 'replace');
+      const hasCreateParents = Object.prototype.hasOwnProperty.call(input, 'createParents');
+      if ((hasReplace && input.replace !== true) || (hasCreateParents && input.createParents !== true)) return undefined;
+      return {
+        grantId: input.grantId,
+        path: input.path,
+        bytes: input.bytes,
+        ...(hasReplace ? { replace: true as const } : {}),
+        ...(hasCreateParents ? { createParents: true as const } : {}),
+      };
+    },
+    response: nothing,
+  },
+  'folders.reveal': {
+    section: 'folders',
+    // Without `path`, the granted folder itself is revealed.
+    request: (input: unknown): { readonly grantId: string; readonly path?: string } | undefined => {
+      if (!hasExactKeys(input, ['grantId'], ['path']) || !isGrantId(input.grantId)) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'path')) return { grantId: input.grantId };
+      return isSafeRelativePath(input.path) ? { grantId: input.grantId, path: input.path } : undefined;
+    },
+    response: nothing,
+  },
+  'folders.watch': { section: 'folders', request: grantOnly, response: nothing },
+  'folders.unwatch': { section: 'folders', request: grantOnly, response: nothing },
+  'folders.forget': { section: 'folders', request: grantOnly, response: nothing },
+  'engine.status': { section: 'engine', request: empty, response: engineStatus },
+  'engine.start': { section: 'engine', request: empty, response: engineStatus },
+  'engine.stop': { section: 'engine', request: empty, response: engineStatus },
+  'engine.pairing': {
+    section: 'engine',
+    request: empty,
+    response: (input: unknown): { readonly token: string } | undefined => (
+      hasExactKeys(input, ['token']) && typeof input.token === 'string'
+        && input.token.length <= DESKTOP_MAX_TOKEN_LENGTH && /^[A-Za-z0-9_-]+$/u.test(input.token)
+        ? { token: input.token }
+        : undefined
+    ),
+  },
+  'awake.hold': {
+    section: 'awake',
+    request: empty,
+    response: (input: unknown): { readonly id: string } | undefined => (
+      hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined
+    ),
+  },
+  'awake.release': {
+    section: 'awake',
+    request: (input: unknown): { readonly id: string } | undefined => (
+      hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined
+    ),
+    response: nothing,
+  },
+  'image.decodeHeic': {
+    section: 'image',
+    request: (input: unknown): { readonly bytes: Uint8Array } | undefined => (
+      hasExactKeys(input, ['bytes']) && isBytes(input.bytes) && input.bytes.byteLength > 0 ? { bytes: input.bytes } : undefined
+    ),
+    // An sRGB PNG with the orientation already applied; its IHDR must agree with the stated size.
+    response: (input: unknown): { readonly png: Uint8Array; readonly width: number; readonly height: number } | undefined => (
+      hasExactKeys(input, ['png', 'width', 'height']) && isBytes(input.png)
+        && isPositiveCount(input.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(input.height, DESKTOP_MAX_IMAGE_EDGE)
+        && isPngOfSize(input.png, input.width, input.height)
+        ? { png: input.png, width: input.width, height: input.height }
+        : undefined
+    ),
+  },
+  'keys.list': {
+    section: 'keys',
+    request: empty,
+    response: (input: unknown): { readonly providers: readonly DesktopKeyProvider[] } | undefined => (
+      hasExactKeys(input, ['providers']) && arrayOf(input.providers, DESKTOP_KEY_PROVIDERS.length, isKeyProvider)
+        && new Set(input.providers).size === input.providers.length
+        ? { providers: [...input.providers] }
+        : undefined
+    ),
+  },
+  'keys.get': {
+    section: 'keys',
+    request: providerOnly,
+    response: (input: unknown): { readonly value: string | null } | undefined => (
+      hasExactKeys(input, ['value']) && (input.value === null || isProviderKey(input.value)) ? { value: input.value } : undefined
+    ),
+  },
+  'keys.set': {
+    section: 'keys',
+    request: (input: unknown): { readonly provider: DesktopKeyProvider; readonly value: string } | undefined => (
+      hasExactKeys(input, ['provider', 'value']) && isKeyProvider(input.provider) && isProviderKey(input.value)
+        ? { provider: input.provider, value: input.value }
+        : undefined
+    ),
+    response: nothing,
+  },
+  'keys.forget': { section: 'keys', request: providerOnly, response: nothing },
+  'notify.show': {
+    section: 'notify',
+    request: (input: unknown): { readonly title: string; readonly body: string; readonly tag: string } | undefined => (
+      hasExactKeys(input, ['title', 'body', 'tag'])
+        && isNoticeText(input.title, 1, DESKTOP_MAX_NOTICE_TITLE_LENGTH, false)
+        && isNoticeText(input.body, 0, DESKTOP_MAX_NOTICE_BODY_LENGTH, true)
+        && isNoticeTag(input.tag)
+        ? { title: input.title, body: input.body, tag: input.tag }
+        : undefined
+    ),
+    response: nothing,
+  },
+  'notify.progress': {
+    section: 'notify',
+    // `null` clears the badge and the menu-bar item.
+    request: (input: unknown): DesktopProgress | null | undefined => {
+      if (input === null) return null;
+      if (!hasExactKeys(input, ['done', 'total', 'held'])) return undefined;
+      const { done, total, held } = input;
+      return isCount(total, DESKTOP_MAX_PROGRESS_COUNT) && isCount(done, total) && isCount(held, total)
+        ? { done, total, held }
+        : undefined;
+    },
+    response: nothing,
+  },
+  'models.status': {
+    section: 'models',
+    request: empty,
+    response: (input: unknown): { readonly available: readonly DesktopModel[]; readonly reason?: DesktopErrorCode } | undefined => {
+      if (!hasExactKeys(input, ['available'], ['reason'])) return undefined;
+      const available = input.available;
+      if (!arrayOf(available, DESKTOP_MODELS.length, (entry): entry is DesktopModel => isOneOf(DESKTOP_MODELS, entry))) return undefined;
+      if (new Set(available).size !== available.length) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'reason')) return { available: [...available] };
+      return isOneOf(DESKTOP_ERROR_CODES, input.reason) ? { available: [...available], reason: input.reason } : undefined;
+    },
+  },
+  'models.segment': {
+    section: 'models',
+    request: (input: unknown): DesktopSegmentRequest | undefined => {
+      if (!hasExactKeys(input, ['model', 'width', 'height', 'rgba'], ['points', 'box'])) return undefined;
+      const { model, width, height, rgba } = input;
+      if (!isOneOf(DESKTOP_MODELS, model)) return undefined;
+      if (!isPositiveCount(width, DESKTOP_MAX_SEGMENT_EDGE) || !isPositiveCount(height, DESKTOP_MAX_SEGMENT_EDGE)) return undefined;
+      if (!isBytes(rgba) || rgba.byteLength !== width * height * 4) return undefined;
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
+      const inside = (entry: unknown): entry is DesktopSegmentPoint => isSegmentPoint(entry, width, height);
+      if (has('points') && !arrayOf(input.points, DESKTOP_MAX_SEGMENT_POINTS, inside)) return undefined;
+      if (has('box') && !isSegmentBox(input.box, width, height)) return undefined;
+      const points = input.points as readonly DesktopSegmentPoint[] | undefined, box = input.box as DesktopSegmentBox | undefined;
+      return {
+        model, width, height, rgba,
+        ...(points === undefined ? {} : { points: points.map(point => ({ x: point.x, y: point.y, positive: point.positive })) }),
+        ...(box === undefined ? {} : { box: { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } }),
+      };
+    },
+    response: (input: unknown): DesktopSegmentReply | undefined => {
+      if (!hasExactKeys(input, ['width', 'height', 'alpha'], ['masks'])) return undefined;
+      const { width, height, alpha } = input;
+      if (!isPositiveCount(width, DESKTOP_MAX_SEGMENT_EDGE) || !isPositiveCount(height, DESKTOP_MAX_SEGMENT_EDGE)) return undefined;
+      if (!isBytes(alpha) || alpha.byteLength !== width * height) return undefined;
+      if (!Object.prototype.hasOwnProperty.call(input, 'masks')) return { width, height, alpha };
+      const fits = (entry: unknown): entry is DesktopSegmentMask => isSegmentMask(entry, width * height);
+      if (!arrayOf(input.masks, DESKTOP_MAX_SEGMENT_MASKS, fits) || input.masks.length === 0) return undefined;
+      if (!withinTransferCap([{ bytes: alpha }, ...input.masks.map(entry => ({ bytes: entry.alpha }))])) return undefined;
+      return { width, height, alpha, masks: input.masks.map(entry => ({ alpha: entry.alpha, score: entry.score })) };
+    },
+  },
+  'files.dragOut': {
+    section: 'files',
+    request: (input: unknown): DesktopNamedFile | undefined => (
+      hasExactKeys(input, ['name', 'bytes']) && isSafeFileName(input.name) && isBytes(input.bytes) && input.bytes.byteLength > 0
+        ? { name: input.name, bytes: input.bytes }
+        : undefined
+    ),
+    response: nothing,
+  },
+  // Shows, in Finder, a file this app session itself saved to Downloads, named by its file name only.
+  // Main reveals only a save path it recorded for a completed download; any other name is `not-found`.
+  'files.reveal': {
+    section: 'files',
+    request: (input: unknown): { readonly name: string } | undefined => (
+      hasExactKeys(input, ['name']) && isSafeFileName(input.name) ? { name: input.name } : undefined
+    ),
+    response: nothing,
+  },
+  'files.takeOpened': {
+    section: 'files',
+    request: empty,
+    response: (input: unknown): { readonly files: readonly DesktopNamedFile[] } | undefined => (
+      hasExactKeys(input, ['files']) && arrayOf(input.files, DESKTOP_MAX_OPENED_FILES, isNamedFile) && withinTransferCap(input.files)
+        ? { files: input.files.map(file => ({ name: file.name, bytes: file.bytes })) }
+        : undefined
+    ),
+  },
+  'memory.limits': {
+    section: 'memory',
+    request: empty,
+    response: (input: unknown): { readonly heapLimitBytes: number; readonly deviceMemoryBytes: number } | undefined => (
+      hasExactKeys(input, ['heapLimitBytes', 'deviceMemoryBytes'])
+        && isPositiveCount(input.heapLimitBytes, Number.MAX_SAFE_INTEGER) && isPositiveCount(input.deviceMemoryBytes, Number.MAX_SAFE_INTEGER)
+        ? { heapLimitBytes: input.heapLimitBytes, deviceMemoryBytes: input.deviceMemoryBytes }
+        : undefined
+    ),
+  },
+  'ai.list': {
+    section: 'ai',
+    request: empty,
+    response: (input: unknown): DesktopAiCatalog | undefined => {
+      if (!hasExactKeys(input, ['clis', 'local'])) return undefined;
+      const { clis, local } = input;
+      if (!arrayOf(clis, DESKTOP_AI_CLIS.length, isAiCli) || new Set(clis.map(cli => cli.id)).size !== clis.length) return undefined;
+      if (!arrayOf(local, DESKTOP_MAX_AI_LOCAL, isAiLocal) || new Set(local.map(entry => entry.id)).size !== local.length) return undefined;
+      return {
+        clis: clis.map(cli => ({ id: cli.id, version: cli.version, ...(cli.status === undefined ? {} : { status: cli.status }) })),
+        local: local.map(entry => ({ id: entry.id, label: entry.label })),
+      };
+    },
+  },
+  'ai.run': {
+    section: 'ai',
+    request: (input: unknown): DesktopAiRunRequest | undefined => {
+      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images'])) return undefined;
+      const { runId, id, prompt, timeoutMs } = input;
+      if (!isGrantId(runId) || !isAiId(id) || !isAiPrompt(prompt)) return undefined;
+      if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS) return undefined;
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(input, key);
+      if (has('model') && !isAiModel(input.model)) return undefined;
+      if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
+      return {
+        runId, id, prompt, timeoutMs,
+        ...(has('model') ? { model: input.model as string } : {}),
+        ...(has('images') ? { images: [...(input.images as readonly Uint8Array[])] } : {}),
+      };
+    },
+    response: (input: unknown): { readonly text: string } | undefined => (
+      hasExactKeys(input, ['text']) && typeof input.text === 'string' && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
+        ? { text: input.text }
+        : undefined
+    ),
+  },
+  'ai.cancel': {
+    section: 'ai',
+    request: (input: unknown): { readonly runId: string } | undefined => (
+      hasExactKeys(input, ['runId']) && isGrantId(input.runId) ? { runId: input.runId } : undefined
+    ),
+    response: nothing,
+  },
+  'photos.pick': {
+    section: 'photos',
+    request: (input: unknown): { readonly max: number } | undefined => (
+      hasExactKeys(input, ['max']) && isPositiveCount(input.max, DESKTOP_MAX_PHOTOS) ? { max: input.max } : undefined
+    ),
+    // `denied`, `cancelled` and `unavailable` arrive as error replies.
+    response: (input: unknown): { readonly items: readonly DesktopPhotoItem[] } | undefined => (
+      hasExactKeys(input, ['items']) && arrayOf(input.items, DESKTOP_MAX_PHOTOS, isPhotoItem) && withinTransferCap(input.items)
+        ? { items: input.items.map(copyPhotoItem) }
+        : undefined
+    ),
+  },
+  'accounts.list': { section: 'accounts', request: empty, response: accountList },
+  'accounts.refresh': { section: 'accounts', request: empty, response: accountList },
+  // Opens the CLI's own login in Terminal; a person's click only. Errors: `not-found`, `unavailable`.
+  'accounts.signIn': {
+    section: 'accounts',
+    request: (input: unknown): { readonly id: DesktopAccountCliId } | undefined => (
+      hasExactKeys(input, ['id']) && isOneOf(DESKTOP_ACCOUNT_CLIS, input.id) ? { id: input.id } : undefined
+    ),
+    response: nothing,
+  },
+  // Only the last four characters of a stored key, never the key (`keys.get` stays the one channel that carries a value).
+  'keys.describe': {
+    section: 'keys',
+    request: empty,
+    response: (input: unknown): { readonly providers: readonly DesktopKeyHint[] } | undefined => (
+      hasExactKeys(input, ['providers']) && arrayOf(input.providers, DESKTOP_KEY_PROVIDERS.length, isKeyHint)
+        && new Set(input.providers.map(entry => entry.provider)).size === input.providers.length
+        ? { providers: input.providers.map(entry => ({ provider: entry.provider, hint: entry.hint })) }
+        : undefined
+    ),
+  },
+  // A $0 check of the stored key; a person's click only.
+  'keys.test': {
+    section: 'keys',
+    request: providerOnly,
+    response: (input: unknown): { readonly result: (typeof DESKTOP_KEY_TEST_RESULTS)[number] } | undefined => (
+      hasExactKeys(input, ['result']) && isOneOf(DESKTOP_KEY_TEST_RESULTS, input.result) ? { result: input.result } : undefined
+    ),
+  },
+  'engine.setup': { section: 'engine', request: empty, response: engineSetup },
+  'engine.configure': {
+    section: 'engine',
+    request: (input: unknown): DesktopEngineConfigure | undefined => {
+      if (!hasExactKeys(input, [], ['planner', 'keyUse'])) return undefined;
+      const hasPlanner = hasKey(input, 'planner'), hasKeyUse = hasKey(input, 'keyUse');
+      if (!hasPlanner && !hasKeyUse) return undefined;
+      if (hasPlanner && !isEnginePlanner(input.planner)) return undefined;
+      const keyUse = input.keyUse;
+      if (hasKeyUse && !(hasExactKeys(keyUse, ['provider', 'allowed']) && isKeyProvider(keyUse.provider) && typeof keyUse.allowed === 'boolean')) return undefined;
+      return {
+        ...(hasPlanner ? { planner: input.planner as DesktopEnginePlanner } : {}),
+        ...(hasKeyUse ? { keyUse: { provider: (keyUse as Rec).provider as DesktopKeyProvider, allowed: (keyUse as Rec).allowed as boolean } } : {}),
+      };
+    },
+    response: engineSetup,
+  },
+  'engine.startSandbox': { section: 'engine', request: empty, response: engineSetup },
+  'login.get': { section: 'login', request: empty, response: loginState },
+  'login.set': { section: 'login', request: loginState, response: loginState },
+} as const);
+
+export type DesktopChannelTable = typeof DESKTOP_CHANNELS;
+export type DesktopChannel = keyof DesktopChannelTable;
+export type DesktopRequest<C extends DesktopChannel> = Exclude<ReturnType<DesktopChannelTable[C]['request']>, undefined>;
+export type DesktopResponse<C extends DesktopChannel> = Exclude<ReturnType<DesktopChannelTable[C]['response']>, undefined>;
+
+export function isDesktopChannel(value: unknown): value is DesktopChannel {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DESKTOP_CHANNELS, value);
+}
+
+/** Main's gate: a renderer payload becomes a typed request, or `bad-request`. */
+export function parseRequest<C extends DesktopChannel>(channel: C, input: unknown): DesktopReply<DesktopRequest<C>> {
+  if (!isDesktopChannel(channel)) return { ok: false, code: 'bad-request' };
+  try {
+    const parsed = (DESKTOP_CHANNELS[channel].request as Parse<DesktopRequest<C>>)(input);
+    return parsed === undefined ? { ok: false, code: 'bad-request' } : { ok: true, value: parsed };
+  } catch {
+    return { ok: false, code: 'bad-request' };
+  }
+}
+
+/** The renderer's gate: a bridge reply becomes a typed reply, a known error, or `bad-reply`. */
+export function parseResponse<C extends DesktopChannel>(channel: C, input: unknown): DesktopReply<DesktopResponse<C>> {
+  if (!isDesktopChannel(channel)) return { ok: false, code: 'bad-reply' };
+  try {
+    if (hasExactKeys(input, ['ok', 'code']) && input.ok === false) {
+      return isOneOf(DESKTOP_ERROR_CODES, input.code) ? { ok: false, code: input.code } : { ok: false, code: 'bad-reply' };
+    }
+    if (!hasExactKeys(input, ['ok', 'value']) || input.ok !== true) return { ok: false, code: 'bad-reply' };
+    const parsed = (DESKTOP_CHANNELS[channel].response as Parse<DesktopResponse<C>>)(input.value);
+    return parsed === undefined ? { ok: false, code: 'bad-reply' } : { ok: true, value: parsed };
+  } catch {
+    return { ok: false, code: 'bad-reply' };
+  }
+}
+
+// --- Events ----------------------------------------------------------------------------------
+
+export interface DesktopEventTable {
+  readonly 'folders.changed': { readonly grantId: string; readonly paths: readonly string[] };
+  readonly 'engine.changed': DesktopEngineStatus;
+  readonly 'notify.clicked': { readonly tag: string };
+  readonly 'files.opened': { readonly count: number };
+  readonly 'accounts.changed': DesktopAccountList;
+}
+export type DesktopEvent = keyof DesktopEventTable;
+
+export const DESKTOP_EVENTS = Object.freeze({
+  'folders.changed': {
+    section: 'folders',
+    parse: (input: unknown): DesktopEventTable['folders.changed'] | undefined => (
+      hasExactKeys(input, ['grantId', 'paths']) && isGrantId(input.grantId)
+        && arrayOf(input.paths, DESKTOP_MAX_CHANGED_PATHS, isSafeRelativePath)
+        ? { grantId: input.grantId, paths: [...input.paths] }
+        : undefined
+    ),
+  },
+  'engine.changed': { section: 'engine', parse: engineStatus },
+  'notify.clicked': {
+    section: 'notify',
+    parse: (input: unknown): DesktopEventTable['notify.clicked'] | undefined => (
+      hasExactKeys(input, ['tag']) && isNoticeTag(input.tag) ? { tag: input.tag } : undefined
+    ),
+  },
+  'accounts.changed': { section: 'accounts', parse: accountList },
+  'files.opened': {
+    section: 'files',
+    parse: (input: unknown): DesktopEventTable['files.opened'] | undefined => (
+      hasExactKeys(input, ['count']) && isPositiveCount(input.count, DESKTOP_MAX_OPENED_FILES) ? { count: input.count } : undefined
+    ),
+  },
+} as const satisfies { readonly [E in DesktopEvent]: { readonly section: DesktopSection; readonly parse: Parse<DesktopEventTable[E]> } });
+
+/** An event payload becomes a typed payload, or `undefined` (dropped). */
+export function parseEvent<E extends DesktopEvent>(event: E, input: unknown): DesktopEventTable[E] | undefined {
+  if (!Object.prototype.hasOwnProperty.call(DESKTOP_EVENTS, event)) return undefined;
+  try {
+    return (DESKTOP_EVENTS[event].parse as Parse<DesktopEventTable[E]>)(input);
+  } catch {
+    return undefined;
+  }
+}

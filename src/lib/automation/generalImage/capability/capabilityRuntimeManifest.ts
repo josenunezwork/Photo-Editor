@@ -32,5 +32,5 @@ export const CAPABILITY_RUNTIME_FILE_DIGESTS: Readonly<Record<CapabilityRuntimeS
   'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': '2dac76d60211acfafb20f91af3a95b26fcf4a0e7c3fefe50624a2d4113c5d4d5',
   'src/lib/automation/generalImage/capability/capabilityProtocol.ts': 'a7709399ebb3838a6d7d7a764d31ab4e71f3d56b17ec338a17f9845d4f26e816',
   'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': '9a0a7fb2af62c1360d90fa9c2e44ff86a6d971c76dbfe2b0ad7e4e75ee524179',
-  'scripts/catalogue/capabilityNodeSandbox.ts': '3d7c3a6769c6716a2bb1908c2d399e979ea1d2c6d500f894882764c140609d7a',
+  'scripts/catalogue/capabilityNodeSandbox.ts': '93e92d2e11fe9767c682e7f16d177521d02bae2917b3b80e72f07cdb629f043f',
 });

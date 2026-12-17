@@ -143,6 +143,15 @@ def serve(model, device, inpaint_region, lines, write):
         except ValueError as error:
             # inpaint_region's own refusals (no context, region too large) keep their text for the caller.
             write({'kind': 'refused', 'id': request_id, 'reason': str(error)[:200]})
+        except (MemoryError, BrokenPipeError):
+            # Memory exhaustion and a closed stdout leave the process unfit to continue: exit, the parent restarts it.
+            raise
+        except Exception as error:  # noqa: BLE001
+            # Any other tile-level failure refuses that tile with a closed reason (no exception text) and the loop goes on.
+            # An MPS out-of-memory error surfaces as RuntimeError: it ends the process like MemoryError does.
+            if 'out of memory' in str(error).lower():
+                raise
+            write({'kind': 'refused', 'id': request_id, 'reason': 'tile-failed'})
 
 
 def main():

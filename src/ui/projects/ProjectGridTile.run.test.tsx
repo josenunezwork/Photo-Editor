@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createRef } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { publishProjectMethodInFlight } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -38,7 +38,10 @@ describe('grid tile during a live look run', () => {
     run(1, 1);
     expect(container.querySelector('[data-project-run-dot="working"]')?.className).toContain('project-tile-run-dot-working');
     expect(state()).toBe(PROJECT_GRID_COPY.runStates.working);
-    expect(container.querySelector('[data-project-run-edge]')?.className).toContain('project-tile-working-edge');
+    // The working photo is lit by the energy edge beside its thumbnail, sized for a tile, and it is not Ask's work.
+    const edge = container.querySelector('[data-project-run-edge] [data-energy-live]') as HTMLElement | null;
+    expect(edge?.dataset).toMatchObject({ energy: 'working', energyProgress: 'unknown', energySize: 'small' });
+    expect(edge?.closest('[data-project-photo-target]')).toBeNull();
     run(2, null);
     expect(state()).toBeNull();
     expect(container.querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
@@ -83,5 +86,48 @@ describe('grid tile during a live look run', () => {
     });
     expect(tiles.map(container => container.querySelector('[data-project-run-state]'))).toEqual([null, null, null, null]);
     expect(tiles.filter(container => container.querySelector('[data-project-run-edge]')).length).toBe(0);
+  });
+});
+
+describe('run glyphs on a tile caption', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('draws Waiting as a ring glyph and Working as the energy mark that is not Ask\'s', () => {
+    const { container } = renderTile('ready');
+    run(0, 0);
+    expect(container.querySelector('[data-project-run-dot="waiting"] svg[data-project-run-glyph="waiting"]')).not.toBeNull();
+    expect(container.querySelector('[data-project-run-dot="waiting"] [data-energy-mark]')).toBeNull();
+    run(1, 1);
+    expect(container.querySelector('[data-project-run-dot="working"] svg[data-project-run-glyph]')).toBeNull();
+    expect(container.querySelector('[data-project-run-dot="working"] [data-energy-mark="working"] svg')).not.toBeNull();
+  });
+
+  it('swaps the look glyph for a drawn check and flashes the photo once when its made result lands, then settles', () => {
+    vi.useFakeTimers();
+    const { container } = renderTile('ready');
+    expect(container.querySelector('[data-project-run-glyph="done"]')).toBeNull();
+    run(1, 1);
+    expect(container.querySelector('[data-project-run-flash]')).toBeNull();
+    run(2, null);
+    expect(container.querySelector('[data-project-look-state="ready"] [data-project-run-glyph="done"]')).not.toBeNull();
+    expect(container.querySelector('[data-project-look-glyph]')).toBeNull();
+    expect(container.querySelector('[data-project-run-flash]')?.getAttribute('aria-hidden')).toBe('true');
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(container.querySelector('[data-project-run-glyph="done"]')).toBeNull();
+    expect(container.querySelector('[data-project-run-flash]')).toBeNull();
+    expect(container.querySelector('[data-project-look-glyph="ready"]')).not.toBeNull();
+  });
+
+  it('does not celebrate a photo that was only waiting, or one the run held for a check', () => {
+    const waiting = renderTile('ready');
+    run(0, 0);
+    run(3, null, 'succeeded');
+    expect(waiting.container.querySelector('[data-project-run-glyph="done"]')).toBeNull();
+    waiting.unmount();
+    const held = renderTile('needs-check');
+    run(1, 1);
+    run(2, null);
+    expect(held.container.querySelector('[data-project-run-glyph="done"]')).toBeNull();
+    expect(held.container.querySelector('[data-project-run-flash]')).toBeNull();
   });
 });

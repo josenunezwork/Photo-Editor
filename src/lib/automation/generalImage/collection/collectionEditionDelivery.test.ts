@@ -32,8 +32,9 @@ async function fixture(abortMode: 'missing' | 'rejecting' | 'working' = 'working
     kind: 'directory', name: 'delivery', isSameEntry: async other => other === directory,
     getDirectoryHandle: async () => directory, getFileHandle: async () => file,
     removeEntry: vi.fn(), resolve: async () => [],
-    async *values() { yield file; }, async *entries() { yield ['output.png', file] as [string, FileSystemFileHandle]; },
-    async *keys() { yield 'output.png'; }, async *[Symbol.asyncIterator]() { yield ['output.png', file] as [string, FileSystemFileHandle]; },
+    // Cast through `never`: TS 5 and TS 7 lib.dom declare these iterator members with different return types.
+    values: (async function* () { yield file; }) as never, entries: (async function* () { yield ['output.png', file] as [string, FileSystemFileHandle]; }) as never,
+    keys: (async function* () { yield 'output.png'; }) as never, [Symbol.asyncIterator]: (async function* () { yield ['output.png', file] as [string, FileSystemFileHandle]; }) as never,
   };
   const destination: CollectionEditionDestination = { destinationId: 'destination', directoryName: directory.name, handle: directory };
   const writes: CollectionEditionWrite[] = [];

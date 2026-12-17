@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageRequirement, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_COPY as COPY, generalImagePaidHoldSummary } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const ACCENT = ASK_PRIMARY_CLASS.split(/\s+/u).find(token => token.startsWith('bg-ask-action'))!;
 const accentButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.className.includes(ACCENT));
-const HOLD = '1 image · up to $1.50 held';
+const HOLD = generalImagePaidHoldSummary(1, 1_500_000);
 
 const candidate: GeneralImageCandidate = { id: 'c1', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'draft', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
 const requirement = (id: string, text: string, status: GeneralImageRequirement['status']): GeneralImageRequirement => ({ id, text, status, step: null, basis: null });

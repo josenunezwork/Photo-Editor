@@ -3,7 +3,7 @@
 // mask and snapshot those changes need is reached through this interface, resolved afresh from
 // `resourceBridge` on each history invocation so a restored GL context owns redo and undo.
 // Types only: nothing here runs.
-import type { DrawableKind } from '@/engine/Compositor';
+import type { DisplacementWarpDirtyRegion, DrawableKind } from '@/engine/Compositor';
 import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -13,6 +13,7 @@ import type { Document } from '@/model/Document';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 
 /** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
@@ -95,6 +96,7 @@ export interface LayerResourceBridge {
   /** Checked copy/restore used by transactional raster mutations. */
   copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
   restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  /** Also takes a new size. The layer's mask is dropped unless the size stays the same. */
   replaceLayer: (sourceId: string, targetId: string) => void;
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
@@ -151,6 +153,8 @@ export interface LayerResourceBridge {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    /** Scales the coverage; 1 when omitted. */
+    opacity?: number,
   ) => boolean;
   beginSelectionEditDifference?: (
     layerId: string,
@@ -159,6 +163,20 @@ export interface LayerResourceBridge {
     rect: { x: number; y: number; w: number; h: number },
   ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+  /**
+   * The Gradient tool's fill drawn by a shader. `selection` is passed only when the
+   * drawable maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the `applyImage` fill.
+   */
+  applyGradient?: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: import('@/engine/gl/gradientFill').GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
+  ) => boolean;
   /**
    * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
    * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
@@ -177,7 +195,14 @@ export interface LayerResourceBridge {
     opacity: number,
     replace?: boolean,
   ) => boolean;
-  applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
+  applyDisplacementWarp: (
+    layerId: string,
+    backupId: string,
+    gridWidth: number,
+    gridHeight: number,
+    displacement: Float32Array,
+    dirty?: DisplacementWarpDirtyRegion | null,
+  ) => void;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,
@@ -221,6 +246,8 @@ export interface LayerResourceBridge {
     erase?: boolean,
     blendMode?: BlendMode,
     effect?: PaintCoverageEffect,
+    /** The stroke's selection, when its layer maps to the document by translation alone. */
+    selectionClip?: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
   ) => boolean;
   applyGpuCloneDabs?: (
     layerId: string,

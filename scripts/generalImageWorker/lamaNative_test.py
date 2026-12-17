@@ -72,6 +72,33 @@ class LamaNativeTest(unittest.TestCase):
         native.serve(FakeModel(), 'cpu', inpaint_region, [json.dumps(line)], replies.append)
         self.assertEqual(replies[0]['kind'], 'refused')
 
+    def test_any_tile_exception_refuses_that_tile_and_the_next_succeeds(self):
+        rgba, mask = tile()
+
+        class Flaky(FakeModel):
+            calls = 0
+
+            def predict(self, rgb, mask, device):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    raise RuntimeError('boom with details')
+                return super().predict(rgb, mask, device)
+
+        replies = []
+        native.serve(Flaky(), 'cpu', inpaint_region, [request(rgba, mask, 'a'), request(rgba, mask, 'b')], replies.append)
+        self.assertEqual(replies[0], {'kind': 'refused', 'id': 'a', 'reason': 'tile-failed'})
+        self.assertEqual((replies[1]['kind'], replies[1]['id']), ('pixels', 'b'))
+
+    def test_memory_exhaustion_still_ends_the_process(self):
+        rgba, mask = tile()
+
+        class Oom(FakeModel):
+            def predict(self, rgb, mask, device):
+                raise RuntimeError('MPS backend out of memory')
+
+        with self.assertRaises(RuntimeError):
+            native.serve(Oom(), 'cpu', inpaint_region, [request(rgba, mask)], lambda value: None)
+
     @unittest.skipUnless(os.environ.get('GIMPSHOP_LAMA_WEIGHTS'), 'set GIMPSHOP_LAMA_WEIGHTS to run the real model')
     def test_real_model_fills_a_flat_hole_flat(self):
         device = native.device_name()

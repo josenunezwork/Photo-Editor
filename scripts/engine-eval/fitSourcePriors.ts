@@ -7,7 +7,8 @@
  *   Per case, every rendered draft is an observation: the truth-best route won, the others lost.
  * - `--receipts`: a JSON manifest `{ "receipts": [{ "path", "features" }] }` of live-run receipts. Receipts do not
  *   record physical features, so the manifest supplies them. Only `diagnostics.workerSourceOutcomes[].kind/refused`
- *   is read: a refusal is a failure, any other outcome counts as useful (it was admitted; whether it won is unknown).
+ *   is read (the kind as the live flow records it: `remove-mark`, `donor`, `lama`): a refusal is a failure, any other
+ *   outcome counts as useful (it was admitted; whether it won is unknown).
  *
  * Cases carrying a source photo hash are split with `developmentSplit`: only the tune side is fitted. The check side
  * is scored in totals only: how many drafts the fitted table would have pruned, and how many of those were the
@@ -150,11 +151,20 @@ export async function competitionsFromDump(directory: string): Promise<SourcePri
   return out;
 }
 
+/**
+ * Live receipts name a worker source by its layer-source request kind (`layerSourceProtocol.ts`), not by the source
+ * kind the table is keyed on. Without this map every real receipt read as zero observations.
+ */
+const RECEIPT_KINDS: Readonly<Record<string, string>> = Object.freeze({
+  'remove-mark': 'op:remove-mark', donor: 'inpaint:donor', lama: 'inpaint:lama',
+});
+
 export function competitionFromReceipt(features: SourcePriorFeatures, receipt: unknown): SourcePriorCompetition {
   const outcomes = (receipt as { diagnostics?: { workerSourceOutcomes?: unknown } } | null)?.diagnostics?.workerSourceOutcomes;
   const observations: SourcePriorObservation[] = [];
   for (const outcome of Array.isArray(outcomes) ? outcomes : []) {
-    const { kind, refused } = (outcome ?? {}) as { kind?: unknown; refused?: unknown };
+    const { kind: recorded, refused } = (outcome ?? {}) as { kind?: unknown; refused?: unknown };
+    const kind = typeof recorded === 'string' ? RECEIPT_KINDS[recorded] ?? recorded : recorded;
     if (!isSourcePriorSourceKind(kind) || typeof refused !== 'boolean') continue;
     observations.push({ features, sourceKind: kind, outcome: refused ? 'refused' : 'admitted' });
   }

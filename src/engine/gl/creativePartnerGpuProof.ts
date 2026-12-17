@@ -1,5 +1,6 @@
 import type { Texture } from './texture';
 import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
+import { glBatchClean, glCallClean } from './glErrorPolicy';
 import { createCreativePartnerRawSha256V1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
@@ -106,9 +107,15 @@ void main() {
       vec4 right = texelFetch(uAfter, ivec2(x, y), 0);
       float sel = texelFetch(uCoverage, ivec2(x, covY), 0).r;
       bool unselected = ((floatBitsToUint(sel) & 0x7fffffffu) == 0u);
-      bool alphaValid = (uAllowAlphaReduction == 1 && !unselected)
-        ? (right.a >= 0.0 && right.a <= left.a)
-        : floatEqualsJs(left.a, right.a);
+      // Alpha rules inside the mask (outside it alpha is always exact), as the CPU kept proof applies them:
+      // 1 = may only fall (transparent fill), 2 = may only rise to at most 1 (solid fill on a cutout),
+      // 3 = may move within [0, 1] (a blur or pixelation over a translucent backdrop).
+      bool alphaValid = unselected || uAllowAlphaReduction == 0
+        ? floatEqualsJs(left.a, right.a)
+        : uAllowAlphaReduction == 1 ? (right.a >= 0.0 && right.a <= left.a && left.a <= 1.0)
+        : uAllowAlphaReduction == 2 ? (left.a >= 0.0 && right.a >= left.a && right.a <= 1.0)
+        : uAllowAlphaReduction == 3 ? (left.a >= 0.0 && left.a <= 1.0 && right.a >= 0.0 && right.a <= 1.0)
+        : false;
       if (
         !isFiniteFloat(left.r) || !isFiniteFloat(left.g) || !isFiniteFloat(left.b) || !isFiniteFloat(left.a)
         || !isFiniteFloat(right.r) || !isFiniteFloat(right.g) || !isFiniteFloat(right.b) || !isFiniteFloat(right.a)
@@ -134,6 +141,8 @@ export interface CreativePartnerGpuReducedNativeCaptureV1 {
   readonly examinedChannels: number;
   readonly tileCount: number;
   readonly reservedWorkingBytes: number;
+  /** The most visible block's average, 0 to 1. Some photo pixel is at least this visible; a few visible pixels can still average out to nothing. */
+  readonly mostAlpha: number;
 }
 
 type CapturableTexture = Pick<Texture, 'handle' | 'width' | 'height' | 'format' | 'internalFormat' | 'storageMutationGeneration'>;
@@ -298,6 +307,13 @@ async function waitForGpuFence(
   }
 }
 
+/** The complement shader's alpha rule, in the CPU kept proof's precedence: reduction, then increase, then range. */
+export function creativePartnerComplementAlphaRuleV1(input: Readonly<{
+  allowMaskedAlphaReduction?: boolean; allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean;
+}>): 0 | 1 | 2 | 3 {
+  return input.allowMaskedAlphaReduction === true ? 1 : input.allowMaskedAlphaIncrease === true ? 2 : input.allowMaskedAlphaRange === true ? 3 : 0;
+}
+
 export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   let vao: WebGLVertexArrayObject | null = null;
   let reduceProg: CompiledReduceProgram | null = null;
@@ -359,7 +375,9 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     readonly stillValid: () => boolean;
     dispose(): void;
   } | null => {
-    if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+    // A pending error may come from the work that produced this texture: refuse, never discard. Production
+    // finds it at the boundary before the fence instead of paying a GPU sync here.
+    if (disposed || gl.isContextLost() || !glCallClean(gl)) return null;
     const srcWidth = texture.width;
     const srcHeight = texture.height;
     const handle = texture.handle;
@@ -392,7 +410,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     return withCreativePartnerCaptureGlStateV1(gl, () => {
       const quadVao = ensureVao();
       const prog = ensureReduceProgram();
-      if (!quadVao || !prog || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+      if (!quadVao || !prog || !glCallClean(gl) || !stillValid()) return null;
 
       let prevTarget: ScratchTarget | null = null;
       let nextTarget: ScratchTarget | null = null;
@@ -445,7 +463,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           passCount += 1;
         }
 
-        if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+        // Boundary before the fence wait yields the context to other callers.
+        if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
         const sync = typeof gl.fenceSync === 'function'
           ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
           : null;
@@ -495,14 +514,14 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
   } | null> => {
     try {
       const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
-      if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return null;
+      if (!ready || !glCallClean(gl) || !pending.stillValid()) return null;
       const pixels = pending.storage === 'rgba8'
         ? new Uint8Array(pending.target.width * pending.target.height * 4)
         : new Float32Array(pending.target.width * pending.target.height * 4);
       withCreativePartnerCaptureGlStateV1(gl, () => {
         readScratchPixels(gl, pending.target, pending.readType, pixels);
       });
-      if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) {
+      if (!glBatchClean(gl) || !pending.stillValid()) {
         pixels.fill(0);
         return null;
       }
@@ -567,6 +586,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       const domain = `cp-gpu-native-source-v1:${reduced.sourceWidth},${reduced.sourceHeight}:${reduced.storage}:${reduced.width},${reduced.height}`;
       const nativeDigest = await digestDomainBytes(domain, rawBytes);
       if (!nativeDigest || !check()) return null;
+      let mostAlpha = 0;
+      for (let i = 3; i < reduced.pixels.length; i += 4) mostAlpha = Math.max(mostAlpha, reduced.pixels[i]!);
       const bytesPerSourcePixel = reduced.storage === 'rgba8' ? 4 : 16;
       return Object.freeze({
         nativeDigest,
@@ -574,6 +595,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         examinedChannels: reduced.sourceWidth * reduced.sourceHeight * 4,
         tileCount: reduced.passCount,
         reservedWorkingBytes: rawBytes.byteLength * 2 + 256,
+        mostAlpha: reduced.storage === 'rgba8' ? mostAlpha / 255 : mostAlpha,
       });
     },
 
@@ -587,9 +609,11 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       before: CapturableTexture,
       after: CapturableTexture,
       coverageValues: Uint8Array | Float32Array,
-      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean;
+        allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean }>,
     ) {
-      if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
+      // Same rule as submitReduceTexture: a pending error refuses, at the latest at the pre-fence boundary.
+      if (disposed || gl.isContextLost() || !glCallClean(gl)) return null;
       const width = before.width;
       const height = before.height;
       if (
@@ -638,7 +662,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         const quadVao = ensureVao();
         const pass0Prog = ensureComplementProgram();
         const reduce = ensureReduceProgram();
-        if (!quadVao || !pass0Prog || !reduce || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+        if (!quadVao || !pass0Prog || !reduce || !glCallClean(gl) || !stillValid()) return null;
 
         let coverageTex: WebGLTexture | null = null;
         let prevTarget: ScratchTarget | null = null;
@@ -658,7 +682,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           } else {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, width, height, 0, gl.RED, gl.FLOAT, coverageValues);
           }
-          if (gl.getError() !== gl.NO_ERROR) return null;
+          if (!glCallClean(gl)) return null;
 
           const strideX0 = width > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
           const strideY0 = height > MAX_REDUCED_EDGE ? REDUCTION_STRIDE : 1;
@@ -683,7 +707,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           gl.uniform1i(pass0Prog.uCoverage, 2);
           gl.uniform2i(pass0Prog.uSrcSize, width, height);
           gl.uniform2i(pass0Prog.uStride, strideX0, strideY0);
-          gl.uniform1i(pass0Prog.uAllowAlphaReduction, input.allowMaskedAlphaReduction === true ? 1 : 0);
+          gl.uniform1i(pass0Prog.uAllowAlphaReduction, creativePartnerComplementAlphaRuleV1(input));
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, null);
@@ -720,7 +744,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
             curH = dstH;
           }
 
-          if (!prevTarget || gl.getError() !== gl.NO_ERROR || !stillValid()) return null;
+          if (!prevTarget || !glBatchClean(gl) || !stillValid()) return null;
           const sync = typeof gl.fenceSync === 'function'
             ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             : null;
@@ -762,12 +786,12 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
     ): Promise<boolean> {
       try {
         const ready = await waitForGpuFence(gl, pending.sync, pending.stillValid);
-        if (!ready || gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        if (!ready || !glCallClean(gl) || !pending.stillValid()) return false;
         const pixels = new Uint8Array(pending.target.width * pending.target.height * 4);
         withCreativePartnerCaptureGlStateV1(gl, () => {
           readScratchPixels(gl, pending.target, gl.UNSIGNED_BYTE, pixels);
         });
-        if (gl.getError() !== gl.NO_ERROR || !pending.stillValid()) return false;
+        if (!glBatchClean(gl) || !pending.stillValid()) return false;
         for (let i = 0; i < pixels.length; i += 4) {
           if (pixels[i] !== 255 || pixels[i + 3] !== 255) return false;
         }

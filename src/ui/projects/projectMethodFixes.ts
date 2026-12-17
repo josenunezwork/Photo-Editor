@@ -133,6 +133,41 @@ export interface RecordProjectMethodFix {
   readonly recordedHead: ProjectMethodFixHead;
 }
 
+export interface RecordProjectMethodFixEntry {
+  readonly fix: RecordProjectMethodFix;
+  /** The photo as it is now; its head is the fixed head. */
+  readonly photo: LibraryDocumentRef;
+}
+
+/**
+ * Records that the person resolved several run results, in one read, one write and one listener round. All or
+ * nothing: an entry whose photo has no saved head, or whose record would not be valid, writes nothing. A later fix
+ * of the same result replaces the earlier one; past the bound, the oldest records are dropped. Returns the records
+ * written (an empty list writes nothing), or null when nothing was written.
+ */
+export function recordFixes(project: ProjectIdentity, entries: readonly RecordProjectMethodFixEntry[],
+  storage?: FixStorage, now: number = Date.now()): readonly ProjectMethodFix[] | null {
+  const decidedAt = Math.floor(now);
+  const written = new Map<string, ProjectMethodFix>();
+  for (const { fix, photo } of entries) {
+    const fixedHead = projectMethodFixHead(photo);
+    const record = { jobId: fix.jobId, ordinal: fix.ordinal, documentRefId: photo.id, kind: fix.kind,
+      recordedHead: fix.recordedHead, fixedHead, decidedAt };
+    if (!fixedHead || !isFix(record)) return null;
+    const slot = JSON.stringify([record.jobId, record.ordinal]);
+    written.delete(slot);
+    written.set(slot, record);
+  }
+  if (written.size === 0) return [];
+  const records = [...written.values()];
+  const ok = updateFixes(project, storage, fixes => {
+    const kept = fixes.filter(entry => !written.has(JSON.stringify([entry.jobId, entry.ordinal])));
+    kept.push(...records);
+    return kept.slice(Math.max(0, kept.length - MAX_PROJECT_METHOD_FIXES));
+  });
+  return ok ? records : null;
+}
+
 /**
  * Records that the person resolved one run result. The fixed head is read from `photo` as it is now, so call this
  * after the person's edit is saved. Writes nothing but the ledger. A later fix of the same result replaces the
@@ -140,21 +175,35 @@ export interface RecordProjectMethodFix {
  */
 export function recordFix(project: ProjectIdentity, fix: RecordProjectMethodFix, photo: LibraryDocumentRef,
   storage?: FixStorage, now: number = Date.now()): boolean {
-  const fixedHead = projectMethodFixHead(photo);
-  const record = { jobId: fix.jobId, ordinal: fix.ordinal, documentRefId: photo.id, kind: fix.kind,
-    recordedHead: fix.recordedHead, fixedHead, decidedAt: Math.floor(now) };
-  if (!fixedHead || !isFix(record)) return false;
+  return recordFixes(project, [{ fix, photo }], storage, now) !== null;
+}
+
+/** Which record to clear: the one under `ordinal`, and, when given, only while it still has this kind and time. */
+export interface ClearProjectMethodFixMatch {
+  readonly ordinal: number;
+  readonly kind?: ProjectMethodFixKind;
+  readonly decidedAt?: number;
+}
+
+/**
+ * Clears several records of one run in one write. A match with `kind` or `decidedAt` removes the saved record only
+ * while it still has them, so a fix recorded since (by hand, with Ask, in another tab) is left alone.
+ */
+export function clearFixes(project: ProjectIdentity, jobId: string, matches: readonly ClearProjectMethodFixMatch[],
+  storage?: FixStorage): boolean {
+  if (!isId(jobId) || !matches.every(match => isCount(match.ordinal))) return false;
+  const byOrdinal = new Map(matches.map(match => [match.ordinal, match]));
   return updateFixes(project, storage, fixes => {
-    const kept = fixes.filter(entry => entry.jobId !== record.jobId || entry.ordinal !== record.ordinal);
-    kept.push(record);
-    return kept.slice(Math.max(0, kept.length - MAX_PROJECT_METHOD_FIXES));
+    const kept = fixes.filter(entry => {
+      const match = entry.jobId === jobId ? byOrdinal.get(entry.ordinal) : undefined;
+      if (!match) return true;
+      return (match.kind !== undefined && match.kind !== entry.kind)
+        || (match.decidedAt !== undefined && match.decidedAt !== entry.decidedAt);
+    });
+    return kept.length === fixes.length ? null : kept;
   });
 }
 
 export function clearFix(project: ProjectIdentity, jobId: string, ordinal: number, storage?: FixStorage): boolean {
-  if (!isId(jobId) || !isCount(ordinal)) return false;
-  return updateFixes(project, storage, fixes => {
-    const kept = fixes.filter(entry => entry.jobId !== jobId || entry.ordinal !== ordinal);
-    return kept.length === fixes.length ? null : kept;
-  });
+  return clearFixes(project, jobId, [{ ordinal }], storage);
 }

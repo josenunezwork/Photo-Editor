@@ -17,8 +17,10 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
     'schema-rejected': 'The model service rejected GIMPshop Web’s response format.',
     'provider-rejected': 'The model service rejected the request as it was sent.',
     'provider-auth': 'The model service did not accept the engine’s key or sign-in.',
-    'provider-rate-limited': 'The model service is busy or its usage limit was reached.',
+    'provider-rate-limited': 'The model service is busy.',
+    'provider-quota': 'The model’s usage quota is used up until it resets.',
     'provider-unavailable': 'The model service could not be reached or did not answer.',
     'turn-deadline': 'The model turn reached its time limit before returning a reply.',
+    'model-replaced': 'The provider answered with a different model from the one the engine has a price for, so the engine stopped calling it.',
   } satisfies Record<GeneralImageModelRefusalCause, string>),
 });

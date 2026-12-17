@@ -90,7 +90,7 @@ file in place; otherwise it downloads a copy. **File ▸ Save Project As…** al
 with a **File name** field, a preview line ("Downloads as …") shown only when the download name
 differs from what you typed (an added extension, replaced characters, or a blank name), and one
 note: *"This downloads a copy, and Save stops updating any file on this device that this document
-was opened from."* Its action button is **Download Copy**.
+was opened from."* Its action button is **Save Copy** in the desktop app and **Save Copy as Download** in a browser.
 
 After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
@@ -119,7 +119,7 @@ changed the opened file; an uncertain download may already have reached the brow
 Review the file or downloads before acknowledging another save, then deliberately choose
 **Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save Current
 Document** (**Save Again** once an attempt exists), with the save as its one primary. Save As opens
-its existing Download Copy workflow. It can
+its existing Save Copy workflow. It can
 stop ordinary Save from updating the original file even if a later editor step fails; review
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
 dialog opens automatically.

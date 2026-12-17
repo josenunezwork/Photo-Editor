@@ -6,6 +6,7 @@ import {
   adjacentLayerId,
   applyOpacityKey,
   ariaKeyShortcut,
+  brushHardnessKeyPatch,
   brushKeyAdjustment,
   brushSizeStep,
   clampBrushSize,
@@ -251,7 +252,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
 
     const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
 
-    expect(palette?.rows[0]).toEqual({ action: 'Open the command palette', shortcut: SHORTCUTS.commandPalette });
+    expect(palette?.rows[0]).toEqual({ action: 'Search Commands', shortcut: SHORTCUTS.commandPalette });
     // Still found by the words a person types, from its new section.
     for (const query of ['command palette', 'project hub', 'keyboard shortcuts']) {
       expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).length, query).toBeGreaterThan(0);
@@ -342,6 +343,25 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
   ])('finds the size shortcut for %s', (query, shortcut) => {
     const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap(section => section.rows);
     expect(rows.map(row => row.shortcut)).toEqual([shortcut]);
+  });
+
+  it.each([
+    ['command palette', 'Search Commands', SHORTCUTS.commandPalette],
+    ['search commands', 'Search Commands', SHORTCUTS.commandPalette],
+    ['select none', 'Select none (deselect)', SHORTCUTS.selectNone],
+    ['deselect', 'Select none (deselect)', SHORTCUTS.selectNone],
+    ['group selected layers', 'Group selected layers', SHORTCUTS.groupLayer],
+    ['swap colors', 'Swap colors', SHORTCUTS.swapColors],
+    ['reset colors', 'Reset colors', SHORTCUTS.defaultColors],
+    ['default colors', 'Reset colors', SHORTCUTS.defaultColors],
+  ])('matches on-screen labels and aliases for %s', (query, action, shortcut) => {
+    const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap((section) => section.rows);
+    expect(rows).toEqual([{ action, shortcut }]);
+  });
+
+  it('uses the on-screen Save label in File', () => {
+    const file = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'File');
+    expect(file?.rows).toContainEqual({ action: 'Save', shortcut: SHORTCUTS.save });
   });
 
   it('sources the Command Palette section from the palette key hints', () => {
@@ -458,7 +478,9 @@ describe('shortcut search helpers', () => {
       { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
+    // Ask's own Brush toggle is found alongside the paint brush.
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'brush').map((section) => section.title)).toEqual([
+      'Ask',
       'Tools',
       'Brush and Color',
     ]);
@@ -516,14 +538,14 @@ describe('shortcut search helpers', () => {
     expect(shortcutSearchEmptyState('   ')).toBeNull();
     expect(shortcutSearchEmptyState('vanish')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No shortcut actions or key chords match “vanish”. Clear search to show the full shortcut map.',
+      body: 'No shortcuts match “vanish”.',
       title: 'No matching shortcuts',
     });
   });
 
   it('trims the search query in the empty-state copy', () => {
     expect(shortcutSearchEmptyState('  no-match  ')?.body).toBe(
-      'No shortcut actions or key chords match “no-match”. Clear search to show the full shortcut map.',
+      'No shortcuts match “no-match”.',
     );
   });
 });
@@ -927,10 +949,45 @@ describe('brushKeyAdjustment', () => {
   });
 
   it('resolves an adjustment for every published bracket binding', () => {
-    expect(SHORTCUTS.brushSizeDown).toBe('[');
-    expect(SHORTCUTS.brushSizeUp).toBe(']');
-    expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
-    expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
+    const published = [
+      [SHORTCUTS.brushSizeDown, '[', { direction: -1, kind: 'size' }],
+      [SHORTCUTS.brushSizeUp, ']', { direction: 1, kind: 'size' }],
+      [SHORTCUTS.brushHardnessDown, 'Shift+[', { direction: -1, kind: 'hardness' }],
+      [SHORTCUTS.brushHardnessUp, 'Shift+]', { direction: 1, kind: 'hardness' }],
+    ] as const;
+    const codes: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight' };
+    const shifted: Record<string, string> = { '[': '{', ']': '}' };
+
+    for (const [binding, chord, expected] of published) {
+      expect(binding).toBe(chord);
+      const shiftKey = binding.startsWith('Shift+');
+      const bracket = binding.slice(-1);
+      // The event a standard layout produces when the person presses the published chord.
+      const event = { code: codes[bracket] ?? '', key: shiftKey ? shifted[bracket] ?? '' : bracket, shiftKey };
+      expect(brushKeyAdjustment(event), binding).toEqual(expected);
+    }
+  });
+});
+
+// Heal keeps its own hardness, so Shift+[ / Shift+] must move only the active tool's value.
+describe('brushHardnessKeyPatch', () => {
+  it('changes only the Heal hardness while Heal is active', () => {
+    const patch = brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: false, healHardness: 50 }, 1);
+    expect(patch).toEqual({ healHardness: 55 });
+    expect(patch).not.toHaveProperty('brushHardness');
+  });
+
+  it('steps from the Heal value the slider shows and stays inside the Heal range', () => {
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: true, healHardness: 10 }, 1)).toEqual({ healHardness: 85 });
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: true, healHardness: 80 }, -1)).toEqual({ healHardness: 80 });
+    expect(brushHardnessKeyPatch('heal', { brushHardness: 80, healAutomatic: false, healHardness: 95 }, 1)).toEqual({ healHardness: 95 });
+  });
+
+  it('changes only the Brush hardness for every other tool', () => {
+    for (const tool of ['brush', 'eraser', 'smudge', 'clone'] as const) {
+      expect(brushHardnessKeyPatch(tool, { brushHardness: 80, healAutomatic: true, healHardness: 20 }, -1), tool).toEqual({ brushHardness: 75 });
+    }
+    expect(brushHardnessKeyPatch('brush', { brushHardness: 98, healAutomatic: true, healHardness: 20 }, 1)).toEqual({ brushHardness: 100 });
   });
 });
 

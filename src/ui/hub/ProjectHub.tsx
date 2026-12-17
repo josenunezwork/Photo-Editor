@@ -12,16 +12,16 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
+import { Compass, FolderKanban, History, Search, X } from 'lucide-react';
 
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
-import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -44,6 +44,8 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
+import { HubOpeningPhoto } from './HubOpeningPhoto';
+import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
@@ -52,7 +54,6 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
-  showHubQuickActions,
   showHubSearch,
 } from './hubModel';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -61,7 +62,7 @@ import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
-  Sparkles,
+  Compass,
 ];
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
@@ -227,6 +228,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const actions = useOptionalCanvasActions();
+  const openingPhoto = useHubOpeningPhoto();
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -350,6 +352,12 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
   const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
   const searchActive = !!trimmedQuery;
+  // A kind chip filtered out every match while other kinds still hold some:
+  // say so and offer the rest, rather than the false "No matches".
+  const kindHidesMatches = searchKind !== 'all' && !orderedResultCount && allMatchTotal > 0;
+  const emptySentence = searchKind !== 'all' && kindHidesMatches
+    ? PROJECT_HUB_SEARCH_COPY.kindNoMatches(searchKind, trimmedQuery)
+    : PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery);
 
   // Clamp/reset the roving selection whenever the result set changes so the
   // highlight never points past the list (or lingers on a stale row).
@@ -402,6 +410,7 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
       return;
     }
+    // "Keep exporting" leaves the search as it was: query, results and focus stay on the field.
     guardExportDeparture(() => {
       setHubSection('projects');
       selectHubProject(result.projectId);
@@ -414,42 +423,42 @@ export function ProjectHub(props: ProjectHubProps) {
           searchHitTimerRef.current = null;
         }, 1_600);
       }
-    });
-    setQuery('');
-    setMobileSearchOpen(false);
-    searchInputRef.current?.blur();
-    if (result.kind === 'project' && result.archived) {
-      if (result.projectId === hubProjectId) hubRootRef.current?.querySelector<HTMLElement>('[data-project-archive-search-hit]')?.focus();
-      return;
-    }
-
-    // Selecting a result for the detail that is already mounted does not change
-    // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
-    // focus into the destination after either kind of navigation.
-    let remainingFrames = 2;
-    const focusResultDetail = () => {
-      const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-        ? CSS.escape(result.projectId)
-        : result.projectId.replace(/["\\]/g, '\\$&');
-      const back = document.querySelector<HTMLButtonElement>(
-        `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
-      );
-      if (back) {
-        // The grouped grid can finish its search reveal before this frame. Keep that destination's focus.
-        const focused = document.activeElement;
-        if (result.kind === 'document'
-          && focused?.getAttribute('data-project-photo-target') === result.refId
-          && focused.closest('[data-project-families-grid]')
-          && focused.closest('[data-project-detail]') === back.closest('[data-project-detail]')) return;
-        back.focus({ preventScroll: true });
+      setQuery('');
+      setMobileSearchOpen(false);
+      searchInputRef.current?.blur();
+      if (result.kind === 'project' && result.archived) {
+        if (result.projectId === hubProjectId) hubRootRef.current?.querySelector<HTMLElement>('[data-project-archive-search-hit]')?.focus();
         return;
       }
-      remainingFrames -= 1;
-      if (remainingFrames) {
-        window.requestAnimationFrame(focusResultDetail);
-      }
-    };
-    window.requestAnimationFrame(focusResultDetail);
+
+      // Selecting a result for the detail that is already mounted does not change
+      // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Move
+      // focus into the destination after either kind of navigation.
+      let remainingFrames = 2;
+      const focusResultDetail = () => {
+        const escapedProjectId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(result.projectId)
+          : result.projectId.replace(/["\\]/g, '\\$&');
+        const back = document.querySelector<HTMLButtonElement>(
+          `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
+        );
+        if (back) {
+          // The grouped grid can finish its search reveal before this frame. Keep that destination's focus.
+          const focused = document.activeElement;
+          if (result.kind === 'document'
+            && focused?.getAttribute('data-project-photo-target') === result.refId
+            && focused.closest('[data-project-families-grid]')
+            && focused.closest('[data-project-detail]') === back.closest('[data-project-detail]')) return;
+          back.focus({ preventScroll: true });
+          return;
+        }
+        remainingFrames -= 1;
+        if (remainingFrames) {
+          window.requestAnimationFrame(focusResultDetail);
+        }
+      };
+      window.requestAnimationFrame(focusResultDetail);
+    });
   };
 
   // Search-field keys are owned here (and sealed with stopPropagation) so they
@@ -572,6 +581,33 @@ export function ProjectHub(props: ProjectHubProps) {
     }
   }, [hubAdaptiveLandingPending, hydrated, projectCount, setHubSection]);
 
+  // Any move to another Hub view (a project card, the rail, Back) closes the results popover,
+  // which would otherwise stay over the new view's header.
+  const searchNavigationRef = useRef({ hubProjectId, hubSection });
+  useEffect(() => {
+    const previous = searchNavigationRef.current;
+    if (previous.hubProjectId === hubProjectId && previous.hubSection === hubSection) return;
+    searchNavigationRef.current = { hubProjectId, hubSection };
+    setQuery('');
+    setMobileSearchOpen(false);
+  }, [hubProjectId, hubSection]);
+
+  // While the results popover is open, Escape closes it before any other Hub layer
+  // (photo selection, Back) sees the key. Capture phase so it runs first.
+  useEffect(() => {
+    if (!searchActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || searchComposingRef.current) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[role="dialog"], [role="alertdialog"]') && !hubRootRef.current?.contains(target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery('');
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [searchActive]);
+
   // Escape dismisses project controls before navigating up from the current Hub view.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -582,7 +618,9 @@ export function ProjectHub(props: ProjectHubProps) {
       if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || document.querySelector('[data-ask-set-review]')) {
         return;
       }
-      if (useLibraryStore.getState().hubProjectId !== null) {
+      // The project page shows only on Projects; elsewhere the kept selection is hidden, so Escape closes the Hub.
+      const library = useLibraryStore.getState();
+      if (library.hubSection === 'projects' && library.hubProjectId !== null) {
         if (peelProjectDetailEscape()) {
           event.preventDefault();
           return;
@@ -622,6 +660,17 @@ export function ProjectHub(props: ProjectHubProps) {
       && !active.closest('#project-hub, [role="dialog"], [role="alertdialog"]');
     if (focusIsUnclaimed || sameChromeOpener) rail.focus();
   }, []);
+
+  // Focus left on another rail item follows the page, so its ring never marks a page that is not shown:
+  // WebKit does not focus a clicked button, and other routes (Start's links, adaptive landing) change the page too.
+  useEffect(() => {
+    for (const refs of [desktopRailRefs, mobileRailRefs]) {
+      const held = [...refs.current.entries()].find(([, node]) => node !== null && node === node.ownerDocument.activeElement);
+      if (!held) continue;
+      if (held[0] !== hubSection) refs.current.get(hubSection)?.focus({ preventScroll: true });
+      return;
+    }
+  }, [hubSection]);
 
   const navigate = (section: HubSection) => {
     guardExportDeparture(() => setHubSection(section));
@@ -723,7 +772,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-border hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -748,26 +797,22 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section
       aria-label="Project Hub"
-      aria-busy={props.documentTabsBusy ?? false}
+      aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy} />
-      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
-      <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
-        {/* The title truncates on compact headers and yields its row to the
+      <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
+        {/* Ask leads the bar so its left edge and height match the section nav below it (nav: p-2, min-h-7);
+            the title follows. The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
-        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
-            heading is kept for assistive tech only: one visible "Projects", not two. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
-          {activeMeta.label}
-        </h1>
-
         {/* Two explicit branches, not one button with `disabled={legacyRunActive}`:
             a disabled native button fires no pointer events and takes no focus,
             so a Tooltip wrapped around it would open for nobody. The refusal
@@ -779,7 +824,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -797,9 +842,15 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
+
+        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
+            heading is kept for assistive tech only: one visible "Projects", not two. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
+          {activeMeta.label}
+        </h1>
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an
@@ -920,22 +971,22 @@ export function ProjectHub(props: ProjectHubProps) {
                 >
                   {!orderedResults.length ? (
                     <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
-                      {PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)}
+                      {emptySentence}
                     </div>
                   ) : (
                     <>
                       {projectResults.length ? (
-                        <div aria-label="Projects" role="group">
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.projectsGroup} role="group">
                           <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
-                            Projects
+                            {PROJECT_HUB_SEARCH_COPY.projectsGroup}
                           </div>
                           {projectResults.map(renderSearchRow)}
                         </div>
                       ) : null}
                       {documentResults.length ? (
-                        <div aria-label="Documents" role="group">
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.documentsGroup} role="group">
                           <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
-                            Documents
+                            {PROJECT_HUB_SEARCH_COPY.documentsGroup}
                           </div>
                           {documentResults.map(renderSearchRow)}
                         </div>
@@ -972,12 +1023,30 @@ export function ProjectHub(props: ProjectHubProps) {
                     </button>
                   </div>
                 ) : null}
+                {kindHidesMatches ? (
+                  <div className="border-t border-border px-3 py-1.5">
+                    <button
+                      aria-controls={HUB_SEARCH_LIST_ID}
+                      className="focus-ring min-h-7 min-w-11 rounded px-2 text-[11px] text-accent-hover hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                      data-hub-search-show-all
+                      onClick={() => {
+                        setSearchKind('all');
+                        setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
+                        setActiveIndex(0);
+                        searchInputRef.current?.focus({ preventScroll: true });
+                      }}
+                      type="button"
+                    >
+                      {PROJECT_HUB_SEARCH_COPY.showAll(allMatchTotal)}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             <span aria-live="polite" className="sr-only" data-hub-search-announcement>
               {searchActive
                 ? !orderedResults.length
-                  ? PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)
+                  ? emptySentence
                   : matchTotal > orderedResults.length
                     ? PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)
                     : PROJECT_HUB_SEARCH_COPY.resultCount(orderedResults.length, trimmedQuery)
@@ -993,51 +1062,6 @@ export function ProjectHub(props: ProjectHubProps) {
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
         </div>
 
-        {/* Header quick actions — hidden on Start (whose tiles carry them) and on
-            Projects (All projects has HubPhotoEntry, and ProjectDetail has Add Photos…
-            and Options). */}
-        {showHubQuickActions(hubSection) && hubSection !== 'projects' ? (
-        <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
-          <Tooltip content="Open New Document setup" side="bottom">
-            <button
-              aria-label="Open New Document setup to choose canvas size, DPI, and fill"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenNewDocumentSetup}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.newMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={props.openMeta.tooltip} side="bottom">
-            <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenFilePicker}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.openMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={importFolderTooltip()} side="bottom">
-            <button
-              aria-label="Import folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onImportFolder}
-              type="button"
-            >
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">Import</span>
-            </button>
-          </Tooltip>
-        </div>
-        ) : null}
       </header>
 
       <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',

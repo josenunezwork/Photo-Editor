@@ -16,7 +16,8 @@ export type ProjectRunTileState = 'none' | 'waiting' | 'working' | 'settled';
 
 const ordinalsByJob = new WeakMap<AutomationJobRecord['plan'], Map<string, number>>();
 
-function ordinalOf(job: AutomationJobRecord, photoId: string): number | undefined {
+/** The photo's place in the run's target list, cached per plan so a grid of tiles does not rebuild the map. */
+export function projectRunOrdinal(job: AutomationJobRecord, photoId: string): number | undefined {
   let ordinals = ordinalsByJob.get(job.plan);
   if (!ordinals) {
     ordinals = new Map();
@@ -32,7 +33,7 @@ export function projectRunTileState(jobs: readonly AutomationJobRecord[], projec
   for (const job of jobs) {
     if (job.plan.kind !== 'project-method-v1' || job.plan.target.kind !== 'project' || job.plan.target.projectId !== projectId
       || !projectMethodRunIsLive(job)) continue;
-    const ordinal = ordinalOf(job, photoId);
+    const ordinal = projectRunOrdinal(job, photoId);
     const summary = job.batchSummary;
     if (ordinal === undefined || !summary) continue;
     const inFlight = inFlightOf(job.id);

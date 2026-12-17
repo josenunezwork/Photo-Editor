@@ -42,10 +42,13 @@ export function objectModelDecisiveness(probability: Uint8Array): number {
 /**
  * Runs the object model for one source the classical routes refused, and admits its matte only through the shared
  * checks. Returns null when the model may not answer this refusal at all; a model or download failure is a refusal
- * that names itself, never a silent fallback to a weaker matte.
+ * that names itself, never a silent fallback to a weaker matte. `studioLeak`: the caller measured a studio outline
+ * that leaked behind a busy reading (methodLocalSam's leaked-outline gate), so the busy bar does not apply; every
+ * matte check still does.
  */
-export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal): Promise<LocalObjectOutcome | null> {
-  if (!localObjectModelMayAnswer(classical)) return null;
+export async function resolveLocalObjectSubject(source: Source, classical: Classical, ports: LocalObjectModelPorts, signal?: AbortSignal,
+  options: { readonly studioLeak?: boolean } = {}): Promise<LocalObjectOutcome | null> {
+  if (!options.studioLeak && !localObjectModelMayAnswer(classical)) return null;
   const refuse = (reason: string, measures?: SubjectMatteMeasures): LocalObjectOutcome => ({ status: 'refused', reason, attempt: { route: LOCAL_OBJECT_ROUTE, reason, ...(measures ? { measures } : {}) } });
   const { working } = classical;
   let probability: SalientObjectProbability, people: Uint8Array | null;

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -124,7 +125,7 @@ describe('GeneralImageMethods', () => {
   it('loads project methods only on request and lets the user inspect, select and delete one', async () => {
     render(<Setup />);
     expect(store.listProjectMethods).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByLabelText(COPY.manual));
     fireEvent.click(screen.getByRole('button', { name: COPY.load }));
     expect(await screen.findByLabelText(COPY.select(version.definition.name))).toBeTruthy();
@@ -143,7 +144,7 @@ describe('GeneralImageMethods', () => {
   it('shows an expert example for stored qualification without implying all future results pass', async () => {
     store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [{ methodId: version.methodId, contentDigest: version.contentDigest, summary: evidence }], fence });
     render(<Setup />);
-    fireEvent.change(screen.getByLabelText(COPY.chooseProject), { target: { value: 'project-1' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: COPY.chooseProject }), 'Campaign');
     fireEvent.click(screen.getByRole('button', { name: COPY.load }));
     expect(await screen.findByText(COPY.expertExample)).toBeTruthy();
     expect(screen.queryByText(COPY.unqualifiedExample)).toBeNull();

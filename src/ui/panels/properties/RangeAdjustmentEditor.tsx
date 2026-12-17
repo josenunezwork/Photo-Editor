@@ -6,8 +6,10 @@ import type { HistogramData } from '@/model/Histogram';
 import { Select } from '@/ui/primitives';
 
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
-import { ArraySliderEntryControl, ParamControl } from './ParamControl';
+import { ArraySliderEntryControl, ParamControl, type ArrayEntryDisplayScale } from './ParamControl';
 import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
+import { HueRangeRing } from './custom/HueRangeRing';
+import { isHueRangeSpec } from './custom/customControlRegistry';
 import type { EffectGestureFactory } from './useEffectDraftGesture';
 
 interface RangeConfiguration {
@@ -33,6 +35,13 @@ const CONFIGURATIONS = {
     selectorLabel: COPY.colorRange, scope: COPY.methodScope, sharedName: 'mode', sharedKind: 'choice',
   },
 } satisfies Record<string, RangeConfiguration>;
+
+/** Hue/Saturation stores -1..1; people read degrees (1 = 180°) and percentages. */
+const HUE_SATURATION_DISPLAY: Readonly<Record<string, ArrayEntryDisplayScale>> = {
+  hue: { scale: 180, suffix: '°', step: 1 },
+  saturation: { scale: 100, suffix: '%', step: 1 },
+  lightness: { scale: 100, suffix: '%', step: 1 },
+};
 
 interface RangeParameter {
   spec: SliderParamSpec;
@@ -71,6 +80,14 @@ export function rangeAdjustmentLayout(node: AdjustmentNode, definition: OpDefini
   return { configuration, parameters, shared };
 }
 
+/** Selector options; a range whose entries differ from the op defaults carries an edited marker. */
+export function rangeSelectorOptions({ configuration, parameters }: RangeAdjustmentLayout): { label: string; value: string }[] {
+  return configuration.labels.map((label, index) => {
+    const edited = parameters.some(({ spec, value }) => value[index] !== (spec.defaultValue as readonly number[])[index]);
+    return { label: edited ? label + COPY.editedSuffix : label, value: String(index) };
+  });
+}
+
 interface RangeAdjustmentEditorProps {
   admit: () => boolean;
   createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
@@ -86,9 +103,21 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   const selectorRef = useRef<HTMLButtonElement | null>(null);
   const { configuration, parameters, shared } = layout;
   const rangeLabel = configuration.labels[rangeIndex]!;
-  const options = configuration.labels.map((label, index) => ({ label, value: String(index) }));
+  const options = rangeSelectorOptions(layout);
+
+  const ring = node.type === 'hue-saturation' ? parameters.find(({ spec }) => spec.name === 'hue') : undefined;
+  /** One selection for the ring and the select: the ring's node order is the select's range order. View state only. */
+  const chooseRange = (nextIndex: number): boolean => {
+    if (nextIndex < 0 || nextIndex >= options.length || nextIndex === rangeIndex || isComposing() || !admit()) return false;
+    setRangeIndex(nextIndex);
+    return true;
+  };
 
   return <div className="space-y-3">
+    {ring && isHueRangeSpec(ring.spec) && ring.value.length === 7
+      ? <HueRangeRing createGesture={createGesture(ring.spec.name) as EffectGestureFactory<number[]>} defaultValue={ring.spec.defaultValue as number[]}
+        label="Hue ring" max={ring.spec.max} min={ring.spec.min} onSelect={chooseRange} selected={rangeIndex} step={1} value={ring.value} />
+      : null}
     <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2"
       onPointerDownCapture={event => {
         if (!isComposing()) return;
@@ -109,22 +138,21 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
       <Select className="w-full" label={configuration.selectorLabel} options={options}
         triggerRef={selectorRef} value={String(rangeIndex)} onChange={next => {
           const nextIndex = options.findIndex(option => option.value === next);
-          if (nextIndex < 0 || nextIndex === rangeIndex || isComposing() || !admit()) return;
-          setRangeIndex(nextIndex);
+          if (!chooseRange(nextIndex)) return;
           selectorRef.current?.focus({ preventScroll: true });
         }} />
     </div>
-    <div className="space-y-2 rounded border border-border bg-panel-raised p-2" role="group" aria-label={rangeLabel}>
+    <div className="space-y-2 rounded-floating bg-control-fill p-2" role="group" aria-label={rangeLabel}>
       {parameters.map(({ spec, value }) => <ArraySliderEntryControl
         createGesture={createGesture(spec.name)}
         displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
           ? COPY[spec.name] : spec.label}
+        displayScale={node.type === 'hue-saturation' ? HUE_SATURATION_DISPLAY[spec.name] : undefined}
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
         onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
     </div>
     <AdjustmentDisclosure id={node.type + '-shared'} title={ADJUSTMENT_DISCLOSURE_COPY.range}>
       <div role="group" aria-label={COPY.effectWide}>
-        <div className="text-[11px] font-medium text-secondary">{COPY.effectWide}</div>
         <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
         <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
       </div>

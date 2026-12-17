@@ -6,14 +6,21 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 
-type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle';
+type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle' | 'lock' | 'unlock';
 
-const ROW_ACTION_LABELS: Record<LayerRowFocusAction, string> = {
+const ROW_ACTION_LABELS: Record<Exclude<LayerRowFocusAction, 'mask-toggle'>, string> = {
   'visibility-show': 'Show layer',
   'visibility-hide': 'Hide layer',
   'visibility-solo': 'Show only layer',
-  'mask-toggle': 'Toggle layer mask',
+  lock: 'Lock layer',
+  unlock: 'Unlock layer',
 };
+
+/** The History label the action will publish; the mask eye names the state it moves to (layerMaskSlice). */
+function rowActionLabel(action: LayerRowFocusAction, document: Document, layerId: string): string {
+  if (action !== 'mask-toggle') return ROW_ACTION_LABELS[action];
+  return document.layers.find((layer) => layer.id === layerId)?.maskEnabled ? 'Disable layer mask' : 'Enable layer mask';
+}
 
 interface LayerRowSelection {
   readonly activeLayerId: string | null;
@@ -98,7 +105,7 @@ function captureRowActionFocus(
     button, row, layerId, panel, list, filters, domDocument, document,
     documentReplacementEpoch: state.documentReplacementEpoch,
     filterKey, displayedLayerIds, history: state.history, action,
-    label: ROW_ACTION_LABELS[action], activeLayerId: state.activeLayerId,
+    label: rowActionLabel(action, document, layerId), activeLayerId: state.activeLayerId,
     selectedLayerIds: state.selectedLayerIds, activeEditTarget: state.activeEditTarget,
     phase: 'executing', postDocument: null, command: null,
   };

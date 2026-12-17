@@ -183,22 +183,72 @@ function directionalTopHat(luma: Uint8Array, width: number, height: number, r: n
 /** The neighbourhood pass's levels, as a share of the main pass's. */
 const NEIGHBOURHOOD_EASE = 0.85;
 
-/** The line-suppressed top-hat over one box of the frame (plus a margin for the windows); zero elsewhere. */
-function directionalTopHatWithin(
-  luma: Uint8Array, width: number, height: number, r: number, light: boolean,
-  box: Readonly<{ bx0: number; by0: number; bx1: number; by1: number }>,
+/** A box of the frame, corners inclusive. */
+interface FrameBox { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
+
+/** The bounding box of a mask's set pixels; null when none is set. */
+function maskBox(mask: Uint8Array, width: number, height: number): FrameBox | null {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let first = -1, last = -1;
+    for (let x = 0; x < width; x++) if (mask[row + x]) { if (first < 0) first = x; last = x; }
+    if (first < 0) continue;
+    if (y < y0) y0 = y;
+    y1 = y;
+    if (first < x0) x0 = first;
+    if (last > x1) x1 = last;
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/**
+ * A box grown by `margin` and clipped to the frame. Every filter here is an opening or closing whose windows reach at
+ * most `r` either side per stage, so for a pixel of the box its value depends only on pixels within 2r: with a margin
+ * of 2r + 2 a filter run on the grown box gives exactly the full-frame value at every pixel of the box.
+ */
+function grownBox(box: FrameBox, margin: number, width: number, height: number): FrameBox {
+  return {
+    x0: Math.max(0, box.x0 - margin), y0: Math.max(0, box.y0 - margin),
+    x1: Math.min(width - 1, box.x1 + margin), y1: Math.min(height - 1, box.y1 + margin),
+  };
+}
+
+const isWholeFrame = (box: FrameBox, width: number, height: number) =>
+  box.x0 === 0 && box.y0 === 0 && box.x1 === width - 1 && box.y1 === height - 1;
+
+/**
+ * A luma response computed over `box` grown by a window margin (`margin`), pasted back into a full-frame plane that is
+ * zero elsewhere. Exact inside `box` (see `grownBox`); a box that grows to the whole frame runs on the frame itself.
+ */
+function responseWithin(
+  luma: Uint8Array, width: number, height: number, box: FrameBox | null, margin: number,
+  response: (plane: Uint8Array, w: number, h: number) => Uint8Array,
 ): Uint8Array {
-  const margin = 2 * r + 2;
-  const x0 = Math.max(0, box.bx0 - margin), y0 = Math.max(0, box.by0 - margin);
-  const x1 = Math.min(width - 1, box.bx1 + margin), y1 = Math.min(height - 1, box.by1 + margin);
+  if (!box) return new Uint8Array(luma.length);
+  const { x0, y0, x1, y1 } = grownBox(box, margin, width, height);
+  if (isWholeFrame({ x0, y0, x1, y1 }, width, height)) return response(luma, width, height);
   const w = x1 - x0 + 1, h = y1 - y0 + 1;
-  if (w === width && h === height) return directionalTopHat(luma, width, height, r, light);
   const crop = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) crop.set(luma.subarray((y + y0) * width + x0, (y + y0) * width + x0 + w), y * w);
-  const part = directionalTopHat(crop, w, h, r, light);
-  const least = new Uint8Array(luma.length);
-  for (let y = 0; y < h; y++) least.set(part.subarray(y * w, (y + 1) * w), (y + y0) * width + x0);
-  return least;
+  const part = response(crop, w, h);
+  const full = new Uint8Array(luma.length);
+  for (let y = 0; y < h; y++) full.set(part.subarray(y * w, (y + 1) * w), (y + y0) * width + x0);
+  return full;
+}
+
+/** The line-suppressed top-hat over one box of the frame (plus a margin for the windows); zero elsewhere. */
+function directionalTopHatWithin(
+  luma: Uint8Array, width: number, height: number, r: number, light: boolean, box: FrameBox | null,
+): Uint8Array {
+  return responseWithin(luma, width, height, box, 2 * r + 2, (plane, w, h) => directionalTopHat(plane, w, h, r, light));
+}
+
+/** The grey top-hat (`squareTopHat`) over one box of the frame (plus a margin for the windows); zero elsewhere. */
+function squareTopHatWithin(
+  luma: Uint8Array, width: number, height: number, r: number, light: boolean, box: FrameBox | null,
+): Uint8Array {
+  return responseWithin(luma, width, height, box, 2 * r + 2, (plane, w, h) => squareTopHat(plane, w, h, r, light));
 }
 
 interface SpeckPass {
@@ -312,41 +362,49 @@ const CHROMA_SCALE = 2;
 
 /**
  * The surface's own colour, block by block: the median a* and b* of the allowed pixels in blocks of `block` pixels
- * (larger than any speck, so specks never move it), read back bilinearly between block centres.
+ * (larger than any speck, so specks never move it), read back bilinearly between block centres. `a` and `b` cover
+ * `region` only (which holds every allowed pixel), and so does the result; blocks keep their full-frame grid.
  */
 function surroundChroma(
-  a: Float32Array, b: Float32Array, allowed: Uint8Array, width: number, height: number, block: number,
+  a: Float32Array, b: Float32Array, allowed: Uint8Array, width: number, height: number, block: number, region: FrameBox,
 ): Readonly<{ a: Float32Array; b: Float32Array }> {
   const cols = Math.max(1, Math.ceil(width / block)), rows = Math.max(1, Math.ceil(height / block));
   const ga = new Float32Array(cols * rows), gb = new Float32Array(cols * rows), known = new Uint8Array(cols * rows);
   const allA: number[] = [], allB: number[] = [];
-  for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
-    const va: number[] = [], vb: number[] = [];
-    for (let y = gy * block; y < Math.min(height, (gy + 1) * block); y += 2) {
-      for (let x = gx * block; x < Math.min(width, (gx + 1) * block); x += 2) {
-        const i = y * width + x;
-        if (allowed[i]) { va.push(a[i]!); vb.push(b[i]!); }
+  const rw = region.x1 - region.x0 + 1, rh = region.y1 - region.y0 + 1;
+  // Blocks outside the region hold no allowed pixel; within a block, samples keep their full-frame every-second step.
+  const firstStep = (start: number, from: number) => (start >= from ? start : start + Math.ceil((from - start) / 2) * 2);
+  for (let gy = Math.floor(region.y0 / block); gy <= Math.min(rows - 1, Math.floor(region.y1 / block)); gy++) {
+    for (let gx = Math.floor(region.x0 / block); gx <= Math.min(cols - 1, Math.floor(region.x1 / block)); gx++) {
+      const va: number[] = [], vb: number[] = [];
+      const yEnd = Math.min(height, (gy + 1) * block, region.y1 + 1), xEnd = Math.min(width, (gx + 1) * block, region.x1 + 1);
+      for (let y = firstStep(gy * block, region.y0); y < yEnd; y += 2) {
+        for (let x = firstStep(gx * block, region.x0); x < xEnd; x += 2) {
+          if (!allowed[y * width + x]) continue;
+          const o = (y - region.y0) * rw + (x - region.x0);
+          va.push(a[o]!); vb.push(b[o]!);
+        }
       }
+      if (va.length < 16) continue;
+      ga[gy * cols + gx] = median(va);
+      gb[gy * cols + gx] = median(vb);
+      known[gy * cols + gx] = 1;
+      allA.push(ga[gy * cols + gx]!); allB.push(gb[gy * cols + gx]!);
     }
-    if (va.length < 16) continue;
-    ga[gy * cols + gx] = median(va);
-    gb[gy * cols + gx] = median(vb);
-    known[gy * cols + gx] = 1;
-    allA.push(ga[gy * cols + gx]!); allB.push(gb[gy * cols + gx]!);
   }
   const fallbackA = median(allA), fallbackB = median(allB);
   for (let g = 0; g < known.length; g++) if (!known[g]) { ga[g] = fallbackA; gb[g] = fallbackB; }
-  const outA = new Float32Array(width * height), outB = new Float32Array(width * height);
-  const x0s = new Int32Array(width), x1s = new Int32Array(width), txs = new Float32Array(width);
-  for (let x = 0; x < width; x++) {
-    const fx = Math.max(0, Math.min(cols - 1, (x + 0.5) / block - 0.5));
-    x0s[x] = Math.floor(fx); x1s[x] = Math.min(cols - 1, x0s[x]! + 1); txs[x] = fx - x0s[x]!;
+  const outA = new Float32Array(rw * rh), outB = new Float32Array(rw * rh);
+  const x0s = new Int32Array(rw), x1s = new Int32Array(rw), txs = new Float32Array(rw);
+  for (let c = 0; c < rw; c++) {
+    const fx = Math.max(0, Math.min(cols - 1, (c + region.x0 + 0.5) / block - 0.5));
+    x0s[c] = Math.floor(fx); x1s[c] = Math.min(cols - 1, x0s[c]! + 1); txs[c] = fx - x0s[c]!;
   }
-  for (let y = 0; y < height; y++) {
-    const fy = Math.max(0, Math.min(rows - 1, (y + 0.5) / block - 0.5));
+  for (let ry = 0; ry < rh; ry++) {
+    const fy = Math.max(0, Math.min(rows - 1, (ry + region.y0 + 0.5) / block - 0.5));
     const r0 = Math.floor(fy) * cols, r1 = Math.min(rows - 1, Math.floor(fy) + 1) * cols, ty = fy - Math.floor(fy);
-    for (let x = 0; x < width; x++) {
-      const x0 = x0s[x]!, x1 = x1s[x]!, tx = txs[x]!, o = y * width + x;
+    for (let c = 0; c < rw; c++) {
+      const x0 = x0s[c]!, x1 = x1s[c]!, tx = txs[c]!, o = ry * rw + c;
       const topA = ga[r0 + x0]! + (ga[r0 + x1]! - ga[r0 + x0]!) * tx, botA = ga[r1 + x0]! + (ga[r1 + x1]! - ga[r1 + x0]!) * tx;
       const topB = gb[r0 + x0]! + (gb[r0 + x1]! - gb[r0 + x0]!) * tx, botB = gb[r1 + x0]! + (gb[r1 + x1]! - gb[r1 + x0]!) * tx;
       outA[o] = topA + (botA - topA) * ty;
@@ -359,21 +417,38 @@ function surroundChroma(
 /**
  * Chroma top-hat: each pixel's Lab (a*, b*) distance from its surface's own colour, less what a square larger than
  * any speck fits under that distance, in CHROMA_SCALE levels per Lab unit. A crumb as bright as its table but browner
- * answers here; a broad colour drift does not, and neither does the gap between two crumbs.
+ * answers here; a broad colour drift does not, and neither does the gap between two crumbs. Lab work runs only on the
+ * box of the allowed pixels plus the opening's margin (exact there, see `grownBox`); the response is zero elsewhere.
  */
-function chromaTopHat(source: RgbaImage, allowed: Uint8Array, r: number): Uint8Array {
+function chromaTopHat(source: RgbaImage, allowed: Uint8Array, r: number, box: FrameBox | null): Uint8Array {
   const { width, height } = source;
-  const { a, b } = labPlanes(source);
-  const surround = surroundChroma(a, b, allowed, width, height, Math.max(16, 4 * r));
   const n = width * height;
-  const distance = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
+  if (!box) return new Uint8Array(n);
+  const region = grownBox(box, 2 * r + 2, width, height);
+  const w = region.x1 - region.x0 + 1, h = region.y1 - region.y0 + 1;
+  const whole = isWholeFrame(region, width, height);
+  let raster = source;
+  if (!whole) {
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const from = ((y + region.y0) * width + region.x0) * 4;
+      data.set(source.data.subarray(from, from + w * 4), y * w * 4);
+    }
+    raster = { width: w, height: h, data };
+  }
+  const { a, b } = labPlanes(raster);
+  const surround = surroundChroma(a, b, allowed, width, height, Math.max(16, 4 * r), region);
+  const distance = new Uint8Array(w * h);
+  for (let i = 0; i < distance.length; i++) {
     const da = a[i]! - surround.a[i]!, db = b[i]! - surround.b[i]!;
     distance[i] = Math.min(255, Math.round(Math.sqrt(da * da + db * db) * CHROMA_SCALE));
   }
-  const opened = squareFilter(squareFilter(distance, width, height, r, false), width, height, r, true);
+  const opened = squareFilter(squareFilter(distance, w, h, r, false), w, h, r, true);
+  const part = new Uint8Array(w * h);
+  for (let i = 0; i < part.length; i++) part[i] = distance[i]! - opened[i]!;
+  if (whole) return part;
   const hat = new Uint8Array(n);
-  for (let i = 0; i < n; i++) hat[i] = distance[i]! - opened[i]!;
+  for (let y = 0; y < h; y++) hat.set(part.subarray(y * w, (y + 1) * w), (y + region.y0) * width + region.x0);
   return hat;
 }
 
@@ -534,16 +609,19 @@ export function detectScatteredSpecks(input: {
   const longEdge = Math.max(width, height);
   const { maxDiameter } = speckLimits(width, height);
   const r = Math.ceil(maxDiameter / 2) + 1;
-  const hat = squareTopHat(luma, width, height, r, light);
+  // Every response below is read only at allowed pixels, so each runs on the allowed box plus its windows' margin.
+  const allowedBox = maskBox(allowed, width, height);
+  const hat = squareTopHatWithin(luma, width, height, r, light, allowedBox);
   const mainLevels = surfaceLevels(hat, allowed);
   const main = admitSpecks({ hat, luma, allowed, light, width, height, levels: mainLevels });
   if (isTexture(main, allowedArea)) return { status: 'none', why: main.count < (input.plural ? 2 : 1) ? 'nothing' : 'texture' };
   let core = main.core, count = main.count, contrastSum = main.contrastSum;
   const lineRadius = Math.max(3, Math.ceil(maxDiameter / 4));
-  const zone = squareFilter(main.merged, width, height, lineRadius, true);
+  // A main pass that refused no blob has no neighbourhood zone to grow.
+  const zone = main.merged.includes(255) ? squareFilter(main.merged, width, height, lineRadius, true) : null;
   const within = new Uint8Array(n);
   let zoneArea = 0, bx0 = width, by0 = height, bx1 = -1, by1 = -1;
-  for (let i = 0; i < n; i++) {
+  if (zone) for (let i = 0; i < n; i++) {
     if (!allowed[i] || !zone[i]) continue;
     within[i] = 1; zoneArea++;
     const x = i % width, y = (i - x) / width;
@@ -557,7 +635,7 @@ export function detectScatteredSpecks(input: {
     // square one. (A square closing's levels are useless here: on a glare patch it answers everywhere.)
     const levels = { low: mainLevels.low * NEIGHBOURHOOD_EASE, high: mainLevels.high * NEIGHBOURHOOD_EASE };
     for (const sign of input.polarity ? [light] : [light, !light]) {
-      const least = directionalTopHatWithin(luma, width, height, lineRadius, sign, { bx0, by0, bx1, by1 });
+      const least = directionalTopHatWithin(luma, width, height, lineRadius, sign, { x0: bx0, y0: by0, x1: bx1, y1: by1 });
       const pass = admitSpecks({
         hat: least, luma, allowed: within, light: sign, width, height, levels, skip: core, neighbourhood: true,
       });
@@ -569,7 +647,7 @@ export function detectScatteredSpecks(input: {
     }
   }
   if (!input.polarity) {
-    const hue = chromaTopHat(source, allowed, r);
+    const hue = chromaTopHat(source, allowed, r, allowedBox);
     const spread = surfaceLevels(hue, allowed);
     const levels = { low: Math.max(CHROMA_FLOOR.low, spread.low), high: Math.max(CHROMA_FLOOR.high, spread.high) };
     const pass = admitSpecks({ hat: hue, luma, allowed, light, width, height, levels, skip: core, chroma: true });
@@ -579,7 +657,7 @@ export function detectScatteredSpecks(input: {
       count += pass.count;
       contrastSum += pass.contrastSum;
     }
-    const otherHat = squareTopHat(luma, width, height, r, !light);
+    const otherHat = squareTopHatWithin(luma, width, height, r, !light, allowedBox);
     const otherLevels = surfaceLevels(otherHat, allowed);
     // A surface whose typical pixel already stands far from its own local floor is speckled through and through
     // (granite, terrazzo): both late passes stay out of it.
@@ -603,9 +681,10 @@ export function detectScatteredSpecks(input: {
         outside = allowed.slice();
         for (let i = 0; i < n; i++) if (within[i]) outside[i] = 0;
       }
+      const pairBox = zoneArea ? maskBox(outside, width, height) : allowedBox;
       const pairs = admitPairs({
-        lightHat: directionalTopHat(luma, width, height, lineRadius, true),
-        darkHat: directionalTopHat(luma, width, height, lineRadius, false),
+        lightHat: directionalTopHatWithin(luma, width, height, lineRadius, true, pairBox),
+        darkHat: directionalTopHatWithin(luma, width, height, lineRadius, false, pairBox),
         luma, allowed: outside, width, height, skip: core,
         lightLevels: light ? mainLevels : otherLevels, darkLevels: light ? otherLevels : mainLevels,
       });
@@ -656,3 +735,8 @@ export function findSmallDefects(input: {
   if (input.within) for (let i = 0; i < n; i++) if (input.within[i]! < 128) allowed[i] = 0;
   return detectScatteredSpecks({ source, allowed, polarity: input.polarity ?? null, plural: input.plural ?? true, trace: input.trace });
 }
+
+/** The cropped responses, for the test that proves each equals its full-frame twin inside its box (tests only). */
+export const scatteredSpeckResponsesForTest = {
+  maskBox, squareTopHatWithin, directionalTopHatWithin, chromaTopHat,
+} as const;

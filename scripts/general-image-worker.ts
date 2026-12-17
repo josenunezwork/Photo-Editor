@@ -56,12 +56,15 @@ const maxActiveTasks = process.argv.includes('--max-active-tasks') ? numberArgum
 // A worker can confirm stale containers only on the Docker daemon it reconciles.
 const dockerIdentity = createHash('sha256').update(dockerSocket).digest('hex');
 const computePool = openHostWorkerComputePool(`engine-${port}-${dockerIdentity}`, computeSlots);
-const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
+// One never-used standby container for the next task's first frame, and a parked window that outlasts a critic turn (ADR draft-es-standbysandbox).
+const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, layerSourceStandby: true, layerSourceIdleMs: 120_000, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
 }, workerId);
-const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
+// `sam31-coreml` (flag or saved setting): auto (default) or off; GIMPSHOP_SAM31_COREML still wins inside the runner.
+const sam31Coreml = stringArgument('--sam31-coreml');
+const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid), ...(sam31Coreml === null ? {} : { coreml: sam31Coreml === 'auto' ? 'auto' : 'off' }) }) : undefined;
 const lamaConfiguration = lamaNativeConfiguration(stringArgument);
 const lamaNative = lamaConfiguration ? new LamaNativeRunner(lamaConfiguration) : undefined;
 const stateDirectory = port === 48732
@@ -152,7 +155,11 @@ if (sam31) {
 }
 // ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
 process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');
-const priceReviewNotice = (backendConfiguration.plannerProvider === 'gemini' || backendConfiguration.criticProvider === 'gemini') ? geminiPlannerPriceReviewNotice() : null;
+const geminiPlanner = backendConfiguration.plannerProvider === 'gemini';
+const geminiCritic = (backendConfiguration.criticProvider ?? backendConfiguration.plannerProvider) === 'gemini';
+const geminiCriticModel = geminiCritic ? backendConfiguration.criticModel ?? (geminiPlanner ? backendConfiguration.model : undefined) : backendConfiguration.model;
+const priceReviewNotice = geminiPlanner || geminiCritic
+  ? geminiPlannerPriceReviewNotice({ model: geminiPlanner ? backendConfiguration.model : geminiCriticModel, criticModel: geminiCriticModel, expertCriticModel: geminiCriticModel }) : null;
 if (priceReviewNotice) process.stderr.write(priceReviewNotice + '\n');
 
 }

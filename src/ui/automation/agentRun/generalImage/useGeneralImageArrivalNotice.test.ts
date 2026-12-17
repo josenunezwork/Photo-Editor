@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
-import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
+import { useGeneralImageArrivalNotice, type GeneralImageStopNotice } from './useGeneralImageArrivalNotice';
 
 describe('useGeneralImageArrivalNotice', () => {
   let hidden = false;
@@ -91,5 +91,44 @@ describe('useGeneralImageArrivalNotice', () => {
     expect(hook.result.current).toBe(false);
     expect(document.title).toBe('GIMPshop Web');
     container.remove();
+  });
+
+  it('announces a question, then a failure, each with its own tag, only while the tab is hidden', () => {
+    const close = vi.fn();
+    const NotificationMock = Object.assign(
+      vi.fn(() => ({ close })),
+      { permission: 'granted' as NotificationPermission, requestPermission: vi.fn() },
+    );
+    vi.stubGlobal('Notification', NotificationMock);
+    type Props = { taskId: string; candidateId: string | null; activeResultPhase: boolean; container: null; stop: GeneralImageStopNotice | null };
+    const base: Props = { taskId: 'task-3', candidateId: null, activeResultPhase: false, container: null, stop: null };
+    const question: GeneralImageStopNotice = { kind: 'question', id: 'q1', request: 'Remove the sign' };
+
+    // Visible tab: no title change, no notification.
+    const visible = renderHook(props => useGeneralImageArrivalNotice(props), { initialProps: { ...base, stop: question } });
+    expect(visible.result.current).toBe(false);
+    expect(NotificationMock).not.toHaveBeenCalled();
+    visible.unmount();
+
+    hidden = true;
+    const hook = renderHook(props => useGeneralImageArrivalNotice(props), { initialProps: base });
+    expect(NotificationMock).not.toHaveBeenCalled();
+    hook.rerender({ ...base, stop: question });
+    expect(hook.result.current).toBe(true);
+    expect(document.title).toBe(`${COPY.awayTitlePrefix}GIMPshop Web`);
+    expect(NotificationMock).toHaveBeenLastCalledWith('Remove the sign needs a quick answer', expect.objectContaining({ tag: 'gimpshop-engine-question' }));
+
+    hook.rerender({ ...base, stop: { kind: 'stopped', id: 'f1', request: 'Remove the sign', reason: 'the edit could not be checked' } });
+    expect(close).toHaveBeenCalledOnce();
+    expect(NotificationMock).toHaveBeenLastCalledWith('Remove the sign stopped: the edit could not be checked', expect.objectContaining({ tag: 'gimpshop-engine-stopped' }));
+    expect(NotificationMock).toHaveBeenCalledTimes(2);
+    expect(document.title).toBe(`${COPY.awayTitlePrefix}GIMPshop Web`);
+
+    act(() => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(hook.result.current).toBe(false);
+    expect(document.title).toBe('GIMPshop Web');
   });
 });

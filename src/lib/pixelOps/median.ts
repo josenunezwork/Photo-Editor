@@ -11,6 +11,7 @@
  */
 
 import type { RgbaImage } from './rgbaImage';
+import { medianFilterWasm } from './filtersWasm';
 
 export interface MedianOptions {
   /** Window radius (window is (2r+1)²). Clamped >= 1. Default 1 (3×3). */
@@ -43,10 +44,15 @@ function rankMedian(coarse: Int32Array, fine: Int32Array, target: number): numbe
  */
 export function medianFilter(img: RgbaImage, options: MedianOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
-  if (width < 2 || height < 2) return out;
+  if (width < 2 || height < 2) return { width, height, data: new Uint8ClampedArray(data) };
 
   const r = Math.max(1, Math.floor(options.radius ?? 1));
+  // Radii 1 and 2 (the UI settings) have bit-identical WASM-SIMD paths; wider radii stay here.
+  if (r <= 2) {
+    const fast = medianFilterWasm(data, width, height, r);
+    if (fast) return { width, height, data: fast };
+  }
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   const fineR = new Int32Array(256);
   const fineG = new Int32Array(256);
   const fineB = new Int32Array(256);

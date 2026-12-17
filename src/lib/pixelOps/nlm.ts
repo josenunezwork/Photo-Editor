@@ -14,7 +14,8 @@
  * **integral-image** acceleration (Darbon et al. 2008): for each displacement t in
  * the search window it builds a summed-area table of the per-pixel squared
  * difference image, so every patch SSD becomes an O(1) box query — dropping the
- * patch factor to O(N · |search|). The centre pixel takes the max neighbour weight
+ * patch factor to O(N · |search|). The WASM module (native/filters-wasm `nlm_rgba`)
+ * runs the same algorithm row-streaming when it is loaded. The centre pixel takes the max neighbour weight
  * (Buades' standard trick) to avoid self-domination. Pure, deterministic, no GPU.
  *
  * Working precision: the per-pixel accumulators are Float32 (they scale with the
@@ -24,6 +25,7 @@
  * `workingEdge` cap at its call site — see `pixelOps/wholeLayerFilterRegistry.ts`.
  */
 
+import { nonLocalMeansWasm } from './filtersWasm';
 import type { RgbaImage } from './rgbaImage';
 
 export interface NlmOptions {
@@ -51,6 +53,12 @@ export function nonLocalMeans(img: RgbaImage, options: NlmOptions = {}): RgbaIma
   const r = Math.max(1, Math.floor(options.patchRadius ?? 2));
   const R = Math.max(1, Math.floor(options.searchRadius ?? 5));
   const h = Math.max(0.0001, options.h ?? 32);
+  // WASM-SIMD path (within 1/255 of this one, see nlm.wasm.test.ts) when loaded; latched per session.
+  if (Number.isFinite(h)) {
+    const fast = nonLocalMeansWasm(data, width, height, r, R, h);
+    if (fast) return { width, height, data: fast };
+  }
+
   const h2 = h * h;
   const n = width * height;
 

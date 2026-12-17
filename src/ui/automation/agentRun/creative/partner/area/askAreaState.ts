@@ -40,7 +40,11 @@ export interface AskAreaSnapshot extends ActiveAskArea {
 }
 
 interface InternalAskAreaState {
-  readonly entry: (AskMarkedAreaBinding & { readonly featheredMask: Float32Array }) | null;
+  /**
+   * `sizeCleared` marks a record kept only so Ask can say the photo changed size: a Keep changed the photo's size, so
+   * the mask is dead on the new pixels and must not draw, send, or come back on a later same-size photo.
+   */
+  readonly entry: (AskMarkedAreaBinding & { readonly featheredMask: Float32Array; readonly sizeCleared?: true }) | null;
   readonly ignoredSelection: Selection | null;
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
@@ -126,6 +130,7 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
     },
     ignoredSelection: null,
   };
+  rememberMarkedAskArea();
   emit();
 }
 
@@ -155,8 +160,9 @@ export function clearAskMarkedArea(
 
 /**
  * After a Keep, moves an Ask-marked area from the photo it was marked on to the kept photo, so the next request
- * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`, or the
- * Keep changed the photo's size, because the mask no longer lines up with the pixels.
+ * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`. When the
+ * Keep changed only the photo's size the mask no longer lines up with the pixels: it stops resolving, and the record
+ * stays (flagged) so `askAreaClearedBySize` can explain it, until a new mark, another clear or an Undo of the Keep.
  */
 export function rebindAskMarkedAreaAfterKeep(
   before: Pick<Document, 'id' | 'revision'> | null,
@@ -170,20 +176,47 @@ export function rebindAskMarkedAreaAfterKeep(
     || entry.documentId !== before.id
     || entry.revision !== before.revision
     || kept.id !== entry.documentId
-    || kept.width !== entry.width
-    || kept.height !== entry.height
   ) {
     clearAskMarkedArea();
     return;
   }
+  const sameSize = kept.width === entry.width && kept.height === entry.height;
   state = {
     ...state,
-    entry: { ...entry, revision: kept.revision },
+    // A size-only mismatch keeps the record so the composer can say why the mark went; it never resolves as an area.
+    entry: sameSize ? { ...entry, revision: kept.revision } : { ...entry, sizeCleared: true },
     toolMode: 'idle',
     finding: false,
     pendingRequest: null,
   };
   emit();
+}
+
+/**
+ * After an Undo of a Keep, moves the Ask-marked area back onto the restored photo, but only when it is still the
+ * very mask that Keep used (`mask` by identity): a mark cleared or redrawn since says the person moved on. True when
+ * the area now resolves on `restored`.
+ */
+export function rebindAskMarkedAreaAfterUndo(
+  mask: Float32Array,
+  restored: Pick<Document, 'id' | 'revision' | 'width' | 'height'>,
+): boolean {
+  const entry = state.entry;
+  if (
+    entry === null
+    || entry.featheredMask !== mask
+    || entry.documentId !== restored.id
+    || entry.width !== restored.width
+    || entry.height !== restored.height
+  ) {
+    return false;
+  }
+  if (entry.revision !== restored.revision || entry.sizeCleared) {
+    const { sizeCleared: _cleared, ...live } = entry;
+    state = { ...state, entry: { ...live, revision: restored.revision } };
+    emit();
+  }
+  return true;
 }
 
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
@@ -295,6 +328,7 @@ export function setAskAreaFinding(finding: boolean): void {
 
 export function resetAskAreaState(): void {
   engineOverlayHolders = 0;
+  setAskAreaSurfaceFocused(false);
   state = {
     entry: null,
     ignoredSelection: null,
@@ -374,43 +408,48 @@ export interface AskAreaWashMask {
   readonly height: number;
 }
 
-const selectionWashCache = new WeakMap<Selection, Map<number, AskAreaWashMask | null>>();
+const MARKED_ONCE_KEY = 'gimpshop.askArea.markedOnce';
+let markedOnceThisSession = false;
 
-/**
- * The Ask wash for an editor selection, feathered at display size (longest edge `maxEdge`) instead of photo size.
- * Feathering a 24 MP selection takes hundreds of milliseconds; the downsampled wash takes a few, and looks the
- * same at canvas scale. Requests still read the full-size `featheredMask`.
- */
-export function selectionWashMask(
-  selection: Selection,
-  width: number,
-  height: number,
-  maxEdge: number,
-): AskAreaWashMask | null {
-  if (!selectionMarksPartOfPhoto(selection, width, height)) return null;
-  let byEdge = selectionWashCache.get(selection);
-  if (!byEdge) { byEdge = new Map(); selectionWashCache.set(selection, byEdge); }
-  const cached = byEdge.get(maxEdge);
-  if (cached !== undefined) return cached;
-  const scale = Math.min(1, maxEdge / Math.max(width, height));
-  const washW = Math.max(1, Math.round(width * scale));
-  const washH = Math.max(1, Math.round(height * scale));
-  const small = new Float32Array(washW * washH);
-  const data = selection.data;
-  for (let y = 0; y < washH; y += 1) {
-    const srcRow = Math.min(height - 1, Math.floor(((y + 0.5) * height) / washH)) * width;
-    const dstRow = y * washW;
-    for (let x = 0; x < washW; x += 1) {
-      small[dstRow + x] = data[srcRow + Math.min(width - 1, Math.floor(((x + 0.5) * width) / washW))]!;
-    }
+/** True once the person has marked an area (remembered on this device, or for the session when storage is unavailable). */
+export function hasMarkedAskAreaBefore(): boolean {
+  if (markedOnceThisSession) return true;
+  try {
+    return globalThis.localStorage?.getItem(MARKED_ONCE_KEY) === '1';
+  } catch {
+    return false;
   }
-  const wash = Object.freeze({
-    data: ensureFeatheredAreaMask(small, washW, washH, { alreadyFeathered: (selection.feather ?? 0) > 0 }),
-    width: washW,
-    height: washH,
-  });
-  byEdge.set(maxEdge, wash);
-  return wash;
+}
+
+function rememberMarkedAskArea(): void {
+  markedOnceThisSession = true;
+  try {
+    globalThis.localStorage?.setItem(MARKED_ONCE_KEY, '1');
+  } catch {
+    // Session-only is the fallback.
+  }
+}
+
+/** Test seam: forgets that an area was ever marked. */
+export function resetMarkedAskAreaMemory(): void {
+  markedOnceThisSession = false;
+  try {
+    globalThis.localStorage?.removeItem(MARKED_ONCE_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/** True when a mark exists for this photo but no longer lines up because the photo's size changed. */
+export function askAreaClearedBySize(
+  document: Pick<Document, 'id' | 'width' | 'height'> | null,
+  rawState: InternalAskAreaState = state,
+): boolean {
+  const entry = rawState.entry;
+  return document !== null
+    && entry !== null
+    && entry.documentId === document.id
+    && (entry.width !== document.width || entry.height !== document.height);
 }
 
 export function isAskMarkedArea(area: ActiveAskArea): boolean {
@@ -419,7 +458,7 @@ export function isAskMarkedArea(area: ActiveAskArea): boolean {
 
 /**
  * Resolves the live area for Ask and the image engine: an explicit Ask-marked area for the open
- * document revision wins first, followed by a partial editor selection that was not detached.
+ * document (any revision of the same size) wins first, followed by a partial editor selection that was not detached.
  */
 export function resolveActiveAskArea(
   document: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'selection'> | null,
@@ -436,8 +475,8 @@ export function resolveActiveAskArea(
   const entry = rawState.entry;
   if (
     entry !== null
+    && entry.sizeCleared !== true
     && entry.documentId === document.id
-    && entry.revision === document.revision
     && entry.width === document.width
     && entry.height === document.height
   ) {
@@ -480,4 +519,23 @@ export function useActiveAskArea(
     { toolMode: raw.toolMode, finding: raw.finding, pendingRequest: raw.pendingRequest },
     Object.getOwnPropertyDescriptors(resolved),
   ) as AskAreaSnapshot;
+}
+
+let surfaceFocused = false;
+const surfaceFocusListeners = new Set<() => void>();
+
+/** The marking surface on the photo took or lost keyboard focus; the composer then says the keyboard sentence. */
+export function setAskAreaSurfaceFocused(focused: boolean): void {
+  if (surfaceFocused === focused) return;
+  surfaceFocused = focused;
+  for (const listener of [...surfaceFocusListeners]) listener();
+}
+
+function subscribeSurfaceFocus(listener: () => void): () => void {
+  surfaceFocusListeners.add(listener);
+  return () => surfaceFocusListeners.delete(listener);
+}
+
+export function useAskAreaSurfaceFocused(): boolean {
+  return useSyncExternalStore(subscribeSurfaceFocus, () => surfaceFocused, () => false);
 }

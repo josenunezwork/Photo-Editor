@@ -1,7 +1,4 @@
-import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   generalImageLayerProgramReplyAllowed,
@@ -985,21 +982,7 @@ export async function runKt5Replay() {
     checkLayerProgramAdmission(req.id, req.goal, compileSamplePlan(req.kind)),
   );
 
-  // 4. Optional dev receipt check (baseline Neon receipts if present on disk, strictly non-heldout).
-  let baselineDevReceiptsScanned = 0;
-  const baselineRunsDir = join(
-    homedir(),
-    '.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed--5-neon/attempts/neon-n1/runs',
-  );
-  if (existsSync(baselineRunsDir)) {
-    const files = (await readdir(baselineRunsDir)).filter(name => name.endsWith('.json') && !prohibited(name));
-    for (const name of files) {
-      const raw = JSON.parse(await readFile(join(baselineRunsDir, name), 'utf8')) as { taskId?: string };
-      if (raw.taskId && seenDevIds.has(raw.taskId)) baselineDevReceiptsScanned += 1;
-    }
-  }
-
-  // 5. Loop bounds replay across 89 non-deliveries + top-10 token sinks.
+  // 4. Loop bounds replay across 89 non-deliveries + top-10 token sinks.
   const loopBounds = await replayKt5LoopBounds();
 
   const rate = (items: readonly AdmissionCheckOutcome[]) =>
@@ -1011,7 +994,6 @@ export async function runKt5Replay() {
     open40: { total: openResults.length, admitted: openResults.filter(i => i.ok).length, rate: rate(openResults) },
     maxEstimatedPlanTokens: Math.max(...[...devResults, ...forgedResults, ...openResults].map(r => r.estimatedPlanTokens)),
     narrowAdjustSubsetRequired: rate([...devResults, ...forgedResults, ...openResults]) < 0.95,
-    baselineDevReceiptsScanned,
     loopBounds: {
       nonDeliveriesReplayed: loopBounds.nonDeliveries.length,
       tokenSinksReplayed: loopBounds.tokenSinks.length,

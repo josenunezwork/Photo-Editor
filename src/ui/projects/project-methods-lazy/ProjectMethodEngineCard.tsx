@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import type { LibraryProject } from '@/lib/library/types';
@@ -31,6 +32,11 @@ export interface ProjectMethodEngineCardProps {
   readonly onRunChange: (run: LastProjectMethodRun | null) => void;
   readonly onUseOnDevice: () => void;
   readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<'matches-current' | 'cannot-prepare' | void>;
+  /**
+   * Where the card's one primary (Show Sample Previews, then Share Samples and Write) goes: the dialog footer, so the
+   * request step has a single main button. Without it the primary stays in the card.
+   */
+  readonly actionHost?: HTMLElement | null;
 }
 
 export function useProjectMethodAuthoringConnection(enabled = true) {
@@ -67,16 +73,86 @@ export function useProjectMethodAuthoringConnection(enabled = true) {
   return { connection, capMicros, canReserve, recipient, client: current?.client ?? null, checkingAuthoring: probing || connection.phase === 'connected' && current === null };
 }
 
+type LearningState = 'idle' | 'working' | 'done' | 'failed';
+const SPARK_PATH = 'M0 -3.4C0.35 -1.1 1.1 -0.35 3.4 0C1.1 0.35 0.35 1.1 0 3.4C-0.35 1.1 -1.1 0.35 -3.4 0C-1.1 -0.35 -0.35 -1.1 0 -3.4Z';
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const subscribeStill = (listener: () => void) => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(REDUCED_MOTION);
+  query.addEventListener('change', listener);
+  return () => { query.removeEventListener('change', listener); };
+};
+const prefersStillNow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
+
+/**
+ * Shows the engine learning from the samples: a small fan of the sample thumbnails (tinted squares until the
+ * previews exist) with thin lines converging on a method glyph. While work runs, light travels along the lines
+ * into the glyph; when it is done the glyph settles with a check; when it failed the glyph warns and the lines
+ * go dashed. Decoration only: the words beside it carry the state. Under reduced motion nothing moves.
+ */
+export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state: LearningState; previews: readonly ProjectMethodPreview[] | null; count: number }>) {
+  const still = useSyncExternalStore(subscribeStill, prefersStillNow, () => false);
+  const settle = useRef<SVGGElement>(null);
+  useEffect(() => {
+    if (state !== 'done' || still) return;
+    settle.current?.animate?.([{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  }, [state, still]);
+  const n = Math.max(1, Math.min(4, count));
+  const rows = Array.from({ length: n }, (_, index) => {
+    const offset = index - (n - 1) / 2;
+    const cx = 12 + index * 6;
+    const y = 24 + offset * 10;
+    return { index, cx, y, tilt: offset * 7, d: `M${String(cx + 7)} ${String(y)}C${String(cx + 40)} ${String(y)} 78 24 104 24`, preview: previews?.[index] ?? null };
+  });
+  const moving = state === 'working' && !still;
+  const lineStyle: CSSProperties = { stroke: state === 'failed' ? 'var(--warn)' : 'var(--ask)', opacity: state === 'idle' ? 0.35 : 0.55, transition: 'opacity 240ms var(--ease-ai-settle)' };
+  const glyphHue = state === 'failed' ? 'var(--warn)' : 'var(--ask)';
+  return <span aria-hidden="true" className="inline-flex" data-engine-learning={state} data-engine-learning-motion={moving ? 'moving' : 'still'}>
+    <svg viewBox="0 0 132 48" width="132" height="48" focusable="false">
+      {rows.map(row => <path d={row.d} data-engine-learning-line="true" fill="none" id={`engine-line-${String(row.index)}`} key={`line-${String(row.index)}`}
+        strokeDasharray={state === 'failed' ? '2 3' : undefined} strokeLinecap="round" strokeWidth="1" style={lineStyle} />)}
+      {rows.map(row => <g key={`thumb-${String(row.index)}`} transform={`rotate(${String(row.tilt)} ${String(row.cx)} ${String(row.y)})`}>
+        <rect data-engine-learning-thumb={row.preview ? 'preview' : 'tint'} fill={`color-mix(in srgb, var(--ask) ${String(14 + row.index * 6)}%, var(--bg-input))`}
+          height="14" rx="2" width="14" x={row.cx - 7} y={row.y - 7} />
+        {row.preview ? <image height="14" href={row.preview.copy.dataUrl} preserveAspectRatio="xMidYMid slice" width="14" x={row.cx - 7} y={row.y - 7} /> : null}
+        <rect fill="none" height="14" rx="2" stroke="var(--border-control)" strokeWidth="1" width="14" x={row.cx - 7} y={row.y - 7} />
+      </g>)}
+      {moving ? rows.map(row => <circle data-engine-learning-light="true" fill="var(--ask)" key={`light-${String(row.index)}`} opacity="0" r="1.6">
+        <animateMotion begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyPoints="0;1" keySplines="0.2 0 0 1" keyTimes="0;1" calcMode="spline" repeatCount="indefinite" path={row.d} />
+        <animate attributeName="opacity" begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyTimes="0;0.15;0.85;1" repeatCount="indefinite" values="0;1;1;0" />
+      </circle>) : null}
+      <rect fill={`color-mix(in srgb, ${glyphHue} 14%, var(--bg-input))`} height="24" rx="6" stroke={glyphHue} strokeWidth="1.5" width="24" x="104" y="12"
+        style={{ transition: 'stroke 240ms var(--ease-ai-settle)' }} />
+      <g transform="translate(116 24)">
+        {state === 'done'
+          ? <g ref={settle} data-engine-learning-check="true" style={{ transformOrigin: 'center' }}>
+            <path d="M-4.5 0.2L-1.5 3.2L4.5 -3.2" fill="none" stroke="var(--success)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+          </g>
+          : state === 'failed'
+            ? <g data-engine-learning-warn="true">
+              <path d="M0 -4.5V0.8" fill="none" stroke="var(--warn)" strokeLinecap="round" strokeWidth="1.5" />
+              <circle cx="0" cy="3.6" fill="var(--warn)" r="0.9" />
+            </g>
+            : <g transform="scale(1.5)">
+              <path d={SPARK_PATH} fill="var(--ask)" />
+              {moving ? <animateTransform attributeName="transform" calcMode="spline" dur="1.6s" keySplines="0.2 0 0 1;0.2 0 0 1" keyTimes="0;0.5;1" repeatCount="indefinite" type="scale" values="1.5;1.25;1.5" /> : null}
+            </g>}
+      </g>
+    </svg>
+  </span>;
+}
+
 const authoringCap = () => Math.min(PROJECT_METHOD_AUTHORING.capMicros,
   generalImageSessionSetup.get()?.maxModelCostMicros ?? PROJECT_METHOD_AUTHORING.capMicros);
 
-export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored }: ProjectMethodEngineCardProps) {
+export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored, actionHost }: ProjectMethodEngineCardProps) {
   const { connection, client, checkingAuthoring, capMicros, canReserve, recipient } = engine;
   const recipientCopy = projectMethodEngineRecipientCopy(recipient);
   const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
   const [activity, setActivity] = useState<'preparing' | 'writing' | 'trial' | null>(null);
   const [call, setCall] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [authoredOk, setAuthoredOk] = useState(false);
   const active = useRef<AbortController | null>(null);
   const writingRun = useRef<LastProjectMethodRun | null>(null);
   const pending = projectMethodRunPending(lastRun);
@@ -92,6 +168,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     onBusy(true);
     setActivity(phase);
     setRefusal(null);
+    setAuthoredOk(false);
     return controller;
   };
   const finish = (controller: AbortController) => {
@@ -149,6 +226,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
         try {
           const outcome = await onAuthored(result, previews);
           if (outcome) setRefusal(outcome === 'matches-current' ? COPY.engineMatchesCurrent : COPY.engineProofUnavailable);
+          else setAuthoredOk(true);
         } catch { setRefusal(COPY.engineProofUnavailable); }
       } else if (result.status === 'cap-exceeded' && result.spend.calls === 0) {
         setRefusal(recipientCopy.preflightRefused);
@@ -190,12 +268,20 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   });
 
   if (!__AGENTIC_PROVIDERS__) return null;
+  const primary = previews && previewsMatch
+    ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
+    : activity === 'preparing' ? null
+      : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>;
   const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings);
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
   return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
     data-project-method-engine-choice={showTerms ? 'true' : 'idle'}>
-    {showTerms || activity ? <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p> : null}
+    {showTerms || activity ? <div className="flex items-center justify-between gap-3">
+      <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+      <EngineLearningGlyph count={samples.length} previews={previewsMatch ? previews : null}
+        state={refusal && !activity ? 'failed' : working || activity === 'preparing' ? 'working' : authoredOk ? 'done' : 'idle'} />
+    </div> : null}
     {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}
@@ -217,12 +303,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       <p className="text-[11px] text-primary">{recipientCopy.cap(capMicros)}</p>
       <p className="text-[11px] text-secondary">{recipientCopy.capHelp}</p>
       <p className="text-[11px] text-secondary" data-project-method-engine-when="true">{COPY.engineWhen}</p>
-      <div className="flex flex-wrap gap-2">
-        {previews && previewsMatch
-          ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
-          : activity === 'preparing' ? null
-            : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>}
-      </div>
+      {actionHost ? (primary ? createPortal(primary, actionHost) : null) : <div className="flex flex-wrap gap-2">{primary}</div>}
       {!activity && !validSampleCount ? <p className="text-[11px] text-secondary">{COPY.requestSamplesNeeded}</p> : null}
       {!activity && previews && !request.trim() ? <p className="text-[11px] text-secondary">{COPY.engineDescriptionNeeded}</p> : null}
     </> : null}

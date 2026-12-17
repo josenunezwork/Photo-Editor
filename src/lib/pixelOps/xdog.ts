@@ -21,6 +21,7 @@
  * normalised by the visible-pixel weight, and alpha-0 pixels are left as found. Pure, deterministic, no GPU.
  */
 
+import { xdogWasm } from './filtersWasm';
 import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface XDoGOptions {
@@ -108,6 +109,11 @@ export function xdog(img: RgbaImage, options: XDoGOptions = {}): RgbaImage {
   const p = options.sharpen ?? 18;
   const epsilon = options.epsilon ?? 0.5;
   const phi = options.phi ?? 12;
+
+  // WASM path (same kernels and sums, tanh within an ulp, so within 1/255; see sketchBlur.wasm.test.ts) when
+  // loaded; latched per session.
+  const fast = xdogWasm(data, width, height, gaussianKernel(sigma), gaussianKernel(sigma * k), p, epsilon, phi, REC709);
+  if (fast) return { width, height, data: fast };
 
   // Luminance field in [0,1] from the sRGB bytes (perceptual luma, matching the
   // rest of the stylization ops which operate directly on sRGB bytes).

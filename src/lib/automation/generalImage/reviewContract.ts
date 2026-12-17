@@ -6,6 +6,8 @@ import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   generalImageVerificationMaxCropPairs,
+  pixelRectToNormRect,
+  type UncoveredChange,
 } from './criticCoverageKernel';
 import type {
   CandidateLabel,
@@ -39,8 +41,7 @@ import {
   REFRAME_LAYER_ID,
   isDeterministicOnlyProgram,
   normRectToPixelRect,
-  pixelRectToNormRect,
-} from './measuredVerification';
+} from './measuredVerificationGeometry';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Review Vocabulary and Layer Eligibility — Primitive and layer kinds, calibration bars, and review skip rules.
 //   2. Review Prompts and Model Findings — Builds review inputs and validates returned defects.
@@ -181,6 +182,72 @@ export interface BuildReviewPromptOptions {
   readonly checks?: readonly Check[];
   readonly hasReference?: boolean;
   readonly packedCropPairs?: boolean;
+  /** `false` builds main's pre-diet request (size comparisons only); the runtime never sets it. */
+  readonly previewDiet?: boolean;
+}
+
+/**
+ * Overview edge of a packed, aligned review whose every changed pixel is inside an attached 1:1 crop: the overview
+ * then only places the crops, so it drops from 1024 to 768 px (one 768 px tile instead of up to four).
+ */
+export const REVIEW_DIET_OVERVIEW_EDGE = 768;
+
+type DietCrop = CropPair & Readonly<{ difference?: unknown }>;
+
+const rectInside = (inner: PixelRect, outer: PixelRect): boolean =>
+  inner.x >= outer.x && inner.y >= outer.y
+  && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+
+/**
+ * Changed pixels (any channel differs) of an aligned `before`/`after` that no non-control crop ROI contains;
+ * `Infinity` when the rasters are not on one grid.
+ */
+export function changedPixelsOutsideCrops(before: Raster, after: Raster, crops: readonly CropPair[]): number {
+  const { width, height } = before;
+  if (width !== after.width || height !== after.height || before.data.length !== after.data.length) return Infinity;
+  const covered = new Uint8Array(width * height);
+  for (const { roi, reason } of crops) {
+    if (reason === 'control') continue;
+    const x0 = Math.max(0, roi.x), y0 = Math.max(0, roi.y);
+    const x1 = Math.min(width, roi.x + roi.width), y1 = Math.min(height, roi.y + roi.height);
+    for (let y = y0; y < y1; y += 1) if (x1 > x0) covered.fill(1, y * width + x0, y * width + x1);
+  }
+  let outside = 0;
+  const a = before.data, b = after.data;
+  for (let i = 0, o = 0; i < covered.length; i += 1, o += 4) {
+    if (!covered[i] && (a[o] !== b[o] || a[o + 1] !== b[o + 1] || a[o + 2] !== b[o + 2] || a[o + 3] !== b[o + 3])) outside += 1;
+  }
+  return outside;
+}
+
+/**
+ * Spends preview slots by need on a packed, aligned review (the runtime's default critic request): a trailing crop
+ * whose ROI lies inside an earlier attached crop repeats pixels already shown 1:1 and is dropped (control crops and a
+ * crop adding a difference panel its container lacks are kept; only the tail is trimmed, so the kept crops stay a
+ * prefix of `attached` in the same order), and the overview pair is sized to 768 px when every changed pixel is inside
+ * a kept crop and no changed region or flagged spot is listed as uncovered. Anything else returns main's request.
+ */
+export function reviewPreviewDiet(
+  overview: ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>,
+  attached: readonly CropPair[],
+): Readonly<{ crops: readonly CropPair[]; overviewEdge: number }> {
+  const kept = [...attached] as DietCrop[];
+  while (kept.length > 1) {
+    const last = kept[kept.length - 1]!;
+    if (last.reason === 'control') break;
+    const container = kept.slice(0, -1).find(crop => crop.reason !== 'control' && rectInside(last.roi, crop.roi)
+      && (!last.difference || Boolean(crop.difference)));
+    if (!container) break;
+    kept.pop();
+  }
+  const shrink = (overview.uncovered?.length ?? 0) === 0
+    && kept.some(crop => crop.reason !== 'control')
+    && Math.max(overview.after.width, overview.after.height) > REVIEW_DIET_OVERVIEW_EDGE
+    && changedPixelsOutsideCrops(overview.before, overview.after, kept) === 0;
+  return {
+    crops: kept.length === attached.length ? attached : kept,
+    overviewEdge: shrink ? REVIEW_DIET_OVERVIEW_EDGE : overview.maxEdge,
+  };
 }
 
 const DEFECT_FIELDS = ['l', 'd', 'b', 'n'] as const;
@@ -220,6 +287,38 @@ export function reviewDefectArraySchema(allowedLayerIds: readonly string[] = [],
   };
 }
 
+/** Uncovered changed regions named in the review text; the rest are counted. */
+export const REVIEW_UNCOVERED_LISTED = 6;
+
+/**
+ * The review line naming changed regions no attached crop shows at 1:1 (`overview.uncovered`, draft px on
+ * `overview.after`), largest first, as 0..10000 boxes; null when there are none, so such reviews are unchanged.
+ * A 0-pixel entry with a positive box is a supplied hotspot (a flagged spot) no crop shows whose pixels the draft did
+ * not change outside the crops, e.g. a missed removal: it is named in one clause after the changed regions, in the
+ * kernel's order, and keeps up to half the listed slots when larger changed regions would otherwise fill them.
+ * Without such entries the line is byte-identical to the changed-regions-only form.
+ */
+export function uncoveredChangesLine(overview: ReviewOverview & Readonly<{ uncovered?: readonly UncoveredChange[] }>): string | null {
+  const boxed = (overview.uncovered ?? []).filter(item => item.roi.width > 0 && item.roi.height > 0);
+  const changed = boxed.filter(item => item.changedPixels > 0);
+  const flagged = boxed.filter(item => item.changedPixels === 0);
+  if (!changed.length && !flagged.length) return null;
+  const { width, height } = overview.after;
+  const boxText = (item: UncoveredChange) => {
+    const box = pixelRectToNormRect(item.roi, width, height);
+    return `${box.left},${box.top},${box.right},${box.bottom}`;
+  };
+  const changedSlots = Math.min(changed.length, REVIEW_UNCOVERED_LISTED - Math.min(flagged.length, Math.floor(REVIEW_UNCOVERED_LISTED / 2)));
+  const listed = [...changed].sort((a, b) => b.changedPixels - a.changedPixels).slice(0, changedSlots)
+    .map(item => `${boxText(item)} (${item.changedPixels} px)`);
+  const flaggedListed = flagged.slice(0, REVIEW_UNCOVERED_LISTED - listed.length).map(boxText);
+  const more = changed.length + flagged.length - listed.length - flaggedListed.length;
+  const tail = more > 0 ? `; and ${more} more` : '';
+  if (!flaggedListed.length) return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}${tail}.`;
+  if (!listed.length) return `Flagged spots no attached crop shows at 1:1, unchanged outside the crops (check them on overview-after): ${flaggedListed.join('; ')}${tail}.`;
+  return `Changed regions no attached crop shows at 1:1 (check them on overview-after): ${listed.join('; ')}; flagged spots unchanged outside the crops: ${flaggedListed.join('; ')}${tail}.`;
+}
+
 export const DEFECT_ONLY_REVIEW_INSTRUCTIONS = [
   'Return only visible edit defects or uncertainty about a required check in findings. Omit passed checks and flaws already visible identically in before or the unchanged control. Use findings=[] when clear.',
   'For each finding copy the layer ID into l. Put the box in b as [left, top, right, bottom] on the full draft’s 0..10000 grid or null when permitted. Give one short note in n.',
@@ -247,7 +346,10 @@ export function buildReviewPromptPayload(
   const filtered = arm === 'matched-pairs-only'
     ? crops.filter(crop => crop.reason !== 'control')
     : crops;
-  const attached = filtered.slice(0, maxPairs);
+  const diet = arm !== 'four-up-strip' && options.packedCropPairs && overview.aligned && options.previewDiet !== false
+    ? reviewPreviewDiet(overview, filtered.slice(0, maxPairs))
+    : null;
+  const attached = diet ? diet.crops : filtered.slice(0, maxPairs);
   const previewCount = arm === 'four-up-strip'
     ? Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + Math.min(4, attached.length))
     : Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + attached.length * (options.packedCropPairs ? 1 : 2));
@@ -286,6 +388,7 @@ export function buildReviewPromptPayload(
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(overview.measurements?.length ? ['Device measurements (visual quality still requires review):', ...overview.measurements] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
+    ...[uncoveredChangesLine(overview)].filter((line): line is string => line !== null),
   ].join('\n');
 
   return Object.freeze({
@@ -296,7 +399,7 @@ export function buildReviewPromptPayload(
       beforeHeight: overview.before.height,
       afterWidth: overview.after.width,
       afterHeight: overview.after.height,
-      maxEdge: Math.min(overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
+      maxEdge: Math.min(diet ? diet.overviewEdge : overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
     }),
     crops: Object.freeze(attached.map(crop => Object.freeze({
       id: crop.id,
@@ -1086,6 +1189,40 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { 
     || Number(resolvedWithoutRegression(b, a)) - Number(resolvedWithoutRegression(a, b));
 }
 
+/**
+ * Orders a paid draft's verdict against the local draft's on the reviewer-decided path (a soft measured showdown loss
+ * sent to the critic, `reviewerDecidesPaidShowdown`): the critic's reading decides. A review finding's `gating` flag
+ * comes from the calibration of the finding's layer kind, and the two drafts are different kinds (patch-generative vs
+ * patch-inpaint), so the same `surface` finding gates on the paid draft and advises on the local one. Live g-nearmiss
+ * short-2/short-3 (watch cable, 2026-12-09): paid 1 major + 1 minor surface (2 gating) lost to local 4 majors (0
+ * gating). Gating review findings therefore do not rank by count here. In order, the paid draft loses on:
+ * an unreviewed reply; more measured gating doubts (failed checks, grounding, surgery); a `partial` state no gating
+ * review finding explains (cannot-meet); a protected-detail finding the local verdict does not carry under the same
+ * findingId; more critical gating review findings (the calibrated cells are the best-proven ones); more intent or
+ * edit-effect findings (goal not met); then the severity weight of the critic's reading.
+ */
+export function compareReviewerDecidedPaidVerdicts(paid: Verdict, local: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
+  const measuredGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.from !== 'review').length;
+  const unexplainedPartial = (verdict: Verdict) => Number(verdict.state === 'partial'
+    && !verdict.doubts.some(doubt => doubt.gating && doubt.from === 'review'));
+  const protectedDetail = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'protected-detail');
+  const newProtectedDetail = protectedDetail(paid).some(doubt => doubt.findingId === undefined
+    || !protectedDetail(local).some(old => old.findingId === doubt.findingId));
+  const criticalGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.severity === 'critical').length;
+  const goalNotMet = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'intent' || doubt.primitive === 'edit-effect').length;
+  // A doubt without a severity weighs as major when the critic wrote it and as minor otherwise (an advisory measured note).
+  const readingWeight = (verdict: Verdict) => verdict.doubts.reduce((sum, doubt) =>
+    sum + (doubt.severity ? SEVERITY_WEIGHT[doubt.severity] : doubt.from === 'review' ? SEVERITY_WEIGHT.major : SEVERITY_WEIGHT.minor), 0);
+  return Number(Boolean(paid.reviewIncomplete)) - Number(Boolean(local.reviewIncomplete))
+    || measuredGating(paid) - measuredGating(local)
+    || unexplainedPartial(paid) - unexplainedPartial(local)
+    || (newProtectedDetail ? 1 : protectedDetail(paid).length - protectedDetail(local).length)
+    || criticalGating(paid) - criticalGating(local)
+    || goalNotMet(paid) - goalNotMet(local)
+    || readingWeight(paid) - readingWeight(local)
+    || compareLayerProgramVerdicts(paid, local, options);
+}
+
 export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {
   // Only verdict doubts participate in delivery, repair, and reuse. Keep these notes out of that path.
   const notes = new Set(facts.filter(fact => fact.concern).map(fact => fact.note));
@@ -1169,7 +1306,9 @@ export async function reviewDraft(
   let rawResponse: unknown;
   try {
     rawResponse = await transport(payload);
-  } catch {
+  } catch (error) {
+    // A cancelled review is an abort, not an unfinished review: the caller stops instead of judging the draft.
+    if ((error instanceof Error || error instanceof DOMException) && error.name === 'AbortError') throw error;
     return incompleteReview('Visual review could not complete. Inspect the draft before keeping.');
   }
   const parsed = parseReviewModelResponse(rawResponse, allowedLayerIds.length > 0 ? allowedLayerIds : undefined);

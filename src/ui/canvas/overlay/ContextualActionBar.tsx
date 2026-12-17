@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Bot, MoreHorizontal, Sparkles, X } from 'lucide-react';
+import { Lightbulb, MoreHorizontal, X } from 'lucide-react';
 import { clsx } from 'clsx';
+
+import { AskMark } from '@/ui/primitives/AskMark';
 
 import {
   CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
@@ -164,7 +166,7 @@ export function ContextualActionBar({
             ref={collapsedDisclosureRef}
             type="button"
           >
-            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            <Lightbulb aria-hidden="true" className="h-3.5 w-3.5" />
             {disclosureMeta.label}
           </button>
         </Tooltip>
@@ -217,7 +219,7 @@ export function ContextualActionBar({
               onClick={onAsk}
               type="button"
             >
-              <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <AskMark size={14} />
               {ask.label}
             </button>
           </Tooltip>

@@ -1,16 +1,17 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import ts from 'typescript';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -227,9 +228,54 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 
 const realCatalogue = REAL_CATALOGUE_TESTS;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[] } = {}) {
+/** `vitest list` through the real parallel config. Asynchronous: a synchronous child blocks this worker for up to
+ * ~17 s on a loaded host, long enough for Vitest's worker RPC (`onTaskUpdate`) to time out as an unhandled error. */
+const LIST_TIMEOUT = 120_000;
+async function listParallelConfig(env: Record<string, string>, extra: string[] = []): Promise<string> {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
+    '--file-parallelism', '--filesOnly', '--json', ...extra,
+  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: gateFreeEnv(env) });
+  return stdout;
+}
+
+const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platform)
+  && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
+/** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
+const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
+const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
+const CHANGED_FILE = 'src/engine/blendModes.test.ts';
+/** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
+ * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
+ * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
+const parallelListings = new Map<string, Promise<string>>();
+function parallelListing(name: string): Promise<string> {
+  const listing = parallelListings.get(name);
+  if (!listing) throw new Error(`no parallel-config listing named ${JSON.stringify(name)} was started`);
+  return listing;
+}
+beforeAll(() => {
+  const start = (name: string, env: Record<string, string>, extra: string[] = []) => {
+    const listing = listParallelConfig(env, extra).catch((error: unknown) => {
+      throw Object.assign(new Error(`vitest list failed for ${name}: ${error instanceof Error ? error.message : String(error)}`), { cause: error });
+    });
+    listing.catch(() => undefined);
+    parallelListings.set(name, listing);
+  };
+  for (const value of LISTED_GROUPS) start(`group ${JSON.stringify(value)}`, { GATE_UNIT_GROUPS: value });
+  start('exact files', { GATE_UNIT_FILES: JSON.stringify(EXACT_FILES) });
+  // The changed-file case returns before listing on an unsupported runtime, so its listing is never started there.
+  if (qualifiedRuntime) start('changed files', { GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([CHANGED_FILE]) }, ['--changed', 'HEAD']);
+});
+
+/** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
+const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
+
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
+  // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
+  if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
   const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
@@ -255,13 +301,21 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   const relatedInventory = options.changedPath
     ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
     : '';
-  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
+  const npxBody = `if [ "$1" = vitest ]; then ${options.discoveryPrefix ?? ''}${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
   const commands = { ps: psBody, npm: unitBody, npx: npxBody };
   for (const [name, body] of Object.entries(commands)) {
     const file = resolve(root, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
+  // build.mjs runs the installed Vite package's bin with Node (never `npx vite`); this stand-in package hands the
+  // build to the fixture's `npx` stub as `npx vite build`, so every case keeps the build semantics it asserts.
+  const viteDir = resolve(root, 'node_modules/vite');
+  mkdirSync(viteDir, { recursive: true });
+  writeFileSync(resolve(viteDir, 'package.json'), JSON.stringify({ bin: { vite: 'bin.cjs' } }));
+  writeFileSync(resolve(viteDir, 'bin.cjs'), `const { spawnSync } = require('node:child_process');
+    const result = spawnSync(${JSON.stringify(resolve(root, 'npx'))}, ['vite', ...process.argv.slice(2)], { stdio: 'inherit' });
+    process.exit(result.status ?? 1);`);
   if (options.changedPath) {
     const changedFile = resolve(root, options.changedPath);
     if (!realCatalogue.includes(options.changedPath)) {
@@ -274,11 +328,23 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
     writeFileSync(changedFile, '\nchanged', { flag: 'a' });
   }
+  // The gate sizes its layout from the host (shardCapacity); a CI runner is below the sharding floor and gets the
+  // serial layout. Cases that assert the parallel layout report a fixed host above the floor instead.
+  const hostPreload = resolve(root, 'sharding-host.mjs');
+  if (options.shardingHost) {
+    writeFileSync(hostPreload, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module';
+      os.availableParallelism = () => ${SHARDING_HOST.cores}; os.totalmem = () => ${SHARDING_HOST.memoryGiB} * 1024 ** 3;
+      os.loadavg = () => [1, 1, 1]; syncBuiltinESMExports();`);
+  }
   return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
     env: {
       ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
+      // The gate skips the desktop step on a CI runner. These fixtures stand for a developer's Mac unless a case says CI.
+      CI: '',
+      GITHUB_ACTIONS: '',
+      ...(options.shardingHost ? { NODE_OPTIONS: `--import=${hostPreload}` } : {}),
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
       PATH: `${root}:${options.env?.PATH ?? process.env.PATH ?? ''}`,
@@ -391,21 +457,30 @@ it('defaults blank unit selectors to the full corpus and rejects unknown or empt
   for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
 });
 
-it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual parallel config preserves the selected file union for %j', value => {
-  const discover = () => execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json',
-  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: gateFreeEnv({ GATE_UNIT_GROUPS: value }) });
-  // Unsupported platforms retain the runner's refusal instead of widening its admission.
-  if (!qualification.candidatePlatforms.includes(process.platform)
-    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    expect(discover).toThrow('requires a qualified runtime');
-    return;
-  }
-  const discovered = (JSON.parse(discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
-  const expected = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')]
-    .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
-  expect(discovered).toEqual(expected);
+describe('the actual parallel config preserves the selected file union', () => {
+  const tree = () => [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')];
+  // One `vitest list` per group, started together so the cases cost one wall slot; each case reads its own result.
+  // A failure names its group; the listing is never repeated per case.
+  // The listings themselves are started by the file-level batch above (parallelListings), together with the two
+  // standalone listings below; here the describe waits for its own groups.
+  it('lists every unit group', () => expect(LISTED_GROUPS.slice(1)).toEqual(unitIds));
+  beforeAll(async () => {
+    await Promise.allSettled(LISTED_GROUPS.map(value => parallelListing(`group ${JSON.stringify(value)}`)));
+  }, LIST_TIMEOUT);
+
+  it.each(LISTED_GROUPS.map(value => ({ value })))('for %j', async ({ value }) => {
+    const expected = tree()
+      .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
+    const discover = () => parallelListing(`group ${JSON.stringify(value)}`);
+    // Unsupported platforms retain the runner's refusal instead of widening its admission.
+    if (!qualification.candidatePlatforms.includes(process.platform)
+      || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
+      await expect(discover()).rejects.toThrow('requires a qualified runtime');
+      return;
+    }
+    const discovered = (JSON.parse(await discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
+    expect(discovered).toEqual(expected);
+  }, LIST_TIMEOUT);
 });
 
 
@@ -517,19 +592,16 @@ it('pins mandatory safety families independently of the production table', () =>
   }
 });
 
-it('the actual parallel config preserves exact file selection across source and process projects', () => {
-  const exact = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
-  const discover = () => execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json',
-  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_FILES: JSON.stringify(exact) }) });
+it('the actual parallel config preserves exact file selection across source and process projects', async () => {
+  const exact = [...EXACT_FILES];
+  const discover = () => parallelListing('exact files');
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    expect(discover).toThrow('requires a qualified runtime');
+    await expect(discover()).rejects.toThrow('requires a qualified runtime');
     return;
   }
-  expect((JSON.parse(discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
-});
+  expect((JSON.parse(await discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
+}, LIST_TIMEOUT);
 
 
 it('continues after discovery failure and honors fail-fast for that failure', () => {
@@ -559,17 +631,14 @@ it('does not turn an empty change set into full dependency discovery', () => {
 });
 
 
-it('uses the installed Vitest changed-file CLI through the qualified config', () => {
+it('uses the installed Vitest changed-file CLI through the qualified config', async () => {
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
-  const selectedFile = 'src/engine/blendModes.test.ts';
-  const output = execFileSync(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
-    '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
-  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) }) });
+  const selectedFile = CHANGED_FILE;
+  const output = await parallelListing('changed files');
   const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
   expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
-});
+}, LIST_TIMEOUT);
 
 
 it('uses the complete corpus at ninety percent but retains selection below it', () => {
@@ -714,9 +783,11 @@ it('builds with Vite alone after the type checks cover tsc -b, and keeps the pac
   expect(parallel.find(step => step.name === 'build')?.deterministic).toBeUndefined();
   expect(parallel.filter(step => step.name !== 'build').every(step => step.deterministic === true)).toBe(true);
   const scripts = { verify: 'npm run typecheck && npm run typecheck:scripts && npm run build', typecheck: 'tsc -b tsconfig.app.json', 'typecheck:scripts': 'tsc -p tsconfig.scripts.json' };
-  expect(staticSteps({ full: true }, { ...scripts, build: 'tsc -b && vite build' }).find(step => step.name === 'build')?.args).toEqual(['scripts/gate/build.mjs']);
+  for (const build of ['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']) {
+    expect(staticSteps({ full: true }, { ...scripts, build }).find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'] });
+  }
   // A build script that does more, or a verify without the script typecheck first, keeps `npm run build` and its order.
-  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
+  for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, build: 'tsc -b && node node_modules/vite/bin/vite.js build --mode x' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
     const build = staticSteps({ full: true, parallel: true }, variant).find(step => step.name === 'build');
     expect(build).toMatchObject({ args: ['run', 'build'], after: ['typecheck'] });
   }
@@ -1112,21 +1183,29 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
   const fixture = (name: string, extra: Partial<GateStep> = {}): GateStep => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', ...extra });
 
   it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
-    // Discovery in the fixture answers at once; the checks still start first because it no longer blocks them.
-    const plain = gateCli(['--full'], 'exit 0', 'echo checked', undefined, { env: lander });
+    // Causal, not timed: discovery cannot answer until the build's own process has started (it writes a marker named
+    // after its script, `npm run build` or `npx vite build`), and the gate prints a step's header before spawning it.
+    // A gate that held the checks behind discovery would leave the wait to its cap and record the timeout.
+    const marks = temporaryRoot();
+    const waitForChecks = `i=0; while [ ! -f "$GATE_FIXTURE_MARKS/typecheck" ] || [ ! -f "$GATE_FIXTURE_MARKS/build" ]; do i=$((i+1)); if [ $i -gt 300 ]; then : > "$GATE_FIXTURE_MARKS/timed-out"; break; fi; sleep 0.05; done; `;
+    const plain = gateCli(['--full'], 'exit 0', 'case "$2" in typecheck|build) : > "$GATE_FIXTURE_MARKS/$2";; esac; echo checked', undefined,
+      { env: { ...lander, GATE_FIXTURE_MARKS: marks }, shardingHost: true, discoveryPrefix: waitForChecks });
     expect(plain.status, plain.stdout).toBe(0);
+    expect(existsSync(resolve(marks, 'timed-out')), 'discovery waited out its cap: the checks did not start beside it').toBe(false);
     expect(plain.stdout).toContain('(beside the checks)');
     expect(plain.stdout.indexOf('=== typecheck:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
     expect(plain.stdout.indexOf('=== build:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
     expect(plain.stdout).toContain('GATE_RESULT=GREEN');
-    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked');
+    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', undefined, { shardingHost: true });
     expect(serial.status, serial.stdout).toBe(0);
     expect(serial.stdout).not.toContain('(beside the checks)');
     expect(serial.stdout.indexOf('=== unit-discovery wall=')).toBeLessThan(serial.stdout.indexOf('=== typecheck:'));
   });
 
   it('stops a lander landing on a red discovery even though the checks already started', () => {
-    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', 'exit 3', { env: lander });
+    // Only discovery is red: `desktop:test` (`npx vitest run --root desktop`) shares the stub and would race it.
+    const redDiscovery = 'for arg do if [ "$arg" = desktop ]; then exit 0; fi; done; exit 3';
+    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', redDiscovery, { env: lander, shardingHost: true });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('=== STOP unit-discovery is red');
     expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');
@@ -1166,13 +1245,13 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(unitTimeoutArgs({})).toEqual([]);
     expect(unitTimeoutEnv({})).toEqual({});
     const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s scale=%s\\n" "$*" "$GATE_TEST_TIMEOUT_SCALE"; fi';
-    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander });
+    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander, shardingHost: true });
     expect(landing.status, landing.stdout).toBe(0);
     const line = landing.stdout.split('\n').find(row => row.startsWith('unit-args='));
     expect(line).toContain('--testTimeout=90000');
     expect(line).toContain('scale=3');
     expect(landing.stdout).toContain('PLAN_LAYOUT timeout=3x (lander)');
-    const plain = gateCli([], 'exit 0', npmBody);
+    const plain = gateCli([], 'exit 0', npmBody, undefined, { shardingHost: true });
     expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).not.toContain('--testTimeout');
     expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).toMatch(/ scale=$/);
   });
@@ -1220,5 +1299,79 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
+});
+
+describe('the desktop step', () => {
+  const root = '/nonexistent-root';
+  const names = (steps: { name: string }[]) => steps.map(step => step.name);
+
+  it('is selected by a desktop or host change and by --full, and by nothing else', () => {
+    for (const file of ['desktop/src/main.ts', 'src/lib/platform/host/desktopBridgeContract.ts']) {
+      expect(desktopSteps({}, [file], root, {}).lines).toEqual([`SELECT desktop: changed: ${file}`]);
+    }
+    expect(desktopSteps({ full: true }, ['docs/example.md'], root, {}).lines).toEqual(['SELECT desktop: full']);
+    expect(desktopSteps({}, null, root, {}).lines).toEqual(['SELECT desktop: changed files unknown']);
+    for (const file of ['src/lib/platform/hosting.ts', 'src/App.tsx', 'docs/desktop/notes.md', 'scripts/gate.mjs']) {
+      expect(desktopSteps({}, [file], root, {})).toEqual({ lines: ['SKIP desktop: no desktop or host file changed'], steps: [] });
+    }
+    expect(desktopSteps({ only: 'editor-unit', full: true }, ['desktop/src/main.ts'], root, {})).toEqual({ lines: [], steps: [] });
+  });
+
+  it('runs test, tsc and eslint as three steps, and under CI is skipped with a printed line', () => {
+    const present = temporaryRoot();
+    mkdirSync(resolve(present, 'desktop/node_modules'), { recursive: true });
+    const { steps } = desktopSteps({}, ['desktop/src/main.ts'], present, {});
+    expect(names(steps)).toEqual(['desktop:test', 'desktop:tsc', 'desktop:eslint']);
+    expect(steps.map(step => step.args.join(' '))).toEqual([
+      'vitest run --root desktop --maxWorkers=2', 'tsc -p desktop/tsconfig.json', 'eslint desktop']);
+    for (const env of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }]) {
+      expect(desktopSteps({ full: true }, [], present, env)).toEqual({ lines: ['SKIP desktop (ci)'], steps: [] });
+    }
+  });
+
+  it('is red with the install hint when desktop/node_modules is missing, through the real runner', async () => {
+    const { steps } = desktopSteps({ full: true }, [], temporaryRoot(), {});
+    expect(names(steps)).toEqual(['desktop:deps']);
+    const result = await runSteps(steps, false);
+    expect(result.results.map(row => [row.name, row.code])).toEqual([['desktop:deps', 1]]);
+    expect(result.results[0].reasons.join('\n')).toContain('ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix desktop');
+    expect(DESKTOP_INSTALL_HINT).toContain('cp -cR');
+  });
+
+  it('a failing desktop check reaches the runner result', async () => {
+    const present = temporaryRoot();
+    mkdirSync(resolve(present, 'desktop/node_modules'), { recursive: true });
+    const { steps } = desktopSteps({ full: true }, [], present, {});
+    const ran = await runSteps(steps, false, async step => ({ code: step.name === 'desktop:tsc' ? 2 : 0, output: step.name === 'desktop:tsc' ? 'Error: type error' : '' }));
+    expect(ran.results.map(row => [row.name, row.code])).toEqual([['desktop:test', 0], ['desktop:tsc', 2], ['desktop:eslint', 0]]);
+  });
+
+  it('keeps an unrelated landing from selecting the step, and a desktop landing runs all three', () => {
+    const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(quiet.stdout).toContain('SKIP desktop: no desktop or host file changed');
+    const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts' });
+    expect(touched.stdout).toContain('SELECT desktop: changed: src/lib/platform/host/desktopBridgeContract.ts');
+    const onCi = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts', env: { CI: 'true' } });
+    expect(onCi.stdout).toContain('SKIP desktop (ci)');
+  });
+
+  it('reaches the gate exit code: green when the checks pass, red naming the failing check when one fails', () => {
+    const green = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'desktop/src/main.ts' });
+    expect(green.status, green.stdout).toBe(0);
+    for (const name of ['desktop:test', 'desktop:tsc', 'desktop:eslint']) expect(green.stdout).toContain(`=== ${name} exit=0`);
+    const red = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then echo tsc-red; exit 3; fi', undefined, { changedPath: 'desktop/src/main.ts' });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:tsc');
+    const skipped = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then exit 3; fi', undefined, { changedPath: 'docs/example.md' });
+    expect(skipped.status, skipped.stdout).toBe(0);
+    expect(skipped.stdout).not.toContain('=== desktop:');
+  }, 120_000);
+
+  it('a full gate without desktop dependencies is red with the hint, never silent', () => {
+    const red = gateCli(['--full'], 'exit 0', 'echo ok', undefined, { desktopDeps: false });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:deps');
+    expect(`${red.stdout}${red.stderr}`).toContain(DESKTOP_INSTALL_HINT);
   }, 120_000);
 });

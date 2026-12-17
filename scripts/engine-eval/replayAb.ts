@@ -4,7 +4,12 @@
  *
  *   npm run engine:replay-ab -- --arm A=<rev> --arm B=<rev> --bank <dir> --out <private dir>
  *     --docker-image <tag|build> [--docker-context <name>] [--split tune|check|all] [--only ids]
- *     [--workers n] [--stale-after landings] [--require-reach] [--keep-arms]
+ *     [--workers n] [--stale-after landings] [--require-reach] [--keep-arms] [--ranking source|compete]
+ *
+ * `--ranking source` (default) replays the source each program recorded, so a change to a competitor the program did
+ * not name never shows. `--ranking compete` runs the frozen solver's proposal and layer competition with deterministic
+ * ranking (see FrozenSolverRankingMode); its first line states the competitions each arm ran, and `--require-reach`
+ * treats zero competitions as no evidence. Both arms must hold a solver that knows the mode.
  *
  * The bank is read through its own manifest.json; nothing here lists a photo or fixture folder.
  * Each arm is a detached clone of its revision that runs this same file as a child (`arm-worker`),
@@ -30,6 +35,7 @@ import {
   type ReplayAbItemInput,
   type ReplayAbLayerMeasure,
   type ReplayAbMeasures,
+  type ReplayAbRanking,
   type ReplayAbReport,
   type ReplayAbSplit,
   type ReplayAbStaleness,
@@ -151,8 +157,8 @@ export async function loadCaptureBank(
 export type ArmResults = ReadonlyMap<string, ReplayAbArmOutcome>;
 
 /**
- * Replays captures through the frozen solver of the code this module was loaded from, with the
- * program's own source choice (`--ranking source`). A refusal or a crash is an outcome, not an abort:
+ * Replays captures through the frozen solver of the code this module was loaded from, by default with the
+ * program's own source choice (`ranking: 'source'`). A refusal or a crash is an outcome, not an abort:
  * the capture stays in the denominator.
  */
 export async function replayCapturesInProcess(input: {
@@ -164,8 +170,15 @@ export async function replayCapturesInProcess(input: {
   readonly signal: AbortSignal;
   readonly hooks?: FrozenSolverReplayHooks;
   readonly afterCapture?: (id: string) => Promise<void> | void;
+  readonly ranking?: ReplayAbRanking;
 }): Promise<Map<string, ReplayAbArmOutcome>> {
   const solver = await import('./rehearseFrozenSolver');
+  const ranking = input.ranking ?? 'source';
+  // An older arm's solver reads an unknown mode as `off`, which would measure the two arms under different rankings.
+  const modes = (solver as { readonly FROZEN_SOLVER_RANKING_MODES?: readonly string[] }).FROZEN_SOLVER_RANKING_MODES;
+  if (ranking !== 'source' && !modes?.includes(ranking)) {
+    throw new Error(`This arm's frozen solver predates --ranking ${ranking}; pick revisions that both have it.`);
+  }
   const results = new Map<string, ReplayAbArmOutcome>();
   for (const capture of input.captures) {
     input.signal.throwIfAborted();
@@ -174,7 +187,7 @@ export async function replayCapturesInProcess(input: {
     try {
       const report = await solver.rehearseFrozenSolver({
         captureDir: capture.dir, worker: input.worker, dockerImageId: input.dockerImageId, memory: input.memory,
-        ranking: 'source', outDir, signal: input.signal, hooks: input.hooks,
+        ranking, outDir, signal: input.signal, hooks: input.hooks,
         ...(capture.runKey ? { only: [capture.runKey] } : {}),
       });
       await input.afterCapture?.(capture.id);
@@ -188,7 +201,8 @@ export async function replayCapturesInProcess(input: {
           runKey: item.runKey, sha256: item.sha256, width: item.width, height: item.height, file: join(outDir, `${item.runKey}.png`),
         })),
         wallMs: Math.round(performance.now() - start),
-        competitionsRun: report.competitionsRun,
+        // Only this capture's runs: the solver's report also counts the siblings its `only` matched.
+        competitionsRun: cases.reduce((sum, item) => sum + item.competitionsRun, 0),
       });
     } catch (error) {
       if (input.signal.aborted) throw error;
@@ -210,6 +224,7 @@ interface ArmWorkerPlan {
   readonly dockerImageId: string;
   readonly dockerContext: string;
   readonly memory: string;
+  readonly ranking?: ReplayAbRanking;
 }
 
 /** Child entry: runs inside an arm checkout, so every import below resolves to that arm's engine code. */
@@ -224,7 +239,7 @@ async function armWorkerMain(planFile: string, signal: AbortSignal) {
       const sandbox = backend;
       const outcome = (await replayCapturesInProcess({
         captures: [capture], worker: offlineWorker(sandbox.runner), outDir: plan.outDir,
-        dockerImageId: plan.dockerImageId, memory: plan.memory, signal,
+        dockerImageId: plan.dockerImageId, memory: plan.memory, signal, ranking: plan.ranking ?? 'source',
         // A sandbox killed at the memory limit must read as this arm's failure on this capture.
         afterCapture: () => sandbox.assertHealthy(),
       })).get(capture.id)!;
@@ -333,6 +348,7 @@ async function runArmChildren(input: {
   readonly dockerContext: string;
   readonly memory: string;
   readonly workers: number;
+  readonly ranking: ReplayAbRanking;
   readonly signal: AbortSignal;
 }): Promise<Map<string, ReplayAbArmOutcome>> {
   const shards = Array.from({ length: Math.min(input.workers, Math.max(1, input.captures.length)) }, () => [] as BankCapture[]);
@@ -344,7 +360,7 @@ async function runArmChildren(input: {
     const plan: ArmWorkerPlan = {
       captures: captures.map(({ id, dir, runKey }) => ({ id, dir, runKey })), outDir: join(input.outDir, 'results'),
       resultFile: join(input.outDir, `result-${shard}.json`), dockerImageId: input.imageId,
-      dockerContext: input.dockerContext, memory: input.memory,
+      dockerContext: input.dockerContext, memory: input.memory, ranking: input.ranking,
     };
     await writeFile(planFile, JSON.stringify(plan), { mode: 0o600 });
     try {
@@ -566,6 +582,8 @@ export async function runReplayAb(input: {
   readonly evaluatorRevision: string | null;
   /** Landings between a capture's engine revision and arm A; null when unknown. */
   readonly landingsBehind?: (revision: string) => Promise<number | null>;
+  /** The ranking both arms ran; labels the report. Defaults to source. */
+  readonly ranking?: ReplayAbRanking;
 }): Promise<ReplayAbReport> {
   const start = performance.now();
   const loadStart = loadavg()[0]!;
@@ -605,6 +623,7 @@ export async function runReplayAb(input: {
     loadAverage: { start: loadStart, end: loadavg()[0]! },
     staleAfterLandings: input.staleAfterLandings,
     items,
+    ...(input.ranking ? { ranking: input.ranking } : {}),
   });
 }
 
@@ -622,6 +641,7 @@ export interface ReplayAbCliOptions {
   readonly staleAfterLandings: number;
   readonly requireReach: boolean;
   readonly keepArms: boolean;
+  readonly ranking: ReplayAbRanking;
 }
 
 export function parseReplayAbArgs(args: readonly string[]): ReplayAbCliOptions {
@@ -639,6 +659,7 @@ export function parseReplayAbArgs(args: readonly string[]): ReplayAbCliOptions {
       'stale-after': { type: 'string', default: '30' },
       'require-reach': { type: 'boolean', default: false },
       'keep-arms': { type: 'boolean', default: false },
+      ranking: { type: 'string', default: 'source' },
     },
   });
   const arms: Partial<Record<ReplayAbArmName, string>> = {};
@@ -656,11 +677,13 @@ export function parseReplayAbArgs(args: readonly string[]): ReplayAbCliOptions {
   const staleAfterLandings = Number(values['stale-after']);
   if (!Number.isInteger(workers) || workers < 1 || workers > 8) throw new Error('Invalid --workers value. Use 1 to 8.');
   if (!Number.isInteger(staleAfterLandings) || staleAfterLandings < 0) throw new Error('Invalid --stale-after value.');
+  if (values.ranking !== 'source' && values.ranking !== 'compete') throw new Error('Invalid --ranking value. Use source or compete.');
   const only = values.only?.split(',').map(item => item.trim()).filter(Boolean) ?? [];
   return {
     arms: { A: arms.A, B: arms.B }, bank: values.bank, out: values.out, split: values.split,
     only: only.length ? only : null, dockerImage: values['docker-image'], dockerContext: values['docker-context'] ?? 'default',
     workers, staleAfterLandings, requireReach: values['require-reach'] ?? false, keepArms: values['keep-arms'] ?? false,
+    ranking: values.ranking,
   };
 }
 
@@ -693,12 +716,12 @@ export async function replayAb(args: readonly string[], signal: AbortSignal): Pr
         revision: revisions[name], imageId,
         run: selected => runArmChildren({
           name, checkout, captures: selected, outDir: armOut, imageId, dockerContext: options.dockerContext,
-          memory, workers: options.workers, signal,
+          memory, workers: options.workers, ranking: options.ranking, signal,
         }),
       };
     }
     const report = await runReplayAb({
-      captures, arms, outDir: out, memory, workers: options.workers, staleAfterLandings: options.staleAfterLandings,
+      captures, arms, outDir: out, memory, workers: options.workers, staleAfterLandings: options.staleAfterLandings, ranking: options.ranking,
       evaluatorRevision: await revisionOf('HEAD', repositoryRoot, signal).catch(() => null),
       landingsBehind: async revision => {
         const counted = await exec('git', ['rev-list', '--count', '--first-parent', `${revision}..${revisions.A}`], { cwd: repositoryRoot, signal })

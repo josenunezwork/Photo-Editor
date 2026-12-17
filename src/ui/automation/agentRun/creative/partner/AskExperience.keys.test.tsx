@@ -230,7 +230,7 @@ describe('Ask review keys', () => {
     render(<AskExperience {...props(checked)} />);
     expect(bar().getAttribute('data-automation-workspace-host')).toBe('true');
     const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep });
-    expect(keep.getAttribute('title')).toBe('Keep (K)');
+    expect(keep.getAttribute('title')).toBeNull();
     expect(keep.getAttribute('aria-keyshortcuts')).toBe('K');
     expect(within(bar()).getByRole('button', { name: ASK_COPY.discard }).getAttribute('aria-keyshortcuts')).toBe('Escape');
     expect(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore }).getAttribute('aria-keyshortcuts')).toBe('H');

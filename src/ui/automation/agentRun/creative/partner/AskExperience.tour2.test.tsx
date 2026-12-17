@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
-import { ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askStageCopy } from './askCopy';
 import { ASK_REFUSAL_STARTER_COUNT, askRankedStarters } from './AskStartingPoints';
 import { resetAskAreaState } from './area/askAreaState';
 
@@ -63,7 +63,7 @@ describe('Ask tour 2: a request that ends without a draft', () => {
     const view: CreativeAssignmentViewV1 = { ...base, refusal: 'unsupported', brief: { ...base.brief!, clauses: [{ ...base.brief!.clauses[0]!, support: 'unsupported' }] } };
     const onInput = vi.fn();
     render(<AskExperience {...props({ view, onInput })} />);
-    expectUnderRequest(ASK_REFUSAL_COPY.unsupported);
+    expectUnderRequest(ASK_THREAD_COPY.cannot);
     const group = screen.getByRole('group', { name: ASK_COPY.starters });
     expect(group.closest('[data-ask-conversation="true"]')).not.toBeNull();
     const chips = within(group).getAllByRole('button');

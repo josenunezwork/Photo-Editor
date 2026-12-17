@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -910,6 +910,51 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       expect(ce.localDebugDetail).toBeTruthy();
     } finally {
       await syntaxErrSession.close();
+    }
+  }, 15_000);
+
+  it.skipIf(process.platform === 'win32')('reports out-of-memory when the child printed the heap-limit report but its exit arrives after the deadline', async () => {
+    // Linux can hold an aborting child in the core-dump handler past the run deadline; this wrapper does the same here:
+    // it runs Node 24 (CI's runtime) and, when the child dies by a signal, waits three seconds before exiting.
+    // Many small objects make V8 print incremental-marking GC lines, over 512 bytes before its FATAL ERROR line.
+    const node = existsSync(PINNED_NODE24_BIN) ? PINNED_NODE24_BIN : process.execPath;
+    const dir = mkdtempSync(join(tmpdir(), 'cap-slow-abort-'));
+    const wrapper = join(dir, 'node-slow-abort');
+    writeFileSync(wrapper, `#!/bin/sh\n'${node}' "$@"\nstatus=$?\nif [ "$status" -ge 128 ]; then /bin/sleep 3; fi\nexit "$status"\n`);
+    chmodSync(wrapper, 0o755);
+    const def = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE, {
+      limits: { maxCodeBytes: 8_192, maxMemoryBytes: 64 * 1024 * 1024, maxFuel: 500_000, maxMilliseconds: 1_000 },
+    });
+    const session = openNodeCapabilitySandboxForSecurityTest(def, {
+      rawUninstrumentedBypassForAttackTest: `
+        function run(photo, std) {
+          if (photo.rgba[0] === 99) {
+            const a = [];
+            for (let i = 0; i < 1e9; i++) { a.push({ x: i, y: i + 1, s: 'x'.repeat(300) }); }
+          }
+          return std.u8(photo.width * photo.height);
+        }
+      `,
+      freshWorkerPerRun: false,
+      nodeExecPath: wrapper,
+    });
+    try {
+      let err: unknown;
+      try {
+        await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(99) });
+      } catch (caught) {
+        err = caught;
+      }
+      expect(err).toBeInstanceOf(CapabilitySandboxError);
+      const ce = err as CapabilitySandboxError;
+      expect(ce.code).toBe('capability-out-of-memory');
+      expect(ce.toModelError()).toEqual({
+        code: 'capability-out-of-memory',
+        message: CAPABILITY_SANDBOX_ERROR_MESSAGES['capability-out-of-memory'],
+      });
+    } finally {
+      await session.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 15_000);
 });

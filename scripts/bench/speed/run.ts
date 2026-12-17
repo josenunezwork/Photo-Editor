@@ -12,12 +12,13 @@ import { chromium } from '@playwright/test';
 
 import { smbMailboxPhotoNames } from '../../../tests/runner/smb-development-photo-files';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
+import { runAskPass, startReplayEngine } from './askSteps';
 import { runBrowserPass } from './browserSteps';
 import { CLI_COMMAND, listCpuProfiles, removeCliStage, runCliOnce, stageCliInputs } from './cliStep';
 import {
-  BENCH_VIEWPORT, BROWSER_STEPS, buildReceipt, defaultPhotoNames, findDefinitionLine, formatTable, hashInputs, parseListFile, parseSpeedBenchArgs,
+  ASK_STEP, BENCH_VIEWPORT, BROWSER_STEPS, PHOTO_STEPS, buildReceipt, formatAskStages, defaultPhotoNames, findDefinitionLine, formatTable, hashInputs, parseListFile, parseSpeedBenchArgs,
   refuseHeldOutPath, resolveOut, round3, stepStats, topSelfTime, worstStep,
-  type CpuProfile, type CpuProfileSummary, type HotSpot, type MachineInfo, type SpeedStep, type StepStats,
+  type AskRun, type CpuProfile, type CpuProfileSummary, type HotSpot, type MachineInfo, type SpeedStep, type StepStats,
 } from './core';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
@@ -81,9 +82,11 @@ async function summarizeProfiles(step: SpeedStep, profiles: CpuProfile[]): Promi
 async function main(): Promise<void> {
   const options = parseSpeedBenchArgs(process.argv.slice(2));
   const startedAt = new Date();
-  const folder = refuseHeldOutPath(options.folder ?? defaultFolder(), 'folder');
-  const names = options.list ? parseListFile(await readFile(refuseHeldOutPath(options.list, 'list'), 'utf8')) : defaultPhotoNames(smbMailboxPhotoNames);
-  const inputs = await hashInputs(folder, names);
+  // A run of only the Ask step reads no photo folder: it opens a synthetic photo.
+  const wantPhotos = options.steps.some(step => PHOTO_STEPS.includes(step));
+  const folder = wantPhotos ? refuseHeldOutPath(options.folder ?? defaultFolder(), 'folder') : null;
+  const names = !wantPhotos ? [] : options.list ? parseListFile(await readFile(refuseHeldOutPath(options.list, 'list'), 'utf8')) : defaultPhotoNames(smbMailboxPhotoNames);
+  const inputs = folder === null ? [] : await hashInputs(folder, names);
   console.log(`speed bench: ${inputs.length.toString()} photos, ${options.runs.toString()} runs, profile ${options.profile}, url ${options.url}`);
 
   const runs: Partial<Record<SpeedStep, number[]>> = {};
@@ -93,8 +96,36 @@ async function main(): Promise<void> {
   let cpuProfile = null as CpuProfileSummary | null;
   const profileDir = resolve(repoRoot, '.tmp/bench/speed/profiles', startedAt.toISOString().replace(/[:.]/gu, '-'));
 
+  const wantAsk = options.steps.includes(ASK_STEP);
   const wantBrowser = options.steps.some(step => BROWSER_STEPS.includes(step));
-  const previewSha = wantBrowser ? await previewCommit(options.url) : null;
+  const previewSha = wantBrowser || wantAsk ? await previewCommit(options.url) : null;
+  const askRuns: AskRun[] = [];
+  if (wantAsk) {
+    const engine = await startReplayEngine(options.enginePort, options.url);
+    const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
+    try {
+      chromiumVersion = browser.version();
+      for (let run = 1; run <= options.runs; run += 1) {
+        const result = await runAskPass(browser, { url: options.url, engine, profile: options.profile });
+        nonLoopback.push(...result.nonLoopbackRequests);
+        askRuns.push(result.run);
+        push(ASK_STEP, result.run.seconds);
+        console.log(`  Ask run ${run.toString()}/${options.runs.toString()}: ${result.run.seconds.toFixed(3)}s (${Object.entries(result.run.stages).map(([stage, value]) => `${stage} ${value.toFixed(3)}`).join(', ')}; load ${result.run.loadAverage1m.toFixed(1)})`);
+      }
+      if (options.cpuProfile === ASK_STEP) {
+        const result = await runAskPass(browser, { url: options.url, engine, profile: options.profile, cpuProfile: true });
+        nonLoopback.push(...result.nonLoopbackRequests);
+        if (result.cpuProfile) {
+          await mkdir(profileDir, { recursive: true });
+          await writeFile(join(profileDir, `${ASK_STEP}.cpuprofile`), JSON.stringify(result.cpuProfile));
+          cpuProfile = await summarizeProfiles(ASK_STEP, [result.cpuProfile]);
+        }
+      }
+    } finally {
+      await browser.close();
+      await engine.close();
+    }
+  }
   if (wantBrowser) {
     const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
     try {
@@ -165,6 +196,7 @@ async function main(): Promise<void> {
     runs,
     nonLoopbackRequests: nonLoopback.length,
     cpuProfile,
+    askRuns,
   });
   const out = resolveOut(options.out, repoRoot, startedAt);
   await mkdir(dirname(out), { recursive: true });
@@ -174,6 +206,7 @@ async function main(): Promise<void> {
   for (const [step, values] of Object.entries(runs) as [SpeedStep, number[]][]) stats[step] = stepStats(values);
   console.log('');
   console.log(formatTable(stats, runs));
+  if (receipt.ask) console.log(formatAskStages(receipt.ask));
   console.log(`worst step: ${worstStep(stats) ?? 'none'} · preview ${previewSha ?? 'unknown'} · checkout ${receipt.checkoutCommit?.slice(0, 9) ?? 'unknown'}${receipt.checkoutDirty ? ' (dirty)' : ''}`);
   if (cpuProfile) {
     console.log(`hot spots (${cpuProfile.step}, ${cpuProfile.profiles.toString()} profile(s), ${round3(cpuProfile.totalMs / 1000).toString()}s sampled, GC ${round3(cpuProfile.gcMs / 1000).toString()}s; files in ${profileDir}):`);

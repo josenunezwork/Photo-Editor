@@ -227,7 +227,7 @@ describe('perspective straightening', () => {
     expect(differentNative.reframeFrame?.requestedSize).not.toEqual(requestedOutputSize);
   });
 
-  it.each(['preview', 'native-keep'] as const)('rejects a selection and post-frame layers before touching the %s source', async target => {
+  it.each(['preview', 'native-keep'] as const)('runs a reframe-only program under a selection and rejects post-frame layers before touching the %s source', async target => {
     const source = grid();
     const original = source.data.slice();
     const atlas: PartAtlas = { nativeSize: source, workingSize: source, getMask: () => null,
@@ -244,8 +244,13 @@ describe('perspective straightening', () => {
     expect(result.reframeFrame?.transform.perspective).toBeDefined();
     expect(maxMeasuredRailAngle(result.raster)).toBeLessThan(0.5);
     const permission = { size: source, alpha: new Uint8Array(source.width * source.height).fill(128) };
-    await expect(apply({ userPermissionMask: permission })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
-    await expect(apply({ writePermissionMask: permission })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    // A reframe-only program under a selection: the selection names the face, the frame is the unmasked one.
+    for (const masked of [await apply({ userPermissionMask: permission }), await apply({ writePermissionMask: permission })]) {
+      expect(masked.raster.data).toEqual(result.raster.data);
+    }
+    await expect(apply({ userPermissionMask: permission, program: { ...program, post: [
+      { id: 'tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.2, blackLevel: 0 } } },
+    ] } })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);
     await expect(apply({ program: { ...program, post: [
       { id: 'recolour', kind: 'patch', where: { part: 'white product' }, source: { fill: [255, 0, 0] }, detail: 'none' },
     ] } })).rejects.toThrow(PERSPECTIVE_STRAIGHTEN_COPY.scope);

@@ -18,6 +18,7 @@
  * basic Kuwahara. Pure, deterministic, no GPU. Alpha preserved.
  */
 
+import { anisotropicKuwaharaWasm } from './filtersWasm';
 import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface KuwaharaOptions {
@@ -89,6 +90,9 @@ export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {
   const radius = Math.max(2, Math.floor(options.radius ?? 6));
   const tensorRadius = Math.max(1, Math.floor(options.tensorRadius ?? 2));
   const elong = Math.max(0, options.anisotropy ?? 2);
+  // WASM path (same f32 fields and f64 decisions as this one, see kuwahara.wasm.test.ts) when loaded; latched per session.
+  const fast = anisotropicKuwaharaWasm(data, width, height, radius, tensorRadius, elong);
+  if (fast) return { width, height, data: fast };
   const n = width * height;
 
   // Luminance field.

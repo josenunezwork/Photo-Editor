@@ -26,7 +26,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `refresh-pins.mjs` | `pins` | Deterministically regenerates working-set source hashes, menu tree, chunk collision table, generated automation artifacts, and `scripts/bundle-baseline.json` (plus prunes consumed `scripts/bundle-growth-allowances.json` entries) with per-pin diffs; `--check` validates schemas and refuses stale pins without updating them. `--only generated` regenerates just the menu tree, recipe surface and automation artifacts (the lander runs it on the merged tree before its tests); `--only heavy` does the rest. Behavioral provider snapshots require a deliberate update. |
 | `adr-drafts.mjs` | *(lander)* | Numbers `docs/adr/draft-<lane>.md` at landing: next number after the highest file or index row, renames and retitles it, rewrites links to it, and adds an index row for every numbered record that lacks one. |
 | *(per-commit fast tier)* | `verify:quick` | Runs `typecheck`, `typecheck:scripts`, `lint:cached`, and `test:fast`: the gate for every coherent change and every commit. It proves the uncommitted change only; the landing gate adds broader evidence. |
-| *(Vite)* | `dev`, `dev:engine`, `build`, `preview` | Starts Vite (`dev:engine` with the image engine entry enabled on 127.0.0.1), creates the production artifact, or previews that artifact. |
+| *(Vite)* | `dev`, `dev:engine`, `build`, `build:fast`, `preview` | Starts Vite (`dev:engine` with the image engine entry enabled on 127.0.0.1), creates the production artifact (`build:fast`: a local check build without tsc, Terser or sourcemaps, never for release), or previews that artifact. |
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
 | *(ESLint)* | `lint`, `lint:fix`, `lint:cached` | Reports repository lint findings using the content-addressed on-disk result cache under `node_modules/.cache/eslint/` (`lint`, `lint:cached`), or applies the configured safe fixes (`lint:fix`). Unchanged files skip re-linting while file edits and config changes invalidate affected cache entries. |
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
@@ -42,9 +42,11 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 |---|---|---|
 | `capability-author.ts` | *(run directly: `npx vite-node --script scripts/capability-author.ts -- --help`)* | Runs the capability authoring loop over a folder of photos with candidate programs read from a file: compiles each, runs it in the sandbox on the samples, and accepts one only if it also passes on held-out photos it was never tuned on, then writes the saved capability with its proof. No network and no provider key; reads referenced files only inside `--photos`, creates no directories, and never overwrites a file. |
 | `clean.mjs` | `clean` | Removes only the six fixed legacy generated roots and the five supported `.artifacts/` children plus the unit gate's two report files; accepts no paths, preserves dependencies and unrelated files, and refuses a symlinked `.artifacts/` parent. Stop output producers and save retained run evidence first. |
+| `ci-audit-gate.mjs` | *(CI step)* | The dependency audit the per-push workflow gates on: every installed package, dev tooling included; fails on any high or critical advisory whose GHSA id is not in its `EXCUSED` list, and on an excuse the audit no longer needs. |
 | `ci-unit-gate.ts` | `test:coverage:ci`, `test:ci` | The unit gate CI runs: the same `vitest run --coverage --no-file-parallelism` child, plus vitest's JSON report (`.artifacts/vitest-report.json`), coverage's `json-summary`, and the combined log (`.artifacts/vitest-run.log`). It exits 0 on a non-zero child ONLY when the report shows every collected file passed, no coverage threshold was breached, and the one unhandled error is the lost `onTaskUpdate` worker acknowledgement — then it says so with a `::warning::`. Everything else keeps the child's failure. Arguments after `--` reach the child, so a scoped local proof runs as `npm run test:coverage:ci -- <path>` (or `npx vite-node --script scripts/ci-unit-gate.ts -- <path>`). `test:ci` is the same gate with the gate's own `--no-coverage` flag: no coverage, so no threshold check (it says so on stdout), every other fence intact; the per-push workflow runs it as `npm run test:ci -- --shard=N/8`, the nightly workflow runs `test:coverage:ci` on the whole corpus. |
-| `check-docs.ts` | `docs:check` | The documentation gate: local path targets across maintained root guides, `docs/`, and configured indexes, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, the `.codex`/`docs/adr`/`docs/plan` `path/file.ts:NNN` citations (path only, ratcheted per document), design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and all configured indexes, including the plan archives. Heading fragments are not validated by this command. CI step. |
+| `check-docs.ts` | `docs:check` | The documentation gate: local path targets across maintained root guides, `docs/`, and configured indexes, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, the `.codex`/`docs/adr`/`docs/plan` `path/file.ts:NNN` citations (path only, ratcheted per document), design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and all configured indexes, including the plan archives. Also fails on tracked files whose names differ only in capitals or `.ts`/`.tsx`, because TypeScript skips all but one. Heading fragments are not validated by this command. CI step. |
 | `check-comment-conventions.ts` | `comments:check` | The comment-convention gate: the six mechanical arms of `AGENTS.md` § Comment conventions over comment text only in non-test `src/` and `scripts/` sources — `file.ts:NNN` citations, `/tmp` paths, stacked `/**` blocks, a bare round tag as a whole comment, present-perfect defect narration, and a `docs/GLOSSARY.md` § Mechanical vocabulary term whose row is gone. Each rule carries its own two-way per-file backlog. CI step. |
+| `check-import-case.ts` | `import-case:check` | Fails any relative, `@/` or `/src/` import in `src/`, `scripts/` or `tests/` that resolves only when case is ignored (macOS passes it, Linux does not) and prints the on-disk spelling. Never reads `tests/fixtures/photos` or held-out folders. CI step. |
 | `check-architecture-map.ts` | `docs:check:architecture` (also imported by `check-docs.ts`) | Requires every directory in the `AGENTS.md` source tree to appear in `docs/ARCHITECTURE.md`, rejects invalid rooted expressions, and requires every rooted `src/` / `scripts/` path there to exist. |
 | `check-section-maps.ts` | `docs:check:section-maps` (also imported by `check-docs.ts`) | Requires every non-test TypeScript source at or above 1,500 lines under `src/` and `scripts/` to carry the canonical ADR 0068 `SECTION MAP` header and matching numbered map entries and `── N.` banners, and every reader its terminator names ("Readers that parse this file as text: …") to exist — beside the file, at the root, or under the `@/` alias; a stale name carries a two-way per-file backlog row until its fix lands. |
 | `codemod-parent-imports.ts` | `lint:imports` | Rewrites parent-relative import/export specifiers that resolve into `src/` from `src/`, `scripts/`, and `tests/` to the `@/` alias; lists the non-source, Vite-config bootstrap, and immutable SHA-pinned exceptions it leaves alone. Run `npx vite-node --script scripts/codemod-parent-imports.ts` for the write pass; `--check` lists offenders and exits non-zero without writing. |
@@ -56,6 +58,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-startup-timing.ts` | *(manual; `npx vite-node scripts/check-startup-timing.ts [dist]`)* | Runs 5 cold throttled Chromium loads (`4x CPU`, `20 Mbps / 40 ms RTT`) against `vite preview` and asserts median usable Hub and FCP thresholds (ADR 0162). |
 | `bundleMeasure/` | *(on-demand measurement harnesses; see `scripts/bundleMeasure/README.md`)* | Reproducible static bundle analyzer, source diff generator, and 7-run cold/warm/offline/first-use CDP timing scripts used to derive and recalibrate ADR 0162 thresholds. Kept out of the gate. |
 | `chunk-policy.ts` | *(imported by `vite.config.ts`)* | Reachability-aware `manualChunks` routing. |
+| `check-isolation-headers.ts` | *(imported by `minify-litert-runtime.ts`, which runs it on every standalone build)* | Checks `_headers` against the built folders: the isolation header on every folder the build emits and, until the page is isolated, not on the page; once isolated, on `/*` only. Fails past Cloudflare Pages' 100-rule limit. |
 | `headlessBrowser/launchOptions.mjs` | *(imported)* | The one place that picks headless Chromium launch options for WebGL scripts: on macOS full Chromium plus `--use-angle=metal` (the GPU) instead of chrome-headless-shell on SwiftShader. `GIMPSHOP_BROWSER_GPU=0` restores the software path. Sites that rasterise bytes pinned to the shell (Data Merge, camera intake, sheets) are deliberately not switched. |
 | `check-chunk-evaluation.ts` | *(no npm alias; `npx vite-node scripts/check-chunk-evaluation.ts [dist]`, run by the bundle gate and build-backed engine suite)* | Imports every application JavaScript chunk from Vite's production manifest on a fresh Chromium page, both first and after the entry. Rejects module-evaluation failures and blocks external requests; worker scripts remain in their separate build. |
 | `psd-package-aliases.ts` | *(imported by `vite.config.ts` and `vitest.config.ts`)* | Shares exact PSD package aliases so builds and tests use the shipped ESM source and the bounded compression adapter. |
@@ -67,8 +70,10 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
 | `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
+| `offline-plan.ts` | *(imported by `sw-build.ts` and `check-bundle-budget.ts`)* | Decides, file by file, whether each worker, WASM file and lazy part installs with the app, is stored in the background, needs a connection once, or is unused; the bundle check fails on a file with no decision. Method: [draft ADR](../docs/adr/0287-what-works-offline-the-first-time-decided-file-by-file.md). |
 | `render-og-image.ts` | `docs:og-image` | Renders the social card. |
 | `inspect-client-privacy-dist.ts` | `privacy:inspect:dist`, `agentic:inspect:dist` | Proves the built artifact carries no provider credential (ADR 0046). |
+| `smoke-static-deployment.ts` | *(direct: `npx vite-node scripts/smoke-static-deployment.ts <address>`)* | Checks that a live offline build's page matches its live service worker. |
 | `agent-run-build-flags.ts` | *(imported)* | Compile-time Agent Run boundary flags. |
 
 ## Hosted control plane
@@ -87,6 +92,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `method.ts` | `method` | [Saved-look CLI](../docs/manual/saved-look-cli.md) for local PNG, JPEG and WebP folders. Dry run, single JSON summary, verified resume and review drafts. Exit 0 all written, 2 partial, 1 invalid or fatal. |
+| `automation/recordedRun.ts` | `automation:run` | `--automation FILE --in DIR --out DIR [--recursive]`: repeat a saved recorded automation on a folder, offline. Writes `-result.png` files and `report.json` (released, held by reason, input sha256). Text and layer steps are held as `needs-the-app`. Exit 0 all released / 2 holds / 1 invalid. See [automations](../docs/manual/automations.md). |
 | `catalogue/methodRun.ts` | *(imported by `method.ts`)* | Shared-method batch runner with original hash checks, a durable journal and exclusive output writes. |
 | `automation-project.ts` | `automation:project` | Run closed local project commands against a loopback editor; file paths become data URLs in Node, exports confirm files written. `--help` lists arguments. |
 | `automation-project-adapter.ts` | — | The importable half of `automation-project.ts`: argument parsing, the bounded wait for a saved-look job and its exit codes. Pipelines import this; the entry file only runs it. |
@@ -123,6 +129,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `marketplace-batch.ts` | `marketplace:batch` | Local marketplace candidates: supplied matte or alpha, full-resolution TypeScript plain-background flood and edge refinement, then explicitly configured qualified SAM 3.1; without a qualified matte/model, retains the whole source as a review exception. Saves source-grid mattes/foregrounds, `preflight.json`, `exceptions.jsonl`, reports and contact sheets. Subject/hole policies and exit conventions are documented in [automation](../docs/AUTOMATION.md#local-product-separation-from-the-shell). The modules live in `marketplaceBatch/`. |
+| `native/ensureJpegTurbo.mjs` | `native:jpeg-turbo`, `postinstall` | Builds the libjpeg-turbo JPEG decode add-on (`native/jpeg-turbo-node`) for this Node when clang and the static library are present, so the CLI and Method pipelines decode JPEGs natively; otherwise prints one line saying why it skipped. Never downloads or installs anything, and always exits 0. |
 
 ## Automation: local companions (dev servers with extra loopback routes)
 
@@ -156,6 +163,8 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `minify-litert-runtime.ts` | *(build helper)* | Compacts the production copies of the vendored LiteRT loaders (whitespace and comments only, no renaming) and checks source and output hashes. |
+| `worker-build-gate.ts` | *(build helper)* | Lets at most a few modules bundle their `new Worker(new URL(...))` workers at once, which keeps the production build inside CI's 4 GB heap. |
+| `compositor-page-only.ts` | *(build helper)* | Leaves the Compositor modules only the editor page uses (painting, document geometry, Ask captures, GPU cutout) out of worker builds, and fails the build if a worker reaches one. |
 | `shared-codec-workers.ts` | *(build helper)* | Lists the codec workers (export, size pack, decode, recovery) that are compiled through the shared Rollup graph so they share codec bytes while keeping separate worker instances. |
 | `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker with a fixed local collection journal; model credentials remain in its environment. `--planner-provider` selects `agy-cli` (default; Gemini 4 Hydrogen low for planner and critic), `openai`, `gemini`, `codex-cli` or `claude-cli` (with `--planner-executable`) before pairing; a CLI planner reads no key. `--planner-executable-profile` approves an updated CLI build for one run. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. Optional `--image-original-reference enabled` requires an admitted Gemini service and image cost; omission leaves it disabled. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket; optional tools require an exact qualified image. See [runtime tools](../docs/agents/general-image-runtime-tools.md). |
@@ -307,8 +316,32 @@ original dimensions. Flags are review hints, including intentional colour change
 | Script | npm alias | Purpose |
 | --- | --- | --- |
 | `bench/speed/run.ts` | `bench:speed` | Seven wall-clock steps a person waits through (cold start, folder import, first thumbnail, open, Auto Levels, batch export in headless GPU Chromium against the shared preview; `catalogue:release` over the same photos), each `--runs` times (default 3). Prints one table and `TOTAL <s>s (median)`; writes a numeric receipt (hashes and byte sizes, never names) to `.tmp/bench/speed/`. Flags `--url`, `--runs`, `--profile adr0162`, `--folder`, `--list`, `--steps`, `--cpu-profile <step>`, `--out`; refuses held-out paths and non-loopback URLs. See [speed benchmark](../docs/agents/speed-benchmark.md). |
+| `drive/cli.ts` | `app:drive` | Plays a JSON scenario (`drive/scenarios/*.json`) against an app that has the test-only driver, with a real mouse and keyboard in Chromium at 2x, and saves PNG shots, an optional screencast and `run.json`. `--serve dev` starts a loopback dev server for the run; `--url` takes a running driver build; refuses held-out paths, non-loopback URLs and `--out` under `.artifacts/`. Not part of any gate. See [driving the app](../docs/agents/driving-the-app.md). |
 | `bench/speed/core.ts`, `bench/speed/browserSteps.ts`, `bench/speed/cliStep.ts` | *(imported)* | Pure arguments, hashing, statistics, receipt and CPU-profile hot spots; the browser pass; the CLI step. |
 | `bench/compat/run.ts` | `bench:compat` | Compatibility corpus runner (built by its own lane). |
+
+## Ask checker
+
+Run by hand while changing Ask; it is in no gate, CI job or test suite. Change, check, fix, check again.
+
+```
+node scripts/laneCheck/ask.mjs --base main --minutes 8 --seed 1
+```
+
+It builds this folder (uncommitted edits included) and the base, opens both in headless Chromium with generated
+photos and no outside network, and plays known and random sequences of requests, Keep, Undo, Reload and ordinary
+edits. A fault found on the branch is tried on the base. `WORSE` (only the branch fails, three times of three) exits 1,
+with the shortest sequence, a `--replay` command and a picture in `.tmp/laneCheck/`. `OLDER` (the base fails too) and
+`UNSTEADY` (did not fail every time) do not. The first build of a commit takes about a minute and is then cached for
+every worktree. Use another `--seed` for other sequences, `--no-random` for the known ones only (about a minute when all is well),
+`--head <commit>` to check a commit instead of this folder, and `--replay "plain: brighten it > Keep > Undo"` to watch
+one sequence step by step. Add the shortened sequence of each real fault to `askKnown.mjs`.
+
+| Script | npm alias | Purpose |
+| --- | --- | --- |
+| `laneCheck/ask.mjs` | *(direct)* | The command: runs the sequences, compares with the base, shortens, reports. |
+| `laneCheck/askCheck.mjs`, `laneCheck/askPage.mjs`, `laneCheck/askSequence.ts`, `laneCheck/askKnown.mjs` | *(imported)* | The rules checked after each step; the page driver; sequences, shortening and verdicts (unit-tested); the known sequences. |
+| `laneCheck/app.mjs`, `laneCheck/vite.hooks.config.mjs`, `laneCheck/photos.mjs` | *(imported)* | Cached builds of any commit and a loopback server; the read points added to that build only; the generated photos. |
 
 ## Image engine evaluation bench
 
@@ -316,6 +349,64 @@ original dimensions. Flags are review hints, including intentional colour change
 | --- | --- | --- |
 | `engine-eval/runtimeGate.ts` | `gate:runtime` | Runs offline pre-merge checks for insertion, repair, local-first routing, paid-carrier admission with mocks, script types and guard coverage. Reports pass or fail as JSON with a default 90-second budget. Use `--only` for a comma-separated list of check IDs or `--out` to save the report to a new file. |
 | `engine-eval/engineGuards.sh` | `engine:guards` | Offline guards before live evaluation. Run `npm run engine:guards -- packing` for worker packing headroom and wire parity. Use `identity --photo-root <photos> --docker-image <local-image> --out identity.json` for byte parity across Git revisions. `neighbours` checks host repair and Keep, and `worker` checks local Python removal and donor with the same matrix (set `ENGINE_GUARD_PYTHON` to a Python with NumPy and SciPy under `-I`). `census --replay-dir <prepared-cases> --out census.json` traces decisions across the 52 saved SAM cases and retained controls. |
+| `engine-eval/draftChoiceEval.ts` | `engine:draft-choice` | Draft-choice meter on CPU, no Docker or provider. Reads the per-case drafts `oracleBudget.ts --dump-candidates` saved under `~/.gimpshop-tools/engine-captures/dev/choicebank` and scores a selector by regret (its chosen draft's truth loss minus the best dumped loss); selectors never see the planted truth. `--allow-incomplete` scores the cases present. Each row also counts the cases it makes newly visible against the recorded choice, and one row scores the unconfirmed route prior "a match-ring choice yields to a passing lama draft". |
 | `engine-eval/replayAb.ts` | `engine:replay-ab` | Paired frozen replay A/B at $0: runs the frozen solver on two revisions over the same bank captures (read through the bank's `manifest.json`) and writes a deterministic report of what changed; ties are decided on raster digests. No planner, critic, judge or paid image call. Run `npm run engine:replay-ab -- --arm A=<rev> --arm B=<rev> --bank <dir> --out <private dir> --docker-image <tag>`. |
 | `engine-eval/run.ts` | *(direct: `VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir>`)* | Headless resumable evaluation bench that runs `engine-eval/tasks.json` under cumulative and per-task spend caps, retains full-size results and traces, and builds judged contact sheets. Select the image service with `--image-provider gemini\|openai` and the rubric judge with `--judge-provider gemini\|codex-cli` (Gemini by default). Also supports `--only <id>`, `--run-tag <tag>`, and `--dry-run`. |
 | `engine-eval/sheet.ts`, `engine-eval/judge.ts`, `engine-eval/budget.ts`, `engine-eval/tasks.ts`, `engine-eval/imageIo.ts`, `engine-eval/types.ts`, `engine-eval/tasks.json` | *(imported / task set; `sheet.ts` also runs directly)* | Task-set parser, fail-closed cumulative budget ledger, multimodal rubric judge, pixel-diff and PNG/JPEG/WebP I/O, and contact sheet + summary table builder. |
+
+## Checking photos against main
+
+`laneCheck/photo.mjs` says what a change to product preparation or to Ask's background replacement makes worse, photo
+by photo, against another commit. Run it by hand whenever such a change looks right to you, fix what it lists, and run
+it again. No gate or test runs it.
+
+```sh
+node scripts/laneCheck/photo.mjs --base main --set quick   # your working tree against main, a few minutes
+node scripts/laneCheck/photo.mjs --base main --set full    # every photo, scene and change, before a review
+node scripts/laneCheck/photo.mjs --base main --head <commit> --part ask --only 'handle gap'
+```
+
+It prints a table, the cases that got worse, the ones now held, a one-line replay for each, and one sheet (original,
+base, branch, then a close-up of each, worst first). It exits 1 when anything is worse. Results are kept per version of
+the code and photo under `.tmp/laneCheck/`, so a second run only computes the branch.
+
+| Verdict | Means |
+|---|---|
+| WORSE | The branch loses a part the base keeps, leaves more old background, draws edges or hair in a colour further off, streaks the new background, finishes off centre, differs between preview and Keep, refuses first at Keep, or fails. |
+| HELD | The base finishes and the branch asks for a look. Judge each one: holding can be right. |
+| LOOK | The branch takes out a patch of a real photo that could be a gap or shadow (right) or a pale part (wrong). |
+| BETTER, SAME | An improvement past the same margins, or no difference past them. |
+
+Generated scenes have a known outline, colours and shadow, so they are judged by what is true. Real photos have no true
+answer, so there the base stands in for it: a fault both sides share is not reported.
+
+Ask's fill is drawn from each commit's own compiled settings. When a commit's outline, fill or shader takes something this
+check does not know, it stops with exit 2 and names it, rather than judge a picture the app never shows.
+
+The photo list is a file outside git, because names can name a shop: `~/.gimpshop-tools/photo-check/photos.json`, or
+`--photos`. Each entry is one photo by exact path, relative to `tests/fixtures/photos` of the main checkout or starting
+with `~/`; no folder is listed. Without the file only generated scenes are checked.
+
+```json
+[{ "path": "folder/name.jpg", "product": true, "batch": "a set whose shared logo is learnt together", "ask": true, "quick": true }]
+```
+
+Every measure is a share of the product's area, except edge colour (levels out of 255) and centring (share of the canvas).
+`--noise` prints how far main's own measures move when a photo is only saved again as JPEG or cropped by one pixel. The
+margins come from that, on the full set (about 650 pairs, 2026-12-16); a rise counts past the margin plus a tenth of
+what the base already had.
+
+| Margin | Value | Why |
+|---|---|---|
+| Old background left | 0.2% | 95% of main's own moves are under 0.18%. |
+| Edge colour, whole outline | 3 levels | 95% are under 2.9. |
+| Edge colour, one 32 px square | 12 levels | Above 99% of the whole-outline moves (10.2). |
+| Streaks | 0.05% | 99% are under 0.002%; below this they are a few pixels. |
+| Lost part | 0.05%, 30 px, 5 px thick | Chosen, not measured: half of the smallest real loss so far, a metal rail at 0.1%. Thinner is a moved outline. |
+| Off centre | 2% | Chosen: about where it shows. Main's own moves are larger, because it misplaces some photos. |
+| Keep against preview | 0.05% of pixels 40 levels apart, 5 px thick | 99% of main's own moves are under 0.008%; A few of main's own photos differ far more; the summary counts them. |
+
+What it cannot tell: a fault main has too, on a real photo; whether a pale patch on a real photo is label or gap (LOOK);
+product parts under 5 px thick that vanish, unless they are a scene's edge or hair; what Ask does after a person picks
+the product by hand; photos of people; and the app's own screens, layers and tiling. When Ask holds on both sides there
+is no picture to compare.

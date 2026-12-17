@@ -1,0 +1,2 @@
+# Build products. raw_decoder.wasm is committed (its sha256 is pinned in src/lib/image/rawImageDecode.ts).
+/target/

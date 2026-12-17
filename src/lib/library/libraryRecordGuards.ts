@@ -404,6 +404,52 @@ function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVe
   return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
 }
 
+// --- Desktop folder links ------------------------------------------------------
+// Copies of `isSafeRelativePath` and `isGrantId` from the desktop bridge contract
+// (`src/lib/platform/host/desktopBridgeContract.ts`). That module's runtime loads only in
+// the lazy desktop chunk, and this one is eager, so the checks are restated here;
+// `libraryRecordGuards.folderRef.test.ts` pins them to the contract's.
+
+const FOLDER_MAX_PATH_LENGTH = 1024;
+const FOLDER_MAX_NAME_LENGTH = 255;
+const UNSAFE_FOLDER_PATH_CHARACTER = /[:\\\u0000-\u001f\u007f]/u;
+const UNSAFE_FOLDER_PATH_SEGMENT = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)|[. ]$/iu;
+
+/** A relative POSIX path inside a granted folder (the bridge contract's rule). */
+export function isSafeFolderRelativePath(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (value.length === 0 || value.length > FOLDER_MAX_PATH_LENGTH) return false;
+  if (UNSAFE_FOLDER_PATH_CHARACTER.test(value) || value.startsWith('/')) return false;
+  return value.split('/').every(segment => segment !== '' && !UNSAFE_FOLDER_PATH_SEGMENT.test(segment));
+}
+
+/** A folder grant id: 32 lowercase hex characters minted by the desktop shell. */
+export function isFolderGrantId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/u.test(value);
+}
+
+function isFolderFileLink(value: unknown, keys: readonly string[]): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const link = value as { grantId?: unknown; path?: unknown };
+  return hasExactEnumerableDataProperties(value, keys)
+    && isFolderGrantId(link.grantId)
+    && isSafeFolderRelativePath(link.path);
+}
+
+/** A project's folder grant: exact keys, a grant id, and a folder display name. */
+function isOptionalProjectFolderSource(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const folder = value as { kind?: unknown; grantId?: unknown; name?: unknown };
+  return hasExactEnumerableDataProperties(value, ['kind', 'grantId', 'name'])
+    && folder.kind === 'grant'
+    && isFolderGrantId(folder.grantId)
+    && typeof folder.name === 'string'
+    && folder.name.length >= 1
+    && folder.name.length <= FOLDER_MAX_NAME_LENGTH
+    && !folder.name.includes('\0') && !folder.name.includes('/') && !folder.name.includes('\\');
+}
+
 function isLibraryDocumentSource(value: unknown, stored: boolean): value is LibraryDocumentSource {
   if (!value || typeof value !== 'object') {
     return false;
@@ -428,6 +474,10 @@ function isLibraryDocumentSource(value: unknown, stored: boolean): value is Libr
 
   if (source.kind === 'placeholder') {
     return source.reason === 'remote-handle' || source.reason === 'remote-pending';
+  }
+
+  if (source.kind === 'folder') {
+    return isFolderFileLink(source, ['kind', 'grantId', 'path']);
   }
 
   return false;
@@ -487,6 +537,7 @@ function isLibraryDocumentRef(value: unknown, stored: boolean): value is Library
     && Number.isFinite(ref.addedAt)
     && isLibraryDocumentSource(ref.source, stored)
     && (ref.originalHandle === undefined || isLibraryDocumentSource({ kind: 'handle', handle: ref.originalHandle }, stored))
+    && (ref.originalFolder === undefined || isFolderFileLink(ref.originalFolder, ['grantId', 'path']))
     // Optional IMP7 analytics fields: absent on v1 records, finite when present.
     && isOptionalFiniteNumber(ref.lastOpenedAt)
     && isOptionalFiniteNumber(ref.openCount)
@@ -641,7 +692,8 @@ function isProjectRow(value: unknown, stored: boolean): value is LibraryProject 
     && isOptionalFiniteNumber(project.deletedAt)
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)
-    && isLibraryProjectSyncMeta(project.sync);
+    && isLibraryProjectSyncMeta(project.sync)
+    && isOptionalProjectFolderSource(project.folderSource);
 }
 
 export function isRecentAsset(value: unknown): value is RecentAsset {

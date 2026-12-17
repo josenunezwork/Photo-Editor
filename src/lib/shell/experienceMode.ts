@@ -37,25 +37,6 @@ export const EXPERIENCE_MODE_OPTIONS: readonly ExperienceModeOption[] = [
  */
 export const EXPERIENCE_MODE_PARITY_NOTE = 'Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.';
 
-export interface ExperienceModeToggleMeta {
-  ariaLabel: string;
-  currentLabel: string;
-  label: string;
-  /**
-   * What the other workspace adds, in its own words.
-   *
-   * D9-4 — a fresh install lands in Essentials and the only in-editor route to
-   * Pro is the top-bar toggle, whose tooltip said only 'Switch to Pro
-   * workspace'. The sentence that answers "what is Pro?" already shipped, but
-   * only in Preferences and in the toast shown AFTER the switch. This is the
-   * same string, so the toggle and Preferences can never state different things.
-   */
-  nextDescription: string;
-  nextLabel: string;
-  nextMode: ExperienceMode;
-  tooltip: string;
-}
-
 interface ExperienceModeRoot {
   dataset: {
     experience?: string;
@@ -199,21 +180,4 @@ export function experienceModeOption(mode: ExperienceMode): ExperienceModeOption
 
 export function toggleExperienceMode(mode: ExperienceMode): ExperienceMode {
   return mode === 'essentials' ? 'pro' : 'essentials';
-}
-
-export function experienceModeToggleMeta(mode: ExperienceMode): ExperienceModeToggleMeta {
-  const current = experienceModeOption(mode);
-  const nextMode = toggleExperienceMode(mode);
-  const next = experienceModeOption(nextMode);
-  const switchLabel = 'Switch to ' + next.label + ' workspace';
-
-  return {
-    ariaLabel: switchLabel + '. Current workspace: ' + current.label + '.',
-    currentLabel: current.label,
-    label: current.label + ' workspace',
-    nextDescription: next.description,
-    nextLabel: next.label,
-    nextMode,
-    tooltip: switchLabel,
-  };
 }

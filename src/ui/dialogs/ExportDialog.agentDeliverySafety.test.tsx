@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadLastExportPreset, saveLastExportPreset } from '@/lib/export/quickPresets';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -156,6 +158,14 @@ function ExportHarness({
   open = true,
 }: ExportHarnessProps) {
   const [visit] = useState(() => {
+    // Stand in for a device that last exported the initial format at full size; with
+    // nothing saved, Export would open on the Web preset instead.
+    if (!loadLastExportPreset()) {
+      saveLastExportPreset({
+        id: 'last-used', name: 'Last used', format: initialFormat, quality: initialQuality,
+        background: initialBackground, metadataPolicy: 'strip-location', size: { kind: 'full' },
+      });
+    }
     const source = documentId && documentWidth && documentHeight
       ? createBlankDocument(documentWidth, documentHeight, documentName ?? 'Campaign', documentDpi ?? 300) : null;
     if (source) {
@@ -254,6 +264,13 @@ async function selectValue(
   label: string,
   value: string,
 ) {
+  // Format is a set of choice cards; a card's name starts with the format's label.
+  if (label === 'Export format') {
+    const name = EXPORT_IMAGE_COPY.formatNames[value as keyof typeof EXPORT_IMAGE_COPY.formatNames];
+    await user.click(within(screen.getByRole('radiogroup', { name: EXPORT_IMAGE_COPY.formatLabel }))
+      .getByRole('radio', { name: new RegExp(`^${name}`, 'u') }));
+    return;
+  }
   await user.selectOptions(screen.getByRole('combobox', { name: label }), value);
 }
 
@@ -299,6 +316,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('gimpshop:export-last-used:v1');
 });
 
 describe('Export delivery safety across changing settings and recovery', () => {
@@ -308,7 +326,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (_submission: ExportSubmission) => undefined);
     renderExportDialog({ onSubmit });
-    await user.click(screen.getByRole('button', { name: /Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright/ }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Local author');
     await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }), 'strip-all');
     await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -323,7 +341,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for PNG/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Example Author');
     await selectValue(user, 'Export format', 'webp');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -351,7 +369,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     renderExportDialog({ actions, hasSelection: true, initialFormat: 'tiff', onSubmit });
     await user.click(screen.getByRole('radio', { name: 'Selection' }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for TIFF/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for TIFF/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Artist');
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledWith(expect.objectContaining({ scope: 'selection' })));
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -367,17 +385,17 @@ describe('Export delivery safety across changing settings and recovery', () => {
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
     let release!: (blob: Blob) => void;
     const pending = new Promise<Blob>((resolve) => { release = resolve; });
-    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     const view = renderExportDialog();
-    await waitFor(() => expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:first'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:first'));
+    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     await selectValue(user, 'Export format', 'jpeg');
-    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(2));
     expect(revokeUrl).toHaveBeenCalledWith('blob:first');
     await selectValue(user, 'Export format', 'png');
-    await waitFor(() => expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:latest'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest'));
     await act(async () => { release(new Blob(['late'], { type: 'image/jpeg' })); await pending; });
     expect(createUrl).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:latest');
+    expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest');
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith('blob:latest');
   });

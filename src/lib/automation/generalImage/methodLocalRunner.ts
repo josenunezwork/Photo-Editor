@@ -1,3 +1,4 @@
+import { cornerGraphicRendered } from '@/lib/marketplace/cornerGraphic';
 import { supportReachLimits, traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
@@ -6,9 +7,10 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { frameSubjectOnBackground, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { frameSubjectOnBackground, measureBackdropAtEdge, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -52,10 +54,12 @@ import {
   deriveClassicalSubject,
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
+  judgeGivenBackPlates,
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
   resampleSubjectExcludedMasks,
+  setsAsideCornerMarks,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
@@ -84,7 +88,7 @@ import {
   type LocalMethodFramingOptions,
   type LocalMethodLogoClearance,
 } from './methodLocalFraming';
-import { renderLocalBackground } from './methodLocalPixels';
+import { LOCAL_METHOD_PIXEL_OPTIONS, renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -125,6 +129,10 @@ export interface LocalMethodSource {
      * means no person/animal detector ran). Forwarded to `post-subject` `subject-mask` admission.
      */
     readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+    /** The matte holds only with given-back plates. Evidence is kept across backgrounds, so the run judges this against its own. */
+    readonly platesGivenBack?: true;
+    /** Specks of compression noise cleared from the matte, for the receipt. */
+    readonly noiseCleared?: number;
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -200,6 +208,8 @@ export const LOCAL_METHOD_DEFERRED_CHECK = 'full-size-check-at-keep';
 
 export interface LocalMethodDeferredRaster {
   readonly removedMarkCorner?: ValidatedLocalMethodMark['corner'];
+  /** The Look removes logos (or is the release's retry of one), so a corner badge still drawn in the frame holds the photo. */
+  readonly logosRemoved?: true;
   readonly cleanedRgba?: Uint8Array;
   readonly margin: number;
   readonly clippedEdges?: ReturnType<typeof localMethodClippedEdges>;
@@ -267,6 +277,14 @@ export interface LocalMethodRunOptions {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   /** Optional runtime digest override for staleness checks in tests. */
   readonly expectedCapabilityRuntimeDigest?: string;
+  /** This keep-logo run is the catalogue's release retry of a remove Look, so corner marks are still set aside. */
+  readonly releaseRetryOfRemoveLook?: boolean;
+  /**
+   * The caller guarantees `input.rgba` is not shared and is not written until the run settles, so the run reads it in
+   * place instead of snapshotting it (one source-sized copy less). Only a caller that decoded the buffer itself and
+   * holds the sole reference may set it (the CLI's `prepareCatalogueMethod`); an open document never does.
+   */
+  readonly sourceOwned?: boolean;
 }
 export interface LocalMethodCapabilityVerdictRecord {
   readonly capabilityId: string;
@@ -296,6 +314,8 @@ export interface LocalMethodFailedCapability {
   readonly expectedMin?: readonly number[];
   readonly expectedMax?: readonly number[];
 }
+/** Subject routes whose matte this device's classical cutout produced: the only ones the speck step edits. */
+const OUTLINE_SPECK_ROUTES: ReadonlySet<string> = new Set(['plain-background', 'contrast', STUDIO_GLASS_SUBJECT_ROUTE]);
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
   readonly methodDigest: string | null;
@@ -308,8 +328,13 @@ export interface LocalMethodReceipt {
   readonly checks: readonly LocalMethodCheckResult[];
   readonly subject?: Omit<LocalSubjectEvidence, 'alpha'>;
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
+  /** Detached outline specks dropped from a one-product matte before framing (`dropOutlineSpecks`); absent when none. */
+  readonly specksDropped?: number;
   /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
   readonly keepSizeEligible?: boolean;
+  /** Recorded on `source-enlargement-required` refusals: the scale the framing needs and the most the Look allows. */
+  readonly requiredEnlargement?: number;
+  readonly enlargementLimit?: number;
   readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
@@ -684,6 +709,8 @@ async function renderLocalMethodProgram(input: {
   };
   const compiled = compileRoleProgramToLayerProgram(boundTemplate, { sourceSha256: input.pixelDigest, atlas, tier: 'browser-only' });
   if (compiled.missingRequiredRoles.length) throw new Error('Method program is missing an admitted role.');
+  // A fixed place that could not be placed (including one in `protect`) never runs as no edit or no protection.
+  if (compiled.boxHolds?.length) throw new Error('Method program has a fixed place that cannot be placed on this photo.');
   let raster: Raster | undefined;
   let inspection: RasterInspection | undefined;
   const programSource: ProgramRaster = { width: source.width, height: source.height, data: source.rgba };
@@ -704,8 +731,8 @@ async function renderLocalMethodProgram(input: {
             margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
-          filterStudioShadowStrokes: true, includeResampledSource: false });
-      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate);
+          filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS, includeResampledSource: false });
+      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource, input.sweep);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
     },
@@ -746,7 +773,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered' | 'backdropAtEdge'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -862,11 +889,38 @@ interface LocalContactCast {
   readonly rampUp: boolean;
 }
 
-function castLocalContactShadow(
+/**
+ * True where the kept subject layer's bilinear mask reaches an output pixel the area-filtered preview may leave at
+ * zero coverage. Background checks keep skipping only the shadow pixels that lie off this footprint.
+ */
+function touchesLocalSourceMask(mask: Uint8Array, { scale, translateX, translateY }: LayoutTransform, source: Size, x: number, y: number): boolean {
+  const sourceX = (x + 0.5 - translateX) / scale, sourceY = (y + 0.5 - translateY) / scale;
+  if (sourceX < 0 || sourceX >= source.width || sourceY < 0 || sourceY >= source.height) return false;
+  const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
+  const v = Math.max(0, Math.min(source.height - 1, sourceY - 0.5));
+  const x0 = Math.floor(u), x1 = Math.ceil(u);
+  const row0 = Math.floor(v) * source.width, row1 = Math.ceil(v) * source.width;
+  return !!(mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]);
+}
+
+/** Fades a cast shadow to nothing at the frame over a band that scales with its blur, so it never stops dead at the edge. */
+function localShadowFrameFade(x: number, y: number, width: number, height: number, band: number): number {
+  const distance = Math.min(x, y, width - 1 - x, height - 1 - y);
+  if (distance >= band) return 1;
+  const t = Math.max(0, distance / band);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Casts shade under every pixel the product does not fully cover, its soft edge included, so the backdrop share of
+ * that edge is darkened like the floor beside it instead of leaving a light line between product and shadow.
+ */
+export function castLocalContactShadow(
   { width, height, alpha }: Raster, candidate: LocalMethodRasterCandidate, source: Size, cast: LocalContactCast,
 ): Uint8Array | null {
-  const { mask, transform: { placedBox, scale, translateX, translateY } } = candidate;
+  const { transform: { placedBox } } = candidate;
   const { feet, sideFloor, reachLeft, reachRight, sigma, horizontalReach, horizontalSigma, upReach, rampUp } = cast;
+  const frameBand = Math.max(3, Math.ceil(sigma * 2));
   const left = Math.max(0, Math.floor(placedBox.left));
   const right = Math.min(width, Math.ceil(placedBox.right));
   const nearestRight = new Int32Array(width);
@@ -886,22 +940,14 @@ function castLocalContactShadow(
     if (reachLeft && reachRight && distance > (x < contact ? reachLeft[contact]! : reachRight[contact]!)) continue;
     const floor = distance ? sideFloor[contact]! : feet[contact]!;
     const horizontalFalloff = Math.exp(-0.5 * (distance / horizontalSigma) ** 2);
-    const sourceX = (x + 0.5 - translateX) / scale;
-    const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
-    const x0 = Math.floor(u), x1 = Math.ceil(u);
     for (let y = Math.max(0, floor - upReach); y < Math.min(height, floor + Math.ceil(sigma * 2.7)); y++) {
       const i = y * width + x;
-      if (alpha[i]! > 0) continue;
-      const sourceY = (y + 0.5 - translateY) / scale;
-      // The kept layer uses a bilinear mask even where the area-filtered preview has zero coverage.
-      if (sourceX >= 0 && sourceX < source.width && sourceY >= 0 && sourceY < source.height) {
-        const v = Math.max(0, Math.min(source.height - 1, sourceY - 0.5));
-        const row0 = Math.floor(v) * source.width, row1 = Math.ceil(v) * source.width;
-        if (mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]) continue;
-      }
+      // The kept stack puts the same plane under the subject layer, so shade under a soft edge shows only through its gaps.
+      if (alpha[i]! >= 1) continue;
       const dy = (y - floor) / sigma;
       const climb = rampUp ? (y < floor ? Math.max(0, 1 + (y - floor) / Math.max(1, upReach)) : 1) : Math.min(1, 1 + dy);
-      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * climb);
+      const fade = localShadowFrameFade(x, y, width, height, frameBand);
+      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * climb * fade);
       if (opacity > 0) {
         shadow ??= new Uint8Array(width * height);
         shadow[i] = opacity;
@@ -911,15 +957,24 @@ function castLocalContactShadow(
   return shadow;
 }
 
-function compositeLocalContactShadow({ rgba, addedShadowAlpha }: Raster, background: LocalMethodRasterCandidate['background']) {
+export function compositeLocalContactShadow({ rgba, alpha, addedShadowAlpha }: Raster, background: LocalMethodRasterCandidate['background']) {
   if (!addedShadowAlpha) return;
   // A black layer with this opacity multiplies the backdrop in linear light when the result is kept.
   const channels = background.map(value => Uint8Array.from({ length: 256 }, (_, opacity) =>
     Math.round(255 * linearToSrgbChannel(srgbToLinearChannel(value / 255) * (1 - opacity / 255)))));
+  const backgroundLinear = background.map(value => srgbToLinearChannel(value / 255));
   for (let i = 0; i < addedShadowAlpha.length; i++) {
-    const opacity = addedShadowAlpha[i]!;
-    if (!opacity) continue;
-    for (let c = 0; c < 3; c++) rgba[i * 4 + c] = channels[c]![opacity]!;
+    const opacity = addedShadowAlpha[i]!, a = alpha[i]!;
+    if (!opacity || a >= 1) continue;
+    if (a <= 0) {
+      for (let c = 0; c < 3; c++) rgba[i * 4 + c] = channels[c]![opacity]!;
+      continue;
+    }
+    // The pixel is already a·product + (1 − a)·backdrop; the subject over the darkened backdrop only loses backdrop share.
+    for (let c = 0; c < 3; c++) {
+      const p = i * 4 + c, shade = backgroundLinear[c]! * (1 - a) * (opacity / 255);
+      rgba[p] = Math.round(255 * linearToSrgbChannel(Math.max(0, srgbToLinearChannel(rgba[p]! / 255) - shade)));
+    }
   }
 }
 
@@ -928,7 +983,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const { mask, width, height, transform, background, shadow } = candidate;
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
-    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true }, false);
+    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS }, false);
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
@@ -978,16 +1033,21 @@ function renderLocalMethodReview(frame: LocalMethodRasterCandidate, cleanSource:
   return { ...rendered, rgba, ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
 }
 
-function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate) {
+function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate,
+  cleanSource: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>, sweep: ReturnType<typeof estimateStudioSweepField>) {
   const { background, logo } = candidate;
-  const { margin, clippedEdges, framingOptions, requiresSubject, maxMainPieces } = plan;
+  const { margin, clippedEdges, framingOptions, requiresSubject, maxMainPieces, logosRemoved } = plan;
   const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
   const overlapsLogo = logo && (renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)
     || framingOptions?.useFullBand && measureLocalMethodLogoClearance(logo, rendered,
       (x, y) => rendered.alpha[y * rendered.width + x]! > 0).intersectingPixels > 0);
   const failure = overlapsLogo ? 'mark-overlap'
-    : requiresSubject && rendered.shadowStrokeDetected ? 'adjacent-text-or-marks'
-    : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
+    // The render repainted part of the product's body: never release that, whatever caused it.
+    : requiresSubject && rendered.bodyAltered ? 'product-body-altered'
+    // A vendor badge still in the cleaned source and drawn in the frame would be released as part of the product;
+    // only a Look that removes logos is checked.
+    : requiresSubject && (rendered.shadowStrokeDetected || logosRemoved && cornerGraphicRendered(cleanSource, candidate.transform, rendered, background)) ? 'adjacent-text-or-marks'
+    : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces, sweep?.borderRgb)
       ? 'detached-ink-islands' : null;
   if (failure) return { values, failure, count: 0, localMax: 0 };
 
@@ -1001,13 +1061,15 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
   const footprint = rendered.shadowFootprint;
   for (let y = 0; y < rendered.height; y++) for (let x = 0; x < rendered.width; x++) {
     const i = y * rendered.width + x;
-    if (rendered.alpha[i]! > 0.005 || footprint?.[i] || rendered.addedShadowAlpha?.[i]) continue;
+    if (rendered.alpha[i]! > 0.005 || footprint?.[i] || rendered.addedShadowAlpha?.[i] && rendered.alpha[i] === 0
+      && !touchesLocalSourceMask(candidate.mask, candidate.transform, cleanSource, x, y)) continue;
     const tile = Math.min(7, Math.floor(y * 8 / rendered.height)) * 8 + Math.min(7, Math.floor(x * 8 / rendered.width));
     for (let c = 0; c < 3; c++) { const d = rendered.rgba[i * 4 + c]! - background[c]!; square += d * d; tileSquares[tile]! += d * d; count++; tileCounts[tile]!++; }
   }
   for (let i = 0; i < 64; i++) if (tileCounts[i]! >= 12) localMax = Math.max(localMax, Math.sqrt(tileSquares[i]! / tileCounts[i]!));
   values.set('background-evenness', count ? Math.sqrt(square / count) : null);
-  values.set('background-residual', count ? localMax : null);
+  // Old backdrop left in the product's edge counts as background left over, when it would show on the new one.
+  values.set('background-residual', count ? Math.max(localMax, rendered.backdropAtEdge ?? 0) : null);
   return { values, failure, count, localMax };
 }
 
@@ -1055,7 +1117,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
         value: null, reason: 'logo-residual' })) } };
   }
-  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full);
+  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full, cleanSource, sweep);
   if (inspection.failure) {
     return { status: 'needs-check', receipt: { ...baseReceipt, failures: [inspection.failure],
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
@@ -1223,8 +1285,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       || input.profile !== 'srgb' || !input.decoder || !input.identity || !input.revision || !Number.isSafeInteger(input.orientation) || input.orientation < 1 || input.orientation > 8) return refuse('unsupported-source-intake');
     if (n > artifact.limits.pixels || input.rgba.byteLength > artifact.limits.bytes || (input.originalByteLength ?? 0) > artifact.limits.bytes
       || n * 112 + outN * 32 > artifact.limits.memoryBytes) return refuse('source-resource-limit');
-    // Snapshot before yielding; an open document may change while capability digests resolve.
-    input = { ...input, rgba: input.rgba.slice() };
+    // Snapshot before yielding; an open document may change while capability digests resolve. An owned source cannot.
+    if (options?.sourceOwned !== true) input = { ...input, rgba: input.rgba.slice() };
     parameters = { ...parameters };
     const catalog = await localMethodCatalogForArtifact(artifact);
     const resolved: Record<string, number | boolean | string> = {};
@@ -1460,6 +1522,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           reason: input.evidence.refusalReason ?? null,
           route: input.evidence.route ?? 'admitted-matte',
           borderContact: 0,
+          ...(input.evidence.platesGivenBack ? { platesGivenBack: true as const } : {}),
+          ...(input.evidence.noiseCleared ? { noiseCleared: input.evidence.noiseCleared } : {}),
           ...(input.evidence.excludedMasks !== undefined ? { excludedMasks: input.evidence.excludedMasks } : {}),
         };
       }
@@ -1467,11 +1531,17 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const anchorClipped = frame?.edgeClipped === 'anchor-flush';
-    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason
+    const setAsideMarks = setsAsideCornerMarks(logosPolicy, options?.releaseRetryOfRemoveLook);
+    // A prepared matte counts every piece, so it cannot stand in for a run that sets corner marks aside.
+    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason && !setAsideMarks
       ? await options?.readClassical?.(pixelDigest, anchorClipped) : undefined;
     let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(
-      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null,
+      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null, setAsideMarks,
     ) : null;
+    if (subject?.platesGivenBack) {
+      subject = judgeGivenBackPlates(subject, localMethodWorkingSource(cleanSource),
+        artifact.helpers.some(helper => helper.op === 'background-fill') ? target.background : null);
+    }
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
     // independent host checks agree (edge agreement >= 0.85, coverage 0.005..0.80, no frame contact, no person).
@@ -1616,17 +1686,29 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : subject?.route === 'sam31-text' || subject?.route === 'sam31-text+source-contour'
         ? 2
         : 1;
+    // Base flecks this device's own cutout kept widen the framing box and hold the photo as ink islands. Only tiny pieces
+    // within two wide gaps of the product go (the flecks measured on held photos); badges, far pieces and any matte a
+    // model or caller supplied (its pieces are deliberate) stay.
+    if (maxMainPieces === 1 && requiresSubject && subject && OUTLINE_SPECK_ROUTES.has(subject.route) && !subject.trimmedCutout) {
+      const specks = dropOutlineSpecks(mask, source.width, source.height, { nearTinyOnly: 2 });
+      if (specks.dropped > 0) {
+        mask.set(specks.mask);
+        receipt = { ...receipt, specksDropped: specks.dropped };
+      }
+    }
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
-    const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
+    // A cut-out trimmed to its own outline touches the frame only where the vendor trimmed: it is framed as a whole product.
+    const edgeContact = subject?.trimmedCutout ? 0 : subject?.borderContact ?? 0;
+    const anchored = frame?.edgeClipped === 'anchor-flush' && edgeContact > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
     const maxEnlargement = artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
-    const sourceClipped = (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
-      || box.x + box.width === source.width || box.y + box.height === source.height;
+    const sourceClipped = !subject?.trimmedCutout && (edgeContact > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
+      || box.x + box.width === source.width || box.y + box.height === source.height);
     const contactY = baseline !== undefined && frame && subject?.alpha && !sourceClipped && subject.confidence >= 0.95
       ? measureProductContactY(mask, source, box) : null;
     const contact = baseline !== undefined && contactY !== null ? { fraction: baseline, contactY } : undefined;
@@ -1647,7 +1729,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : alignApprovedBaseline(originalTransform, baseline, contactY, margin, reservedMark, sourceClipped);
     if (baselinePlacement) receipt = { ...receipt, baseline: baselinePlacement.evidence };
     const transform = baselinePlacement?.transform ?? originalTransform;
-    const framed = anchored || (subject?.borderContact ?? 0) <= METHOD_CLIPPED_CONTACT;
+    const framed = anchored || edgeContact <= METHOD_CLIPPED_CONTACT;
     const outlineRoute = framed && !anchored && (subject?.route === 'source-alpha' || subject?.route === 'plain-background')
       ? subject.route : null;
     const rectangularMarkOverlap = reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target);
@@ -1655,7 +1737,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (rectangularMarkOverlap && (!outlineRoute || matchesLegacyLocalMethodCatalog(artifact))) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
-      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
+      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill),
+        requiredEnlargement: Math.round(transform.scale * 100) / 100, enlargementLimit: maxEnlargement };
       return refuse('source-enlargement-required');
     }
     if (whenTooSmall === 'keep-size' && framingOptions
@@ -1768,6 +1851,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const rasterPlan: LocalMethodDeferredRaster = {
       ...(logosPolicy === 'remove' && verifiedPlainMark
         ? { removedMarkCorner: projectedLocalMethodMarkCorner(verifiedPlainMark.box, preflight.transform, target) } : {}),
+      ...(logosPolicy === 'remove' || options?.releaseRetryOfRemoveLook ? { logosRemoved: true as const } : {}),
       ...(cleanedPixels ? { cleanedRgba: cleanedPixels } : {}),
       margin, requiresSubject, maxMainPieces,
       ...(clippedEdges ? { clippedEdges } : {}),
@@ -1775,7 +1859,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     };
     const programResult = options?.roleProgram && !deferred
       ? await renderLocalMethodProgram({ template: options.roleProgram, source, cleanSource, candidate: preflight, rasterPlan,
-          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: subject?.borderContact ?? 0,
+          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: edgeContact,
           margin, backgroundHex: target.background, pixelDigest })
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program, programResult.placement);
@@ -1786,17 +1870,20 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
-      hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, includeResampledSource: false });
+      hasFace: false, sourceBorderContact: edgeContact, matteConfidence: 'high', sweep, toneLuts,
+      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, ...LOCAL_METHOD_PIXEL_OPTIONS, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
       if (cornerResidual > 0.015) return refuse('logo-residual');
     }
-    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight));
+    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource, sweep));
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
+    // Leftover backdrop is measured on the pixels Keep will use, whatever the reduced draft shows: thin leftovers blend away in it.
+    const leftover = deferred ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...LOCAL_METHOD_PIXEL_OPTIONS }) : 0;
+    if (leftover) values.set('background-residual', leftover);
     let newlyClipped = 0, subjectChannels = 0;
     if (artifact.checks.some(check => check.metric === 'tone-clipping')) {
       for (let i = 0; i < n; i++) if (mask[i]! >= 200) for (let c = 0; c < 3; c++) {

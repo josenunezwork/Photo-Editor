@@ -1,7 +1,7 @@
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1, createAskOnDeviceGraphCacheV1 } from './askOnDevice';
 import { ASK_ENGINE_STARTERS, ASK_STARTERS } from './askCopy';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
@@ -118,4 +118,31 @@ it('answers an already baked look on the device', () => {
     operations: [{ kind: 'temperature', temperaturePermille: 480, tintPermille: 0 }],
     wordings: ['warmer'], onPhoto: true, baked: true,
   })).toBe(true);
+});
+
+it('reuses the last on-device reading only while its words, photo and measurements are unchanged', () => {
+  const pixels = new Uint8Array(400).fill(45);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const measured = analysePhotoStatistics(pixels);
+  const read = createAskOnDeviceGraphCacheV1();
+  const first = read('enhance', photo, measured);
+  expect(first).toEqual(askOnDeviceGraphV1('enhance', photo, measured));
+  expect(read('enhance', { ...photo }, measured)).toBe(first);
+
+  const remeasured = analysePhotoStatistics(pixels);
+  const again = read('enhance', photo, remeasured);
+  expect(again).not.toBe(first);
+  expect(again).toEqual(askOnDeviceGraphV1('enhance', photo, remeasured));
+  expect(read('enhance', photo, null)).toBeNull();
+  expect(read('warmer', photo, null)).toEqual(askOnDeviceGraphV1('warmer', photo, null));
+  expect(read('enhance', { ...photo, width: 640 }, measured)).toEqual(askOnDeviceGraphV1('enhance', { ...photo, width: 640 }, measured));
+
+  const source = creativeAssignmentSourceFixtureV1();
+  const fromSource = read('warmer', { source }, null);
+  expect(read('warmer', { source: { ...source } }, null)).toBe(fromSource);
+  const later = { ...source, revision: source.revision + 1 };
+  const reread = read('warmer', { source: later }, null);
+  expect(reread).not.toBe(fromSource);
+  expect(reread).toEqual(askOnDeviceGraphV1('warmer', { source: later }, null));
+  expect(read('warmer', { documentId: source.documentId, width: source.width, height: source.height }, null)).not.toBe(reread);
 });

@@ -256,8 +256,15 @@ describe('Inspector vector gradient and stroke properties', () => {
     renderInspectorWithShapeLayer();
     fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
 
-    fireEvent.change(screen.getByLabelText('Gradient start'), { target: { value: '#00ff00' } });
-    fireEvent.change(screen.getByLabelText('Gradient end'), { target: { value: '#0000ff' } });
+    // Each end opens the in-app picker; the hex field stands in for the colour.
+    for (const [name, value] of [['Gradient start', '#00ff00'], ['Gradient end', '#0000ff']] as const) {
+      const swatch = screen.getByRole('button', { name });
+      fireEvent.click(swatch);
+      const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+      fireEvent.change(hex, { target: { value } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      fireEvent.click(swatch);
+    }
 
     expect(primaryShape()?.fill.gradient?.stops.map((stop) => stop.color)).toEqual(['#00ff00', '#0000ff']);
     expect(validateVectorContent({ shapes: [primaryShape()] })).not.toBeNull();
@@ -267,7 +274,7 @@ describe('Inspector vector gradient and stroke properties', () => {
     renderInspectorWithShapeLayer();
     fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
 
-    const angle = screen.getByLabelText('Gradient angle');
+    const angle = screen.getByRole('spinbutton', { name: 'Gradient angle' });
     fireEvent.change(angle, { target: { value: '495' } });
     const pendingGradient = primaryShape()?.fill.gradient;
     expect(pendingGradient?.kind === 'linear' ? pendingGradient.angleDeg : null).toBe(0);
@@ -280,23 +287,23 @@ describe('Inspector vector gradient and stroke properties', () => {
   it('hides the angle field for a gradient that has no angle', () => {
     renderInspectorWithShapeLayer();
 
-    expect(screen.queryByLabelText('Gradient angle')).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Gradient angle' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
-    expect(screen.queryByLabelText('Gradient angle')).not.toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Gradient angle' })).not.toBeNull();
   });
 
   it('writes an even dash pair and clears it back to a solid stroke at zero', () => {
     renderInspectorWithShapeLayer();
 
-    const dash = screen.getByLabelText('Stroke dash');
+    const dash = screen.getByRole('spinbutton', { name: 'Stroke dash' });
     fireEvent.change(dash, { target: { value: '9' } });
     expect(primaryShape()?.stroke.dash).toBeUndefined();
     fireEvent.blur(dash);
     expect(primaryShape()?.stroke.dash).toEqual({ pattern: [9, 9], offset: 0 });
 
-    fireEvent.change(screen.getByLabelText('Stroke dash'), { target: { value: '0' } });
-    fireEvent.blur(screen.getByLabelText('Stroke dash'));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Stroke dash' }), { target: { value: '0' } });
+    fireEvent.blur(screen.getByRole('spinbutton', { name: 'Stroke dash' }));
     // Not an all-zero pattern, which the parser refuses: the field removes the
     // dash outright, which is what "solid" actually is in the model.
     expect(primaryShape()?.stroke.dash).toBeUndefined();

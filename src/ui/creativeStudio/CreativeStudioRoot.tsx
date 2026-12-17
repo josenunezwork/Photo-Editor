@@ -6,8 +6,9 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from '@/lib/automation/studio/contracts';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog } from '@/ui/primitives';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { Dialog, Select } from '@/ui/primitives';
+import { ChoiceControl } from '@/ui/primitives/Checkbox';
 
 import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
 
@@ -32,6 +33,7 @@ const MAX_REFERENCE_BYTES = 8 * 1024 * 1024;
 const MAX_REFERENCE_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAX_REFERENCE_EDGE = 2_048;
 const MAX_REFERENCES = 24;
+const staleBriefCopy = 'The brief or reference details changed. Generate fresh local previews before approval.';
 
 const stages: ReadonlyArray<Readonly<{ id: Stage; label: string }>> = [
   { id: 'brief', label: 'Brief' }, { id: 'references', label: 'References' }, { id: 'directions', label: 'Directions' }, { id: 'refine', label: 'Review & Approve' }, { id: 'deliver', label: 'Delivery' },
@@ -128,7 +130,7 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
 }
 
 export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onPublished }: { active: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   const [stage, setStage] = useState<Stage>('brief');
   const [objective, setObjective] = useState('');
   const [audience, setAudience] = useState('');
@@ -169,12 +171,20 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   const activeRef = useRef(active);
   const abortRef = useRef<AbortController | null>(null);
   const actionsRef = useRef(actions);
+  // Mirror selection so an approval landing after a drift reconciles selection, approval, and intent.
+  const selectedCandidateDigestRef = useRef<StudioDigest | null>(selectedCandidateDigest);
   actionsRef.current = actions;
   activeRef.current = active;
+  selectedCandidateDigestRef.current = selectedCandidateDigest;
   const selectedCandidate = artifactReview?.candidates.find((candidate) => candidate.candidateDigest === selectedCandidateDigest) ?? null;
   const approved = approvedCandidateDigest !== null && approvedCandidateDigest === selectedCandidateDigest;
   const brand = buildStudioBrandPolicy(brandColors, brandFont);
   const inputFingerprint = fingerprint(objective, audience, deliverable, supportingCopy, references, brand.policy);
+  // The fingerprint as of the latest render. Generation captures `inputFingerprint`
+  // when Generate is clicked; a Brief or References edit made while previews render
+  // must retire the result instead of installing it under the stale fingerprint.
+  const latestFingerprintRef = useRef(inputFingerprint);
+  latestFingerprintRef.current = inputFingerprint;
   const briefReady = [objective, audience, deliverable, supportingCopy].every((value) => value.trim().length > 0)
     && brand.error === null;
   const canContinue = stage === 'brief' ? briefReady
@@ -268,7 +278,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   }, [references]);
   useEffect(() => {
     if (artifactReviewRef.current && generatedFingerprintRef.current !== inputFingerprint) {
-      cancelCurrentReview('The brief or reference details changed. Generate fresh local previews before approval.');
+      cancelCurrentReview(staleBriefCopy);
     }
   }, [cancelCurrentReview, inputFingerprint]);
   useEffect(() => {
@@ -317,6 +327,11 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
       return;
     }
     abortRef.current = null;
+    if (result.code === 'review-ready' && latestFingerprintRef.current !== inputFingerprint) {
+      void actions.releaseCreativeStudioReview(result.review.handle);
+      cancelCurrentReview(staleBriefCopy);
+      return;
+    }
     if (result.code !== 'review-ready') {
       if (result.code === 'studio-render-recovery-required') setRecoveryBlockedGeneration(rendererGeneration);
       setGenerationState('error'); setStatus(reviewFailureCopy(result.code)); return;
@@ -358,11 +373,16 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     if (!actions || !current || !selectedCandidate
       || !presentedPreviews.has(selectedCandidate.candidateDigest)
       || !presentedEvidence.has(selectedCandidate.candidateDigest)) return;
+    const approvedDigest = selectedCandidate.candidateDigest;
     setGenerationState('approving');
-    const result = await actions.approveCreativeStudioReview(current.handle, selectedCandidate.candidateDigest, 'Selected after reviewing the exact local preview and verification details');
+    const result = await actions.approveCreativeStudioReview(current.handle, approvedDigest, 'Selected after reviewing the exact local preview and verification details');
     if (artifactReviewRef.current !== current) return;
     if (result.code !== 'selected') { cancelCurrentReview(result.code === 'source-stale' ? reviewFailureCopy('source-stale') : 'This preview could not be approved. Generate it again.'); return; }
-    setApprovedCandidateDigest(selectedCandidate.candidateDigest);
+    if (selectedCandidateDigestRef.current !== approvedDigest) {
+      selectedCandidateDigestRef.current = approvedDigest;
+      setSelectedCandidateDigest(approvedDigest);
+    }
+    setApprovedCandidateDigest(approvedDigest);
     selectedIntentRef.current = result.intent;
     setPublicationRetainedFailure(false);
     setGenerationState('approved');
@@ -424,6 +444,21 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     const next = stages[stages.findIndex((item) => item.id === stage) + delta]?.id;
     if (next && (delta < 0 || canContinue)) setStage(next);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key === 'Escape') { closeOnEscape(event); return; }
+    containTab(event);
+  };
+  // The loading fallback closes on Escape, so the loaded Studio must too. React
+  // events bubble through portals: Escape inside a nested dialog (the exit
+  // confirmation, Review Reference) belongs to that dialog alone.
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>): void => {
+    if (!active || event.defaultPrevented || event.nativeEvent.isComposing || exitConfirmationOpen) return;
+    const target = event.target;
+    const nestedDialog = target instanceof Element ? target.closest('[role="dialog"], [role="alertdialog"]') : null;
+    if (nestedDialog && nestedDialog !== sectionRef.current) return;
+    event.preventDefault();
+    requestClose();
+  };
   const containTab = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Tab' || !active) return;
     const root = sectionRef.current;
@@ -475,7 +510,20 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   </div>;
   else if (stage === 'references') body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
   else if (stage === 'directions') body = <section aria-busy={generationState === 'generating'}>
-    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating' || recoveryBlockedGeneration === actions?.creativeStudioRendererGeneration} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
+    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating' || recoveryBlockedGeneration === actions?.creativeStudioRendererGeneration} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => {
+      const isSelected = selectedCandidateDigest === candidate.candidateDigest;
+      const radioDisabled = approvedCandidateDigest !== null || generationState === 'approving';
+      const radioId = `creative-direction-input-${candidate.candidateDigest}`;
+      return <div className={`focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded-floating transition-[background-color,box-shadow] duration-150 ease-pro ${isSelected ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover'}`} key={candidate.candidateDigest}>
+        <label className={radioDisabled ? 'block cursor-not-allowed' : 'block cursor-pointer'} htmlFor={radioId}>
+          <img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} />
+        </label>
+        <div className="p-4">
+          <ChoiceControl aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={isSelected} className="w-full" disabled={radioDisabled} id={radioId} label={<span className="text-[13px] font-medium text-primary">{candidate.label}</span>} name="creative-direction" onChange={() => { selectedCandidateDigestRef.current = candidate.candidateDigest; setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} rowClassName="min-h-7 w-full" type="radio" value={candidate.candidateDigest} />
+          <p className="mt-2 text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</p>
+        </div>
+      </div>;
+    })}</div></fieldset>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
   else if (stage === 'refine') body = <section>
@@ -484,7 +532,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   </section>;
   else body = <section><p className="text-[13px] text-secondary">{approved ? 'This exact local direction is approved. Creating it is a separate, explicit action.' : 'Approve one exact local preview before reviewing delivery.'}</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || generationState === 'publishing'} onClick={() => void createEditableDocument()} ref={createPublicationRef} type="button">{generationState === 'publishing' ? 'Creating Editable Document…' : 'Create Editable Document'}</button>{generationState === 'publishing' ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={publicationCancelRequested} onClick={cancelPublicationWait} ref={cancelPublicationRef} type="button">{publicationCancelRequested ? 'Cancelling Wait…' : 'Cancel Waiting'}</button> : null}{publicationRetainedFailure ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" onClick={pauseWithApproval} type="button">Back to Canvas, Keep Approval</button> : null}<p className="mt-3 text-[12px] text-secondary">Creates exactly one new local, unsaved editable tab and leaves the source tab unchanged. Nothing is stored, synced, uploaded, or marked recoverable.</p>{status ? <p className="mt-3 text-[12px] text-secondary" ref={publicationStatusRef} role="status" tabIndex={-1}>{status}</p> : null}</section>;
 
-  return <section aria-hidden={!active} aria-label="Creative Studio" className={active ? 'fixed inset-0 z-[60] flex min-h-0 flex-col bg-app' : 'hidden'} data-creative-studio-root="true" onKeyDown={containTab} ref={sectionRef}>
+  return <section aria-hidden={!active} aria-label="Creative Studio" className={active ? 'fixed inset-0 z-[60] flex min-h-0 flex-col bg-app' : 'hidden'} data-creative-studio-root="true" onKeyDown={handleKeyDown} ref={sectionRef}>
     <header className="flex min-h-11 shrink-0 items-center border-b border-strong bg-panel px-2 sm:hidden"><button aria-label="Back to canvas" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><ArrowLeft className="mx-auto h-4 w-4" /></button><span className="flex-1 text-center text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></header>
     <nav aria-label="Creative Studio stages" className="flex shrink-0 overflow-x-auto border-b border-strong bg-panel px-2 sm:hidden">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'border-accent text-primary ' : 'border-transparent text-secondary ') + 'focus-ring min-h-11 shrink-0 border-b-2 px-3 text-[12px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav>
     <div className="flex min-h-0 flex-1"><aside className="hidden w-52 shrink-0 flex-col border-r border-strong bg-panel p-3 sm:flex"><div className="mb-5 flex items-center justify-between"><span className="text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><X className="mx-auto h-4 w-4" /></button></div><nav aria-label="Creative Studio stages">{stages.map((item) => { const blocker = stageBlocker(item.id); const disabled = generationState === 'publishing' || blocker !== null; return <button aria-current={stage === item.id ? 'step' : undefined} aria-describedby={disabled ? stageBlockerDescriptionId(item.id, blocker) : undefined} className={(stage === item.id ? 'bg-active text-primary ' : 'text-secondary ') + 'focus-ring mb-1 min-h-11 w-full rounded px-3 text-left text-[13px] disabled:opacity-50'} disabled={disabled} key={item.id} onClick={() => setStage(item.id)} type="button">{item.label}</button>; })}</nav><button className="focus-ring mt-auto min-h-11 rounded px-3 text-left text-[13px] text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === 'publishing'} onClick={requestClose} type="button"><ArrowLeft className="mr-2 inline h-4 w-4" />Back to canvas</button></aside><main className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-creative-studio-scroll-owner="true"><div className="mx-auto max-w-5xl p-4 sm:p-8"><h1 aria-live="polite" className="text-xl font-semibold text-primary" ref={titleRef} tabIndex={-1}>{stages.find((item) => item.id === stage)?.label}</h1><p className="mt-2 text-[13px] text-secondary">A local review workspace. It changes the editor only after Create Editable Document; it never uploads.</p>{brand.error !== null ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary sm:col-span-2" id="creative-studio-brand-error" role="alert">{brand.error}</p> : !briefReady ? <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brief-requirements">{studioStageCopy.completeBrief}</p> : null}{!briefReady || (referenceAdmissionPending && stage === 'references') ? null : stages.map((item) => { const blocker = stageBlocker(item.id); return blocker ? <p className="sr-only" id={`creative-studio-stage-blocker-${item.id}`} key={item.id}>{blocker}</p> : null; })}<div className="mt-6">{body}</div><footer className="mt-8 flex justify-between border-t border-border pt-4"><button className="focus-ring min-h-11 rounded px-4 text-[13px] text-secondary hover:bg-hover" disabled={stage === 'brief' || generationState === 'publishing'} onClick={() => move(-1)} type="button">Back</button><button aria-describedby={referenceAdmissionPending && stage === 'references' ? 'creative-studio-reference-admission-status' : !briefReady ? briefBlockerDescriptionId : undefined} className="focus-ring min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!canContinue || stage === 'deliver' || generationState === 'publishing'} onClick={() => move(1)} type="button">Continue</button></footer></div></main></div>
@@ -624,7 +672,7 @@ function References({ references, setReferences, onAdmissionChange, onReview }: 
       return next;
     });
   };
-  return <section aria-busy={admitting}><label className={(admitting ? 'cursor-wait opacity-60 ' : 'cursor-pointer ') + 'focus-ring-within inline-flex min-h-11 items-center rounded border border-control bg-input px-3 text-[13px] text-primary'}>{admitting ? 'Checking Local References…' : 'Add Local Reference'}<input accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={admitting} multiple onChange={(event) => { void add(Array.from(event.target.files ?? [])); event.currentTarget.value = ''; }} ref={addInputRef} type="file" /></label><p className="mt-2 text-[12px] text-secondary">PNG, JPEG, or WebP previews stay on this device. Up to 24 files and 32 MB total are allowed. V1 binds their digest and metadata; it does not visually analyze reference pixels.</p>{admitting ? <p className="mt-2 text-[12px] text-secondary" id="creative-studio-reference-admission-status" role="status">Wait for local reference verification to finish before continuing.</p> : null}{feedback.length > 0 ? <ul className="mt-2 space-y-2" role="status">{feedback.map((message) => <li className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" key={message}>{message}</li>)}</ul> : null}<ul className="mt-4 space-y-2">{references.map((reference, index) => <li className="flex min-h-11 flex-wrap items-center gap-2 rounded border border-border bg-panel-raised p-2" key={reference.id}><img alt={`Reference preview: ${reference.name}`} className="h-10 w-10 shrink-0 rounded border border-border object-cover" src={reference.url} /><span className="min-w-28 flex-1 truncate text-[13px] text-primary">{reference.name}</span><label className="text-[12px] text-secondary">Role<select aria-label={`Role for ${reference.name}`} className="focus-ring ml-2 min-h-11 rounded border border-control bg-input px-2 text-primary" onChange={(event) => updateReferences((current) => current.map((item) => item.id === reference.id ? { ...item, role: event.target.value as StudioReferenceRoleV1 } : item))} value={reference.role}>{referenceRoles.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}</select></label><button aria-label={`Review ${reference.name}`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary hover:bg-hover" onClick={(event) => onReview(reference, event.currentTarget)} ref={(element) => { if (element) reviewButtonRefs.current.set(reference.id, element); else reviewButtonRefs.current.delete(reference.id); }} type="button">Review</button><button aria-label={`Remove ${reference.name}`} className="focus-ring min-h-11 min-w-11 text-secondary hover:bg-hover" onClick={() => removeReference(reference, index)} type="button"><Trash2 className="mx-auto h-4 w-4" /></button><button aria-label={`Move ${reference.name} earlier`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary disabled:opacity-40" disabled={index === 0} onClick={() => moveReference(index, -1)} type="button">Up</button><button aria-label={`Move ${reference.name} later`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary disabled:opacity-40" disabled={index === references.length - 1} onClick={() => moveReference(index, 1)} type="button">Down</button></li>)}</ul></section>;
+  return <section aria-busy={admitting}><label className={(admitting ? 'cursor-wait opacity-60 ' : 'cursor-pointer ') + 'focus-ring-within inline-flex min-h-11 items-center rounded border border-control bg-input px-3 text-[13px] text-primary'}>{admitting ? 'Checking Local References…' : 'Add Local Reference'}<input accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={admitting} multiple onChange={(event) => { void add(Array.from(event.target.files ?? [])); event.currentTarget.value = ''; }} ref={addInputRef} type="file" /></label><p className="mt-2 text-[12px] text-secondary">PNG, JPEG, or WebP previews stay on this device. Up to 24 files and 32 MB total are allowed. V1 binds their digest and metadata; it does not visually analyze reference pixels.</p>{admitting ? <p className="mt-2 text-[12px] text-secondary" id="creative-studio-reference-admission-status" role="status">Wait for local reference verification to finish before continuing.</p> : null}{feedback.length > 0 ? <ul className="mt-2 space-y-2" role="status">{feedback.map((message) => <li className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" key={message}>{message}</li>)}</ul> : null}<ul className="mt-4 space-y-2">{references.map((reference, index) => <li className="flex min-h-11 flex-wrap items-center gap-2 rounded border border-border bg-panel-raised p-2" key={reference.id}><img alt={`Reference preview: ${reference.name}`} className="h-10 w-10 shrink-0 rounded border border-border object-cover" src={reference.url} /><span className="min-w-28 flex-1 truncate text-[13px] text-primary">{reference.name}</span><div className="inline-flex items-center gap-2 text-[12px] text-secondary"><span>Role</span><Select className="h-8 min-w-36 [@media(pointer:coarse)]:min-h-11" contentClassName="!z-[72]" label={`Role for ${reference.name}`} onChange={(value) => updateReferences((current) => current.map((item) => item.id === reference.id ? { ...item, role: value as StudioReferenceRoleV1 } : item))} options={referenceRoles.map((role) => ({ value: role.id, label: role.label }))} value={reference.role} /></div><button aria-label={`Review ${reference.name}`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary hover:bg-hover" onClick={(event) => onReview(reference, event.currentTarget)} ref={(element) => { if (element) reviewButtonRefs.current.set(reference.id, element); else reviewButtonRefs.current.delete(reference.id); }} type="button">Review</button><button aria-label={`Remove ${reference.name}`} className="focus-ring min-h-11 min-w-11 text-secondary hover:bg-hover" onClick={() => removeReference(reference, index)} type="button"><Trash2 className="mx-auto h-4 w-4" /></button><button aria-label={`Move ${reference.name} earlier`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary disabled:opacity-40" disabled={index === 0} onClick={() => moveReference(index, -1)} type="button">Up</button><button aria-label={`Move ${reference.name} later`} className="focus-ring min-h-11 px-2 text-[12px] text-secondary disabled:opacity-40" disabled={index === references.length - 1} onClick={() => moveReference(index, 1)} type="button">Down</button></li>)}</ul></section>;
 }
 
 function ReferenceDialog({ reference, onOpenChange }: { reference: Reference | null; onOpenChange: (open: boolean) => void }) {

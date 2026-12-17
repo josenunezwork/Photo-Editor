@@ -5,6 +5,13 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvas
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { initialGeneralImageTaskView } from './generalImageTaskView';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
+
+/**
+ * For a test whose marked-area plan sends the whole photo: the controller, with the person's yes to the whole-photo
+ * stop given after Start. Tests that never reach that stop use `createGeneralImageTaskController` itself.
+ */
+const createControllerWithWholePhotoYes: typeof createGeneralImageTaskController = (...args) => withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(...args));
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
 
@@ -566,7 +573,7 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
   };
   let task = 0;
   const controller = createGeneralImageFollowupController(
-    () => createGeneralImageTaskController(worker, canvas, { createTaskId: () => `task-${++task}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
+    () => createControllerWithWholePhotoYes(worker, canvas, { createTaskId: () => `task-${++task}`, createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) }),
     canvas,
     GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
   );

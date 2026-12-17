@@ -198,7 +198,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   eraser: {
-    present: () => screen.getByText('Erases alpha'),
+    present: () => screen.getByText('Erases to transparent'),
     absent: () => screen.queryByRole('combobox', { name: 'Tool blend mode' }),
   },
   bucket: {
@@ -261,12 +261,12 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
-    absent: () => screen.queryByLabelText('Move auto-select'),
+    present: () => screen.getByText('Ready'),
+    absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
   hand: {
-    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
-    absent: () => screen.queryByLabelText('Move auto-select'),
+    present: () => screen.getByText('Ready'),
+    absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
   },
 } satisfies Record<ToolId, BranchExpectation>;
 
@@ -312,8 +312,8 @@ const expectedBranchFamily = {
   directSelect: 'anchors',
   shape: 'vector',
   picker: 'picker',
-  zoom: 'viewport',
-  hand: 'viewport',
+  zoom: null,
+  hand: null,
 } satisfies Record<ToolId, BranchFamily | null>;
 
 beforeEach(() => {
@@ -434,9 +434,8 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
-        'paint-guide',
       ]);
-      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing', 'Recipe']);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
       const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
       expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
       expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();
@@ -466,7 +465,6 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
-        'paint-guide',
       ]);
       expect(within(region).queryByRole('button', { name: toolOptionsBarCopy.more })).toBeNull();
     } finally {
@@ -920,13 +918,16 @@ describe('selection and fill controls', () => {
     expect(height.value).toBe('200');
 
     fireEvent.change(width, { target: { value: '0' } });
+    fireEvent.blur(width);
     expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
     expect(width.value).toBe('1');
     fireEvent.change(height, { target: { value: '20000' } });
+    fireEvent.blur(height);
     expect(useEditorStore.getState().toolOptions.marqueeFixedHeight).toBe(16384);
     expect(height.value).toBe('16384');
 
     fireEvent.change(width, { target: { value: '' } });
+    fireEvent.blur(width);
     expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
 
     setOptions({ marqueeFixedWidth: 640, selectionMode: 'add' });
@@ -954,6 +955,7 @@ describe('selection and fill controls', () => {
 
     const threshold = screen.getByRole('spinbutton', { name: 'Magic wand threshold' }) as HTMLInputElement;
     fireEvent.change(threshold, { target: { value: '999' } });
+    fireEvent.blur(threshold);
     expect(useEditorStore.getState().toolOptions.wandThreshold).toBe(255);
     expect(threshold.value).toBe('255');
 
@@ -972,6 +974,7 @@ describe('selection and fill controls', () => {
 
     const threshold = screen.getByRole('spinbutton', { name: 'Bucket fill threshold' }) as HTMLInputElement;
     fireEvent.change(threshold, { target: { value: '-5' } });
+    fireEvent.blur(threshold);
     expect(useEditorStore.getState().toolOptions.bucketThreshold).toBe(0);
 
     const bucketOpacity = screen.getByRole('slider', { name: 'Fill opacity' });
@@ -1089,7 +1092,7 @@ describe('paint controls', () => {
         eraserTipId: null,
       });
       expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
-      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
+      expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
       expect(screen.getByRole('slider', { name: 'Brush tip angle' })).not.toBeNull();
 
       await user.keyboard('{Escape}');
@@ -1102,7 +1105,7 @@ describe('paint controls', () => {
         eraserTipId: secondTip?.id,
       });
       expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
-      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
+      expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
 
       await user.keyboard('{Escape}');
       await clickEnabled(user, 'Follow');
@@ -1156,7 +1159,7 @@ describe('paint controls', () => {
 
   it.each([
     { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
-    { control: 'Clone from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Clone from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
+    { control: 'Heal from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Heal from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
     { control: 'Burn', field: 'dodgeBurnMode', initialControl: 'Dodge', initialValue: 'dodge', nextValue: 'burn', tool: 'dodgeBurn' },
     { control: 'Desaturate', field: 'spongeMode', initialControl: 'Saturate', initialValue: 'saturate', nextValue: 'desaturate', tool: 'sponge' },
     { control: 'Sharpen', field: 'blurSharpenMode', initialControl: 'Blur', initialValue: 'blur', nextValue: 'sharpen', tool: 'blurSharpen' },
@@ -1202,19 +1205,23 @@ describe('paint controls', () => {
   });
 });
 
-describe('ToolOptionsBar magnetic lasso guidance', () => {
-  it('names Esc in the guide pill tooltip, as the hint and cheat sheet now do', async () => {
-    const user = userEvent.setup();
-    renderReadyBar('magneticLasso');
+describe('ToolOptionsBar identity icon', () => {
+  it.each([['brush', 'lucide-brush'], ['zoom', 'lucide-zoom-in'], ['marquee', 'lucide-square-dashed']] as const)('shows the %s tool icon, not the generic sliders glyph', (tool, iconClass) => {
+    renderReadyBar(tool);
+    const identity = screen.getAllByRole('status').find((el) => el.getAttribute('aria-label')?.startsWith(TOOL_LABELS[tool] + ' tool'))!;
 
-    // The guide pill, not the tool identity block: its text is the live readout
-    // `selectionToolGuideText` builds for this tool.
-    const pill = screen.getByText(/Edge contrast /);
-    await user.hover(pill);
+    expect(identity.querySelector('svg')?.getAttribute('class')).toContain(iconClass);
+    expect(identity.querySelector('.lucide-sliders-horizontal')).toBeNull();
+  });
+});
 
-    const tip = await screen.findByRole('tooltip');
-    expect(tip.textContent).toBe('Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.');
-    expect(tip.textContent?.endsWith('Esc cancels.')).toBe(true);
+describe('ToolOptionsBar selection recipe pill', () => {
+  it.each(['marquee', 'lasso', 'magneticLasso', 'wand'] as const)('does not restate the %s sliders in a recipe pill', (tool) => {
+    renderReadyBar(tool);
+
+    expect(screen.queryByText(/Edge contrast /)).toBeNull();
+    expect(screen.queryByText(/^Selection ·/)).toBeNull();
+    expect(screen.queryByText(/^Wand ·/)).toBeNull();
   });
 });
 
@@ -1292,7 +1299,7 @@ describe('preset and specialist controls', () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     await user.click(trigger);
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(1))).not.toBeNull();
-    expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopPosition(2))).not.toBeNull();
+    expect(screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(2) })).not.toBeNull();
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(3))).not.toBeNull();
     expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(3);
 
@@ -1307,6 +1314,31 @@ describe('preset and specialist controls', () => {
     await clickEnabled(user, 'Reset custom gradient');
     expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(baselineToolOptions.gradientStops);
     expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
+  });
+
+  it('explains the custom gradient Reset and the two-stop minimum in tooltips, and adds a % to opacity', async () => {
+    const user = userEvent.setup();
+    setOptions({ gradientColorMode: 'custom' });
+    renderReadyBar('gradient');
+    await user.click(screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' }));
+
+    const reset = screen.getByRole('button', { name: 'Reset custom gradient' });
+    act(() => reset.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe(toolOptionsBarCopy.resetGradient);
+    expect(toolOptionsBarCopy.resetGradient).toBe('Reset gradient');
+
+    const opacityField = screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(1));
+    expect(opacityField.closest('[data-gradient-stop-opacity]')?.textContent).toContain('%');
+
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(3) }));
+    expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(2);
+    const blocked = screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(1) });
+    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    act(() => blocked.focus());
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe(toolOptionsBarCopy.gradientMinimumStops));
+    expect(toolOptionsBarCopy.gradientMinimumStops).toBe('A gradient needs at least 2 stops');
+    await user.click(blocked);
+    expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(2);
   });
 
   it('keeps gradient stop identities distinct when two additions share a clock tick', async () => {
@@ -1329,11 +1361,17 @@ describe('preset and specialist controls', () => {
     if (!editedStop || !deletedStop) throw new Error('Expected two distinct added gradient stops.');
     const ordinalFor = (id: string) => useEditorStore.getState().toolOptions.gradientStops.findIndex((stop) => stop.id === id) + 1;
 
-    fireEvent.change(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(ordinalFor(editedStop.id))), { target: { value: '#123456' } });
+    // The stop swatch opens the in-app picker; type the hex there.
+    fireEvent.click(screen.getByRole('button', { name: toolOptionsBarCopy.gradientStopColor(ordinalFor(editedStop.id)) }));
+    const stopHex = screen.getByRole('textbox', { name: 'Hex' });
+    fireEvent.change(stopHex, { target: { value: '#123456' } });
+    fireEvent.keyDown(stopHex, { key: 'Enter' });
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === editedStop.id)?.color).toBe('#123456');
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe('#ffffff');
 
-    fireEvent.change(screen.getByLabelText(toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id))), { target: { value: '90' } });
+    // The stop position is the shared Slider now: End moves the thumb to the top of the track.
+    screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) }).focus();
+    await user.keyboard('{End}');
     expect(ordinalFor(editedStop.id)).toBeGreaterThan(ordinalFor(deletedStop.id));
 
     await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.deleteGradientStop(ordinalFor(deletedStop.id)) }));
@@ -1388,7 +1426,7 @@ describe('preset and specialist controls', () => {
     act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
     const disabledX = screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit X position`) });
     expect(disabledX.getAttribute('aria-disabled')).toBe('true');
-    expect(disabledX.getAttribute('tabindex')).toBe('0');
+    expect(disabledX.tabIndex).toBe(0);
     expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -1425,7 +1463,8 @@ describe('preset and specialist controls', () => {
     fireEvent.change(y, { target: { value: '-10.25' } });
     expect(useEditorStore.getState().document).toBe(before);
     fireEvent.keyDown(y, { key: 'Enter' });
-    expect(y.value).toBe('-10.25');
+    // The field shows one decimal; the stored corners below stay exact.
+    expect(y.value).toBe('-10.2');
     expect(y.getAttribute('aria-describedby')).toBeNull();
     expect(activeLayerOf(useEditorStore.getState().document)?.quad?.corners)
       .toEqual(corners.map((corner) => ({ x: corner.x, y: corner.y - 60.25 })));
@@ -1493,7 +1532,9 @@ describe('preset and specialist controls', () => {
     const lineHeight = screen.getByRole('spinbutton', { name: 'Text line height' }) as HTMLInputElement;
     const tracking = screen.getByRole('spinbutton', { name: 'Text tracking' }) as HTMLInputElement;
     fireEvent.change(lineHeight, { target: { value: '0.1' } });
+    fireEvent.blur(lineHeight);
     fireEvent.change(tracking, { target: { value: '81' } });
+    fireEvent.blur(tracking);
     expect(useEditorStore.getState().toolOptions).toMatchObject({ textLineHeight: 0.5, textLetterSpacing: 80 });
     expect(lineHeight.value).toBe('0.5');
     expect(tracking.value).toBe('80');
@@ -1570,31 +1611,13 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
   });
 
-  it('converts typed zoom percentages, rejects an empty edit, and reflects viewport clamps', () => {
-    useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
+  it('leaves zoom to the view bar: Zoom and Hand carry no zoom cluster', () => {
     renderReadyBar('zoom');
-    act(() => useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } }));
-    const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
-    expect(zoom.value).toBe('50');
-
-    fireEvent.change(zoom, { target: { value: '1' } });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
-    fireEvent.keyDown(zoom, { key: 'Enter' });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
-    expect(zoom.value).toBe('2');
-
-    fireEvent.change(zoom, { target: { value: '10000' } });
-    fireEvent.blur(zoom);
-    expect(useEditorStore.getState().viewport.zoom).toBe(64);
-    expect(zoom.value).toBe('6400');
-
-    fireEvent.change(zoom, { target: { value: '' } });
-    fireEvent.blur(zoom);
-    expect(useEditorStore.getState().viewport.zoom).toBe(64);
-    expect(zoom.value).toBe('6400');
-
-    act(() => useEditorStore.getState().zoomTo(1.25));
-    expect(zoom.value).toBe('125');
+    for (const tool of ['zoom', 'hand'] as const) {
+      setTool(tool);
+      expect(screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /zoom in|zoom out|fit|100%/i })).toBeNull();
+    }
   });
 });
 
@@ -1714,7 +1737,6 @@ describe('the clone and healing source have a control, not only a key', () => {
       toolOptionsBarCopy.cloneSourceRefusal,
       toolOptionsBarCopy.healCheckedSourceRefusal,
       toolOptionsBarCopy.healBoundedSourceRefusal,
-      toolOptionsBarCopy.cloneRecipeTooltip,
       toolOptionsBarCopy.healRecipeTooltip,
     ];
 
@@ -1741,7 +1763,7 @@ describe('the clone and healing source have a control, not only a key', () => {
  */
 describe('sr-only hosts are containing blocks', () => {
   const HOSTS: readonly (readonly [string, string])[] = [
-    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded border'],
+    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded bg-control-fill'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],
   ];
@@ -1786,4 +1808,78 @@ it('choosing Square by hand and running its command prepare the same frame witho
   } finally {
     canvasActionsMock.startCropPreview = undefined;
   }
+});
+
+describe('options bar copy reads as plain words', () => {
+  const SINGLE_PHRASE_TOOLTIPS = [
+    toolOptionsBarCopy.blurSharpenRateTooltip,
+    toolOptionsBarCopy.smudgeRateTooltip,
+    toolOptionsBarCopy.liquifySizeTooltip,
+    toolOptionsBarCopy.liquifyStrengthTooltip,
+    toolOptionsBarCopy.shapeCornerRadiusTooltip,
+    toolOptionsBarCopy.vectorStrokeWidthTooltip,
+  ];
+
+  it('says what Blur/Sharpen and Smudge Rate do, without engine names', () => {
+    expect(toolOptionsBarCopy.blurSharpenRateTooltip).toBe('How much each stroke blurs or sharpens');
+    expect(toolOptionsBarCopy.smudgeRateTooltip).toBe('How far each stroke drags color');
+    for (const tooltip of SINGLE_PHRASE_TOOLTIPS) {
+      expect(tooltip).not.toMatch(/GIMP|Convolve|matrix|buffer|pickup|clamped|document pixels/i);
+    }
+  });
+
+  it('names the Blur/Sharpen and Sponge modes in plain words, in the copy and the bar', () => {
+    const modeTooltips = [...toolOptionsBarCopy.blurSharpenModes, ...toolOptionsBarCopy.spongeModes].map((mode) => mode.tooltip);
+    expect(modeTooltips).toEqual(['Soften detail', 'Bring out detail', 'Add color', 'Remove color']);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    for (const text of [...modeTooltips, source]) {
+      expect(text).not.toMatch(/GIMP Convolve|Convolve (blur|sharpen) matrix|HSL saturation/);
+    }
+  });
+
+  it('spells out every Select by and Fill by criterion and keeps the stored keys', () => {
+    expect(toolOptionsBarCopy.selectCriteria.map((criterion) => criterion.value))
+      .toEqual(['composite', 'red', 'green', 'blue', 'alpha', 'hue', 'saturation', 'value']);
+    expect(toolOptionsBarCopy.selectCriteria.map((criterion) => criterion.label))
+      .toEqual(['Composite', 'Red', 'Green', 'Blue', 'Transparency', 'Hue', 'Saturation', 'Brightness']);
+    for (const criterion of toolOptionsBarCopy.selectCriteria) expect(criterion.label.length).toBeGreaterThan(1);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source).not.toMatch(/label: '[A-Z]'/);
+  });
+
+  it('names the gradient colors, the tip edge and the picker guide without abbreviations', () => {
+    expect(toolOptionsBarCopy.gradientColorModes.map((mode) => [mode.value, mode.label])).toEqual([
+      ['fg-bg', 'Foreground to background'],
+      ['fg-transparent', 'Foreground to transparent'],
+      ['custom', 'Custom colors'],
+    ]);
+    expect(toolOptionsBarCopy.tipEdgePill).toEqual({ label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' });
+    expect(toolOptionsBarCopy.pickerGuide.startsWith('Color Picker:')).toBe(true);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source).not.toMatch(/FG to|Custom ramp|Tip-defined|procedural round tip|picker recipe:/);
+  });
+
+  it('ends no single-phrase tooltip with a period, in the copy or inline in the bar', () => {
+    for (const tooltip of SINGLE_PHRASE_TOOLTIPS) expect(tooltip.endsWith('.')).toBe(false);
+    const source = readFileSync('src/ui/layout/ToolOptionsBar.tsx', 'utf8');
+    expect(source.match(/tooltip="[^"]*\."/g) ?? []).toEqual([]);
+  });
+
+  it('names the modifier key the keyboard shows: Option on a Mac, Alt elsewhere', () => {
+    expect(toolOptionsBarCopy.altModifier('MacIntel')).toBe('Option');
+    expect(toolOptionsBarCopy.altModifier('Win32')).toBe('Alt');
+    expect(toolOptionsBarCopy.directSelectGuide('MacIntel')).toContain('Option-drag breaks a tangent');
+    expect(toolOptionsBarCopy.directSelectGuide('MacIntel')).not.toContain('Alt');
+    expect(toolOptionsBarCopy.directSelectGuide('Linux x86_64')).toContain('Alt-drag breaks a tangent');
+  });
+
+  it('calls automatic healing Spot Healing everywhere it names it', () => {
+    expect(toolOptionsBarCopy.healAutomaticLabel).toBe('Spot Healing');
+    expect(toolOptionsBarCopy.healRecipeTooltip).toContain('Spot Healing finds');
+    expect(toolOptionsBarCopy.healRecipeTooltip).not.toMatch(/Spot Heal\b/);
+  });
+
+  it('heads the brush-tip popover in sentence case', () => {
+    expect(toolOptionsBarCopy.brushTipsHeading).toBe('Brush tips');
+  });
 });

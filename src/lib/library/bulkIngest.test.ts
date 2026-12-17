@@ -180,7 +180,12 @@ describe('handle vs snapshot strategy', () => {
     expect(ref.storageBytes).toBeUndefined();
     expect(ref.revisionAtAdd).toBeUndefined();
     // Decoded at the thumbnail edge, not full-res.
-    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 256, decodeWorker: expect.any(Function) });
+    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), {
+      maxTextureSize: 256,
+      decodeWorker: expect.any(Function),
+      // The ingest's own hash of the file, so the open does not hash it again.
+      sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
   });
 
   it('retains a smaller bounded thumbnail when the initial project preview is detailed', async () => {
@@ -344,7 +349,7 @@ describe('sequencing and summary', () => {
     expect(summary.added).toBe(2);
     expect(summary.skipped).toEqual([{ name: 'bad.png', reason: 'boom' }]);
     expect(summary.added + summary.skipped.length).toBe(sources.length);
-    expect(progress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
+    expect(progress.mock.calls).toEqual([[1, 3, true], [2, 3, false], [3, 3, true]]);
   });
 
   it('stops the import at a snapshot capacity error, with the writer\'s own space sentence', async () => {
@@ -742,7 +747,8 @@ describe('photos already read when storage runs out', () => {
       estimateStorage: async () => undefined,
     };
 
-    const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', deps);
+    // One read at a time, so the saves (and the receipts they return) follow the file order.
+    const summary = await ingestFilesToProject([{ file: makeFile('a.psd') }, { file: makeFile('b.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary).toMatchObject({ added: 0, stopped: true, storageFull: expect.stringMatching(/Adding this photo needs about [\d.]+ [KMG]?B.*Projects/u) });
     expect(discardSnapshotMock.mock.calls.map(([receipt]) => receipt)).toEqual([receiptA, receiptB]);
@@ -2004,6 +2010,8 @@ describe('pooled snapshot reads', () => {
     expect(normalised(pooled.refs)).toEqual(normalised(serial.refs));
     const titles = pooled.refs.map((ref) => ref.title);
     expect(titles).toEqual(rasterSources(30).map((source) => source.file.name.replace('.jpg', '')).filter((name) => name !== 's004'));
+    // Stamped dates strictly rise in input order, even within one millisecond, so "newest first" is its exact reverse.
+    for (const [index, ref] of pooled.refs.entries()) if (index > 0) expect(ref.addedAt).toBeGreaterThan(pooled.refs[index - 1]!.addedAt);
   });
 
   it('reports progress in order and writes the original batches', async () => {

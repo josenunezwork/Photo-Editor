@@ -276,7 +276,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 8; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 9; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -570,27 +570,38 @@ describe('project layer perspective quad', () => {
   });
 
   it('drops a malformed or degenerate persisted quad instead of rendering it', async () => {
+    // createDocument already normalises quads, so hostile values are written into the stored manifest itself.
+    const archive = await createGimpshopArchive({
+      document: createDocument({
+        name: 'Warped project', width: 20, height: 10,
+        layers: [createRasterLayer({ id: 'warped', name: 'Warped', width: 10, height: 5 })],
+      }),
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      readLayerPixels: () => ({ width: 10, height: 5, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const withStoredQuad = (quad: unknown) => parseGimpshopProject(projectFile(rewriteProjectArchive(archive, (manifest) => {
+      (manifest.layers[0] as unknown as { quad: unknown }).quad = quad;
+    })));
+
     for (const hostile of [
       { corners: 'nope' },
       { corners: [] },
       { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }] },
       // Bowtie: distinct corners, self-intersecting.
       { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }] },
-      { corners: [{ x: Number.NaN, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }] },
-      { corners: CORNERS, extra: true, __proto__: { evil: true } },
+      { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 5 }].map((c) => ({ ...c, x: c.x === 0 ? 'NaN' : c.x })) },
       'not-an-object',
       42,
     ]) {
-      const parsed = await roundTrip(hostile);
-      const quad = parsed.document.layers[0]?.quad;
-
-      if (quad) {
-        // The only shape that may survive is the well-formed one carrying junk siblings.
-        expect(quad.corners).toEqual(CORNERS);
-      } else {
-        expect(quad).toBeUndefined();
-      }
+      const parsed = await withStoredQuad(hostile);
+      expect(parsed.document.layers[0]?.quad, JSON.stringify(hostile)).toBeUndefined();
     }
+
+    // A well-formed quad carrying junk siblings keeps only its corners.
+    const kept = await withStoredQuad({ corners: CORNERS, extra: true });
+    expect(kept.document.layers[0]?.quad).toEqual({ corners: CORNERS });
   });
 
   it('drops a quad persisted onto a group, which the compositor cannot warp', async () => {
@@ -636,6 +647,13 @@ describe('project raster source geometry', () => {
       size: { w: 10, h: 5 },
       sourceSize: { w: 40, h: 20 },
     });
+
+    // Display size may be fractional or past the canvas limit, but stays bounded.
+    const withSize = (w: number) => projectFile(rewriteProjectArchive(archive, (manifest) => {
+      manifest.layers[0]!.size = { w, h: 5 };
+    }));
+    await expect(parseGimpshopProject(withSize(20_000.5))).resolves.toBeDefined();
+    await expect(parseGimpshopProject(withSize(1e300))).rejects.toThrow(/size\.w exceeds 16 times/);
   });
 
   it('migrates v1 manifests that predate sourceSize by using display size', async () => {
@@ -999,23 +1017,35 @@ describe('project asset and identifier validation', () => {
     );
   });
 
-  it('rejects duplicate effect and layer-style ids independently', async () => {
-    const archive = await simpleProjectArchive();
-    const duplicateEffects = rewriteProjectArchive(archive, (manifest) => {
+  it('reopens a project whose layers repeat an effect or layer-style id, reissuing the later ones', async () => {
+    // Duplicate Layer once shared the source's effect and style lists with the copy, so this app
+    // saved such files itself; refusing them locked people out of their own projects.
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      const copy: Record<string, unknown> = { ...manifest.layers[0]!, id: 'group-copy', name: 'Group copy' };
       manifest.layers[0]!.effects = [
         { id: 'same-effect', type: 'levels', params: {} },
         { id: 'same-effect', type: 'curves', params: {} },
       ];
+      manifest.layers[0]!.styles = [{ id: 'same-style', type: 'drop-shadow', params: {} }];
+      copy.effects = [{ id: 'same-effect', type: 'levels', params: {} }, { id: 'effect-reissued-1-0', type: 'curves', params: {} }];
+      copy.styles = [{ id: 'same-style', type: 'drop-shadow', params: {} }, { id: 'other-style', type: 'stroke', params: {} }];
+      manifest.layers.push(copy);
     });
-    const duplicateStyles = rewriteProjectArchive(archive, (manifest) => {
-      manifest.layers[0]!.styles = [
-        { id: 'same-style', type: 'drop-shadow', params: {} },
-        { id: 'same-style', type: 'stroke', params: {} },
-      ];
-    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const effects = parsed.document.layers.flatMap((layer) => layer.effects);
+    const styles = parsed.document.layers.flatMap((layer) => layer.styles);
 
-    await expect(parseGimpshopProject(projectFile(duplicateEffects))).rejects.toThrow(/duplicate effect id/i);
-    await expect(parseGimpshopProject(projectFile(duplicateStyles))).rejects.toThrow(/duplicate layer style id/i);
+    expect(effects.map((effect) => effect.type)).toEqual(['levels', 'curves', 'levels', 'curves']);
+    expect(styles.map((style) => style.type)).toEqual(['drop-shadow', 'drop-shadow', 'stroke']);
+    expect(new Set(effects.map((effect) => effect.id)).size).toBe(4);
+    expect(new Set(styles.map((style) => style.id)).size).toBe(3);
+    // First holders and already-unique entries keep their ids; a second load agrees with the first.
+    expect(effects[0]!.id).toBe('same-effect');
+    expect(effects[3]!.id).toBe('effect-reissued-1-0');
+    expect(styles[0]!.id).toBe('same-style');
+    expect(styles[2]!.id).toBe('other-style');
+    const again = await parseGimpshopProject(projectFile(archive));
+    expect(again.document.layers).toEqual(parsed.document.layers);
   });
 
   it('accepts a selection whose optional bounds were not persisted', async () => {
@@ -1748,7 +1778,7 @@ describe('rich text runs in .gimpshop archives', () => {
   it('refuses a version past the newest bump with a message naming the cause and the remedy', async () => {
     // A newer version must produce the forward-compatibility message.
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 8;
+      manifest.version = 9;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))

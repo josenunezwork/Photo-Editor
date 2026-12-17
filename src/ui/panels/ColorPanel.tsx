@@ -1,10 +1,11 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
+import { Clipboard, ClipboardPaste, Code2, Copy, History, MoreHorizontal, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { maskPaintActive, paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
@@ -47,8 +48,6 @@ import {
 } from '@/lib/shell/savedColors';
 import {
   colorChannelInputMeta,
-  colorCssTokenCopyLabel,
-  colorCssTokenText,
   colorHexCopyLabel,
   colorHexInputMeta,
   colorHexPasteLabel,
@@ -63,9 +62,11 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
 } from '@/lib/shell/toolbarColors';
-import { ConfirmDialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, Dropdown, IconButton, Tooltip, TooltipIconButton, type DropdownItem } from '@/ui/primitives';
+import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '@/lib/color/color';
-import { gridText } from '@/lib/shell/copyFormat';
+import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
@@ -74,7 +75,7 @@ import type { PaletteMutationOutcome } from '@/ui/panels/color/paletteReviewMode
 import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
 import { ColorChannelField } from '@/ui/panels/color/ColorChannelField';
 import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/colorEntryModel';
-import { useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
+import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
@@ -86,7 +87,7 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
 //   2. Color Panel Closure             — Targets, clipboard actions, RGB/HSV state, palettes, and primary JSX share store state.
-//   3. Pinned Picker Readouts          — Source labels, sampled channels, and pinned rows share one sampling presentation.
+//   3. Saved Picks                     — Source labels, sampled channels, and pinned rows share one sampling presentation.
 //   4. RGB and HSV Input Controls      — Channel fields and the spectrum control edit one synchronized color model.
 //   5. Contrast Analysis               — Rating and readable-pair actions remain coupled to the active foreground/background pair.
 //   6. Palette Collections             — Base, recent, and saved grids share keyboard and swatch behavior.
@@ -98,6 +99,9 @@ import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPale
 // ── 1. Color Models and Swatches ──────────────────────────────────────────────
 
 type ColorTarget = 'foreground' | 'background';
+
+/** While a mask is the edit target the panel shows the black and white pair painting uses. */
+export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colours are black and white.';
 
 const COLOR_SWATCHES = [
   '#000000',
@@ -134,8 +138,9 @@ function ColorPanelBody() {
   const colorInputIntentRef = useRef(0);
   const colorEntry = useColorEntryWorkflow(colorInputIntentRef, selectedColorTargetRef);
   const colorEntryController = colorEntry.controller;
-  const foregroundColor = useEditorStore((state) => state.foregroundColor);
-  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const foregroundColor = useEditorStore(paintForegroundColor);
+  const backgroundColor = useEditorStore(paintBackgroundColor);
+  const maskPainting = useEditorStore(maskPaintActive);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
@@ -145,7 +150,6 @@ function ColorPanelBody() {
   const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const addSavedColor = useEditorStore((state) => state.addSavedColor);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const pinLastPickedColor = useEditorStore((state) => state.pinLastPickedColor);
   const renamePinnedColorSampler = useEditorStore((state) => state.renamePinnedColorSampler);
@@ -164,7 +168,6 @@ function ColorPanelBody() {
   const hexInvalid = hexDraft.trim().length > 0 && normalizedHexDraft === null;
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
-  const copyCssTokenLabel = colorCssTokenCopyLabel(activeColorTarget, activeColor);
   const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
   const pasteHexLabel = colorHexPasteLabel(activeColorTarget);
   const hexErrorId = 'color-panel-active-hex-error';
@@ -219,7 +222,7 @@ function ColorPanelBody() {
     }
     if (normalizedHexDraft) {
       if (!colorEntryController.replaceColor(activeColorTarget, normalizedHexDraft)) return false;
-      setHexDraft(normalizedHexDraft);
+      setHexDraft(colorEntryColor(useEditorStore.getState(), activeColorTarget));
       suppressNextColorBlur.current = true;
       return true;
     }
@@ -233,6 +236,13 @@ function ColorPanelBody() {
   };
 
   const supportsEyeDropper = eyeDropperSupported();
+  // One tooltip at a time in the value row: the HEX field's focus hint steps aside while a hover or
+  // focus tooltip is open on Pick / Paste / Copy, and returns when that one closes. The hint text
+  // stays available to assistive tech through `hexHintId` either way.
+  const [hexTipWanted, setHexTipWanted] = useState(false);
+  const [actionTipOpen, setActionTipOpen] = useState(null as string | null);
+  const hexHintId = 'color-panel-active-hex-hint';
+  const actionTipHandler = (id: string) => (open: boolean) => setActionTipOpen((current) => (open ? id : current === id ? null : current));
   const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
 
   const pickActiveColorFromScreen = async () => {
@@ -249,8 +259,9 @@ function ColorPanelBody() {
 
       if (hex) {
         if (!colorEntryController.replaceColor(target, hex)) return;
-        setHexDraft(hex);
-        actions?.showToast('Picked ' + hex, 'success');
+        const shown = colorEntryColor(useEditorStore.getState(), target);
+        setHexDraft(shown);
+        actions?.showToast('Picked ' + shown, 'success');
       }
     } catch (error) {
       if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
@@ -272,22 +283,6 @@ function ColorPanelBody() {
       actions?.showToast('Copied ' + copied, 'success');
     } catch (error) {
       actions?.showToast(clipboardErrorMessage(error, 'Could not copy HEX color.'), 'error');
-    }
-  };
-
-  const copyActiveCssToken = async () => {
-    const text = colorCssTokenText(activeColorTarget, activeColor);
-
-    if (!text) {
-      actions?.showToast('Active color is not a valid HEX value.', 'error');
-      return;
-    }
-
-    try {
-      await copyTextToClipboard(text);
-      actions?.showToast('Copied ' + activeColorTarget + ' CSS token', 'success');
-    } catch (error) {
-      actions?.showToast(clipboardErrorMessage(error, 'Could not copy color CSS token.'), 'error');
     }
   };
 
@@ -322,8 +317,9 @@ function ColorPanelBody() {
         return;
       }
       if (!colorEntryController.replaceColor(target, pasted)) return;
-      setHexDraft(pasted);
-      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + target, 'success');
+      const shown = colorEntryColor(useEditorStore.getState(), target);
+      setHexDraft(shown);
+      actions?.showToast('Pasted ' + shown.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
       if (isCurrentColorInput(target, intent)) {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
@@ -352,11 +348,11 @@ function ColorPanelBody() {
   const pasteSavedPalette = () => paletteReview.controller.paste();
 
   const saveActiveColor = () => {
-    try {
-      addSavedColor(activeColor);
-    } catch {
-      actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error');
-    }
+    const outcome = paletteReview.controller.mutate('add', activeColor);
+    if (outcome.status === 'unconfirmed') {
+      try { actions?.showToast(SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, 'error'); }
+      catch { paletteReview.controller.notificationFailed(); }
+    } else if (outcome.receipt?.evicted.length) notifyPaletteOutcome(outcome);
   };
 
   const clearSavedPalette = () => {
@@ -436,25 +432,25 @@ function ColorPanelBody() {
     const id = pinLastPickedColor();
 
     if (id && lastPickedColor) {
-      actions?.showToast('Pinned ' + lastPickedColor.hex + ' picker readout', 'success');
+      actions?.showToast('Saved pick ' + lastPickedColor.hex, 'success');
     }
   };
 
   const refreshPinnedReadout = (id: string) => {
     if (refreshPinnedColorSampler(id) && lastPickedColor) {
-      actions?.showToast('Updated pinned readout from ' + lastPickedColor.hex, 'success');
+      actions?.showToast('Updated saved pick from ' + lastPickedColor.hex, 'success');
     }
   };
 
   const deletePinnedReadout = (id: string) => {
     deletePinnedColorSampler(id);
-    actions?.showToast('Removed pinned picker readout', 'success');
+    actions?.showToast('Removed saved pick', 'success');
   };
 
   const clearPinnedReadouts = () => {
     const count = pinnedColorSamplers.length;
     clearPinnedColorSamplers();
-    actions?.showToast('Cleared ' + count.toString() + ' pinned ' + (count === 1 ? 'readout' : 'readouts'), 'success');
+    actions?.showToast('Cleared ' + countNoun(count, 'saved pick'), 'success');
   };
 
   // Pro shows every section in reading order. Essentials keeps the field, targets, HEX, and
@@ -487,8 +483,11 @@ function ColorPanelBody() {
     </>
   );
   const entryStatus = (
-    <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[10px] leading-4 text-primary' : 'sr-only'}
+    <>
+    {maskPainting && <p className="text-[11px] leading-4 text-secondary" data-color-panel-mask-note="">{COLOR_PANEL_MASK_NOTE}</p>}
+    <p aria-live="polite" aria-atomic="true" className={colorEntry.snapshot.message ? 'text-[11px] leading-4 text-primary' : 'sr-only'}
       id="color-panel-entry-status" role="status">{colorEntry.snapshot.message}</p>
+    </>
   );
   const capturedColorSections = (
     <>
@@ -595,45 +594,25 @@ function ColorPanelBody() {
   return (
     <div className={essentials ? 'space-y-3 p-3' : 'space-y-1 p-1'}>
       <div className="grid grid-cols-[72px_1fr] gap-3">
-        <div className="relative h-16 rounded border border-border bg-input">
-          <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
-            <label
-              aria-label={toolbarColorAriaLabel('background', backgroundColor)}
-              className={clsx(
-                'focus-ring-within absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
-                activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
-              )}
-              onClick={() => selectColorTarget('background')}
-              style={{ backgroundColor }}
-            >
-              <input
-                aria-label={toolbarColorAriaLabel('background', backgroundColor)}
-                className="h-full w-full cursor-pointer opacity-0"
-                onChange={(event) => { colorEntryController.replaceColor('background', event.currentTarget.value); }}
-                type="color"
-                value={backgroundColor}
-              />
-            </label>
-          </Tooltip>
-          <Tooltip content={toolbarColorTooltip('foreground', foregroundColor)} side="bottom">
-            <label
-              aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
-              className={clsx(
-                'focus-ring-within absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
-                activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
-              )}
-              onClick={() => selectColorTarget('foreground')}
-              style={{ backgroundColor: foregroundColor }}
-            >
-              <input
-                aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
-                className="h-full w-full cursor-pointer opacity-0"
-                onChange={(event) => { colorEntryController.replaceColor('foreground', event.currentTarget.value); }}
-                type="color"
-                value={foregroundColor}
-              />
-            </label>
-          </Tooltip>
+        <div className="relative h-16 rounded bg-control-fill">
+          <RailSwatch
+            active={activeColorTarget === 'background'}
+            color={backgroundColor}
+            frameClass="absolute bottom-2 right-2 h-8 w-8"
+            idleBorder="border-strong"
+            onChange={(color) => { colorEntryController.replaceColor('background', color); }}
+            onSelect={() => selectColorTarget('background')}
+            target="background"
+          />
+          <RailSwatch
+            active={activeColorTarget === 'foreground'}
+            color={foregroundColor}
+            frameClass="absolute left-2 top-2 h-10 w-10"
+            idleBorder="border-primary"
+            onChange={(color) => { colorEntryController.replaceColor('foreground', color); }}
+            onSelect={() => selectColorTarget('foreground')}
+            target="foreground"
+          />
         </div>
         <ColorSpectrumControl
           hsv={hsv}
@@ -645,7 +624,7 @@ function ColorPanelBody() {
         />
       </div>
 
-      <div className="flex items-center justify-between rounded border border-border bg-input px-2 py-1">
+      <div className="flex items-center justify-between rounded-floating bg-control-fill px-2 py-1">
         <div className="flex items-center gap-1">
           <ColorTargetButton
             active={activeColorTarget === 'foreground'}
@@ -700,23 +679,28 @@ function ColorPanelBody() {
           // Copy hex and Copy CSS token did not exist for the user. `minmax(0,…)` lets the value
           // field pay for the row instead of the actions.
           supportsEyeDropper
-            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto_auto]'
-            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]',
+            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]'
+            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto]',
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
-        <Tooltip content={hexInputMeta.tooltip} side="bottom">
+        <Tooltip
+          content={<span className="block max-w-[216px] whitespace-normal break-words">{hexInputMeta.tooltip}</span>}
+          onOpenChange={setHexTipWanted}
+          open={hexTipWanted && actionTipOpen === null}
+          side="bottom"
+        >
           <input
-            aria-describedby={hexInvalid ? hexErrorId : undefined}
+            aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
-              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-control-fill px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
               // The invalid state rides the border (3:1 floor), never the typed
               // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
               // the 4.5:1 text floor. `aria-invalid` plus the described-by
               // error line below carry the state without colour at all.
-              hexInvalid ? 'border-danger text-primary' : 'border-border text-primary',
+              hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
             )}
             id="color-panel-active-hex"
             onBlur={commitHexDraft}
@@ -743,29 +727,25 @@ function ColorPanelBody() {
           />
         </Tooltip>
         {supportsEyeDropper ? (
-          <Tooltip content={pickHexLabel} side="bottom">
+          <Tooltip content={pickHexLabel} onOpenChange={actionTipHandler('pick')} side="bottom">
             <IconButton label={pickHexLabel} onClick={() => void pickActiveColorFromScreen()} size="sm">
               <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
         ) : null}
-        <Tooltip content={pasteHexLabel} side="bottom">
+        <Tooltip content={pasteHexLabel} onOpenChange={actionTipHandler('paste')} side="bottom">
           <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
-        <Tooltip content={copyHexLabel} side="bottom">
+        <Tooltip content={copyHexLabel} onOpenChange={actionTipHandler('copy')} side="bottom">
           <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
-        <Tooltip content={copyCssTokenLabel} side="bottom">
-          <IconButton label={copyCssTokenLabel} onClick={() => void copyActiveCssToken()} size="sm">
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
+        <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
         {hexInvalid ? (
-          <div className="col-span-5 -mt-1 text-[10px] leading-4 text-primary" id={hexErrorId}>
+          <div className="col-span-full -mt-1 text-[11px] leading-4 text-primary" id={hexErrorId}>
             {hexInputMeta.error}
           </div>
         ) : null}
@@ -799,6 +779,12 @@ function ColorPanelBody() {
             : 'Remove all ' + savedColors.length.toString() + ' saved palette colors? This does not change the current foreground or background colors.'
         }
         confirmLabel="Clear Palette"
+        facts={[
+          { label: savedColors.length === 1 ? '1 saved color removed' : savedColors.length.toString() + ' saved colors removed', tone: 'danger' },
+          { label: 'Foreground and background colors stay', tone: 'success' },
+        ]}
+        icon={Trash2}
+        subtitle="Removes your saved colors only"
         failureMessage={PALETTE_REVIEW_COPY.unconfirmed}
         onConfirm={clearSavedPalette}
         onOpenChange={setClearSavedColorsOpen}
@@ -808,14 +794,20 @@ function ColorPanelBody() {
       <ConfirmDialog
         body={
           pinnedColorSamplers.length === 1
-            ? 'Remove the pinned picker readout? This does not change the canvas or current colors.'
-            : 'Remove all ' + pinnedColorSamplers.length.toString() + ' pinned picker readouts? This does not change the canvas or current colors.'
+            ? 'Remove the saved pick? This does not change the canvas or current colors.'
+            : 'Remove all ' + pinnedColorSamplers.length.toString() + ' saved picks? This does not change the canvas or current colors.'
         }
-        confirmLabel="Clear Readouts"
+        confirmLabel="Clear Saved Picks"
+        facts={[
+          { label: pinnedColorSamplers.length === 1 ? '1 saved pick removed' : pinnedColorSamplers.length.toString() + ' saved picks removed', tone: 'danger' },
+          { label: 'Canvas and current colors stay', tone: 'success' },
+        ]}
+        icon={Trash2}
+        subtitle="Removes your saved picks only"
         onConfirm={clearPinnedReadouts}
         onOpenChange={setClearPinnedReadoutsOpen}
         open={clearPinnedReadoutsOpen}
-        title="Clear Pinned Picker Readouts"
+        title="Clear Saved Picks"
       />
       <PaletteReviewDialog controller={paletteReview.controller} snapshot={paletteReview.snapshot}
         hasCanvasActions={actions !== null} onOutcome={notifyPaletteOutcome} />
@@ -832,7 +824,31 @@ function ColorPanelBody() {
 // there the compare fails on every parent render and memo is pure overhead.
 export const ColorPanel = memo(ColorPanelBody);
 
-// ── 3. Pinned Picker Readouts ─────────────────────────────────────────────────
+// ── 3. Saved Picks ────────────────────────────────────────────────────────────
+
+/** A filled colour swatch that opens the picker; its tooltip stays shut while the picker is open. */
+function RailSwatch({ active, color, frameClass, idleBorder, onChange, onSelect, target }: {
+  active: boolean;
+  color: string;
+  frameClass: string;
+  idleBorder: string;
+  onChange: (color: string) => void;
+  onSelect: () => void;
+  target: 'foreground' | 'background';
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
+  return (
+    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="bottom">
+      <span
+        className={clsx(frameClass, 'overflow-hidden rounded border', active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : idleBorder)}
+        onClick={onSelect}
+      >
+        <PickerSwatch fill hideLabel label={toolbarColorAriaLabel(target, color)} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+      </span>
+    </Tooltip>
+  );
+}
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';
@@ -867,40 +883,80 @@ function PinnedColorReadouts({
   records: PinnedColorSampler[];
 }) {
   const headingId = 'color-panel-pinned-readouts-heading';
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  // The saved-colour swatches' pattern: a keyboard Delete unmounts the focused button, so remember
+  // the neighbour now and move focus to it once the record is gone. Pointer deletes leave focus alone.
+  const pendingDeleteFocus = useRef<{
+    id: string;
+    nextId: string | null;
+    previousId: string | null;
+    source: HTMLButtonElement;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingDeleteFocus.current;
+    pendingDeleteFocus.current = null;
+    if (!pending || records.some((record) => record.id === pending.id)) return;
+
+    const ownerDocument = pending.source.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement !== pending.source && activeElement !== ownerDocument.body) return;
+
+    const section = sectionRef.current;
+    const deleteButtonFor = (id: string | null) => id === null
+      ? null
+      : Array.from(section?.querySelectorAll<HTMLButtonElement>('button[data-saved-pick-delete]') ?? [])
+        .find((button) => button.dataset.savedPickDelete === id) ?? null;
+    const target = deleteButtonFor(pending.nextId)
+      ?? deleteButtonFor(pending.previousId)
+      ?? section?.querySelector<HTMLButtonElement>('button[data-saved-pick-save]')
+      ?? headingRef.current;
+    target?.focus();
+  }, [records]);
+
+  const deleteRecord = (id: string, source: HTMLButtonElement) => {
+    const index = records.findIndex((record) => record.id === id);
+    pendingDeleteFocus.current = source.ownerDocument.activeElement === source
+      ? { id, nextId: records[index + 1]?.id ?? null, previousId: records[index - 1]?.id ?? null, source }
+      : null;
+    onDelete(id);
+  };
 
   return (
-    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
+    <section aria-labelledby={headingId} className="rounded-floating bg-control-fill p-2.5" ref={sectionRef}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary" id={headingId}>Pinned picker readouts</div>
+          <div className={DIALOG_SECTION_LABEL_CLASS + ' outline-none'} id={headingId} ref={headingRef} tabIndex={-1}>Saved picks</div>
           {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
               prohibits naming, so the count sentence was dropped. Hide the
               abbreviated readout and put the sentence beside it as content. */}
-          <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+          <span className="numeric text-[11px] text-muted">
             <span aria-hidden="true">{records.length}</span>
             <span className="sr-only">
-              {records.length.toString() + ' pinned picker ' + (records.length === 1 ? 'readout' : 'readouts')}
+              {countNoun(records.length, 'saved pick')}
             </span>
           </span>
         </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton
             disabled={records.length === 0}
-            label="Clear pinned picker readouts"
+            label="Clear all saved picks"
             onClick={onClear}
             side="bottom"
             size="sm"
-            tooltip={records.length === 0 ? 'No pinned readouts to clear' : 'Clear every pinned picker snapshot'}
+            tooltip={records.length === 0 ? 'No saved picks to clear' : 'Clear all saved picks'}
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
+            data-saved-pick-save=""
             disabled={!lastPickedColor}
-            label="Pin last picker readout"
+            label="Save the last pick"
             onClick={onPin}
             side="bottom"
             size="sm"
-            tooltip={lastPickedColor ? 'Save the last picker result as a static readout' : 'Use the Color Picker on the canvas before pinning a readout'}
+            tooltip={lastPickedColor ? 'Save the last pick' : 'Use the Color Picker on the canvas before saving a pick'}
           >
             <Pin aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -910,7 +966,7 @@ function PinnedColorReadouts({
       {compactEmpty && !lastPickedColor && records.length === 0 ? (
         <p className="mt-1 text-[11px] leading-4 text-muted">{COLOR_PANEL_MORE_COPY.pinnedEmpty}</p>
       ) : <>
-        <p className="mt-1 text-[10px] leading-4 text-muted">
+        <p className="mt-1 text-[11px] leading-4 text-muted">
           {COLOR_PANEL_MORE_COPY.pinnedSnapshotNote}
         </p>
 
@@ -925,18 +981,10 @@ function PinnedColorReadouts({
             />
             <div className="min-w-0 flex-1">
               <div className="numeric truncate text-[11px] font-medium text-primary">{lastPickedColor.hex.toUpperCase()}</div>
-              <div className="truncate text-[10px] text-muted">
+              <div className="truncate text-[11px] text-muted">
                 Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
               </div>
             </div>
-            <button
-              className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={onPin}
-              type="button"
-            >
-              <Pin aria-hidden="true" className="h-3.5 w-3.5" />
-              Pin
-            </button>
           </div>
         ) : (
           <div className="mt-2 rounded border border-dashed border-border bg-panel px-2 py-2 text-[11px] leading-4 text-muted">
@@ -946,18 +994,18 @@ function PinnedColorReadouts({
       </>}
 
       {lastPickedColor ? <div className="mt-2 rounded border border-border bg-panel px-2 py-2">
-        <p className="break-words text-[10px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
+        <p className="break-words text-[11px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
         <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
           name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
       </div> : null}
 
       {records.length > 0 ? (
-        <ul aria-label="Pinned picker readout snapshots" className="mt-2 space-y-1.5">
+        <ul aria-label="Saved picks" className="mt-2 space-y-1.5">
           {records.map((record) => (
             <PinnedColorReadoutRow
               canRefresh={lastPickedColor !== null}
               key={record.id}
-              onDelete={onDelete}
+              onDelete={deleteRecord}
               onRefresh={onRefresh}
               onRename={onRename}
               onReviewSample={onReviewSample}
@@ -979,7 +1027,7 @@ function PinnedColorReadoutRow({
   record,
 }: {
   canRefresh: boolean;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, source: HTMLButtonElement) => void;
   onRefresh: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onReviewSample: (hex: string, context: string) => void;
@@ -1023,8 +1071,8 @@ function PinnedColorReadoutRow({
         />
         <div className="min-w-0 flex-1">
           <input
-            aria-label={'Rename pinned readout ' + record.name}
-            className="focus-ring h-6 w-full rounded border border-transparent bg-transparent px-1 text-[11px] font-medium text-primary hover:border-border focus:border-accent focus:bg-input"
+            aria-label={'Rename saved pick ' + record.name}
+            className="focus-ring h-6 w-full rounded border border-transparent bg-control-fill px-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
@@ -1051,31 +1099,31 @@ function PinnedColorReadoutRow({
         <div className="flex shrink-0 items-center gap-1">
           <TooltipIconButton
             disabled={!canRefresh}
-            label={'Update ' + record.name + ' from last picker readout'}
+            label={'Update ' + record.name + ' from the last pick'}
             onClick={() => onRefresh(record.id)}
             side="bottom"
             size="sm"
-            tooltip={canRefresh ? 'Replace this snapshot with the current last picker readout' : 'Use the Color Picker before updating this snapshot'}
+            tooltip={canRefresh ? 'Update from the last pick' : 'Use the Color Picker before updating this saved pick'}
           >
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton
-            label={'Delete pinned readout ' + record.name}
-            onClick={() => onDelete(record.id)}
+            data-saved-pick-delete={record.id}
+            label={'Delete saved pick ' + record.name}
+            onClick={(event) => onDelete(record.id, event.currentTarget)}
             side="bottom"
             size="sm"
-            tooltip="Delete this pinned picker snapshot"
+            tooltip="Delete saved pick"
           >
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
         </div>
       </div>
-      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 px-1 text-[10px] leading-4 text-muted">
+      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 px-1 text-[11px] leading-4 text-muted">
         <span>{source}</span>
         <span>{pickerSampleSizeLabel(record.sampleSize)}</span>
         <span>{record.target === 'foreground' ? 'Foreground target' : 'Background target'}</span>
         <span title={record.documentId ?? undefined}>{document}</span>
-        <span>Snapshot</span>
       </div>
       <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
     </li>
@@ -1083,6 +1131,9 @@ function PinnedColorReadoutRow({
 }
 
 // ── 4. RGB and HSV Input Controls ─────────────────────────────────────────────
+
+const SPECTRUM_NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+const SPECTRUM_KEY_RUN_IDLE_MS = 700;
 
 function ColorSpectrumControl({
   hsv,
@@ -1095,11 +1146,49 @@ function ColorSpectrumControl({
   hsv: HsvColor;
   onBegin: (target: ColorTarget, input: HTMLButtonElement) => ColorSpectrumEntry | null;
   onCancel: (entry: ColorSpectrumEntry) => void;
-  onChange: (entry: ColorSpectrumEntry, next: HsvColor) => void;
+  onChange: (entry: ColorSpectrumEntry, next: HsvColor) => boolean;
   onCommit: (entry: ColorSpectrumEntry) => void;
   target: ColorTarget;
 }) {
   const drag = useRef<{ current: HsvColor; pointerId: number; entry: ColorSpectrumEntry } | null>(null);
+  // Arrow keys preview on every press and publish one Recent colour per run, like a pointer drag:
+  // the run ends on blur, before a pointer starts, or once the keys have been idle for a moment.
+  const keyRun = useRef<{ entry: ColorSpectrumEntry; idle: number | null } | null>(null);
+  const stopKeyRunTimer = () => {
+    const run = keyRun.current;
+    if (run?.idle != null) { window.clearTimeout(run.idle); run.idle = null; }
+  };
+  const finishKeyRun = () => {
+    const run = keyRun.current;
+    if (!run) return;
+    stopKeyRunTimer();
+    keyRun.current = null;
+    onCommit(run.entry);
+  };
+  const finishKeyRunRef = useRef(finishKeyRun);
+  finishKeyRunRef.current = finishKeyRun;
+  useEffect(() => () => {
+    const run = keyRun.current;
+    if (run?.idle != null) window.clearTimeout(run.idle);
+    keyRun.current = null;
+  }, []);
+  const stepWithKeyboard = (input: HTMLButtonElement, next: HsvColor) => {
+    if (keyRun.current && keyRun.current.entry.target !== target) finishKeyRun();
+    stopKeyRunTimer();
+    const run = keyRun.current;
+    if (run && onChange(run.entry, next)) return;
+    keyRun.current = null;
+    const entry = onBegin(target, input);
+    if (!entry) return;
+    keyRun.current = { entry, idle: null };
+    onChange(entry, next);
+  };
+  const scheduleKeyRunEnd = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const run = keyRun.current;
+    if (!run || !SPECTRUM_NAVIGATION_KEYS.has(event.key)) return;
+    stopKeyRunTimer();
+    run.idle = window.setTimeout(() => finishKeyRunRef.current(), SPECTRUM_KEY_RUN_IDLE_MS);
+  };
   const hueColor = rgbaToHex(hsvToRgb(hsv.h, 1, 1));
   const activeColor = rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
   const saturationValuePoint = saturationValueToUnit(hsv.s, hsv.v);
@@ -1135,6 +1224,7 @@ function ColorSpectrumControl({
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
+    finishKeyRun();
     const entry = onBegin(target, event.currentTarget);
     if (!entry) return;
     drag.current = { current: { ...entry.startHsv }, pointerId: event.pointerId, entry };
@@ -1147,6 +1237,7 @@ function ColorSpectrumControl({
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     if (drag.current) return;
+    finishKeyRun();
     const entry = onBegin(target, event.currentTarget);
     if (!entry) return;
     drag.current = { current: { ...entry.startHsv }, pointerId: event.pointerId, entry };
@@ -1214,11 +1305,7 @@ function ColorSpectrumControl({
     }
 
     event.preventDefault();
-    const next = { ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) };
-    const entry = onBegin(target, event.currentTarget);
-    if (!entry) return;
-    onChange(entry, next);
-    onCommit(entry);
+    stepWithKeyboard(event.currentTarget, { ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) });
   };
 
   const adjustHueWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -1243,20 +1330,18 @@ function ColorSpectrumControl({
     }
 
     event.preventDefault();
-    const next = { ...hsv, h: hueFromUnit(hueToUnit(nextHue)) };
-    const entry = onBegin(target, event.currentTarget);
-    if (!entry) return;
-    onChange(entry, next);
-    onCommit(entry);
+    stepWithKeyboard(event.currentTarget, { ...hsv, h: hueFromUnit(hueToUnit(nextHue)) });
   };
 
   return (
-    <div aria-label="Color spectrum with saturation, value, and hue controls" className="rounded border border-border bg-input p-2" role="group">
+    <div aria-label="Color spectrum with saturation, value, and hue controls" className="rounded-floating bg-control-fill p-2.5" role="group">
       <Tooltip content={saturationValueMeta.tooltip} side="bottom">
         <button
           aria-label={saturationValueMeta.ariaLabel}
           className="focus-ring relative h-[clamp(24px,calc(17.78vh-104px),56px)] w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
           onKeyDown={adjustSaturationValueWithKeyboard}
+          onKeyUp={scheduleKeyRunEnd}
+          onBlur={finishKeyRun}
           onPointerDown={beginSaturationValueDrag}
           onPointerMove={updateCapturedSaturationValueDrag}
           onPointerCancel={cancelDrag}
@@ -1297,6 +1382,8 @@ function ColorSpectrumControl({
           // push the panel's lower controls toward the fold.
           className="focus-ring relative mt-2 flex h-6 w-full cursor-ew-resize items-center touch-none"
           onKeyDown={adjustHueWithKeyboard}
+          onKeyUp={scheduleKeyRunEnd}
+          onBlur={finishKeyRun}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
           onPointerCancel={cancelDrag}
@@ -1384,7 +1471,7 @@ function ContrastReadout({
     // buttons were drawn ON the two chips that say which pair is being measured. The row now wraps
     // instead of overlapping, and the readout it exists to state — label, chips, ratio, rating —
     // stays together on the first line while the actions take the second.
-    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded border border-border bg-input px-2 py-1 text-[11px]" role="group">
+    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded-floating bg-control-fill px-2 py-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-muted">Contrast</span>
@@ -1393,7 +1480,7 @@ function ContrastReadout({
             <span className="h-3 w-3" style={{ backgroundColor }} />
           </span>
           <span className="numeric shrink-0 text-primary">{ratioText}</span>
-          <span className={clsx('shrink-0 rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
+          <span className={clsx('shrink-0 rounded border px-1.5 py-0.5 text-[11px]', contrastRatingClass(rating))}>{rating}</span>
         </div>
       </Tooltip>
       <div className="ml-auto flex items-center gap-1.5">
@@ -1460,7 +1547,7 @@ function ColorSwatchGrid({
   target: ColorTarget;
 }) {
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div className="rounded-floating bg-control-fill p-2.5">
       <div className="mb-2 text-[11px] text-secondary">{label}</div>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
@@ -1521,13 +1608,13 @@ function RecentColorGrid({
   const countMeta = recentColorsCountMeta(colors.length);
 
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div className="rounded-floating bg-control-fill p-2.5">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary">Recent</div>
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Recent</div>
           <Tooltip content={countMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
-            <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+            <span className="numeric text-[11px] text-muted">
               <span aria-hidden="true">{countMeta.label}</span>
               <span className="sr-only">{countMeta.tooltip}</span>
             </span>
@@ -1575,7 +1662,7 @@ function RecentColorGrid({
           <Tooltip content={emptyState.saveTooltip} side="bottom">
             <button
               aria-label={emptyState.saveTooltip}
-              className="focus-ring mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
               onClick={onSaveActive}
               type="button"
             >
@@ -1648,6 +1735,20 @@ function SavedColorGrid({
     target?.focus();
   }, [colors]);
 
+  // The empty state's Save unmounts with the click that fills the palette; hand focus to the
+  // colour it just saved (or Undo) so a keyboard user is not dropped on the page body.
+  const swatchRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingAddFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const source = pendingAddFocus.current;
+    pendingAddFocus.current = null;
+    if (!source || colors.length === 0) return;
+    const activeElement = source.ownerDocument.activeElement;
+    if (activeElement !== source && activeElement !== source.ownerDocument.body) return;
+    const saved = colors.includes(activeColor) ? activeColor : colors[0];
+    (swatchRefs.current.get(saved) ?? undoButtonRef.current)?.focus();
+  }, [activeColor, colors]);
+
   const activeSaved = colors.includes(activeColor);
   const canClear = colors.length > 0;
   const canCopy = colors.length > 0;
@@ -1661,23 +1762,49 @@ function SavedColorGrid({
   const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
   const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
   const compactEmptyPalette = compactEmpty && colors.length === 0;
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreTrigger = useMemo(() => (
+    <IconButton label="More palette actions" ref={moreTriggerRef} size="sm">
+      <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+    </IconButton>
+  ), []);
+  const moreItems: DropdownItem[] = [
+    {
+      label: EXTRACTED_PALETTE_WORKFLOW_COPY.launch + '\u2026',
+      disabled: !canExtract,
+      disabledReason: canExtract ? undefined : 'Open an image to extract its colors',
+      // The review is a dialog the menu's own close would pull focus out of; the workflow takes the
+      // "..." trigger as its opener once the menu has closed, so Cancel returns focus there.
+      managesFocusOnClose: true,
+      opensDialog: true,
+      onSelect: () => {
+        window.setTimeout(() => {
+          if (moreTriggerRef.current) onExtract(moreTriggerRef.current);
+        }, 0);
+      },
+    },
+    { label: pasteMeta.label, opensDialog: true, onSelect: withRememberedDialogOpener(onPaste) },
+    { label: copyMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyMeta.tooltip, onSelect: onCopy },
+    { label: copyCssTokensMeta.label, disabled: !canCopy, disabledReason: canCopy ? undefined : copyCssTokensMeta.tooltip, onSelect: onCopyCssTokens },
+    { label: sortMeta.label, disabled: !canSort, disabledReason: canSort ? undefined : sortMeta.tooltip, onSelect: onSort },
+    { label: '-' },
+    { label: canClear ? clearMeta.label + '\u2026' : clearMeta.label, disabled: !canClear, disabledReason: canClear ? undefined : clearMeta.tooltip, opensDialog: true, tone: 'danger', onSelect: withRememberedDialogOpener(onClear) },
+  ];
 
   return (
-    <div className="rounded border border-border bg-input p-2">
-      {/* Seven 28px actions and six 4px gaps are 220px; the SAVED eyebrow and the capacity badge
-          are ~80 more, against 246px of card. Every IconButton is `shrink-0`, so nothing gave and
-          the eyebrow was drawn on the extract-palette icon. Flex decides wrapping BEFORE it
-          decides shrinking, so the action group drops to a second line here (220 <= 246) and
-          `ml-auto` keeps it right-aligned there — and identical on one line at a widened dock. */}
+    <div className="rounded-floating bg-control-fill p-2.5">
+      {/* Two 28px actions (Add swatch and the "More palette actions" menu) and one 4px gap are 60px,
+          so they share a line with the SAVED eyebrow and the capacity badge (~80) in 246px of card.
+          The other six actions live in the menu; `flex-wrap` stays as the safety net. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[11px] text-secondary">Saved</div>
+          <div className={DIALOG_SECTION_LABEL_CLASS}>Saved</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span
               className={clsx(
-                'numeric rounded border px-1.5 py-0.5 text-[10px]',
-                capacityMeta.full ? 'border-accent-muted bg-accent-muted text-primary' : 'border-border text-muted',
+                'numeric text-[11px]',
+                capacityMeta.full ? 'rounded bg-accent-muted px-1.5 py-0.5 text-primary' : 'text-muted',
               )}
             >
               <span aria-hidden="true">{capacityMeta.label}</span>
@@ -1686,41 +1813,22 @@ function SavedColorGrid({
           </Tooltip>
         </div>
         <div className="ml-auto flex items-center gap-1">
-          <TooltipIconButton
-            disabled={!canExtract}
-            label={EXTRACTED_PALETTE_WORKFLOW_COPY.launch}
-            onClick={event => onExtract(event.currentTarget)}
-            side="bottom"
-            size="sm"
-            tooltip={EXTRACTED_PALETTE_WORKFLOW_COPY.tooltip}
-          >
-            <Palette aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton label={pasteMeta.label} onClick={onPaste} side="bottom" size="sm" tooltip={pasteMeta.tooltip}>
-            <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canClear} label={clearMeta.label} onClick={onClear} side="bottom" size="sm" tooltip={clearMeta.tooltip}>
-            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canCopy} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canCopy} label={copyCssTokensMeta.label} onClick={onCopyCssTokens} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
-          <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
-            <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
           <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
+          <Dropdown
+            align="end"
+            items={moreItems}
+            trigger={moreTrigger}
+            triggerTooltip="More palette actions"
+          />
         </div>
       </div>
       {compactEmptyPalette && !undoAvailable ? null : <Tooltip content={undoAvailable ? SAVED_PALETTE_UNDO_COPY.available : SAVED_PALETTE_UNDO_COPY.unavailable} side="bottom">
         <button
           aria-disabled={!undoAvailable || undefined}
           aria-label={SAVED_PALETTE_UNDO_COPY.label}
-          className={clsx('focus-ring mb-2 flex min-h-7 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11', undoAvailable ? 'hover:bg-hover' : 'cursor-not-allowed opacity-40')}
+          className={clsx('focus-ring mb-2 flex min-h-7 w-full min-w-0 items-center justify-start gap-1.5 rounded px-1 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11', undoAvailable ? 'hover:bg-control-fill-hover hover:text-primary' : 'cursor-not-allowed opacity-40')}
           onClick={() => { if (undoAvailable) onUndo(); }}
           ref={undoButtonRef}
           type="button"
@@ -1742,6 +1850,10 @@ function SavedColorGrid({
                     color={color}
                     label={swatchMeta.label}
                     onSelect={() => onSelect(color)}
+                    ref={(node) => {
+                      if (node) swatchRefs.current.set(color, node);
+                      else swatchRefs.current.delete(color);
+                    }}
                   />
                 </Tooltip>
                 {/*
@@ -1808,15 +1920,18 @@ function SavedColorGrid({
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={onAdd}
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              onClick={(event) => {
+                pendingAddFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget ? event.currentTarget : null;
+                onAdd();
+              }}
               type="button"
             >
               <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
               {emptyState.saveLabel}
             </button>
             <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
               onClick={onPaste}
               type="button"
             >
@@ -1855,9 +1970,9 @@ function ColorHarmonyGrid({
   const swatchColors = swatches.map((swatch) => swatch.color);
 
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div className="rounded-floating bg-control-fill p-2.5">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-[11px] text-secondary">Harmony</div>
+        <div className={DIALOG_SECTION_LABEL_CLASS}>Harmony</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1913,9 +2028,9 @@ function ColorToneGrid({
   const swatchColors = swatches.map((swatch) => swatch.color);
 
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div className="rounded-floating bg-control-fill p-2.5">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-[11px] text-secondary">Tints & Shades</div>
+        <div className={DIALOG_SECTION_LABEL_CLASS}>Tints & Shades</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1995,7 +2110,7 @@ function ColorTargetButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
+          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
           active ? 'border-accent bg-active text-primary' : 'border-border text-muted hover:bg-hover hover:text-primary',
         )}
         onClick={onClick}

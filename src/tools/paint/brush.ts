@@ -6,8 +6,28 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { selectionValueAt, type Selection } from '@/model/Selection';
 import type { BrushPressureMode } from '@/model/EditorValueTypes';
-import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
-import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
+import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import { followDirectionAngle, type BrushTip } from './brushTip';
+import { dabRectTouchesSelection, forEachClippedDabTexel, selectionClipTexelShift, type StrokeSelectionClip } from './strokeSelectionClip';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Sparse Coverage Backing           — Tile and lookup constants, the dab record and the per-stroke tiles that stand in for a flat coverage buffer.
+//   2. Stroke Types and Creation         — Tool, option, sample and stroke shapes; beginBrushStroke and the symmetry sibling forkBrushStroke.
+//   3. Coverage Reading                  — strokeHasCoverage, strokeCoverageAt and the sparse readers that walk only allocated tiles.
+//   4. Stroke Extension and Dab Spacing  — extendBrushStroke, pen pressure, dab pitch and walkDabPositions along a segment.
+//   5. Dirty Rectangles and Pending Dabs — Whole-buffer bytes, stroke and sibling footprints, and the dabs a GPU flush consumes.
+//   6. History Tile Rectangles           — Tight and grid-snapped tile rectangles built from per-subtile dab bounds.
+//   7. Region Upload and Readback        — Coverage bytes and float coverage for one sub-rectangle of the stroke.
+//   8. Dab Rasterization into Tiles      — Falloff tables, subtile bounds, deferred GPU dabs and the tiled CPU rasterizers.
+//   9. Dab Stamping                      — stampDab with tip, transform and selection handling, the falloff curve and bounds growth.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Sparse Coverage Backing ──────────────────────────────────────────────
+
+const OFF_QUAD_COORDINATE = -1e9;
+
+export { selectionClipTexelShift, type StrokeSelectionClip };
 
 const SPARSE_COVERAGE_TILE_SHIFT = 8;
 const SPARSE_COVERAGE_TILE_SIZE = 1 << SPARSE_COVERAGE_TILE_SHIFT;
@@ -51,6 +71,8 @@ interface StrokeCoverageBacking {
   readonly pendingDabs: BrushDab[];
   deferredDabCursor: number;
   readonly subtileBounds: Map<number, SubtileBounds>;
+  /** Set at stroke start; every deferred dab of the stroke is clipped by it. */
+  selectionClip: StrokeSelectionClip | null;
 }
 
 const strokeCoverageBackings = new WeakMap<BrushStroke, StrokeCoverageBacking>();
@@ -73,6 +95,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
       pendingDabs: [],
       deferredDabCursor: 0,
       subtileBounds: new Map<number, SubtileBounds>(),
+      selectionClip: null,
     };
   }
   return {
@@ -89,6 +112,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
     pendingDabs: [],
     deferredDabCursor: 0,
     subtileBounds: new Map<number, SubtileBounds>(),
+    selectionClip: null,
   };
 }
 
@@ -258,6 +282,8 @@ function backingRectCoverageBounds(
   return maxX < minX ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
+// ── 2. Stroke Types and Creation ────────────────────────────────────────────
+
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
 export interface BrushOptions {
@@ -325,6 +351,8 @@ export function beginBrushStroke(
       }
     : rotationOrGeometry;
   const backing = createStrokeCoverageBacking(width, height);
+  const clipShift = selection ? selectionClipTexelShift({ ...geometry, offset: documentOffset }, width, height) : null;
+  backing.selectionClip = selection && clipShift ? { selection, ...clipShift } : null;
   const stroke: BrushStroke = {
     width,
     height,
@@ -375,6 +403,8 @@ export function forkBrushStroke(
   return stroke;
 }
 
+// ── 3. Coverage Reading ─────────────────────────────────────────────────────
+
 export function strokeHasCoverage(stroke: BrushStroke): boolean {
   const backing = strokeCoverageBackings.get(stroke);
   if (!backing) {
@@ -397,13 +427,69 @@ export function strokeCoverageAt(stroke: BrushStroke, x: number, y: number): num
 
 const sparseReaderBackings = new WeakMap<StrokeCoverageReader, StrokeCoverageBacking>();
 
+/**
+ * Called once per allocated coverage tile that intersects the requested rect. `x0..x1` / `y0..y1`
+ * is the tile's footprint already clipped to the rect (exclusive upper ends, document pixels);
+ * `tile` is the tile's row-major texels, `stride` its row length, and `tileX`/`tileY` the
+ * document position of its first texel.
+ */
+export type AllocatedCoverageTileVisitor = (
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  tile: Float32Array,
+  stride: number,
+  tileX: number,
+  tileY: number,
+) => void;
+
+/** A sparse reader that can walk only its allocated tiles, skipping the empty ones outright. */
+export interface TiledStrokeCoverageReader extends StrokeCoverageReader {
+  forEachAllocatedTile(rect: StrokeDirtyRect, visit: AllocatedCoverageTileVisitor): void;
+}
+
+export function isTiledStrokeCoverageReader(
+  coverage: Float32Array | StrokeCoverageReader,
+): coverage is TiledStrokeCoverageReader {
+  return !(coverage instanceof Float32Array)
+    && typeof (coverage as Partial<TiledStrokeCoverageReader>).forEachAllocatedTile === 'function';
+}
+
+function backingForEachAllocatedTile(
+  backing: StrokeCoverageBacking,
+  rect: StrokeDirtyRect,
+  visit: AllocatedCoverageTileVisitor,
+): void {
+  flushDeferredCpuDabs(backing);
+  const tiles = backing.tiles;
+  if (!tiles || tiles.size === 0) return;
+  const rx0 = Math.max(0, rect.x);
+  const ry0 = Math.max(0, rect.y);
+  const rx1 = Math.min(backing.width, rect.x + rect.w);
+  const ry1 = Math.min(backing.height, rect.y + rect.h);
+  if (rx1 <= rx0 || ry1 <= ry0) return;
+  for (const [key, tile] of tiles) {
+    const tileRow = Math.floor(key / backing.tilesX);
+    const tileX = (key - tileRow * backing.tilesX) << SPARSE_COVERAGE_TILE_SHIFT;
+    const tileY = tileRow << SPARSE_COVERAGE_TILE_SHIFT;
+    const x0 = Math.max(rx0, tileX);
+    const y0 = Math.max(ry0, tileY);
+    const x1 = Math.min(rx1, tileX + SPARSE_COVERAGE_TILE_SIZE);
+    const y1 = Math.min(ry1, tileY + SPARSE_COVERAGE_TILE_SIZE);
+    if (x1 <= x0 || y1 <= y0) continue;
+    visit(x0, y0, x1, y1, tile, SPARSE_COVERAGE_TILE_SIZE, tileX, tileY);
+  }
+}
+
 export function strokeCoverageSource(stroke: BrushStroke): Float32Array | StrokeCoverageReader {
   const backing = strokeCoverageBackings.get(stroke);
   if (backing && !backing.flat && backing.tiles) {
-    const reader: StrokeCoverageReader = {
+    const reader: TiledStrokeCoverageReader = {
       width: backing.width,
       height: backing.height,
       coverageAt: (x, y) => backingCoverageAt(backing, x, y),
+      forEachAllocatedTile: (rect, visit) => backingForEachAllocatedTile(backing, rect, visit),
       rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
       rectCoverageBounds: (rx, ry, rw, rh) => backingRectCoverageBounds(backing, rx, ry, rw, rh),
     };
@@ -412,6 +498,8 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
   }
   return stroke.coverage;
 }
+
+// ── 4. Stroke Extension and Dab Spacing ─────────────────────────────────────
 
 export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const dx = sample.x - stroke.last.x;
@@ -510,6 +598,8 @@ export function walkDabPositions(
   }
   return since + (distance - position);
 }
+
+// ── 5. Dirty Rectangles and Pending Dabs ────────────────────────────────────
 
 export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
   const pixels = new Uint8Array(coverage.length * 4);
@@ -635,6 +725,12 @@ export function consumePendingStrokeDabs(strokes: readonly BrushStroke[]): Brush
   return dabs;
 }
 
+/** The selection a deferred stroke's GPU flush must bind; null for an unclipped stroke. */
+export function strokeSelectionClip(strokes: readonly BrushStroke[]): StrokeSelectionClip | null {
+  const primary = strokes[0];
+  return (primary ? strokeCoverageBackings.get(primary)?.selectionClip : null) ?? null;
+}
+
 /** Return the full stroke dab sequence for full-stroke restyles, clearing pending dabs. */
 export function allStrokeDabs(strokes: readonly BrushStroke[]): readonly BrushDab[] {
   const primary = strokes[0];
@@ -645,6 +741,8 @@ export function allStrokeDabs(strokes: readonly BrushStroke[]): readonly BrushDa
   backing.pendingDabs.length = 0;
   return backing.allDabs;
 }
+
+// ── 6. History Tile Rectangles ──────────────────────────────────────────────
 
 /**
  * Build tight, merged history tile rectangles directly from per-subtile dab geometry
@@ -725,6 +823,8 @@ export function combinedStrokeCoveredGridTileRects(
   }
   return mergeContiguousTileRects(rects, maxMergedHeight);
 }
+
+// ── 7. Region Upload and Readback ───────────────────────────────────────────
 
 /**
  * Encode only the `rect` sub-region of `coverage` (row-major, `width` wide) into a tightly
@@ -875,6 +975,8 @@ export function readStrokeCoverageRegion(stroke: BrushStroke, rect: StrokeDirtyR
   return out;
 }
 
+// ── 8. Dab Rasterization into Tiles ─────────────────────────────────────────
+
 function getRadialBrushLut(hardness: number, exponent: number): Float32Array {
   const key = Math.round(hardness * 1e6);
   let lut = cachedRadialLuts.get(key);
@@ -965,8 +1067,12 @@ function recordDeferredStandardDab(backing: StrokeCoverageBacking, stroke: Brush
       extendPendingBounds(stroke, dabX0, dabY0);
       extendPendingBounds(stroke, dabX1, dabY1);
       if (backing.subtileBoundsAuthoritative) {
-        backing.hasNonZero = true;
-        recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        // A dab wholly outside the selection's bounds changes nothing; a stroke made only
+        // of such dabs must still read as empty so pointer-up discards it.
+        if (!backing.selectionClip || dabRectTouchesSelection(backing.selectionClip, dabX0, dabY0, dabX1, dabY1)) {
+          backing.hasNonZero = true;
+          recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        }
       }
     }
   }
@@ -1234,10 +1340,31 @@ function flushDeferredCpuDabs(backing: StrokeCoverageBacking): void {
     return;
   }
   backing.deferredDabCursor = backing.allDabs.length;
+  const clip = backing.selectionClip;
   for (let i = start; i < backing.allDabs.length; i += 1) {
-    rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
+    if (clip) rasterizeClippedDabToBacking(backing, backing.allDabs[i]!, clip);
+    else rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
   }
 }
+
+function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: BrushDab, clip: StrokeSelectionClip): void {
+  forEachClippedDabTexel(dab, clip, backing.width, backing.height, brushValue, (x, y, amount) => {
+    let target = backing.flat;
+    let index = y * backing.width + x;
+    if (!target && backing.tiles) {
+      const tileKey = (y >>> SPARSE_COVERAGE_TILE_SHIFT) * backing.tilesX + (x >>> SPARSE_COVERAGE_TILE_SHIFT);
+      target = backing.tiles.get(tileKey) ?? null;
+      if (!target) backing.tiles.set(tileKey, target = new Float32Array(SPARSE_COVERAGE_TILE_AREA));
+      index = ((y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT) + (x & SPARSE_COVERAGE_TILE_MASK);
+    }
+    if (!target) return;
+    const current = target[index] ?? 0;
+    if (dab.flow > current) target[index] = Math.min(dab.flow, current + (dab.flow - current) * amount);
+    if ((target[index] ?? 0) > 0) backing.hasNonZero = true;
+  });
+}
+
+// ── 9. Dab Stamping ─────────────────────────────────────────────────────────
 
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
   const pressure = dabPressure(sample.pressure);
@@ -1258,7 +1385,13 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
 
-  if (!tip && !selection && backing && !backing.externalFlatRead) {
+  // Under a selection only a deferred stroke with a translation-only clip takes the dab
+  // list: the GPU multiplies each dab by the selection texel. Everything else is stamped
+  // per pixel below.
+  const clippedDeferred = selection !== null
+    && options.deferCpuRaster === true
+    && backing?.selectionClip?.selection === selection;
+  if (!tip && (!selection || clippedDeferred) && backing && !backing.externalFlatRead) {
     const dabDesc: BrushDab = {
       x: sample.x,
       y: sample.y,
@@ -1300,18 +1433,36 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
   const sparseTiles = backing && !backing.flat ? backing.tiles : null;
   const flatCoverage = sparseTiles ? null : (backing?.flat ?? stroke.coverage);
-  const selectionGeometry: RasterLayerGeometry | null = selection
-    ? {
+  const mapPoint = selection
+    ? prepareSourceToDocumentPoint({
         offset: stroke.documentOffset,
         rotation: stroke.rotation,
         size: stroke.displaySize,
         sourceSize: { w: stroke.width, h: stroke.height },
-      }
+      })
     : null;
+  const scratchPoint = { x: 0, y: 0 };
+  const lut = !tip && !pencil && Math.min(radiusX, radiusY) >= FAST_RADIAL_MIN_RADIUS && exponent < 8
+    ? getRadialBrushLut(hardness, exponent)
+    : null;
+  const smallCoreDistSq = (1 / 64) * (1 / 64);
+  const invRx = 1 / radiusX;
+  const invRy = 1 / radiusY;
+  const tipW = tip ? tip.width : 0;
+  const tipH = tip ? tip.height : 0;
+  const tipMask = tip ? tip.mask : null;
+  const tipMaxX = Math.max(0, tipW - 1);
+  const tipMaxY = Math.max(0, tipH - 1);
+  const uScale = 1 / (radiusX * 2);
+  const vScale = 1 / (radiusY * 2);
   let pendingX0 = Infinity;
   let pendingY0 = Infinity;
   let pendingX1 = -1;
   let pendingY1 = -1;
+  let boundsX0 = Infinity;
+  let boundsY0 = Infinity;
+  let boundsX1 = -1;
+  let boundsY1 = -1;
 
   for (let y = minY; y <= maxY; y += 1) {
     const row = y * stroke.width;
@@ -1321,22 +1472,85 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
     let cachedTile: Float32Array | null = null;
     let changedRowX0 = Infinity;
     let changedRowX1 = -1;
+    let rowX0 = minX;
+    let rowX1 = maxX;
+    const dyRow = y + 0.5 - sample.y;
+    let dySq = 0;
 
-    for (let x = minX; x <= maxX; x += 1) {
+    if (tip) {
+      // Clip the row analytically to the u,v in [0,1] parallelogram (padded; the
+      // exact test below still decides every pixel).
+      const clipPad = 1e-6;
+      const bases = [dyRow * -tipSine, dyRow * tipCosine] as const;
+      const coefX = [tipCosine, tipSine] as const;
+      const scales = [uScale, vScale] as const;
+      for (let k = 0; k < 2; k += 1) {
+        const c = coefX[k]! * scales[k]!;
+        const base = 0.5 + bases[k]! * scales[k]!;
+        // value(x) = base + (x + 0.5 - sample.x) * c must be within [-pad, 1 + pad]
+        if (Math.abs(c) < 1e-12) {
+          if (base < -clipPad || base > 1 + clipPad) {
+            rowX0 = 1;
+            rowX1 = 0;
+          }
+          continue;
+        }
+        const xa = sample.x - 0.5 + (-clipPad - base) / c;
+        const xb = sample.x - 0.5 + (1 + clipPad - base) / c;
+        const lo = Math.floor(Math.min(xa, xb)) - 1;
+        const hi = Math.ceil(Math.max(xa, xb)) + 1;
+        if (lo > rowX0) rowX0 = lo;
+        if (hi < rowX1) rowX1 = hi;
+      }
+    } else {
+      const dyNorm = dyRow * invRy;
+      dySq = dyNorm * dyNorm;
+      // Mask is zero from normalized distance 1 on (pencil: beyond 1).
+      if (dySq > 1) continue;
+      const halfChord = radiusX * Math.sqrt(Math.max(0, 1 - dySq));
+      rowX0 = Math.max(minX, Math.floor(sample.x - halfChord - 0.5) - 1);
+      rowX1 = Math.min(maxX, Math.ceil(sample.x + halfChord - 0.5) + 1);
+    }
+    if (rowX0 > rowX1) continue;
+    let rowDabX0 = Infinity;
+    let rowDabX1 = -1;
+
+    for (let x = rowX0; x <= rowX1; x += 1) {
       const dx = x + 0.5 - sample.x;
-      const dy = y + 0.5 - sample.y;
-      const distance = Math.hypot(dx / radiusX, dy / radiusY);
       let mask: number;
-      if (tip) {
-        const localX = dx * tipCosine - dy * tipSine;
-        const localY = dx * tipSine + dy * tipCosine;
+      if (tipMask) {
+        const localX = dx * tipCosine - dyRow * tipSine;
+        const localY = dx * tipSine + dyRow * tipCosine;
         const u = 0.5 + localX / (radiusX * 2);
         const v = 0.5 + localY / (radiusY * 2);
-        mask = sampleTip(tip, u, v);
+        if (u < 0 || u > 1 || v < 0 || v > 1 || !Number.isFinite(u) || !Number.isFinite(v)) continue;
+        const tx0 = u * tipMaxX;
+        const ty0 = v * tipMaxY;
+        const ix0 = Math.floor(tx0);
+        const iy0 = Math.floor(ty0);
+        const ix1 = Math.min(tipW - 1, ix0 + 1);
+        const iy1 = Math.min(tipH - 1, iy0 + 1);
+        const tx = tx0 - ix0;
+        const ty = ty0 - iy0;
+        const top = (tipMask[iy0 * tipW + ix0] ?? 0) * (1 - tx) + (tipMask[iy0 * tipW + ix1] ?? 0) * tx;
+        const bottom = (tipMask[iy1 * tipW + ix0] ?? 0) * (1 - tx) + (tipMask[iy1 * tipW + ix1] ?? 0) * tx;
+        const blended = top * (1 - ty) + bottom * ty;
+        mask = blended < 0 ? 0 : blended > 1 ? 1 : blended;
+      } else if (lut) {
+        const dxNorm = dx * invRx;
+        const distSq = dxNorm * dxNorm + dySq;
+        if (distSq >= 1) continue;
+        if (distSq >= smallCoreDistSq) {
+          const scaled = Math.sqrt(distSq) * FAST_LUT_SIZE;
+          const idx = scaled | 0;
+          const m0 = lut[idx]!;
+          mask = m0 + (lut[idx + 1]! - m0) * (scaled - idx);
+        } else {
+          mask = brushValue(Math.sqrt(distSq), edge, exponent);
+        }
       } else {
-        mask = pencil
-          ? distance <= 1 ? 1 : 0
-          : brushValue(distance, edge, exponent);
+        const distance = Math.hypot(dx / radiusX, dyRow / radiusY);
+        mask = pencil ? (distance <= 1 ? 1 : 0) : brushValue(distance, edge, exponent);
       }
 
       if (mask <= 0) {
@@ -1344,9 +1558,12 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
       }
 
       let dab = mask;
-      if (selectionGeometry) {
-        const documentPoint = sourceToDocumentPoint(selectionGeometry, { x: x + 0.5, y: y + 0.5 });
-        dab *= selectionValueAt(selection, documentPoint.x, documentPoint.y);
+      if (mapPoint) {
+        if (!mapPoint(x + 0.5, y + 0.5, scratchPoint)) {
+          scratchPoint.x = OFF_QUAD_COORDINATE;
+          scratchPoint.y = OFF_QUAD_COORDINATE;
+        }
+        dab *= selectionValueAt(selection!, scratchPoint.x, scratchPoint.y);
       }
 
       if (dab <= 0) {
@@ -1397,7 +1614,15 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
         }
       }
 
-      extendBounds(stroke, x, y);
+      if (rowDabX0 === Infinity) rowDabX0 = x;
+      rowDabX1 = x;
+    }
+
+    if (rowDabX1 >= 0) {
+      if (rowDabX0 < boundsX0) boundsX0 = rowDabX0;
+      if (rowDabX1 > boundsX1) boundsX1 = rowDabX1;
+      if (boundsY0 === Infinity) boundsY0 = y;
+      boundsY1 = y;
     }
 
     // X increases within a row, so first/last changed columns give the exact
@@ -1410,6 +1635,10 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
     }
   }
 
+  if (boundsY1 >= 0) {
+    extendBounds(stroke, boundsX0, boundsY0);
+    extendBounds(stroke, boundsX1, boundsY1);
+  }
   if (pendingY1 >= 0) {
     extendPendingBounds(stroke, pendingX0, pendingY0);
     extendPendingBounds(stroke, pendingX1, pendingY1);

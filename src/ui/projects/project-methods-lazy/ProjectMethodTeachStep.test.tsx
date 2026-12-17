@@ -2,7 +2,7 @@
 import vm from 'node:vm';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   CapabilitySandboxError,
@@ -38,6 +38,10 @@ import {
   type TeachStepClientPort,
 } from './projectMethodTeachStepFlow';
 import * as teachStepFlow from './projectMethodTeachStepFlow';
+
+const polyfilled = ['hasPointerCapture', 'releasePointerCapture', 'setPointerCapture', 'scrollIntoView'] as const;
+beforeAll(() => { for (const key of polyfilled) Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false }); });
+afterAll(() => { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); });
 
 let connectionState: EngineConnection = { phase: 'connected', worker: candidateFixtureStatus };
 const connectionListeners = new Set<() => void>();
@@ -349,6 +353,58 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(hold.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('tells the person how to recover when the engine is not ready or refuses as unavailable', async () => {
+    const user = userEvent.setup();
+    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
+    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
+
+    // Connected engine whose step authoring status is not ready names the planner requirement, restart, and re-check control.
+    const view = render(
+      <ProjectMethodTeachStep
+        {...props}
+        clientOverride={null}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: false }}
+      />,
+    );
+    const engineCard = document.querySelector<HTMLElement>('[data-project-method-teach-engine="true"]')!;
+    const statusText = within(engineCard).getByRole('status').textContent ?? '';
+    expect(statusText).toBe(COPY.engineUnavailable);
+    expect(statusText).toContain(COPY.checkStepAuthoring);
+    expect(statusText).toMatch(/restart/i);
+    expect(statusText).toContain('OpenAI');
+    expect(statusText).toContain('Codex');
+    expect(statusText).toContain('Antigravity');
+
+    // Fallback recipient notice says how to start the engine on this computer.
+    expect(COPY.recipientUnknown).toContain('Start the image engine on this computer');
+
+    // Mid-run unavailable refusal explains nothing was saved and gives a next step.
+    const authorTurn = vi.fn(async (): Promise<ProjectCapabilityAuthoringTurnResult> => ({
+      status: 'unavailable',
+      spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 },
+    }));
+    view.rerender(
+      <ProjectMethodTeachStep
+        {...props}
+        clientOverride={{ status: vi.fn(), authorTurn }}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'gpt-6.2-sol' }}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+    await user.click(document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement);
+    await user.click(document.querySelector('[data-teach-step-submit="true"]') as HTMLButtonElement);
+    const unproven = await waitFor(() => {
+      const card = document.querySelector<HTMLElement>('[data-project-method-teach-step-unproven="true"]');
+      expect(card).not.toBeNull();
+      return card!;
+    });
+    const refusalText = within(unproven).getByRole('status').textContent ?? '';
+    expect(refusalText).toBe(COPY.refusalCopy.unavailable);
+    expect(refusalText).toContain('Nothing was saved.');
+    expect(refusalText).toMatch(/try again/i);
+    expect(screen.queryByRole('button', { name: COPY.teachStepSaveToLook })).toBeNull();
+  });
+
   it('offers an on-device route to logo and margin settings even with no image engine', async () => {
     const user = userEvent.setup();
     connectionState = { phase: 'absent', worker: null };
@@ -571,8 +627,12 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const nameInput = screen.getByLabelText(COPY.stepNameLabel) as HTMLInputElement;
     expect(nameInput.value).toBe('Hold number sheets and hardware kits');
     // Each held example preserves its recorded hold reason (kits = 2, sheet = 3) — never glare (9).
-    const values = [...document.querySelectorAll('select')].map(el => (el as HTMLSelectElement).value).sort();
-    expect(values).toEqual(['2', '2', '3']);
+    const reasons = screen.getAllByRole('combobox', { name: COPY.verdictReasonLabel }).map(el => el.textContent).sort();
+    expect(reasons).toEqual([
+      'Kit with several separate parts.',
+      'Kit with several separate parts.',
+      'Sheet of labels or repeated items.',
+    ]);
   });
 
   it('defaults verdict reasons from group kind (kits/sheets) and leaves ambiguous cutout groups unset until chosen', async () => {
@@ -603,11 +663,10 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
 
     // Must NOT default to "Severe glare or reflection on the product." (code 9); stays unset and blocks Write Step.
     await waitFor(() => expect(document.querySelector('[data-teach-step-blocker="missing-verdict-reasons"]')).not.toBeNull());
-    const selects = [...document.querySelectorAll('select')] as HTMLSelectElement[];
+    const selects = screen.getAllByRole('combobox', { name: COPY.verdictReasonLabel });
     expect(selects.length).toBeGreaterThanOrEqual(2);
     for (const select of selects) {
-      expect(select.value).toBe('');
-      expect(select.selectedOptions[0]?.textContent).toBe(COPY.verdictReasonPlaceholder);
+      expect(select.textContent).toContain(COPY.verdictReasonPlaceholder);
     }
 
     const shareBox = document.querySelector('[data-teach-step-share-checkbox="true"]') as HTMLInputElement;
@@ -617,7 +676,8 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
 
     // Changing a sample label asks for fresh confirmation before sending.
     for (const select of selects) {
-      await user.selectOptions(select, '2');
+      await user.click(select);
+      await user.click(await screen.findByRole('option', { name: 'Kit with several separate parts.' }));
     }
     await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
     expect(shareBox.checked).toBe(false);
@@ -983,6 +1043,135 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     });
     expect(directRefusal).toEqual({ status: 'unproven' });
   });
+
+  it('uses DialogChoiceCards for step type and replace-step, a collapsible unseen-test strip, and a How it works fold while keeping consent lines and counts visible', async () => {
+    const user = userEvent.setup();
+    const fixture = makeFixture(6);
+    const savedWithTwoSteps = {
+      ...fixture.savedMethod,
+      versions: [{
+        ...fixture.savedMethod.versions[0]!,
+        version: {
+          ...fixture.savedMethod.versions[0]!.version,
+          definition: {
+            schema: 'general-image-method-v6',
+            name: 'Studio Look',
+            artifact: {
+              kind: 'local-recipe',
+              capabilities: [
+                {
+                  capabilityId: 'cap-1',
+                  name: 'Hold number sheets',
+                  sentence: 'Hold sheets of stickers for review.',
+                  outputKind: 'verdict' as const,
+                },
+                {
+                  capabilityId: 'cap-2',
+                  name: 'Clean margin marks',
+                  sentence: 'Clean corner marks on white background.',
+                  outputKind: 'exclusion-mask' as const,
+                },
+              ],
+            },
+          },
+        },
+      }],
+    } as unknown as SavedProjectMethod;
+
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+        group={fixture.group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={fixture.project}
+        readSource={fixture.readSource}
+        readyPhotoIds={fixture.readyPhotoIds}
+        savedMethod={savedWithTwoSteps}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+
+    // Step type is rendered as DialogChoiceCards with icons
+    const kindGroup = screen.getByRole('radiogroup', { name: COPY.kindHeading });
+    const kindRadios = within(kindGroup).getAllByRole('radio');
+    expect(kindRadios).toHaveLength(3);
+    expect(kindRadios[0]?.getAttribute('aria-checked')).toBe('true');
+    for (const radio of kindRadios) {
+      expect(radio.querySelector('svg')).not.toBeNull();
+    }
+
+    // Replace step is rendered as DialogChoiceCards with icons
+    const replaceGroup = screen.getByRole('radiogroup', { name: COPY.replaceStepHeading });
+    const replaceRadios = within(replaceGroup).getAllByRole('radio');
+    expect(replaceRadios).toHaveLength(2);
+    expect(replaceRadios[0]?.getAttribute('aria-checked')).toBe('true');
+    await user.click(replaceRadios[1]!);
+    expect(replaceRadios[1]?.getAttribute('aria-checked')).toBe('true');
+
+    // Long explanatory sentences live inside a closed "How it works" DialogDetails fold
+    const howSummary = screen.getByText('How it works').closest('summary');
+    const howDetails = howSummary?.closest('details') as HTMLDetailsElement | null;
+    expect(howDetails).not.toBeNull();
+    expect(howDetails?.open).toBe(false);
+    expect(howDetails?.textContent).toContain(COPY.intro);
+    expect(howDetails?.textContent).toContain(COPY.samplesHelp);
+    expect(howDetails?.textContent).toContain(COPY.heldOutHelp);
+    expect(howDetails?.textContent).toContain(COPY.letteringHelp);
+
+    // Every consent line and every count remains outside the closed "How it works" fold
+    const consentCard = document.querySelector<HTMLElement>('[data-project-method-teach-step-consent="true"]')!;
+    expect(howDetails?.contains(consentCard)).toBe(false);
+    expect(consentCard.textContent).toContain('OpenAI');
+    expect(consentCard.textContent).toContain(COPY.teachStepHeldOutNeverSent);
+    expect(consentCard.textContent).toContain('$1.40');
+    expect(howDetails?.contains(screen.getByText(/^Samples \(\d+\)$/))).toBe(false);
+
+    // Unseen test strip starts collapsed with its count and readiness visible, and expands on click
+    const unseenStrip = document.querySelector<HTMLDetailsElement>('[data-teach-step-unseen-strip="true"]')!;
+    expect(unseenStrip.open).toBe(false);
+    const unseenSummary = unseenStrip.querySelector('summary')!;
+    expect(unseenSummary.textContent).toMatch(/Unseen test photos \(\d+\)/);
+    expect(unseenSummary.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull();
+    await user.click(unseenSummary);
+    expect(unseenStrip.open).toBe(true);
+    await user.click(unseenSummary);
+    expect(unseenStrip.open).toBe(false);
+
+    // Sample cards each carry a Hold/Pass segmented control reflecting active polarity
+    const sampleCards = [...document.querySelectorAll<HTMLElement>('[data-teach-step-split="sample"]')];
+    expect(sampleCards.length).toBeGreaterThanOrEqual(2);
+    for (const card of sampleCards) {
+      const segmented = card.querySelector<HTMLElement>('[data-teach-step-polarity]');
+      expect(segmented).not.toBeNull();
+      const buttons = within(segmented!).getAllByRole('button');
+      expect(buttons.map(btn => btn.textContent)).toEqual([COPY.labelHold, COPY.labelPass]);
+      expect(buttons.filter(btn => btn.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+    }
+  });
+
+  it('auto-opens the collapsible unseen-test strip when a held-out blocker needs attention', async () => {
+    const fixture = makeFixture(6, true);
+    render(
+      <ProjectMethodTeachStep
+        clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
+        group={fixture.group}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+        project={fixture.project}
+        readSource={fixture.readSource}
+        readyPhotoIds={fixture.readyPhotoIds}
+        savedMethod={fixture.savedMethod}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
+      />,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-teach-step-blocker="too-few-distinct-held-out"]')).not.toBeNull());
+    const unseenStrip = document.querySelector<HTMLDetailsElement>('[data-teach-step-unseen-strip="true"]')!;
+    expect(unseenStrip.open).toBe(true);
+  });
 });
 
 describe('Teach the Look from these fixes', () => {
@@ -1034,8 +1223,8 @@ describe('Teach the Look from these fixes', () => {
 
     await waitFor(() => expect(document.querySelectorAll('[data-teach-step-example]').length).toBeGreaterThanOrEqual(6));
     expect(screen.getByText(COPY.fixesStartedNotice(2))).toBeTruthy();
-    const verdictRadio = screen.getByRole('radio', { name: COPY.kindOptions.verdict }) as HTMLInputElement;
-    expect(verdictRadio.checked).toBe(true);
+    const verdictRadio = screen.getByRole('radio', { name: COPY.kindOptions.verdict });
+    expect(verdictRadio.getAttribute('aria-checked')).toBe('true');
     expect((screen.getByDisplayValue(COPY.fixesStepSentence(group.title)) as HTMLInputElement).value).toBe(COPY.fixesStepSentence(group.title));
     for (const card of document.querySelectorAll<HTMLElement>('[data-teach-step-example]')) {
       const id = card.getAttribute('data-teach-step-example');

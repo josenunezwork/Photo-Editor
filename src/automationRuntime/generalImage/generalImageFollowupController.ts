@@ -64,7 +64,11 @@ export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
   preview(): GeneralImagePixels | null;
   pixels(): GeneralImagePixels | null;
-  send(text: string): Promise<void>;
+  /**
+   * `oneCall`: the pass is begun from a place that showed no paid line of its own (Ask's composer after a Keep), so it
+   * is a one-call turn whatever the routes plan for a follow-up pass.
+   */
+  send(text: string, oneCall?: boolean): Promise<void>;
   select(step: number): void;
   strength(value: number): void | Promise<void>;
   discard(): void;
@@ -83,8 +87,11 @@ export function pinGeneralImageFollowupWorker(worker: GeneralImageWorkerPort, ad
   } };
 }
 
+/** How a follow-up pass is begun; `oneCall` asks the factory for a controller that declares no extra paid call slot. */
+export type GeneralImageFollowupPassTurn = Readonly<{ oneCall: true }>;
+
 /** The chain retains pixels only in this document's mounted session. Each pass spends from one shared allowance. */
-export function createGeneralImageFollowupController(create: () => GeneralImageTaskController, canvas: GeneralImageCanvasPort, minimumModelCostMicros = 1): GeneralImageTaskController {
+export function createGeneralImageFollowupController(create: (turn?: GeneralImageFollowupPassTurn) => GeneralImageTaskController, canvas: GeneralImageCanvasPort, minimumModelCostMicros = 1): GeneralImageTaskController {
   let active = create();
   let currentPace = active.getSnapshot().pace;
   const owners = new Set([active]);
@@ -294,7 +301,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     return step !== undefined && Boolean(step.areaEdit || step.mask || step.canonicalRegionKey
       || original?.areaEdit || original?.canonicalRegionKey || original?.assets.some(asset => asset.role === 'mask'));
   }
-  async function send(text: string) {
+  async function send(text: string, oneCall = false) {
     const words = text.trim();
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
@@ -398,7 +405,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
       steps = steps.slice(0, selected);
-      active = create(); active.setPace(currentPace); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
+      active = create(oneCall ? { oneCall: true } : undefined); active.setPace(currentPace); owners.add(active); passes += 1; request = nextRequest; retrySource = source; stoppedByKeep = false;
       unsubscribe = active.subscribe(record);
       const pass = active;
       const rawPermission = step?.mask ?? original.assets.find(asset => asset.role === 'mask') ?? null;

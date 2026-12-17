@@ -88,10 +88,13 @@ export interface CodexAppServerResult {
   readonly receipt: CodexAppServerReceipt;
   readonly restartAfter?: CodexAppServerReceipt;
   readonly usageLimited?: true;
+  /** Set only for a used-up quota or billing stop; a transient rate limit sets usageLimited alone. */
+  readonly quotaExhausted?: true;
 }
 
 export function codexAppServerRefusalCause(result: CodexAppServerResult): GeneralImageModelRefusalCause | null {
   const { receipt } = result;
+  if (result.quotaExhausted) return 'provider-quota';
   if (result.usageLimited) return 'provider-rate-limited';
   if (receipt.groupAbsent !== true || receipt.workspaceRemoved !== true) return null;
   if (receipt.failure === 'deadline') return 'turn-deadline';
@@ -238,6 +241,7 @@ class AppServer {
   stderrBytes = 0;
   onProgress: (() => void) | undefined;
   usageLimited = false;
+  quotaExhausted = false;
   upstreamRetries: RetryNotices = {};
 
   constructor(
@@ -336,8 +340,10 @@ class AppServer {
 
   private checkUsageLimit(value: unknown): void {
     const { serverError, httpStatus } = serverErrorDetails(value);
-    if (serverError === 'usageLimitExceeded' || serverError === 'rateLimitExceeded' || serverError === 'sessionBudgetExceeded' || httpStatus === 402 || httpStatus === 429
-      || (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message))) this.usageLimited = true;
+    const quota = serverError === 'usageLimitExceeded' || serverError === 'sessionBudgetExceeded' || httpStatus === 402
+      || (isRecord(value) && typeof value.message === 'string' && /hit your usage limit/i.test(value.message));
+    if (quota) this.quotaExhausted = true;
+    if (quota || serverError === 'rateLimitExceeded' || httpStatus === 429) this.usageLimited = true;
   }
 
   private send(value: unknown): void {
@@ -617,7 +623,7 @@ export class CodexAppServerRunner {
       ...cleanup, retainedWorkspace: cleanup.workspaceRemoved === false ? server?.workspace ?? workspace : null,
       failure: reason, protocolFailure: detail, upstreamRetries: Object.freeze({ ...server?.upstreamRetries }),
     };
-    return { ...(reason === null ? output : { stdout: new Uint8Array(), lastMessage: new Uint8Array() }), receipt, ...(server?.usageLimited ? { usageLimited: true as const } : {}) };
+    return { ...(reason === null ? output : { stdout: new Uint8Array(), lastMessage: new Uint8Array() }), receipt, ...(server?.usageLimited ? { usageLimited: true as const } : {}), ...(server?.quotaExhausted ? { quotaExhausted: true as const } : {}) };
   }
 
   async close(): Promise<void> {

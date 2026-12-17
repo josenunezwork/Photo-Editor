@@ -45,6 +45,17 @@ export function isAskKeepCommand(command: Command | null): boolean {
   return command !== null && askKeepCommands.has(command);
 }
 
+/** Each Keep's Undo receipt by its command, so an Undo from Cmd+Z or the History panel restores as Ask's own Undo does. */
+const askKeepReceipts = new WeakMap<Command, AskKeptUndoReceipt>();
+
+export function rememberAskKeepReceipt(command: Command, receipt: AskKeptUndoReceipt): void {
+  askKeepReceipts.set(command, receipt);
+}
+
+export function askKeepReceipt(command: Command | null): AskKeptUndoReceipt | undefined {
+  return command ? askKeepReceipts.get(command) : undefined;
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;
@@ -54,6 +65,8 @@ export interface AskDocumentConversation {
   sequence: readonly string[];
   candidate: readonly string[];
   pending: readonly string[];
+  /** Both lists as they were with the request Stop cut short, for Continue. */
+  interrupted: Readonly<{ candidate: readonly string[]; pending: readonly string[] }> | null;
   draftLook: AskBoundPhotoLook | null;
   readonly keptLooks: WeakMap<Command, AskBoundPhotoLook>;
 }
@@ -147,7 +160,7 @@ export class AskDocumentConversations {
     }
     let conversation = this.documents.get(id);
     if (!conversation) {
-      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [],
+      conversation = { strength: null, generation: 0, keptUndo: { offer: null }, text: '', messages: [], sequence: [], candidate: [], pending: [], interrupted: null,
         draftLook: null, keptLooks: new WeakMap() };
       this.documents.set(id, conversation);
     }

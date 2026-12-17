@@ -25,10 +25,18 @@ describe('regional 2K step-up for an automatic-size Gemini recipient', () => {
     expect(regionalCallStepsUpTo2K({ imageService: auto, matte: large, width: 1300, height: 1300, ceiling2KMicros: REGIONAL_2K_RESERVATION_MICROS - 1 })).toBe(false);
   });
 
+  it('steps up the Nano Banana 3 automatic recipient, whose revision carries the -nb3-v1 model suffix', () => {
+    const nb3 = { provider: 'gemini', executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1' };
+    expect(regionalCallStepsUpTo2K({ imageService: nb3, matte: large, width: 1300, height: 1300, ceiling2KMicros: REGIONAL_2K_RESERVATION_MICROS })).toBe(true);
+    expect(regionalCallStepsUpTo2K({ imageService: nb3, matte: small, width: 1300, height: 1300, ceiling2KMicros: REGIONAL_2K_RESERVATION_MICROS })).toBe(false);
+  });
+
   it('never steps up a fixed-size, Lite-style or non-Gemini recipient', () => {
     for (const imageService of [
       { provider: 'gemini', executionRevision: 'gemini-image-jpeg-full-frame-v4' },
       { provider: 'gemini', executionRevision: 'gemini-image-jpeg-full-frame-2k-v4' },
+      { provider: 'gemini', executionRevision: 'gemini-image-jpeg-full-frame-2k-v4-nb3-v1' },
+      { provider: 'gemini', executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-lite-v1' },
       { provider: 'openai', executionRevision: 'openai-image-png-v5' },
       null,
     ]) expect(regionalCallStepsUpTo2K({ imageService, matte: large, width: 1300, height: 1300, ceiling2KMicros: REGIONAL_2K_RESERVATION_MICROS })).toBe(false);

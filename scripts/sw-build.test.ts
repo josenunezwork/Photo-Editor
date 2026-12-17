@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildPrecacheManifest,
+  checkStampedServiceWorker,
   deriveCacheVersion,
   isOnDemandAgentBriefAssetPath,
   isOnDemandAgentLearnAssetPath,
@@ -24,6 +25,7 @@ import {
   isOnDemandRawDecoderAssetPath,
   isOnDemandWorkerAssetPath,
   rewriteServiceWorkerVersion,
+  stampServiceWorker,
   standalonePrecachePaths,
 } from './sw-build';
 
@@ -81,6 +83,61 @@ describe('rewriteServiceWorkerVersion', () => {
       .split('\n')
       .filter((line, i) => line !== out.split('\n')[i]);
     expect(changedLines).toEqual(["const CACHE_VERSION = 'gimpshop-dev';"]);
+  });
+});
+
+describe('stampServiceWorker', () => {
+  const source = readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js'), 'utf8');
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const files = new Map([
+    ['index.html', bytes('<script src="./assets/app.js"></script>')], ['assets/app.js', bytes('app')], ['heic-lazy/libheif.wasm', bytes('wasm')],
+    ['assets/app.js.map', bytes('map')], ['_headers', bytes('h')], ['sw.js', bytes('w')], ['precache-manifest.json', bytes('[]')],
+  ]);
+  const install = ['./', './index.html', './assets/app.js'];
+  const read = (worker: string) => JSON.parse(/^const BUILD_FILES = (.*);$/m.exec(worker)![1]) as Record<string, Record<string, string>>;
+
+  it('lists each served file once, with its digest, and the page under the scope root', () => {
+    const build = read(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(Object.keys(build.install)).toEqual(['./assets/app.js', './']);
+    expect(Object.keys(build.onDemand)).toEqual(['./heic-lazy/libheif.wasm']);
+    // `printf app | openssl dgst -sha256 -binary | base64`
+    expect(build.install['./assets/app.js']).toBe('sha256-oXLO3K5HR0thXFTVEKXYSo3qMDLpWFh0MLQTU4vj8zM=');
+    expect(build.page).toEqual(['assets/app.js']);
+    // scripts/offline-plan.ts decides the HEIC decoder is stored in the background.
+    expect(build.background).toEqual(['./heic-lazy/libheif.wasm']);
+  });
+
+  it('names the cache after the content, so two builds of one commit never share it', () => {
+    const name = (worker: string) => /CACHE_VERSION = '([^']*)'/.exec(worker)![1];
+    const first = name(stampServiceWorker(source, 'gimpshop-abc', files, install));
+    expect(first).toMatch(/^gimpshop-abc-[0-9a-f]{12}$/);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', files, install))).toBe(first);
+    expect(name(stampServiceWorker(source, 'gimpshop-abc', new Map([...files, ['assets/app.js', bytes('changed')]]), install))).not.toBe(first);
+  });
+
+  it('fails the build rather than ship a worker that could not install', () => {
+    expect(() => stampServiceWorker(source, 'v', files, [...install, './assets/missing.js'])).toThrow('./assets/missing.js');
+    expect(() => stampServiceWorker("const CACHE_VERSION = 'x';", 'v', files, install)).toThrow('BUILD_FILES');
+    expect(() => stampServiceWorker(source, 'v', new Map([...files, ['index.html', bytes('empty')]]), install)).toThrow('index.html');
+  });
+
+  it('finds a build that no longer matches its worker', () => {
+    const worker = stampServiceWorker(source, 'v', files, install);
+    const check = (changes: [string, Uint8Array][], from = worker) => checkStampedServiceWorker(from, new Map([...files, ...changes]), install);
+    expect(check([])).toEqual([]);
+    expect(check([['assets/app.js.map', bytes('other map')], ['_headers', bytes('other')]])).toEqual([]);
+    expect(check([['assets/app.js', bytes('minified later')]])).toEqual([expect.stringContaining('./assets/app.js')]);
+    expect(check([['index.html', bytes('<script src="./assets/app.js"></script>\n')]])).toEqual([expect.stringContaining('./ is not')]);
+    expect(check([['assets/late.js', bytes('late')]])).toEqual([expect.stringContaining('./assets/late.js')]);
+    expect(check([], source)).toEqual([expect.stringContaining('never stamped')]);
+    expect(check([], worker.replace('"background":["./heic-lazy/libheif.wasm"]', '"background":[]'))).toEqual([expect.stringContaining('in the background')]);
+  });
+
+  it('asks hosts not to edit the page', () => {
+    const headers = readFileSync(resolve(import.meta.dirname, '..', 'public', '_headers'), 'utf8');
+    for (const path of ['/', '/index.html']) {
+      expect(headers.split(`\n${path}\n`)[1].split('\n')[0]).toMatch(/Cache-Control:.*\bno-transform\b/);
+    }
   });
 });
 
@@ -167,11 +224,14 @@ describe('buildPrecacheManifest', () => {
         'whole-layer-filters-lazy/whole-layer-filters-abc123.js',
         'project-automation-lazy/project-automation-abc123.js',
         'agent-provider-lazy/agent-provider-abc123.js',
+        'heic-lazy/libheif-abc12345.js',
+        'heic-lazy/libheif-abc12345.wasm',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
     // runtime + model are fetched on first use, not warmed per deploy.
     expect(list).not.toContain('./raw-wasm/libraw-hash.wasm');
+    expect(list.filter(url => url.includes('heic-lazy'))).toEqual([]);
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.wasm');
     expect(list).not.toContain('./litert-wasm/litert_wasm_internal.js');
@@ -445,6 +505,34 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/app.js');
   });
 
+  it('keeps the Jobs dialog out of the install precache while its root is still enumerated', () => {
+    const emitted = ['automation-jobs-dialog-abc123.js'];
+    const list = JSON.parse(standalonePrecachePaths(['app.js', 'AutomationWorkspaceHost-abc123.js', 'automation-jobs-dialog-lazy/nested.js'], [], [], {
+      automationJobsDialog: emitted,
+    })) as string[];
+    // Opened only from the Jobs launcher through a dynamic import: built and served, never warmed at install.
+    expect(emitted).toHaveLength(1);
+    expect(list).not.toContain('./automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js');
+    expect(list.some((path) => path.startsWith('./automation-jobs-dialog-lazy/'))).toBe(false);
+    // The host that opens it stays installed, and a nested lookalike under assets is install surface.
+    expect(list).toContain('./assets/AutomationWorkspaceHost-abc123.js');
+    expect(list).toContain('./assets/automation-jobs-dialog-lazy/nested.js');
+    const raw = JSON.parse(buildPrecacheManifest(['automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js', 'assets/app.js'])) as string[];
+    expect(raw).toEqual(['./', './index.html', './assets/app.js']);
+  });
+
+  it('keeps the desktop host out of the install precache but keeps its web neighbour', () => {
+    const list = JSON.parse(buildPrecacheManifest([
+      'desktop-host-lazy/desktopPlatformHost-abc123.js',
+      'assets/platformHost-abc123.js',
+      'assets/desktop-host-lazy/lookalike.js',
+    ])) as string[];
+    expect(list).not.toContain('./desktop-host-lazy/desktopPlatformHost-abc123.js');
+    expect(list).toContain('./assets/platformHost-abc123.js');
+    // Only the exact top-level root is excluded; a lookalike nested below assets is install surface.
+    expect(list).toContain('./assets/desktop-host-lazy/lookalike.js');
+  });
+
   it('enumerates and omits the recipe runner and provider roots', () => {
     const list = JSON.parse(standalonePrecachePaths(
       [
@@ -485,16 +573,16 @@ describe('standalonePrecachePaths', () => {
     expect(list).toEqual(['./', './index.html', './assets/app.js', './assets/catalogue-check-lazy/nested.js']);
   });
 
-  it('omits optional editor surfaces while retaining the installed save and History code', () => {
+  it('omits optional editor surfaces while retaining the installed save and History code and the save conflict', () => {
     const list = JSON.parse(standalonePrecachePaths(['editor-core.js', 'saveProjectEdit.js'], [], [], {
       automationPanel: ['automation-panel-abc123.js'],
       clearHistory: ['clear-history-def456.js'],
       projectPhotoConflict: ['project-photo-conflict-ghi789.js'],
     }));
-    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js']);
+    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js', './project-photo-conflict-lazy/project-photo-conflict-ghi789.js']);
   });
 
-  it('precaches the first-open decoder and its shared codec chunks without warming optional workers', () => {
+  it('precaches the first-open decoder, the recovery and export workers and their codec chunks without warming optional workers', () => {
     for (const hash of ['Dqz0QmXG', '-9_aB4de']) {
       const list = JSON.parse(standalonePrecachePaths(['app.js', 'worker-codec-core.js'], [], [], {
         worker: [
@@ -512,11 +600,21 @@ describe('standalonePrecachePaths', () => {
         './index.html',
         './assets/app.js',
         './assets/worker-codec-core.js',
+        `./image-codecs-lazy/export-jpeg-encoder-${hash}.js`,
         `./image-codecs-lazy/image-codecs-${hash}.js`,
         `./worker-lazy/codec-worker-decode-${hash}.js`,
+        `./worker-lazy/codec-worker-export-${hash}.js`,
         `./worker-lazy/codec-worker-pack-${hash}.js`,
+        `./worker-lazy/codec-worker-recovery-${hash}.js`,
       ]);
     }
+  });
+
+  it('precaches the selection fill worker, so a first fill works offline', () => {
+    const list = JSON.parse(standalonePrecachePaths(['app.js'], [], [], {
+      worker: ['selectionFill.worker-Dqz0QmXG.js', 'wandSelect.worker-Dqz0QmXG.js', 'nested/selectionFill.worker-Dqz0QmXG.js'],
+    }));
+    expect(list).toEqual(['./', './index.html', './assets/app.js', './worker-lazy/selectionFill.worker-Dqz0QmXG.js', './worker-lazy/wandSelect.worker-Dqz0QmXG.js']);
   });
 
   it('matches the worker-build root without capturing a nested lookalike', () => {

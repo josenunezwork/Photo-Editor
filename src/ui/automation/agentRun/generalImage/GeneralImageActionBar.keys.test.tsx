@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { GeneralImageActionBar } from './GeneralImageActionBar';
+import { GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS, GeneralImageActionBar, discardNeedsSecondEsc, firstDraftWithDirection } from './GeneralImageActionBar';
 import type { GeneralImageCanvasReview } from './GeneralImageCanvasResult';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; });
 
 const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'candidate', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'pending', reviewSummary: '', reviewRevision: null, requirementIds: [], metRequirementIds: [] };
-const view = (phase: GeneralImageTaskView['phase'], overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: true, canProceed: false, transitionPending: false, phase, pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: 1, deadlineAt: 2, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'repair', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
+const view = (phase: GeneralImageTaskView['phase'], overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: true, canProceed: false, transitionPending: false, phase, pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: Date.now(), deadlineAt: 2, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'repair', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
 
 function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImageActionBarProps {
   return { view: view('ready'), selected: candidate, direction: '', onDirectionChange: vi.fn(), answerDescriptionId: null, startDisabledReason: null, onStart: vi.fn(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn(), onResume: vi.fn(), onSendDirection: vi.fn(), onWithdrawDirection: vi.fn(), onKeep: vi.fn(), onProceed: vi.fn(), onContinue: vi.fn(), onNewTask: vi.fn(), onAnswer: vi.fn(), busy: false, ...overrides };
@@ -193,5 +193,44 @@ describe('engine result review keys', () => {
     // With the loupe closed, Escape from nowhere is not Ask's to take.
     expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
     expect(onDiscard).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['cost money', { imageCostMicros: 40_000 }],
+    ['used a paid model', { modelCostMicros: 1 }],
+    ['took more than 20 s', { startedAt: Date.now() - 20_001 }],
+  ] as const)('asks for a second Esc before discarding a result that %s', (_, overrides) => {
+    const onDiscard = vi.fn();
+    const { panelControl } = mount(props({ view: view('ready', overrides) }), { onDiscard });
+    fireEvent.keyDown(panelControl, { key: 'Escape' });
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe(COPY.pressEscAgainToDiscard);
+    fireEvent.keyDown(panelControl, { key: 'Escape' });
+    expect(onDiscard).toHaveBeenCalledOnce();
+    expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();
+  });
+
+  it('lets the second-Esc prompt lapse, so a late Esc asks again', () => {
+    vi.useFakeTimers();
+    try {
+      const onDiscard = vi.fn();
+      const { panelControl } = mount(props({ view: view('ready', { imageCostMicros: 40_000 }) }), { onDiscard });
+      fireEvent.keyDown(panelControl, { key: 'Escape' });
+      act(() => { vi.advanceTimersByTime(GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS + 1); });
+      expect(document.querySelector('[data-general-image-discard-confirm]')).toBeNull();
+      fireEvent.keyDown(panelControl, { key: 'Escape' });
+      expect(onDiscard).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-general-image-discard-confirm]')?.textContent).toBe(COPY.pressEscAgainToDiscard);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('decides the second Esc and the directed draft from the view alone', () => {
+    const now = 1_000_000;
+    expect(discardNeedsSecondEsc(null, now)).toBe(false);
+    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: null }, now)).toBe(false);
+    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_000 }, now)).toBe(false);
+    expect(discardNeedsSecondEsc({ imageCostMicros: 0, modelCostMicros: 0, startedAt: now - 20_001 }, now)).toBe(true);
+    expect(firstDraftWithDirection(new Set(['a']), [{ id: 'a' }, { id: 'b' }, { id: 'c' }])).toBe('b');
+    expect(firstDraftWithDirection(new Set(['a']), [{ id: 'a' }])).toBeNull();
   });
 });

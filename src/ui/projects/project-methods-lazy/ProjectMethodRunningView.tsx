@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 
 /** One reason photos went to Need a check, with how many so far. */
@@ -35,6 +36,8 @@ export const RUNNING_RECENT_LIMIT = 6;
 /** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
 export const RUNNING_PACE_SETTLE = 3;
 const PACE_SMOOTHING = 0.3;
+/** Quiet time after the first photo before the pace line says the next one is still being worked on. */
+export const RUNNING_STALL_MS = 20_000;
 
 export interface RunPace {
   readonly at: number;
@@ -68,6 +71,17 @@ export function runPaceText(pace: RunPace | null, total: number): string {
   return COPY.pace(perMinute, Math.max(0, total - pace.completed) * pace.msPerPhoto / 1000);
 }
 
+/**
+ * The pace line: a starting note before the first photo, "Almost done." when too few photos remain for a pace to
+ * settle, the pace once it has, and a still-working note after a quiet spell. Settled paces read as before.
+ */
+export function runPaceLine(pace: RunPace | null, completed: number, total: number, stalled: boolean): string {
+  if (completed === 0) return COPY.starting;
+  const settled = Boolean(pace?.msPerPhoto) && (pace?.settled ?? 0) >= RUNNING_PACE_SETTLE;
+  const base = !settled && total - completed < RUNNING_PACE_SETTLE ? COPY.almostDone : runPaceText(pace, total);
+  return stalled ? `${base} ${COPY.stillOnNext}` : base;
+}
+
 /** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
 const DOT = 'h-1.5 w-1.5 rounded-full';
@@ -83,6 +97,13 @@ export function ProjectMethodRunningView({ summary, recent }: {
   const { completed, total, ready, needsCheck, holdReasons, retried } = summary;
   const [pace, setPace] = useState<RunPace | null>(null);
   useEffect(() => { setPace(current => nextRunPace(current, completed, Date.now())); }, [completed]);
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (completed === 0) return undefined;
+    const timer = setTimeout(() => setStalled(true), RUNNING_STALL_MS);
+    return () => clearTimeout(timer);
+  }, [completed]);
   const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
   const reasons = holdReasons.slice(0, RUNNING_REASON_LIMIT);
   const shown = recent.slice(0, RUNNING_RECENT_LIMIT);
@@ -90,11 +111,12 @@ export function ProjectMethodRunningView({ summary, recent }: {
   return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
-      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceText(pace, total)}</p>
+      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
     </div>
     <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
       className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
-      <div className="h-full rounded-full bg-action transition-[width] duration-300 ease-pro motion-reduce:transition-none" style={{ width: `${percent}%` }} />
+      {/* Known progress in the energy language: the Ask hue, filling and still between photos. */}
+      <div className="h-full rounded-full bg-ask transition-[width] duration-300 ease-pro motion-reduce:transition-none" data-energy-progress="known" style={{ width: `${percent}%` }} />
     </div>
     <ul aria-label={COPY.recentHeading} className="grid grid-cols-6 gap-2" data-project-method-running-recent="true">
       {shown.map(photo => <li key={photo.id} title={photo.title}>
@@ -115,6 +137,35 @@ export function ProjectMethodRunningView({ summary, recent }: {
         {reasons.map(reason => <li className="before:mr-1 before:content-['·'] first:before:content-none" key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
       </ul>
     </div> : null}
-    <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
+      <RunFinishNoticeOptIn />
+    </div>
   </section>;
+}
+
+export interface RunNoticePermissionPort {
+  readonly read: () => RunNoticePermission;
+  /** Asks the browser; called only from the opt-in click. */
+  readonly request: () => Promise<RunNoticePermission>;
+}
+
+const BROWSER_NOTICE_PERMISSION: RunNoticePermissionPort = { read: readRunNoticePermission, request: requestRunNoticePermission };
+
+/**
+ * The one place the app asks for notification permission, and only from this click. The browser's answer is the
+ * setting: granted shows a line saying a notice will come, refused or unsupported shows one plain line instead.
+ */
+export function RunFinishNoticeOptIn({ permission = BROWSER_NOTICE_PERMISSION }: { readonly permission?: RunNoticePermissionPort }) {
+  const [state, setState] = useState<RunNoticePermission>(() => permission.read());
+  const [asking, setAsking] = useState(false);
+  if (state === 'granted') return <p className="text-[11px] text-secondary" data-run-finish-notice="on">{COPY.notifyOn}</p>;
+  if (state !== 'default') return <p className="text-[11px] text-secondary" data-run-finish-notice="unavailable">{COPY.notifyUnavailable}</p>;
+  return <button aria-disabled={asking || undefined} className="focus-ring h-6 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+    data-run-finish-notice="ask" type="button"
+    onClick={() => {
+      if (asking) return;
+      setAsking(true);
+      void permission.request().then(setState, () => setState(permission.read())).finally(() => setAsking(false));
+    }}>{COPY.notifyMe}</button>;
 }

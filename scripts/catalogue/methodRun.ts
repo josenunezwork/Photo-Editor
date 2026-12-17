@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
@@ -9,7 +9,7 @@ import { isRecord } from '@/lib/guards';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
+import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -19,10 +19,13 @@ import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocal
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { shareObjectModels } from './sharedObjectModel';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
@@ -37,8 +40,8 @@ export type RoleMethodSummary = Omit<RunRoleProgramFilesResult, 'photos'> & { re
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
-/** The editor's shared single-image list, limited to what the batch decoder reads (JPEG, PNG, WebP bytes). */
-const isSupportedInput = (name: string) => isBatchCliImageFileName(name);
+/** The editor's shared single-image list, limited to what the batch decoder reads (JPEG, PNG, WebP bytes), plus HEIC. */
+const isSupportedInput = (name: string) => isCatalogueSourceFileName(name);
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
@@ -490,7 +493,7 @@ async function reduceRunCapabilitySet(
 
 const SOURCE_HEADER_BYTES = 512 * 1024;
 /** Pixel count of the largest photo, read from file headers; undefined when any photo's size cannot be read. */
-async function largestSourcePixels(input: string, entries: readonly string[]): Promise<number | undefined> {
+export async function largestSourcePixels(input: string, entries: readonly string[]): Promise<number | undefined> {
   const prefix = new Uint8Array(SOURCE_HEADER_BYTES);
   let largest = 0;
   for (const name of entries) {
@@ -599,7 +602,10 @@ export async function runRoleProgramMethodFiles(
 ): Promise<RunRoleProgramFilesResult | RoleMethodSummary | null> {
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing) throw new Error('Layer programs require a fresh --out directory.');
-  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
+    if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
+    throw error;
+  });
   if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
     return runAdmittedRoleProgramMethodFiles(options, invocation, input, destination, dryRun, mode);
   }
@@ -739,17 +745,66 @@ async function runAdmittedRoleProgramMethodFiles(
   }
 }
 
+/**
+ * Whether a run's workers share one object model per group: only a forked run of more than one worker whose support
+ * has the object model. `--jobs 1` and in-process runs keep their own session; GIMPSHOP_SHARED_OBJECT_MODEL=off keeps
+ * one per worker (for measuring the two side by side).
+ */
+export function methodRunSharesObjectModel(input: { readonly workers: number; readonly inProcess: boolean; readonly objectModel: boolean; readonly env: NodeJS.ProcessEnv }) {
+  return !input.inProcess && input.workers > 1 && input.objectModel && input.env.GIMPSHOP_SHARED_OBJECT_MODEL !== 'off';
+}
+
+/**
+ * How many processes run the object model for `workers` forked Method workers: one per shared group of
+ * SHARED_SAM_MAX_WORKERS when the run shares it (`methodRunSharesObjectModel`), otherwise one per worker.
+ */
+export function methodRunObjectModelProcesses(workers: number, sharedObjectModel: boolean) {
+  return sharedObjectModel ? Math.ceil(workers / SHARED_SAM_MAX_WORKERS) : workers;
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
   const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
   const workers: MethodWorkerSlot[] = [];
+  // The run's subject support, kept open so its first workers ask its one SAM 3.1 child (started on the first request).
+  const shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> } = {};
+  // Up to SAM_METHOD_WORKERS_PER_CHILD workers share one child, the ratio `methodRunSamWorkers` plans with; a larger
+  // count (the automatic one, as many children as fit up to SAM_METHOD_MAX_WORKERS workers, or an explicit --jobs, which
+  // groups by the same ratio) starts one more per group.
+  let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
+  // The same groups share one object model (IS-Net) each, started on the group's first object-model photo. A run of
+  // one worker keeps its own, as do in-process runs and GIMPSHOP_SHARED_OBJECT_MODEL=off.
+  let objectModels = null as ReturnType<typeof shareObjectModels> | undefined | null;
+  // Processes fork lazily and inherit the environment, so the object-model thread count set before the first one
+  // holds for the whole run: the cores split across the processes that run the model (`methodRunObjectModelProcesses`).
+  let restoreThreads = () => {};
   try {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
-      while (workers.length < count) workers.push(options.execute ? undefined : createMethodWorker());
+      if (segmenters === null) {
+        const port = shared.subject?.support.segmenter;
+        segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method }), SAM_METHOD_WORKERS_PER_CHILD) : undefined;
+      }
+      if (objectModels === null) {
+        objectModels = methodRunSharesObjectModel({ workers: count, inProcess: Boolean(options.execute), objectModel: Boolean(shared.subject?.support.objectModel), env: process.env })
+          ? shareObjectModels(SHARED_SAM_MAX_WORKERS) : undefined;
+      }
+      if (!workers.length && !options.execute) {
+        restoreThreads();
+        restoreThreads = applyLiteRtThreadsForWorkers(methodRunObjectModelProcesses(count, Boolean(objectModels)));
+      }
+      while (workers.length < count) {
+        const segmenter = segmenters?.forWorker(workers.length);
+        const objectModel = objectModels?.forWorker(workers.length);
+        workers.push(options.execute ? undefined : createMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }));
+      }
       return workers;
-    });
+    }, shared);
   } finally {
+    restoreThreads();
     await Promise.all(workers.map(worker => worker?.close()));
+    await segmenters?.close();
+    await objectModels?.close();
+    await shared.subject?.close();
   }
 }
 
@@ -758,6 +813,7 @@ async function runMethodFilesWithWorkers(
   options: MethodRunOptions,
   requestedJobs: number | undefined,
   openWorkers: (count: number) => readonly MethodWorkerSlot[],
+  shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> },
 ) {
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
@@ -776,9 +832,9 @@ async function runMethodFilesWithWorkers(
     throw resumeMismatch('The smaller-frame setting changed');
   }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
-  const subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
+  // The caller closes it after the workers, so the run's workers share this support's one SAM 3.1 child.
+  const subject = shared.subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
   const subjectAdmission = methodSubjectAdmission(subject?.support);
-  await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
@@ -891,7 +947,9 @@ async function runMethodFilesWithWorkers(
   // the set; photo work is dispatched to no more of those workers than there are photos left to run. An explicit job
   // count caps both.
   const scanWorkers = openWorkers(Math.max(1, Math.min(witnesses.length,
-    requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses)))));
+    requestedJobs ?? (subjectAdmission.sam31.enabled
+      ? methodRunSamWorkers({ available: process.availableMemory?.() ?? freemem(), cores: availableParallelism(), largestSourcePixels: await largestSourcePixels(input, witnesses) }).workers
+      : methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses))))));
   const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {

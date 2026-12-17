@@ -37,6 +37,8 @@ export interface BoundedGeometryHost {
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
   readonly fitViewportOnAspectChange?: boolean;
+  /** The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. */
+  readonly historyLabel?: string;
   readonly isEditing: () => boolean;
   readonly pauseRendering: (paused: boolean) => void;
   readonly busy: (label: string | null, cancel: (() => void) | null) => void;
@@ -178,7 +180,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       };
 
       const witness = initial.commitCompletedDocumentResourceCommand(
-        geometryEditHistoryLabel(host.plan.operation),
+        host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
         before,
         after,
         () => replayInvertible(true),
@@ -287,7 +289,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     };
 
     const witness = initial.commitCompletedDocumentResourceCommand(
-      geometryEditHistoryLabel(host.plan.operation),
+      host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
       before,
       after,
       redoLossy,

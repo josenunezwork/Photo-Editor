@@ -109,6 +109,20 @@ describe('manual layer duplication', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('offers Undo for a multi-layer duplicate, which removes every copy', () => {
+    const { source } = setup();
+    const others = [createRasterLayer({ name: 'Second', width: 8, height: 8 }), createRasterLayer({ name: 'Third', width: 8, height: 8 })];
+    const before = useEditorStore.getState().document!;
+    act(() => useEditorStore.getState().setDocument({ ...before, layers: [...before.layers, ...others] }));
+    const document = useEditorStore.getState().document!;
+    act(() => useEditorStore.setState({ selectedLayerIds: [source.id, ...others.map((layer) => layer.id)] }));
+    act(() => requestLayerDuplicate());
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Duplicate 3 layers');
+    expect(useEditorStore.getState().document?.layers).toHaveLength(6);
+    act(() => toastUndo().run());
+    expect(useEditorStore.getState().document).toBe(document);
+  });
+
   it('routes panel and shortcut requests through the same immediate action', () => {
     const { result } = setup();
     act(() => requestLayerDuplicate());
@@ -145,6 +159,25 @@ describe('manual layer duplication', () => {
     expect(useEditorStore.getState().selectedLayerIds).toHaveLength(2);
     expect(useEditorStore.getState().document?.layers.map((layer) => layer.name)).toContain('Other copy');
     expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
+  });
+
+  it('recognises its own copy of an adjusted, styled layer, whose effect and style ids are fresh', () => {
+    const source = {
+      ...createRasterLayer({ name: 'Product', width: 8, height: 8 }),
+      effects: [{ id: 'node-source', type: 'posterize' as const, params: { levels: 5 }, enabled: true, opacity: 1 }],
+      styles: [{ id: 'style-source', type: 'stroke' as const, enabled: true, params: { width: 2 } }],
+    };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Scene', width: 8, height: 8, layers: [source], activeLayerId: source.id }));
+    const { result } = renderHook(useLayerDuplicateWorkflow);
+    act(() => result.current.begin({ options: true }));
+    const visit = result.current.review!.admission.visit;
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    const layers = useEditorStore.getState().document!.layers;
+    expect(layers).toHaveLength(2);
+    expect(layers[1]!.effects[0]).toEqual({ ...source.effects[0], id: expect.not.stringMatching(/^node-source$/) });
+    expect(layers[1]!.styles[0]).toEqual({ ...source.styles[0], id: expect.not.stringMatching(/^style-source$/) });
+    // An unrecognised publication keeps the review open as "uncertain".
+    expect(result.current.review).toBeNull();
   });
 
   it('keeps optional naming reachable without changing the ordinary action', () => {

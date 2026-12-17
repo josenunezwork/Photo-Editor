@@ -2,7 +2,7 @@ import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
-import { measureCompressionArtefacts, repairCompressionArtefacts, repairCompressionArtefactsTiled } from './compressionRepair';
+import { measureCompressionArtefacts, repairCompressionArtefactsTiled } from './compressionRepair';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { LayerProgram, PartAtlas, PixelRect, Raster } from './layerProgramTypes';

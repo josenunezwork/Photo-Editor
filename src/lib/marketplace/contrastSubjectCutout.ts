@@ -13,24 +13,41 @@ export interface ContrastSubjectCutout {
 
 const MAX_EDGE = 768;
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** True when every alpha byte of an RGBA buffer is 255; reads one 32-bit word per pixel when the view allows it. */
+export function allPixelsOpaque(data: Uint8Array | Uint8ClampedArray): boolean {
+  if (LITTLE_ENDIAN && data.byteOffset % 4 === 0 && data.length % 4 === 0) {
+    const words = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
+    for (let k = 0; k < words.length; k += 1) if (words[k]! < 0xff000000) return false;
+    return true;
+  }
+  for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return false;
+  return true;
+}
+
 /** Box samples keep fine fabric/printing from aliasing into false foreground at the working scale. */
 function sampleSource(source: PixelBuffer): PixelBuffer {
   const scale = Math.min(1, MAX_EDGE / Math.max(source.width, source.height));
   if (scale === 1) return source;
   const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const p = (y * width + x) * 4;
-    for (let c = 0; c < 3; c += 1) {
-      let sum = 0;
-      for (let dy = 0; dy < 2; dy += 1) for (let dx = 0; dx < 2; dx += 1) {
-        const sx = Math.min(source.width - 1, Math.floor((x + 0.25 + dx * 0.5) * source.width / width));
-        const sy = Math.min(source.height - 1, Math.floor((y + 0.25 + dy * 0.5) * source.height / height));
-        sum += source.data[(sy * source.width + sx) * 4 + c]!;
-      }
-      data[p + c] = Math.round(sum / 4);
+  const data = new Uint8Array(width * height * 4), src = source.data;
+  // The two sample columns and rows per output pixel, computed once with the same expressions as per pixel.
+  const sxs = new Int32Array(width * 2), sys = new Int32Array(height * 2);
+  for (let x = 0; x < width; x += 1) for (let dx = 0; dx < 2; dx += 1) {
+    sxs[x * 2 + dx] = Math.min(source.width - 1, Math.floor((x + 0.25 + dx * 0.5) * source.width / width));
+  }
+  for (let y = 0; y < height; y += 1) for (let dy = 0; dy < 2; dy += 1) {
+    sys[y * 2 + dy] = Math.min(source.height - 1, Math.floor((y + 0.25 + dy * 0.5) * source.height / height));
+  }
+  for (let y = 0; y < height; y += 1) {
+    const r0 = sys[y * 2]! * source.width, r1 = sys[y * 2 + 1]! * source.width;
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4, a = (r0 + sxs[x * 2]!) * 4, b = (r0 + sxs[x * 2 + 1]!) * 4;
+      const c0 = (r1 + sxs[x * 2]!) * 4, d = (r1 + sxs[x * 2 + 1]!) * 4;
+      for (let c = 0; c < 3; c += 1) data[p + c] = Math.round((src[a + c]! + src[b + c]! + src[c0 + c]! + src[d + c]!) / 4);
+      data[p + 3] = 255;
     }
-    data[p + 3] = 255;
   }
   return { width, height, data };
 }
@@ -42,15 +59,22 @@ function fillInterior(mask: Uint8Array, evidence: Uint8Array, width: number, hei
   const add = (i: number) => { if (!mask[i] && !outside[i]) { outside[i] = 1; queue[tail++] = i; } };
   for (let x = 0; x < width; x += 1) { add(x); add((height - 1) * width + x); }
   for (let y = 1; y < height - 1; y += 1) { add(y * width); add(y * width + width - 1); }
+  const n = mask.length;
   while (head < tail) {
     const i = queue[head++]!, x = i % width;
-    if (x > 0) add(i - 1);
-    if (x + 1 < width) add(i + 1);
-    if (i >= width) add(i - width);
-    if (i + width < mask.length) add(i + width);
+    let j = i - 1;
+    if (x > 0 && !mask[j] && !outside[j]) { outside[j] = 1; queue[tail++] = j; }
+    j = i + 1;
+    if (x + 1 < width && !mask[j] && !outside[j]) { outside[j] = 1; queue[tail++] = j; }
+    j = i - width;
+    if (i >= width && !mask[j] && !outside[j]) { outside[j] = 1; queue[tail++] = j; }
+    j = i + width;
+    if (j < n && !mask[j] && !outside[j]) { outside[j] = 1; queue[tail++] = j; }
   }
-  const filled = Uint8Array.from(outside, v => v ? 0 : 1);
-  const holes = labelComponents(Uint8Array.from(evidence, v => v ? 0 : 1), width, height);
+  // Plain loops: Uint8Array.from with a map callback costs several times a loop at this size.
+  const filled = new Uint8Array(n), notEvidence = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) { filled[i] = outside[i] ? 0 : 1; notEvidence[i] = evidence[i] ? 0 : 1; }
+  const holes = labelComponents(notEvidence, width, height);
   const enclosed = holes.components.filter(part => !part.touchesFrame && part.pixels >= 4 && part.pixels < mask.length * 0.02);
   if (!enclosed.length) return filled;
   const distance = squaredDistanceTransform(outside, width, height);
@@ -68,7 +92,8 @@ function chromaticSupport(mask: Uint8Array, width: number, height: number): Uint
   const largest = components.reduce((max, part) => Math.max(max, part.pixels), 0);
   const keep = new Uint8Array(components.length + 1);
   for (const part of components) if (part.pixels >= Math.max(mask.length * 0.0005, largest * 0.025)) keep[part.id] = 1;
-  const seeds = Uint8Array.from(labels, id => keep[id]!);
+  const seeds = new Uint8Array(labels.length);
+  for (let i = 0; i < labels.length; i += 1) seeds[i] = keep[labels[i]!]!;
   const points: { x: number; y: number }[] = [];
   for (let y = 0; y < height; y += 1) {
     let left = width, right = -1;
@@ -106,7 +131,7 @@ export function contrastSubjectCutout(source: PixelBuffer, modelAlpha: Uint8Arra
   if (!Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width < 16 || source.height < 16
     || source.data.length !== source.width * source.height * 4
     || (modelAlpha !== null && modelAlpha.length !== source.width * source.height)) return null;
-  for (let i = 3; i < source.data.length; i += 4) if (source.data[i] !== 255) return null;
+  if (!allPixelsOpaque(source.data)) return null;
   const { width, height, data } = sampleSource(source), n = width * height;
   const counts = new Uint32Array(4096), sums = new Float64Array(4096 * 3);
   const band = Math.max(1, Math.round(Math.min(width, height) * 0.015));
@@ -127,22 +152,28 @@ export function contrastSubjectCutout(source: PixelBuffer, modelAlpha: Uint8Arra
   const palette = modes.map(i => [sums[i * 3]! / counts[i]!, sums[i * 3 + 1]! / counts[i]!, sums[i * 3 + 2]! / counts[i]!] as const);
   const paletteShare = modes.reduce((sum, i) => sum + counts[i]!, 0) / borderSamples;
   const contrast = new Float32Array(n), chromatic = new Uint8Array(n);
+  const flatPalette = new Float64Array(palette.length * 3);
+  palette.forEach((color, k) => flatPalette.set(color, k * 3));
   for (let i = 0; i < n; i += 1) {
     const p = i * 4, r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
     let distance = 255;
-    for (const color of palette) distance = Math.min(distance, Math.max(Math.abs(r - color[0]), Math.abs(g - color[1]), Math.abs(b - color[2])));
+    for (let k = 0; k < flatPalette.length; k += 3) {
+      distance = Math.min(distance, Math.max(Math.abs(r - flatPalette[k]!), Math.abs(g - flatPalette[k + 1]!), Math.abs(b - flatPalette[k + 2]!)));
+    }
     contrast[i] = distance;
     if (distance >= 32 && Math.max(r, g, b) - Math.min(r, g, b) >= 64) chromatic[i] = 1;
   }
 
   let best: ContrastSubjectCutout | null = null, bestScore = -Infinity;
   const dominantDark = Math.max(...palette[0]!) < 56 && counts[dominant]! / borderSamples >= 0.45;
-  const chromaticCount = chromatic.reduce((sum, v) => sum + v, 0);
+  let chromaticCount = 0;
+  for (let i = 0; i < n; i += 1) chromaticCount += chromatic[i]!;
   // A coloured object on a dark printed surface supplies a stronger prior than the surface's white ink.
   const useChromatic = dominantDark && chromaticCount >= n * 0.02 && chromaticCount < n * 0.35;
   const support = useChromatic ? chromaticSupport(chromatic, width, height) : null;
   for (const threshold of [16, 28, 44]) {
-    const raw = Uint8Array.from(contrast, (v, i) => v >= threshold && (!support || support[i]) ? 1 : 0);
+    const raw = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) raw[i] = contrast[i]! >= threshold && (!support || support[i]) ? 1 : 0;
     const radius = Math.max(1, Math.round(Math.min(width, height) * 0.003));
     const closed = erode(dilate(raw, width, height, radius), width, height, radius);
     // Closing must not hide a product cropped by the source frame.
@@ -161,7 +192,9 @@ export function contrastSubjectCutout(source: PixelBuffer, modelAlpha: Uint8Arra
     for (const { part, score } of ranked.slice(0, 6)) {
       if (score >= ranked[0]!.score * 0.12 && (part.id === ranked[0]!.part.id || !part.touchesFrame)) keep[part.id] = 1;
     }
-    const mask = fillInterior(Uint8Array.from(labels, id => keep[id]!), raw, width, height);
+    const kept = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) kept[i] = keep[labels[i]!]!;
+    const mask = fillInterior(kept, raw, width, height);
     let count = 0, ring = 0, touches = 0, center = 0, modelHit = 0, modelCount = 0;
     for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
       const i = y * width + x, on = mask[i]!;
@@ -178,7 +211,9 @@ export function contrastSubjectCutout(source: PixelBuffer, modelAlpha: Uint8Arra
     const score = center / n + coverage * 0.2 - borderContact * 2 + (modelCount > n * 0.01 ? modelHit / modelCount * 0.03 : 0);
     if (score <= bestScore) continue;
     bestScore = score;
-    best = { alpha: Uint8Array.from(mask, v => v * 255), width, height, coverage, borderContact, paletteShare };
+    const alpha = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) alpha[i] = mask[i]! * 255;
+    best = { alpha, width, height, coverage, borderContact, paletteShare };
   }
   return best;
 }

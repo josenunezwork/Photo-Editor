@@ -1,14 +1,19 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
+import { Files, SearchX } from 'lucide-react';
+
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { Dialog, SearchInput } from '@/ui/primitives';
+import { Dialog, SearchInput, ToggleGroup } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { RECOVERY_REVIEW_LABEL } from '@/ui/canvas/recoverySessionCopy';
 
 import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
 import { documentNavigatorResults, initialDocumentNavigatorSelection, navigateDocumentResults } from './documentNavigatorNavigation';
 
 const ANNOUNCEMENT_SETTLE_MS = 350;
+const NO_OPEN_DOCUMENTS_COUNT = 'No open documents';
 
 export interface DocumentNavigatorProps {
   tabs: readonly DocumentTabSummary[];
@@ -43,13 +48,16 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
   latestRef.current = { tabs, activeTabId, busy, onActivate };
   const visible = useMemo(() => documentNavigatorResults(tabs, query, unsavedOnly), [tabs, query, unsavedOnly]);
   const documentCount = tabs.filter((tab) => tab.kind === 'document').length;
+  const reviewUnavailable = busy || pending || composing || documentCount === 0;
   const inspected = visible.find(({ tab }) => tab.id === selection.id);
   const selectedId = inspected?.tab.id ?? null;
   const selectionLost = selection.lost || (selection.id !== null && inspected === undefined);
-  const resultCount = copy.resultCount(visible.length, documentCount);
+  const resultCount = documentCount === 0 ? NO_OPEN_DOCUMENTS_COUNT : copy.resultCount(visible.length, documentCount,
+    tabs.filter((tab) => tab.kind === 'document' && tab.dirty).length, query.trim() !== '' || unsavedOnly);
   const status = pending ? copy.switching + (selectionLost ? ' ' + copy.selectionLost : '')
     : selectionLost ? copy.selectionLost : notice
-      ?? resultCount + (inspected ? '. ' + copy.inspected(inspected.ordinal, inspected.tab.title, inspected.tab.id === activeTabId, inspected.tab.dirty) : '');
+      ?? (documentCount === 0 ? ''
+        : resultCount + (inspected ? '. ' + copy.inspected(inspected.ordinal, inspected.tab.title, inspected.tab.id === activeTabId, inspected.tab.dirty) : ''));
 
   useLayoutEffect(() => {
     lifetimeRef.current = {};
@@ -71,7 +79,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
 
   useEffect(() => {
     if (composing) return;
-    if (pending || notice || selectionLost) {
+    if (pending || notice || selectionLost || !status) {
       setAnnouncement(status);
       return;
     }
@@ -139,8 +147,33 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
     }
   };
 
+  const footer = (
+    <>
+      <div className="mr-auto flex min-w-0 flex-wrap items-center gap-1">
+        {/* aria-disabled, not disabled: a natively disabled button under the caret drops focus. */}
+        {onReviewTabsToClose ? <button aria-describedby={reviewUnavailable ? listId + '-review-reason' : undefined}
+          aria-disabled={reviewUnavailable ? 'true' : undefined}
+          className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary'}
+          onClick={(event) => {
+            if (composingRef.current || requestRef.current || latestRef.current.busy || documentCount === 0) return;
+            changeOpen(false);
+            onReviewTabsToClose(event.currentTarget);
+          }} type="button">{copy.reviewTabsToClose}</button> : null}
+        {onReviewRecovery ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => {
+          if (composingRef.current) return;
+          changeOpen(false);
+          onReviewRecovery();
+        }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
+      </div>
+      <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => changeOpen(false)} type="button">{copy.done}</button>
+      {onReviewTabsToClose && reviewUnavailable ? <span className="sr-only" id={listId + '-review-reason'}>
+        {documentCount === 0 ? copy.reviewTabsNoDocuments : busy || pending ? copy.reviewTabsWaiting : copy.reviewTabsComposing}</span> : null}
+    </>
+  );
+
   return (
-        <Dialog dismissable={!composing} initialFocusRef={inputRef} onOpenChange={changeOpen} open title={copy.title}>
+        <Dialog dismissable={!composing} footer={footer} icon={Files} initialFocusRef={inputRef} onOpenChange={changeOpen} open
+          subtitle={resultCount} surfaceWidthClass="w-[min(480px,calc(100vw-24px))]" title={copy.title} tone="tool">
           <div className="space-y-3">
             <SearchInput aria-activedescendant={selectedId ? listId + '-' + selectedId : undefined}
               aria-autocomplete="list" aria-controls={listId} aria-describedby={listId + '-hint'} aria-expanded role="combobox"
@@ -159,22 +192,22 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                 }
                 changeFilters('', unsavedOnly);
               }} placeholder={copy.placeholder} value={query} />
-            <p aria-hidden="true" className="text-[11px] text-secondary">{copy.keyboardHintShort}</p>
-            <p className="sr-only" id={listId + '-hint'}>{copy.keyboardHint}</p>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button aria-pressed={unsavedOnly} className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={() => changeFilters(query, !unsavedOnly)} type="button">{copy.unsaved}</button>
-              <span className="text-[11px] text-secondary">{resultCount}</span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+              <ToggleGroup items={[{ label: copy.filterAll, value: 'all' }, { label: copy.unsaved, value: 'unsaved' }]}
+                label={copy.filterLabel} onValueChange={(value) => changeFilters(query, value === 'unsaved')}
+                value={unsavedOnly ? 'unsaved' : 'all'} />
+              <p className="min-w-0 text-[11px] text-secondary" id={listId + '-hint'}>{copy.keyboardHintShort}</p>
             </div>
-            <div aria-busy={busy || pending} className="max-h-[45vh] overflow-y-auto rounded border border-border bg-input">
-              {visible.length === 0 ? <p className="p-3 text-[12px] text-secondary">{documentCount === 0 ? copy.noDocuments : copy.empty}</p> : null}
+            <div aria-busy={busy || pending} className="max-h-[45vh] overflow-y-auto rounded-floating bg-control-fill">
+              {visible.length === 0 ? <DialogEmptyState icon={documentCount === 0 ? Files : SearchX}
+                message={documentCount === 0 ? copy.noDocuments : copy.empty} /> : null}
               <ul aria-label={copy.title} id={listId} ref={listRef} role="listbox">
                   {visible.map(({ tab, ordinal }, index) => (
-                    <li className="border-b border-border last:border-b-0" key={tab.id} role="presentation">
+                    <li className="border-b border-hairline last:border-b-0" key={tab.id} role="presentation">
                       <button aria-current={tab.id === activeTabId ? 'page' : undefined}
                         aria-disabled={busy || pending} aria-selected={tab.id === selectedId}
                         aria-label={copy.rowName(ordinal, tab.title, tab.id === activeTabId, tab.dirty, tab.width && tab.height ? dimensionText(tab.width, tab.height) : undefined)}
-                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
+                        className={'focus-ring flex min-h-11 w-full items-start gap-2 border-l-2 px-3 py-2 text-left text-primary hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 '
                           + (tab.id === selectedId ? 'border-accent bg-accent-surface' : 'border-transparent')}
                         id={listId + '-' + tab.id} role="option" tabIndex={tab.id === selectedId || (!selectedId && index === 0) ? 0 : -1}
                         onKeyDown={handleKeyDown} onClick={() => {
@@ -187,9 +220,9 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block break-words text-[12px]">{tab.title}</span>
-                          <span className="mt-1 block text-[10px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
+                          <span className="mt-1 block text-[11px] text-secondary">{tab.dirty ? copy.editedState : copy.savedState}{tab.width && tab.height ? ' · ' + dimensionText(tab.width, tab.height) : ''}</span>
                         </span>
-                        {tab.id === activeTabId ? <span className="shrink-0 rounded border border-accent px-1 text-[10px]">{copy.current}</span> : null}
+                        {tab.id === activeTabId ? <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-accent">{copy.current}</span> : null}
                       </button>
                     </li>
                   ))}
@@ -197,18 +230,6 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
             </div>
             <p className="min-h-4 text-[11px] text-secondary">{pending ? copy.switching : selectionLost ? copy.selectionLost : notice}</p>
             <p aria-atomic="true" aria-live="polite" className="sr-only" role="status">{announcement}</p>
-            {onReviewTabsToClose ? <button disabled={busy || pending || composing || documentCount === 0}
-              className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              onClick={(event) => {
-                if (composingRef.current || requestRef.current || latestRef.current.busy) return;
-                changeOpen(false);
-                onReviewTabsToClose(event.currentTarget);
-              }} type="button">{copy.reviewTabsToClose}</button> : null}
-            {onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover" onClick={() => {
-              if (composingRef.current) return;
-              changeOpen(false);
-              onReviewRecovery();
-            }} type="button">{RECOVERY_REVIEW_LABEL}</button> : null}
           </div>
         </Dialog>
   );

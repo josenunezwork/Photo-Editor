@@ -1,6 +1,8 @@
 import { getOpDefinition, hasOp, type ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { LAYER_PROGRAM_ADJUST_PARAM_RULES, parseLayer, type LayerProgramAdjustOp } from './layerProgramContract';
+import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES } from './operationRegistry';
 import type { AdjustmentNodeValue, Layer, LayerEdgeReplay, LayerProgram, NormRect, ReframeSpec, Source } from './layerProgramTypes';
 
 /** Normalized placement grid shared with `Source.box` (`0..10000`, full frame). */
@@ -65,8 +67,9 @@ export type SteerableProgramControl =
       label: string;
       value: number;
       defaultValue: number;
-      min: -45;
-      max: 45;
+      /** The wire contract's straighten bound (`GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES`). */
+      min: number;
+      max: number;
       step: 0.1;
       suffix: '°';
     }>
@@ -187,26 +190,106 @@ function clampNumber(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
 
-function validateParamValue(spec: ParamSpec, value: AdjustmentParamValue): AdjustmentParamValue | null {
+/**
+ * What the wire contract admits for one registry parameter of one op: the numeric range is the intersection of the
+ * registry's and `LAYER_PROGRAM_ADJUST_PARAM_RULES`' (rounded when the contract wants an integer), and a choice keeps
+ * only the options the contract parses. `null` when the contract does not admit the parameter for that op.
+ */
+type ContractParamBounds = Readonly<{
+  min: number;
+  max: number;
+  integer: boolean;
+  options: readonly Readonly<{ value: string; label: string }>[] | null;
+}>;
+
+const PROBE_WHERE = Object.freeze({ part: 'subject' });
+const contractBoundsCache = new Map<string, ContractParamBounds | null>();
+
+/** True when the contract parses an adjust layer whose node carries `params` (JSON round trip, as the wire sees it). */
+function contractParsesNode(op: AdjustmentOpType, params: Readonly<Record<string, AdjustmentParamValue>>): boolean {
+  return parseLayer(JSON.parse(JSON.stringify({ id: 'steer-probe', kind: 'adjust', where: PROBE_WHERE, node: { type: op, params } }))) !== null;
+}
+
+/**
+ * True when the contract admits `value` for `spec` on `op`: alone (flat ops), or inside the registry's full default
+ * parameter set (the editor-shaped nodes the contract parses as compiled: levels, hue-saturation, color-balance).
+ */
+function contractAdmitsValue(op: AdjustmentOpType, spec: ParamSpec, value: AdjustmentParamValue): boolean {
+  if (contractParsesNode(op, { [spec.name]: value })) return true;
+  const defaults: Record<string, AdjustmentParamValue> = {};
+  for (const item of getOpDefinition(op).params) defaults[item.name] = item.defaultValue;
+  return contractParsesNode(op, { ...defaults, [spec.name]: value });
+}
+
+function numericProbe(spec: ParamSpec, value: number): AdjustmentParamValue {
+  return Array.isArray(spec.defaultValue) ? spec.defaultValue.map(() => value) : value;
+}
+
+function computeContractBounds(op: AdjustmentOpType, spec: ParamSpec): ContractParamBounds | null {
+  if (spec.kind === 'slider' || spec.kind === 'angle') {
+    const rule = (LAYER_PROGRAM_ADJUST_PARAM_RULES as Readonly<Record<string, Readonly<Record<string, { kind: string; min?: number; max?: number }>>>>)[op]?.[spec.name];
+    const numeric = rule && (rule.kind === 'number' || rule.kind === 'integer') && rule.min !== undefined && rule.max !== undefined ? rule : null;
+    const integer = numeric?.kind === 'integer';
+    const min = integer ? Math.ceil(Math.max(spec.min, numeric!.min!)) : Math.max(spec.min, numeric?.min ?? spec.min);
+    const max = integer ? Math.floor(Math.min(spec.max, numeric!.max!)) : Math.min(spec.max, numeric?.max ?? spec.max);
+    if (!(min <= max)) return null;
+    if (!contractAdmitsValue(op, spec, numericProbe(spec, min)) || !contractAdmitsValue(op, spec, numericProbe(spec, max))) return null;
+    return Object.freeze({ min, max, integer, options: null });
+  }
+  if (spec.kind === 'choice') {
+    const options = spec.options.filter(option => contractAdmitsValue(op, spec, option.value));
+    return options.length ? Object.freeze({ min: 0, max: 0, integer: false, options: Object.freeze(options) }) : null;
+  }
+  if (spec.kind === 'checkbox') {
+    return contractAdmitsValue(op, spec, true) && contractAdmitsValue(op, spec, false)
+      ? Object.freeze({ min: 0, max: 0, integer: false, options: null }) : null;
+  }
+  return contractAdmitsValue(op, spec, spec.defaultValue) ? Object.freeze({ min: 0, max: 0, integer: false, options: null }) : null;
+}
+
+/** Contract bounds for one registry parameter, cached per op and parameter (both tables are static). */
+function contractParamBounds(op: AdjustmentOpType, spec: ParamSpec): ContractParamBounds | null {
+  const key = `${op}\u0000${spec.name}`;
+  if (!contractBoundsCache.has(key)) {
+    const known = Object.hasOwn(LAYER_PROGRAM_ADJUST_PARAM_RULES, op);
+    contractBoundsCache.set(key, known ? computeContractBounds(op as LayerProgramAdjustOp, spec) : null);
+  }
+  return contractBoundsCache.get(key) ?? null;
+}
+
+function clampToBounds(value: number, bounds: ContractParamBounds): number {
+  const clamped = clampNumber(value, bounds.min, bounds.max);
+  return bounds.integer ? Math.round(clamped) : clamped;
+}
+
+function validateParamValue(op: AdjustmentOpType, spec: ParamSpec, value: AdjustmentParamValue): AdjustmentParamValue | null {
+  const bounds = contractParamBounds(op, spec);
+  if (!bounds) return null;
+  const validated = validateRegistryParamValue(spec, value, bounds);
+  // The final word is the contract's own parser, so an object parameter (a levels map) cannot slip past it.
+  return validated !== null && contractAdmitsValue(op, spec, validated) ? validated : null;
+}
+
+function validateRegistryParamValue(spec: ParamSpec, value: AdjustmentParamValue, bounds: ContractParamBounds): AdjustmentParamValue | null {
   if (spec.kind === 'slider' || spec.kind === 'angle') {
     if (Array.isArray(spec.defaultValue)) {
       if (!Array.isArray(value) || value.length !== spec.defaultValue.length) return null;
       const out: number[] = [];
       for (const item of value) {
         if (typeof item !== 'number' || !Number.isFinite(item)) return null;
-        out.push(clampNumber(item, spec.min, spec.max));
+        out.push(clampToBounds(item, bounds));
       }
       return out;
     }
     if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-    return clampNumber(value, spec.min, spec.max);
+    return clampToBounds(value, bounds);
   }
   if (spec.kind === 'checkbox') {
     return typeof value === 'boolean' ? value : null;
   }
   if (spec.kind === 'choice') {
     if (typeof value !== 'string') return null;
-    return spec.options.some(option => option.value === value) ? value : null;
+    return (bounds.options ?? spec.options).some(option => option.value === value) ? value : null;
   }
   if (spec.kind === 'color') {
     return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : null;
@@ -281,6 +364,9 @@ function collectLayerControls(
     if (layer.kind !== 'adjust' || !hasOp(layer.node.type)) continue;
     const def = getOpDefinition(layer.node.type);
     for (const spec of def.params) {
+      // Only what the wire contract admits is offered: a steered value must survive the next follow-up or repair.
+      const bounds = contractParamBounds(layer.node.type, spec);
+      if (!bounds) continue;
       const raw = layer.node.params[spec.name] ?? spec.defaultValue;
       out.push(Object.freeze({
         kind: 'adjust-param' as const,
@@ -293,9 +379,9 @@ function collectLayerControls(
         value: cloneParamValue(raw),
         defaultValue: cloneParamValue(spec.defaultValue),
         ...(spec.kind === 'slider' || spec.kind === 'angle'
-          ? { min: spec.min, max: spec.max, step: spec.step, ...(spec.suffix ? { suffix: spec.suffix } : {}) }
+          ? { min: bounds.min, max: bounds.max, step: spec.step, ...(spec.suffix ? { suffix: spec.suffix } : {}) }
           : {}),
-        ...(spec.kind === 'choice' ? { options: Object.freeze(spec.options.map(option => Object.freeze({ ...option }))) } : {}),
+        ...(spec.kind === 'choice' ? { options: Object.freeze((bounds.options ?? spec.options).map(option => Object.freeze({ ...option }))) } : {}),
       }));
     }
     out.push(Object.freeze({
@@ -338,8 +424,8 @@ export function listSteerableControls(program: LayerProgram, context?: ProgramSt
       label: 'Angle',
       value: program.reframe.rotationDegrees ?? 0,
       defaultValue: 0,
-      min: -45 as const,
-      max: 45 as const,
+      min: -GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
+      max: GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
       step: 0.1 as const,
       suffix: '°' as const,
     }));
@@ -482,7 +568,7 @@ export function steerProgramParam(
   }
 
   if (edit.kind === 'reframe-rotation') {
-    if (program.reframe?.kind !== 'straighten' || !Number.isFinite(edit.rotationDegrees) || edit.rotationDegrees < -45 || edit.rotationDegrees > 45) {
+    if (program.reframe?.kind !== 'straighten' || !Number.isFinite(edit.rotationDegrees) || edit.rotationDegrees < -GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES || edit.rotationDegrees > GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES) {
       return null;
     }
     const nextReframe: ReframeSpec = Object.freeze({
@@ -501,7 +587,7 @@ export function steerProgramParam(
     const def = getOpDefinition(node.type);
     const spec = def.params.find(item => item.name === edit.paramName);
     if (!spec) return null;
-    const validated = validateParamValue(spec, edit.value);
+    const validated = validateParamValue(node.type, spec, edit.value);
     if (validated === null) return null;
     return Object.freeze({
       ...node,
@@ -530,17 +616,19 @@ function scaleAdjustmentNode(node: AdjustmentNodeValue, factor: number): Adjustm
     if (spec.kind !== 'slider' && spec.kind !== 'angle') continue;
     const current = node.params[spec.name];
     if (current === undefined) continue;
+    // Scale inside the contract's range; a parameter the contract does not admit keeps the registry's clamp.
+    const bounds = contractParamBounds(node.type, spec) ?? { min: spec.min, max: spec.max, integer: false, options: null };
     if (Array.isArray(spec.defaultValue) && Array.isArray(current)) {
       const defaults = spec.defaultValue;
       const scaled = current.map((val, idx) => {
         const base = defaults[idx] ?? 0;
         const next = base + (val - base) * factor;
-        return clampNumber(next, spec.min, spec.max);
+        return clampToBounds(next, bounds);
       });
       nextParams[spec.name] = scaled;
       if (current.some((val, idx) => val !== defaults[idx])) scaledAnySlider = true;
     } else if (typeof spec.defaultValue === 'number' && typeof current === 'number') {
-      nextParams[spec.name] = clampNumber(spec.defaultValue + (current - spec.defaultValue) * factor, spec.min, spec.max);
+      nextParams[spec.name] = clampToBounds(spec.defaultValue + (current - spec.defaultValue) * factor, bounds);
       if (current !== spec.defaultValue) scaledAnySlider = true;
     }
   }

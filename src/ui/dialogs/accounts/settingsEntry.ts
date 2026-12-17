@@ -1,0 +1,43 @@
+// One step to Accounts on desktop: the native app menu's Settings… item (Cmd+,) and the in-page Cmd+, both open
+// Preferences on Accounts. Kept free of the Accounts dialog so the header can load it cheaply.
+
+import { useEffect, useRef } from 'react';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
+
+/** The window event the desktop shell's Settings… item dispatches (same string as desktop/src/main.ts). */
+export const OPEN_SETTINGS_EVENT = 'gimpshop-open-settings';
+
+export function isDesktopAccountsHost(host: Pick<PlatformHost, 'keys' | 'accounts'>): boolean {
+  return Boolean(host.keys) || Boolean(host.accounts);
+}
+
+/** The name in the app header: the desktop app is just "GIMPshop". */
+export function appHeaderName(host: Pick<PlatformHost, 'keys' | 'accounts'>): string {
+  return isDesktopAccountsHost(host) ? 'GIMPshop' : 'GIMPshop Web';
+}
+
+/** A quiet first-run line for Start (see the lane report's UI request). */
+export const setupAccountsHint = Object.freeze({ text: 'Ask and Automate use an AI account.', action: 'Set up…' });
+
+/** Calls `onOpen` for the shell's Settings… item and, on desktop only, for Cmd+, in the page. */
+export function useOpenSettingsEvent(onOpen: () => void, desktop: boolean): void {
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  useEffect(() => {
+    const open = () => latest.current();
+    const key = (event: KeyboardEvent) => {
+      if (!desktop || event.key !== ',' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      open();
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener(OPEN_SETTINGS_EVENT, open); window.removeEventListener('keydown', key); };
+  }, [desktop]);
+}
+
+/** The Help item's shown text on desktop. Display only: the pinned label and command id stay "About GIMPshop Web". */
+export function displayMenuItems<T extends { label?: string }>(items: T[], desktop: boolean): T[] {
+  if (!desktop) return items;
+  return items.map(item => (item.label === 'About GIMPshop Web' ? { ...item, label: 'About GIMPshop' } : item));
+}

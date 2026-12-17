@@ -24,6 +24,7 @@ import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
@@ -297,6 +298,15 @@ it('offers all 600 photos and submits a single job for the entire project', asyn
   expect(document.querySelectorAll('[data-review-job]')).toHaveLength(0);
 }, 15_000);
 
+it('fills Apply, not New Look, when a saved look can be applied', async () => {
+  const { project } = await catalogue();
+  mount({ project, selectedIds: [] }, vi.fn());
+  const apply = await screen.findByRole('button', { name: COPY.apply });
+  const filled = screen.getAllByRole('button').filter(button => button.className === PRIMARY);
+  expect(filled).toEqual([apply]);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).className).toBe(BUTTON);
+});
+
 async function openWholeProjectApply(unmountOnClose = false) {
   const { project } = await catalogue();
   ports.coverage.mockReturnValue(new Map());
@@ -452,7 +462,8 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
     COPY.reviewMore,
   ]);
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
-  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(false);
+  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).classList.contains('bg-action')).toBe(false);
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
@@ -676,7 +687,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(320, 320));
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('14');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(selectValueText(COPY.referenceToneLabel)).not.toContain(COPY.referenceToneNone);
@@ -1327,7 +1338,7 @@ it('edits a fresh saved look from its row without a job, restoring settings and 
   await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
   const root = view.container.ownerDocument;
   await waitFor(() => expect(root.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
-  expect((screen.getByRole('slider', { name: COPY.margin }) as HTMLInputElement).value).toBe('10');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('10');
   expect((screen.getByRole('textbox', { name: COPY.backgroundHex }) as HTMLInputElement).value.toLowerCase()).toBe('#ffffff');
   expect(proof.trials.length).toBe(5);
   await user.click(screen.getByRole('button', { name: COPY.back }));

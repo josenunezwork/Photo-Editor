@@ -47,17 +47,30 @@ function watchThumbnail(element: Element, watch: ThumbnailWatch): () => void {
   };
 }
 
-/** `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail. */
+/** How long the wipe from the original to a new draft takes; long enough to see, short enough not to wait on. */
+const DRAFT_WIPE_MS = 350;
+
+/**
+ * `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail.
+ * `draft` is a Look run's prepared result, shown over the stored thumbnail (which stays underneath for `peek`);
+ * `wipe` reveals it left to right once, when the tile watched the run make it.
+ */
 export function ProjectGridThumbnail({
   projectId,
   photo,
   square,
   preview = null,
+  draft = null,
+  wipe = false,
+  peek = false,
 }: {
   projectId: string;
   photo: LibraryDocumentRef;
   square: boolean;
   preview?: string | null;
+  draft?: string | null;
+  wipe?: boolean;
+  peek?: boolean;
 }) {
   const showToast = useOptionalCanvasActions()?.showToast;
   const cacheKey = projectThumbnailCacheKey(photo);
@@ -72,6 +85,21 @@ export function ProjectGridThumbnail({
   const host = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(0);
+  const draftImage = useRef<HTMLImageElement>(null);
+  const wipeEdge = useRef<HTMLSpanElement>(null);
+  // The draft that has finished loading (and wiping, when asked to); until then the stored thumbnail shows.
+  const [shownDraft, setShownDraft] = useState<string | null>(null);
+  const draftSettled = Boolean(draft) && shownDraft === draft;
+  const revealDraft = () => {
+    const shown = draft;
+    const element = draftImage.current;
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!wipe || reduced || !element || typeof element.animate !== 'function') { setShownDraft(shown); return; }
+    const easing = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+    const animation = element.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: DRAFT_WIPE_MS, easing, fill: 'forwards' });
+    wipeEdge.current?.animate([{ left: '0%', opacity: 1 }, { left: '100%', opacity: 0.2 }], { duration: DRAFT_WIPE_MS, easing, fill: 'forwards' });
+    void animation.finished.then(() => setShownDraft(shown), () => setShownDraft(shown));
+  };
 
   useEffect(() => {
     if (preview) return;
@@ -125,13 +153,14 @@ export function ProjectGridThumbnail({
   }, [projectId, photo, square, preview, cacheKey, cached, activeSharp, durable, waitingForDurable, loaded, showToast]);
 
   return (
-    <div className="pointer-events-none h-full w-full" ref={host}>
+    <div className="pointer-events-none relative h-full w-full" ref={host}>
       {source ? (
         <img
           alt=""
           decoding="async"
           loading="lazy"
-          className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain')}
+          // Under a settled draft the original hides, so a draft of another shape never shows the photo around it.
+          className={'h-full w-full ' + (square ? 'object-cover' : 'object-contain') + (draftSettled && !peek ? ' opacity-0' : '')}
           data-project-doc-thumbnail={photo.id}
           onLoad={event => {
             const loadedImage = event.currentTarget;
@@ -149,6 +178,23 @@ export function ProjectGridThumbnail({
           <ImageIcon aria-hidden="true" className="h-7 w-7" />
         </div>
       )}
+      {draft ? (
+        <img
+          alt=""
+          decoding="async"
+          className={'absolute inset-0 h-full w-full ' + (square ? 'object-cover' : 'object-contain')
+            + (draftSettled ? '' : ' [clip-path:inset(0_100%_0_0)]') + (peek ? ' opacity-0' : '')}
+          data-project-doc-draft={photo.id}
+          key={draft}
+          onLoad={revealDraft}
+          ref={draftImage}
+          src={draft}
+        />
+      ) : null}
+      {draft && wipe && !draftSettled ? (
+        <span aria-hidden="true" className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white opacity-0 shadow-[0_0_10px_2px_rgba(255,255,255,0.75)]"
+          ref={wipeEdge} style={{ left: 0 }} />
+      ) : null}
     </div>
   );
 }

@@ -1,24 +1,99 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
-import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
-import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
+import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
-import { CATALOGUE_CHECK_KEYS, catalogueCheckKeyAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
-import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
-import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
+import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
+import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
+import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
+import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
-const DRAFT_EDGE = 360;
 /** How long "All checked" stays for an Undo before the strip goes. */
 const END_STATE_MS = 10_000;
 const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
 /** Tall enough to judge a product photo, short enough that the grid's first row stays on a 720 px screen. */
 const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
-const keyLabel = (action: CatalogueCheckKeyAction) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
+const keyLabel = (action: Exclude<CatalogueCheckKeyAction, CatalogueCheckGroupAction>) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
+/** The group line's buttons: quieter and smaller than the three decisions, so the line adds no height to the strip. */
+const GROUP_ACTION = 'focus-ring inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded px-1 text-left text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
+
+const reducedMotion = () => {
+  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+};
+/** One short, direct-action motion on an element: nothing under reduced motion or where animations are missing. */
+export function playCheckMotion(element: Element | null, keyframes: Keyframe[], duration: number): boolean {
+  if (!element || typeof element.animate !== 'function' || reducedMotion()) return false;
+  element.animate(keyframes, { duration, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  return true;
+}
+/** How the next photo arrives: Use the original slides in from the right (the last one went left), Leave out lifts up, anything else fades. */
+export type CardArrival = 'pass' | 'fix' | 'fade';
+export const CARD_ARRIVAL_KEYFRAMES: Record<CardArrival, Keyframe[]> = {
+  pass: [{ opacity: 0.15, transform: 'translateX(24px)' }, { opacity: 1, transform: 'translateX(0)' }],
+  fix: [{ opacity: 0.15, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+  fade: [{ opacity: 0 }, { opacity: 1 }],
+};
+/** Where the photo that is leaving goes, so it is on screen while the next one arrives. */
+const CARD_DEPARTURE_KEYFRAMES: Record<'pass' | 'fix', Keyframe[]> = {
+  pass: [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(-24px)' }],
+  fix: [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }],
+};
+/**
+ * A still copy of the pictures (no label pills), laid over their place inside `host`, which clips both copies,, that leaves while the new card arrives under it, then
+ * removes itself. The copy is decoration (aria-hidden, inert); nothing is made where animations are missing or off.
+ */
+export function playCardDeparture(card: HTMLElement | null, host: HTMLElement | null, kind: 'pass' | 'fix'): boolean {
+  if (!card || !host || typeof card.animate !== 'function' || reducedMotion()) return false;
+  const at = card.getBoundingClientRect();
+  const ghost = card.cloneNode(true) as HTMLElement;
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('inert', '');
+  ghost.setAttribute('data-catalogue-check-ghost', 'true');
+  ghost.removeAttribute('data-catalogue-check-photo');
+  for (const marked of ghost.querySelectorAll('[data-catalogue-check-photo], [data-catalogue-check-action], [data-catalogue-check-message], [data-catalogue-check-group-action]')) {
+    for (const name of marked.getAttributeNames()) if (name.startsWith('data-catalogue-check')) marked.removeAttribute(name);
+  }
+  // Only the picture moves: the label pills stay with the card that is arriving.
+  for (const pill of ghost.querySelectorAll('span[aria-hidden="true"].pointer-events-none')) pill.remove();
+  Object.assign(ghost.style, { position: 'absolute', left: '0px', top: '0px', width: `${String(at.width)}px`, height: `${String(at.height)}px`, pointerEvents: 'none' });
+  host.append(ghost);
+  const remove = () => { ghost.remove(); };
+  const run = ghost.animate(CARD_DEPARTURE_KEYFRAMES[kind], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+  run?.addEventListener?.('finish', remove);
+  run?.addEventListener?.('cancel', remove);
+  window.setTimeout(remove, 600);
+  return true;
+}
+const STAMP_KEYFRAMES: Keyframe[] = [{ transform: 'scale(0.6)', opacity: 0.4 }, { transform: 'scale(1.25)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }];
+/** Up to this many photos the pager is one dot each; beyond it a thin bar. */
+export const PAGER_MAX_DOTS = 12;
+
+const GLYPH_PROPS = { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, className: 'size-4 shrink-0' } as const;
+/** A check drawn in one stroke on the 16-unit grid; `data-stamp` marks what plays on press. */
+export const CheckGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph="original"><path d="M3 8.5 6.5 12 13 4.5" /></svg>;
+/** A flag on a pole: the photo is set aside. */
+export const FlagGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph="left-out"><path d="M4 14V2.5" /><path d="M4 3h8l-2 2.75L12 8.5H4" /></svg>;
+
+/** "n of N" as a pager: a dot per photo with the current one a pill, or a mini bar past twelve photos. Decoration only. */
+export function CheckPager({ index, total }: { readonly index: number; readonly total: number }) {
+  if (total < 2) return null;
+  const ease = { transition: 'width 180ms cubic-bezier(0.2, 0, 0, 1), background-color 180ms' };
+  if (total > PAGER_MAX_DOTS) {
+    return <span aria-hidden="true" className="relative h-1 w-20 shrink-0 overflow-hidden rounded-full text-secondary" data-catalogue-check-pager="bar">
+      <span className="absolute inset-0 bg-current opacity-30" />
+      <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent-hover)]" style={{ width: `${String(((index + 1) / total) * 100)}%`, transition: ease.transition }} />
+    </span>;
+  }
+  return <span aria-hidden="true" className="flex shrink-0 items-center gap-1" data-catalogue-check-pager="dots">
+    {Array.from({ length: total }, (_, at) => <span key={at} data-current={at === index ? 'true' : undefined} className={`h-1.5 rounded-full ${at === index ? 'bg-[var(--accent-hover)]' : 'bg-current opacity-30 text-secondary'}`}
+      style={{ width: at === index ? 14 : 6, ...ease }} />)}
+  </span>;
+}
 
 export type CatalogueCheckCloseReason = 'settled' | 'closed' | 'nothing-here';
 
@@ -51,8 +126,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const host = useRef<HTMLElement>(null);
   const [currentRefId, setCurrentRefId] = useState<string | null>(initialRefId ?? null);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  // Decisions made in this visit, newest last; U takes back the last one.
-  const made = useRef<CatalogueCheckDecision[]>([]);
+  // Decisions made in this visit, one entry per press (a group press holds many), newest last; U takes back the last.
+  const made = useRef<(readonly CatalogueCheckDecision[])[]>([]);
   const found = entries?.findIndex(entry => entry.row.documentRefId === currentRefId) ?? -1;
   // A decided photo leaves the list; the strip then shows whichever photo took its place.
   const lastIndex = useRef(0);
@@ -61,6 +136,21 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const total = entries?.length ?? 0;
   useEffect(() => { if (index >= 0) lastIndex.current = index; }, [index]);
   const shownRefId = entry?.row.documentRefId ?? null;
+  // How the next photo should arrive; set by the decision that is about to change it, read once when it does.
+  const arrival = useRef<CardArrival>('fade');
+  const card = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const seenRefId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const first = seenRefId.current === null;
+    const changed = seenRefId.current !== shownRefId;
+    seenRefId.current = shownRefId;
+    const kind = arrival.current;
+    arrival.current = 'fade';
+    if (first || !changed || !shownRefId) return;
+    playCheckMotion(card.current, CARD_ARRIVAL_KEYFRAMES[kind], kind === 'fade' ? 140 : 220);
+  }, [shownRefId]);
+  const stamp = (target: Element | null) => { playCheckMotion(target?.querySelector('svg') ?? null, STAMP_KEYFRAMES, 200); };
   useEffect(() => { if (shownRefId) onPosition(shownRefId); }, [onPosition, shownRefId]);
 
   // Focus lands in the strip when it opens, so its keys work at once.
@@ -101,16 +191,35 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     if (!entry.decidable) { setMessage({ text: COPY.cannotDecide, alert: true }); return; }
     const decision = queue.decide(entry, kind);
     if (!decision) { setMessage({ text: COPY.notSaved, alert: true }); return; }
-    made.current.push(decision);
+    made.current.push([decision]);
+    arrival.current = kind === 'original' ? 'pass' : 'fix';
+    playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
     setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind) });
     stayInPlace();
   };
+  const groupMembers = entry && entries ? catalogueCheckGroupMembers(entries, entry).decidable.length : 0;
+  /** The same decision for every open photo held for this reason; then on to the next reason's first photo. */
+  const decideGroup = (kind: 'original' | 'left-out') => {
+    if (!entry || !entries || groupMembers < 2) return;
+    const key = entry.group.groupKey;
+    const next = [...entries.slice(index + 1), ...entries.slice(0, index)].find(item => item.group.groupKey !== key);
+    const result = queue.decideGroup(entry, kind);
+    if (!result.ok) { setMessage({ text: COPY.notSaved, alert: true }); return; }
+    made.current.push(result.decisions);
+    arrival.current = kind === 'original' ? 'pass' : 'fix';
+    playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
+    setMessage({ text: COPY.groupDecided(result.decisions.length, kind, result.skipped) });
+    if (next) setCurrentRefId(next.row.documentRefId);
+    else stayInPlace();
+  };
   const undo = () => {
-    const decision = made.current.pop();
-    if (!decision) return;
-    if (!queue.undo(decision)) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
-    setCurrentRefId(decision.row.documentRefId);
-    setMessage({ text: COPY.undone(title(decision.row.documentRefId)) });
+    const decisions = made.current.pop();
+    if (!decisions?.length) return;
+    const taken = queue.undo(decisions);
+    if (taken === 0) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
+    const first = decisions[0]!.row.documentRefId;
+    setCurrentRefId(first);
+    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(taken, decisions.length - taken) });
   };
   const askAvailable = Boolean(onOpenInAsk) && connected;
   const askReasonId = `catalogue-check-ask-reason-${jobId}`;
@@ -129,6 +238,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const run = (action: CatalogueCheckKeyAction) => {
     switch (action) {
       case 'original': case 'left-out': decide(action); return;
+      case 'original-group': decideGroup('original'); return;
+      case 'left-out-group': decideGroup('left-out'); return;
       case 'ask': ask(); return;
       case 'next': move(1); return;
       case 'previous': move(-1); return;
@@ -142,16 +253,22 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     // The page and the Hub listen for Escape and letters too; a key the strip used stops here.
     event.preventDefault();
     event.stopPropagation();
+    if (action === 'original' || action === 'left-out') stamp(host.current?.querySelector(`[data-catalogue-check-action="${action}"]`) ?? null);
     run(action);
   };
 
   const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
-  const draft = useCheckDraft(jobId, entry);
+  const draft = useCatalogueCheckDraft(jobId, entries, entry);
+  // Review fixes these with a click on the product; the strip points there instead of offering a picker.
+  // ...and only where Review's button exists: the run has ended (entries need that), a v6 Look, a photo still in the project's method set.
+  const review = queue.pointCutout;
+  const clickFixable = entry && review
+    ? canPointCutoutFix(entry.row, needCheckPlainBackground(photo), true, review.lookDefinition, review.eligiblePhotoIds.has(entry.row.documentRefId)) : false;
   const name = entry ? title(entry.row.documentRefId) : '';
   const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
     <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
-      data-catalogue-check-action={kind} title={note} onClick={() => run(kind)}>
-      <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{label}
+      data-catalogue-check-action={kind} title={note} onClick={event => { stamp(event.currentTarget); run(kind); }}>
+      <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{kind === 'original' ? <CheckGlyph /> : kind === 'left-out' ? <FlagGlyph /> : null}{label}
     </button>
   </li>;
   let body: ReactNode;
@@ -172,19 +289,35 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         <ChevronLeft aria-hidden="true" className="size-4" />
       </button>
       <div className="cq-check-body min-w-0 flex-1">
-      <div className="cq-check-photos flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
-        <div className={PICTURE}><OriginalThumbnail label={draft ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
-        {draft ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`} data-catalogue-check-draft="true">
-          <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft} />
+      <div className="cq-check-photos relative shrink-0 overflow-hidden rounded-lg" ref={frame} data-catalogue-check-photo={entry.row.documentRefId}>
+      <div className="flex gap-2" ref={card}>
+        <div className={PICTURE}><OriginalThumbnail label={draft.expected ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
+        {/* The run left a draft: its frame holds its place while it is read, so the row never changes width between photos. */}
+        {draft.expected ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`}
+          data-catalogue-check-draft={draft.pixels ? 'true' : 'pending'}>
+          {draft.pixels ? <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft.pixels} /> : null}
           <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
         </div> : null}
+      </div>
       </div>
       <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
         <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
-        <p className="text-primary">{entry.group.fix}</p>
+        <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk), clickFixable)}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
+        {/* Every open photo held for this reason, one press: one line, so the strip keeps its height at 720 px. */}
+        {groupMembers >= 2 ? <div aria-label={COPY.group} className="-mx-1 flex min-w-0 flex-wrap items-center gap-x-2" data-catalogue-check-group={entry.group.groupKey} role="group">
+          {needCheckDeliveryChoices(entry.group.kind).map(choice => {
+            const kind = choice === 'original' ? 'original' : 'left-out';
+            const letter = CATALOGUE_CHECK_SHIFT_KEYS[kind === 'original' ? 'original-group' : 'left-out-group'].toUpperCase();
+            return <button type="button" aria-keyshortcuts={`Shift+${letter}`} className={GROUP_ACTION} data-catalogue-check-group-action={kind} key={kind}
+              onClick={() => decideGroup(kind)}>
+              <kbd aria-hidden="true" className={KBD}>⇧{letter}</kbd>
+              <span className="truncate">{kind === 'original' ? COPY.groupOriginal(groupMembers) : COPY.groupLeftOut(groupMembers)}</span>
+            </button>;
+          })}
+        </div> : null}
         <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
       </div>
       <div className="cq-check-actions">
@@ -212,15 +345,17 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   return (
     // The accent edge shows whenever focus is inside, pointer or keyboard: it is the sign that the keys below are live.
     <section aria-label={entry ? COPY.region(index + 1, total, entry.group.title) : ended ? COPY.allChecked : COPY.loading} ref={host} tabIndex={0}
-      className="cq-inline mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
+      className="cq-inline relative mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
       data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
       <div className="flex min-w-0 items-center gap-2">
         <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">
           {entry ? COPY.progress(index + 1, total) : ended ? COPY.allChecked : COPY.loading}
         </h3>
+        {entry ? <CheckPager index={index} total={total} /> : null}
         {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
           : <span className="flex-1" />}
-        <button type="button" className={GHOST} data-catalogue-check-full-review="true" onClick={onOpenFullReview}>{COPY.fullReview}</button>
+        <button type="button" className={clickFixable ? SECONDARY_LIFTED : GHOST} data-catalogue-check-full-review={clickFixable ? 'suggested' : 'true'}
+          onClick={onOpenFullReview}>{clickFixable ? COPY.fullReviewClickFix : COPY.fullReview}</button>
         <button type="button" aria-label={COPY.closeLabel} className={ICON_GHOST} data-catalogue-check-close="true" onClick={() => onClose('closed')}>
           <X aria-hidden="true" className="size-4" />
         </button>
@@ -228,20 +363,4 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       {body}
     </section>
   );
-}
-
-/** The run's own unfinished result for a flagged photo, when it left one. The run is over, so reading it slows nothing. */
-function useCheckDraft(jobId: string, entry: CatalogueCheckEntry | null): RgbaPixels | null {
-  const ordinal = entry?.row.hasCandidate ? entry.row.ordinal : null;
-  const [draft, setDraft] = useState<{ readonly ordinal: number; readonly pixels: RgbaPixels } | null>(null);
-  useEffect(() => {
-    if (ordinal === null) return;
-    let active = true;
-    void automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(stored => {
-      const preview = stored?.candidate.preview;
-      if (active && preview) setDraft({ ordinal, pixels: downscaleRgba(preview, DRAFT_EDGE) });
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [jobId, ordinal]);
-  return draft && draft.ordinal === ordinal ? draft.pixels : null;
 }

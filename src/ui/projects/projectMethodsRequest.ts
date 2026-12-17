@@ -48,8 +48,12 @@ export type ProjectMethodReviewSection = 'progress' | 'ready' | 'stopped' | 'che
 
 export interface OpenProjectMethodsFlow {
   readonly repeatGoal?: string;
+  /** Run Automation… chose a recipe-batch recorded automation: its id (names are not unique). */
+  readonly recipeAutomationId?: string;
   readonly reviewJobId: string | null;
   readonly reviewSection?: ProjectMethodReviewSection;
+  /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
+  readonly reviewPhotoId?: string;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];
@@ -117,4 +121,25 @@ export function takeProjectMethodReview(projectId: string): string | null {
 export function subscribeProjectMethodReview(listener: () => void): () => void {
   reviewListeners.add(listener);
   return () => { reviewListeners.delete(listener); };
+}
+
+let pendingRunAutomation: { projectId: string; automationId: string } | null = null;
+const runAutomationListeners = new Set<() => void>();
+
+/** "Run on this project" after a recording is saved: the project page opens Run Automation with this automation chosen. */
+export function requestProjectRunAutomation(projectId: string, automationId: string): void {
+  pendingRunAutomation = { projectId, automationId };
+  for (const listener of runAutomationListeners) listener();
+}
+
+export function takeProjectRunAutomation(projectId: string): string | null {
+  if (pendingRunAutomation?.projectId !== projectId) return null;
+  const { automationId } = pendingRunAutomation;
+  pendingRunAutomation = null;
+  return automationId;
+}
+
+export function subscribeProjectRunAutomation(listener: () => void): () => void {
+  runAutomationListeners.add(listener);
+  return () => { runAutomationListeners.delete(listener); };
 }

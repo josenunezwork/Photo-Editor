@@ -50,8 +50,16 @@ checked through the local planner; whether a draft can be shown also depends on 
 | Shadows and highlights | “lift the shadows”, “open shadows”, “deepen the shadows”, “recover the highlights”, “tame highlights”, “the sky is blown out”, “more dynamic range” | Lift or deepen dark tones and soften bright tones; dynamic range combines shadow lift and highlight recovery. This cannot recreate clipped detail. |
 | Moods | “golden hour”, “noir”, “cinematic”, “pastel”, “vintage”, “night look”, “high key”, “low key”, “winter”, “autumn”, “moody”, “matte fade” | Try a named combination of light, contrast and colour settings. See the mood guide below. |
 | Finishing touches | “vignette”, “grain”, “glow”, “sepia”, “film grain”, “white vignette”, “dreamy”, “invert”, “sharper”, “clarity” | Add a vignette, monochrome grain, sepia or glow; invert colours, sharpen detail or adjust clarity. |
+| Noise | “reduce noise”, “too noisy”, “denoise” | Clean up noise with the same filter as **Image ▸ Repair & Detail ▸ Denoise…**. **Keep** cleans every pixel at full size; the draft shows a smaller copy. |
 | Combinations | “noir with vignette”, “golden hour with grain”, “warm it up and lift the shadows a little” | Put supported changes together in one draft. |
 | Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colours”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and colour, instead of applying one fixed look. |
+
+A look and a crop or turn can go together, in one message (“rotate it 3 degrees and make it warmer”)
+or one after the other, and Ask applies them in the order you asked. On a light background a look
+kept to the product stays on the product through the crop or turn, so the white stays white. Some
+pairs are still refused, and Ask says why: a turn after a look was kept to the product, a turn with a
+vignette, grain or pixel pattern on a photo with a see-through background, and noise reduction with
+a crop.
 
 ### Colours by name and split toning
 
@@ -211,7 +219,10 @@ Memory and renderer limits can still refuse a photo within these dimensions.
 
 Whole-photo edits can sit above a supported opaque layer stack while preserving its text,
 groups, masks and existing effects. Single-layer cutouts are eligible within the ordinary source
-limits. Completely locked stacks, unsupported structures and other transparent sources can
+limits. A single photo layer whose own mask hides part of it (a mask you painted or inverted, or a
+cutout with a mask added) takes looks, crops and turns; Ask leaves the layer and its mask as they
+are. Noise reduction, mark removal and subject or background work are refused there, with the mask
+as the reason: choose **Layer ▸ Masks ▸ Apply Layer Mask**, then ask again. Completely locked stacks, unsupported structures and other transparent sources can
 require another workflow. Ask can explain when to use a smaller copy, an editor tool or an
 opaque source. Flattening is an explicit editor action.
 
@@ -298,6 +309,11 @@ for just that set. Prior versions remain available. **Review Put Back** reviews 
 an exact prior version; later manual work is not silently overwritten. Only local snapshot
 sources in projects with Cloud backup off qualify for this workflow.
 
+Each photo in the review uses the same status words as Activity: **Draft ready, not saved**,
+**Draft on the way, not saved**, **Waiting for your choice**, **Saved as a new version**,
+**Earlier version put back**, **Left as it was**, **Couldn’t finish** and **May not have
+finished**. The **Needs You** filter shows the photos that need you.
+
 Stopping leaves confirmed saved versions in place. **Review Remaining Photos** lets you consider
 unfinished photos separately. Reopening saved outcomes after a reload is read-only; it does not
 recreate old previews or restart work.
@@ -312,8 +328,8 @@ Draft** prepares words for you to edit and send; it does not send them.
 ### Forget
 
 **Start Fresh for This Ask** leaves saved project context out of the current request without
-deleting it. **Forget This Project’s Companion Context…** reviews deletion of that project's
-saved Ask context. Neither action removes your document edits. A Keep alone is not permission to
+deleting it. **Forget What This Project Remembers…** shows what will be deleted from that
+project's saved Ask context before you confirm. Neither action removes your document edits. A Keep alone is not permission to
 save a preference. The visible exchange belongs to this session; deliberately saved project
 context is the durable part.
 

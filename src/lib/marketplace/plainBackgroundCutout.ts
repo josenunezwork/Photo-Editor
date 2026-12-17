@@ -6,6 +6,20 @@ import { cutoutBorderStatistics, removeEnclosedBackground } from './cutoutDetail
 import { dilate, erode, labelComponents } from './morphology';
 import { maskSanity } from './maskSanity';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Sweep Field Sampling and Shadow Weight — StudioSweepField, sampleStudioSweepAt, and how strongly a pixel reads as shadow.
+//   2. Studio Illumination                    — Paper samples, the fitted lighting field, and the verified gain.
+//   3. Cutout Assessment                      — Outer-contour compactness and the single-product and product-set checks.
+//   4. Sweep Field Estimation                 — The border gate, the remembered fit, and the smooth sweep fit.
+//   5. Studio Sweep Cutout                    — studioSweepCutout: the sweep matte, its enclosed holes, and its checks.
+//   6. Attached Shade Peel                    — Cast shadow joined to the product, by colour and then by outline.
+//   7. Glass Contour                          — studioGlassContour: the widened outline for clear products.
+//   8. Public Cutout Entry Points             — Warm-paper fallback, plainBackgroundCutout, and chooseMarketplaceCutout.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Sweep Field Sampling and Shadow Weight ───────────────────────────────────────────────────────────────────
+
 export interface CutoutAssessment { valid: boolean; coverage: number; mainBodyShare: number }
 
 export interface StudioSweepField {
@@ -88,6 +102,8 @@ function smoothUnit(value: number): number {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
 }
+
+// ── 2. Studio Illumination ──────────────────────────────────────────────────────────────────────────────────────
 
 type PaperRgb = readonly [number, number, number];
 
@@ -239,6 +255,8 @@ export function verifiedStudioIlluminationGain(
   return [...centre, ...horizontal, ...vertical];
 }
 
+// ── 3. Cutout Assessment ────────────────────────────────────────────────────────────────────────────────────────
+
 function outerContourCompact(labels: Int32Array, keepIds: Uint8Array, width: number, height: number): boolean {
   const exterior = new Uint8Array(labels.length), queue = new Int32Array(labels.length);
   let head = 0, tail = 0;
@@ -349,23 +367,50 @@ function assessStudioProductSet(alpha: Uint8Array, width: number, height: number
   return outerContourCompact(labels, keepIds, width, height);
 }
 
+// ── 4. Sweep Field Estimation ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * `mid-tone` admits a darker or tinted sweep border (only the studio-shadow offer passes it); every
+ * smoothness and clean-border test after the border gate stays as strict as the default.
+ */
+export interface StudioSweepFieldOptions { readonly profile?: 'mid-tone' }
+
+/**
+ * Darkest border median (linear luminance, about sRGB 89) the mid-tone profile fits. A vignetted border sits
+ * below the floor under the product; the caller checks that floor against the studio-shadow raster's own floor.
+ */
+const MID_TONE_SWEEP_MIN_LUMINANCE = 0.1;
+/** Widest channel spread of a tinted sweep border (kraft #c8a882 spreads 70). */
+const MID_TONE_SWEEP_MAX_CHROMA = 96;
+
+/** Linear relative luminance of an sRGB colour (0-255 channels). */
+export function sweepLinearLuminance(rgb: ArrayLike<number>): number {
+  const lin = (v: number) => { const c = Math.max(0, Math.min(255, v)) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(rgb[0]!) + 0.7152 * lin(rgb[1]!) + 0.0722 * lin(rgb[2]!);
+}
+
+function midToneSweepBorder(rgb: readonly [number, number, number], chroma: number): boolean {
+  return chroma <= MID_TONE_SWEEP_MAX_CHROMA && sweepLinearLuminance(rgb) >= MID_TONE_SWEEP_MIN_LUMINANCE;
+}
+
 /**
  * Fits a smooth harmonic illumination field to a pale studio sweep whose lighting falloff
  * exceeds constant-border thresholds while staying locally smooth along the frame perimeter.
  */
-export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField | null {
+export function estimateStudioSweepField(source: PixelBuffer, options?: StudioSweepFieldOptions): StudioSweepField | null {
   const { width, height, data: rgba } = source;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 160 || height < 160 || rgba.length !== width * height * 4) {
     return null;
   }
-  const n = width * height;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return null;
 
-  const ring: number[] = [];
-  for (let x = 0; x < width; x += 1) ring.push(x);
-  for (let y = 1; y < height - 1; y += 1) ring.push(y * width + width - 1);
-  for (let x = width - 1; x >= 0; x -= 1) ring.push((height - 1) * width + x);
-  for (let y = height - 2; y >= 1; y -= 1) ring.push(y * width);
+  // The frame's outline clockwise from the top-left corner (width and height are at least 160 here).
+  const ring = new Int32Array(2 * width + 2 * (height - 2));
+  let at = 0;
+  for (let x = 0; x < width; x += 1) ring[at++] = x;
+  for (let y = 1; y < height - 1; y += 1) ring[at++] = y * width + width - 1;
+  for (let x = width - 1; x >= 0; x -= 1) ring[at++] = (height - 1) * width + x;
+  for (let y = height - 2; y >= 1; y -= 1) ring[at++] = y * width;
   const m = ring.length;
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   for (let k = 0; k < m; k += 1) {
@@ -378,13 +423,171 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
     return 255;
   }) as [number, number, number];
   const borderChroma = Math.max(...borderRgb) - Math.min(...borderRgb);
-  if (Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
+  if (options?.profile === 'mid-tone' ? !midToneSweepBorder(borderRgb, borderChroma)
+    : Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
 
+  // Every refusal above costs less than comparing the raster, so only the full fit is remembered.
+  const remembered = recallStudioSweep(width, height, rgba, options);
+  if (remembered !== undefined) return remembered;
+  const field = fitStudioSweepField(width, height, rgba, ring, borderRgb, borderChroma);
+  rememberStudioSweep(width, height, rgba, options, field);
+  return field;
+}
+
+/**
+ * Up to this many recent fits are kept per realm (a worker serves one photo at a time, and one photo's steps fit
+ * the same working raster several times). An entry is at most one 768 px working raster (2.4 MB) plus its field.
+ */
+const STUDIO_SWEEP_MEMORY_SIZE = 4;
+
+interface RememberedStudioSweep {
+  readonly width: number;
+  readonly height: number;
+  readonly profile: StudioSweepFieldOptions['profile'];
+  /** A private copy of the fitted raster: a caller may edit its own array in place between calls. */
+  readonly bytes: Uint8Array;
+  readonly field: StudioSweepField | null;
+}
+
+/** Most recently used first. Remembered fields are shared between callers, who only read them. */
+const studioSweepMemory: RememberedStudioSweep[] = [];
+
+/** Test-only: forget every remembered fit, so the next call computes afresh. */
+export function resetStudioSweepMemoryForTests(): void {
+  studioSweepMemory.length = 0;
+}
+
+function sameBytes(a: Uint8Array | Uint8ClampedArray, b: Uint8Array): boolean {
+  const len = a.length;
+  if (len !== b.length) return false;
+  let i = 0;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const words = len >> 2;
+    const wa = new Uint32Array(a.buffer, a.byteOffset, words), wb = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let w = 0; w < words; w += 1) if (wa[w] !== wb[w]) return false;
+    i = words << 2;
+  }
+  for (; i < len; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function recallStudioSweep(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray,
+  options: StudioSweepFieldOptions | undefined): StudioSweepField | null | undefined {
+  const profile = options?.profile;
+  for (let k = 0; k < studioSweepMemory.length; k += 1) {
+    const entry = studioSweepMemory[k]!;
+    if (entry.width !== width || entry.height !== height || entry.profile !== profile || !sameBytes(rgba, entry.bytes)) continue;
+    // A field whose arrays were transferred away (detached) is no longer an answer.
+    if (entry.field && entry.field.cleanSweep.length !== width * height) { studioSweepMemory.splice(k, 1); return undefined; }
+    if (k > 0) { studioSweepMemory.splice(k, 1); studioSweepMemory.unshift(entry); }
+    return entry.field;
+  }
+  return undefined;
+}
+
+function rememberStudioSweep(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray,
+  options: StudioSweepFieldOptions | undefined, field: StudioSweepField | null): void {
+  studioSweepMemory.unshift({ width, height, profile: options?.profile, bytes: new Uint8Array(rgba), field });
+  if (studioSweepMemory.length > STUDIO_SWEEP_MEMORY_SIZE) studioSweepMemory.length = STUDIO_SWEEP_MEMORY_SIZE;
+}
+
+type SweepGrid = Pick<StudioSweepField, 'width' | 'height' | 'gw' | 'grid' | 'x0T' | 'x1T' | 'fxT' | 'y0T' | 'y1T' | 'fyT'>;
+
+/**
+ * Sets `out[i] = 1` where every channel is within `threshold` of the sweep. The sample is
+ * `sampleStudioSweepAt`'s expression with its operands in the same order, so it is bit-identical: the horizontal
+ * blend of each grid row (`grid[i00] * gx + grid[i01] * fx`) is computed once per grid row instead of per pixel.
+ */
+function markNearSweep(field: SweepGrid, rgba: Uint8Array | Uint8ClampedArray, threshold: number, out: Uint8Array): void {
+  const { width, height, gw, grid, x0T, x1T, fxT, y0T, y1T, fyT } = field;
+  const top = new Float64Array(width * 3), bottom = new Float64Array(width * 3);
+  const blendRow = (row: number, into: Float64Array): void => {
+    for (let x = 0, q = 0; x < width; x += 1, q += 3) {
+      const fx = fxT[x]!, gx = 1 - fx, i0 = (row + x0T[x]!) * 3, i1 = (row + x1T[x]!) * 3;
+      into[q] = grid[i0]! * gx + grid[i1]! * fx;
+      into[q + 1] = grid[i0 + 1]! * gx + grid[i1 + 1]! * fx;
+      into[q + 2] = grid[i0 + 2]! * gx + grid[i1 + 2]! * fx;
+    }
+  };
+  let topRow = -1, bottomRow = -1;
+  for (let y = 0; y < height; y += 1) {
+    const r0 = y0T[y]! * gw, r1 = y1T[y]! * gw, fy = fyT[y]!, gy = 1 - fy;
+    if (r0 !== topRow) { blendRow(r0, top); topRow = r0; }
+    if (r1 !== bottomRow) { blendRow(r1, bottom); bottomRow = r1; }
+    for (let x = 0, q = 0, i = y * width, p = i * 4; x < width; x += 1, q += 3, i += 1, p += 4) {
+      if (Math.abs(rgba[p]! - (top[q]! * gy + bottom[q]! * fy)) > threshold) continue;
+      if (Math.abs(rgba[p + 1]! - (top[q + 1]! * gy + bottom[q + 1]! * fy)) > threshold) continue;
+      if (Math.abs(rgba[p + 2]! - (top[q + 2]! * gy + bottom[q + 2]! * fy)) > threshold) continue;
+      out[i] = 1;
+    }
+  }
+}
+
+/**
+ * Floods `mask` (bytes 0 or 1) from the frame's border through its 1s (4-connected) and leaves 1 only where the flood
+ * reached: the same set a breadth-first flood seeded from the border gives, whatever the visiting order. Returns its
+ * size. Works a row run at a time: a reached run is a maximal run of 1s (so 0s or the frame edge bound it), marked 2,
+ * and its start and end wait on `stack` (at least width * height + 2 * height long) until the rows above and below
+ * it are scanned.
+ */
+function floodFromBorder(mask: Uint8Array, width: number, height: number, stack: Int32Array): number {
+  const n = width * height;
+  let top = 0, count = 0;
+  const claim = (i: number): void => {
+    const rowStart = i - i % width, rowEnd = rowStart + width;
+    let l = i, r = i + 1;
+    while (l > rowStart && mask[l - 1] === 1) l -= 1;
+    while (r < rowEnd && mask[r] === 1) r += 1;
+    mask.fill(2, l, r);
+    count += r - l;
+    stack[top++] = l; stack[top++] = r;
+  };
+  for (let x = 0; x < width; x += 1) {
+    if (mask[x] === 1) claim(x);
+    if (mask[(height - 1) * width + x] === 1) claim((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    if (mask[y * width] === 1) claim(y * width);
+    if (mask[y * width + width - 1] === 1) claim(y * width + width - 1);
+  }
+  while (top > 0) {
+    const r = stack[--top]!, l = stack[--top]!;
+    if (l >= width) for (let j = l - width; j < r - width; j += 1) if (mask[j] === 1) claim(j);
+    if (l < n - width) for (let j = l + width; j < r + width; j += 1) if (mask[j] === 1) claim(j);
+  }
+  mapMaskBytes(mask, 1);
+  return count;
+}
+
+/**
+ * Rewrites every byte of `mask` (each 0, 1 or 2) as `(byte >> shift) & 1`, four bytes per word where the view is
+ * word-aligned: shift 1 keeps the 2s, shift 0 keeps the 1s.
+ */
+function mapMaskBytes(mask: Uint8Array, shift: 0 | 1): void {
+  let i = 0;
+  if (mask.byteOffset % 4 === 0) {
+    const words = mask.length >> 2, w32 = new Uint32Array(mask.buffer, mask.byteOffset, words);
+    for (let w = 0; w < words; w += 1) w32[w] = (w32[w]! >>> shift) & 0x01010101;
+    i = words << 2;
+  }
+  for (; i < mask.length; i += 1) mask[i] = (mask[i]! >> shift) & 1;
+}
+
+/** The fit behind `estimateStudioSweepField`, once the raster is opaque and its border median passed the profile's gate. */
+function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray, ring: Int32Array,
+  borderRgb: [number, number, number], borderChroma: number): StudioSweepField | null {
+  const n = width * height, m = ring.length;
   const win = Math.max(4, Math.min(32, Math.round(m / 160)));
   const pref = [new Float64Array(2 * m + 1), new Float64Array(2 * m + 1), new Float64Array(2 * m + 1)];
-  for (let k = 0; k < 2 * m; k += 1) {
-    const p = ring[k % m]! * 4;
-    for (let c = 0; c < 3; c += 1) pref[c]![k + 1] = pref[c]![k]! + rgba[p + c]!;
+  {
+    // One pass over the ring twice round; integer byte sums stay exact in a double.
+    const pr = pref[0]!, pg = pref[1]!, pb = pref[2]!;
+    let sr = 0, sg = 0, sb = 0;
+    for (let k = 0; k < 2 * m; k += 1) {
+      const p = ring[k < m ? k : k - m]! * 4;
+      sr += rgba[p]!; sg += rgba[p + 1]!; sb += rgba[p + 2]!;
+      pr[k + 1] = sr; pg[k + 1] = sg; pb[k + 1] = sb;
+    }
   }
   const borderClean = new Uint8Array(m);
   const cleanDevs: number[] = [];
@@ -431,10 +634,8 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
   for (let cell = 0; cell < gw * gh; cell += 1) {
     const chs = cellSamples[cell]!;
     if (cellTotal[cell]! > 0 && chs[0]!.length >= cellTotal[cell]! * 0.5) {
-      for (let c = 0; c < 3; c += 1) {
-        chs[c]!.sort((a, b) => a - b);
-        grid[cell * 3 + c] = chs[c]![chs[c]!.length >> 1]!;
-      }
+      // Byte samples sort the same in a typed array (numeric order) as with a comparator, only faster.
+      for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = Uint8Array.from(chs[c]!).sort()[chs[c]!.length >> 1]!;
       fixed[cell] = 1;
     } else {
       for (let c = 0; c < 3; c += 1) grid[cell * 3 + c] = borderRgb[c]!;
@@ -487,46 +688,45 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
     width, height, borderRgb, sweepThreshold, gw, gh, grid, x0T, x1T, fxT, y0T, y1T, fyT,
   };
   const bPix = new Float64Array(3);
-  const sweepCand = new Uint8Array(n);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    sampleStudioSweepAt(fieldBase as StudioSweepField, x, y, bPix);
-    const i = y * width + x, p = i * 4;
-    const diff = Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!));
-    if (diff <= sweepThreshold) sweepCand[i] = 1;
-  }
-  const extSweep = new Uint8Array(n), queue = new Int32Array(n);
-  let head = 0, tail = 0;
-  const seedSweep = (i: number): void => { if (sweepCand[i] && !extSweep[i]) { extSweep[i] = 1; queue[tail++] = i; } };
-  for (let x = 0; x < width; x += 1) { seedSweep(x); seedSweep((height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y += 1) { seedSweep(y * width); seedSweep(y * width + width - 1); }
-  while (head < tail) {
-    const i = queue[head++]!, x = i % width;
-    if (x > 0) seedSweep(i - 1); if (x < width - 1) seedSweep(i + 1);
-    if (i >= width) seedSweep(i - width); if (i < n - width) seedSweep(i + width);
-  }
-  if (tail < n * 0.12) return null;
+  const extSweep = new Uint8Array(n), queue = new Int32Array(n + 2 * height);
+  markNearSweep(fieldBase, rgba, sweepThreshold, extSweep);
+  if (floodFromBorder(extSweep, width, height, queue) < n * 0.12) return null;
 
   fixed.fill(0);
   const cellStride = Math.max(1, Math.floor(Math.max(width / gw, height / gh) / 16));
   const minCellSamples = Math.max(4, Math.min(12, Math.floor((width / gw) * (height / gh) * 0.1)));
-  for (let cy = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1) {
-    const x0 = Math.floor(cx * width / gw), x1 = Math.floor((cx + 1) * width / gw);
+  // One band of cells at a time, row by row across the band, so the rows each sample reads stream through memory.
+  // A cell's 60th-percentile byte per channel is read off its byte histogram: the value sorting its samples gives.
+  const cellX0 = new Int32Array(gw + 1);
+  for (let cx = 0; cx <= gw; cx += 1) cellX0[cx] = Math.floor(cx * width / gw);
+  const hist = new Uint32Array(gw * 768), cellCount = new Uint32Array(gw);
+  for (let cy = 0; cy < gh; cy += 1) {
     const y0 = Math.floor(cy * height / gh), y1 = Math.floor((cy + 1) * height / gh);
-    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
-    for (let y = y0; y < y1; y += cellStride) for (let x = x0; x < x1; x += cellStride) {
-      const i = y * width + x;
-      if (!extSweep[i]) continue;
-      if (x >= 2 && !extSweep[i - 2]) continue;
-      if (x < width - 2 && !extSweep[i + 2]) continue;
-      if (y >= 2 && !extSweep[i - 2 * width]) continue;
-      if (y < height - 2 && !extSweep[i + 2 * width]) continue;
-      const p = i * 4;
-      rs.push(rgba[p]!); gs.push(rgba[p + 1]!); bs.push(rgba[p + 2]!);
+    hist.fill(0); cellCount.fill(0);
+    for (let y = y0; y < y1; y += cellStride) for (let cx = 0; cx < gw; cx += 1) {
+      const h = cx * 768;
+      for (let x = cellX0[cx]!, x1 = cellX0[cx + 1]!; x < x1; x += cellStride) {
+        const i = y * width + x;
+        if (!extSweep[i]) continue;
+        if (x >= 2 && !extSweep[i - 2]) continue;
+        if (x < width - 2 && !extSweep[i + 2]) continue;
+        if (y >= 2 && !extSweep[i - 2 * width]) continue;
+        if (y < height - 2 && !extSweep[i + 2 * width]) continue;
+        const p = i * 4;
+        hist[h + rgba[p]!] += 1; hist[h + 256 + rgba[p + 1]!] += 1; hist[h + 512 + rgba[p + 2]!] += 1;
+        cellCount[cx] += 1;
+      }
     }
-    if (rs.length >= minCellSamples) {
-      rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-      const q = Math.min(rs.length - 1, Math.floor(rs.length * 0.6)), cell = cy * gw + cx;
-      grid[cell * 3] = rs[q]!; grid[cell * 3 + 1] = gs[q]!; grid[cell * 3 + 2] = bs[q]!;
+    for (let cx = 0; cx < gw; cx += 1) {
+      const count = cellCount[cx]!;
+      if (count < minCellSamples) continue;
+      const q = Math.min(count - 1, Math.floor(count * 0.6)), cell = cy * gw + cx;
+      for (let c = 0; c < 3; c += 1) {
+        const h = cx * 768 + c * 256;
+        let v = 0;
+        for (let seen = hist[h]!; seen <= q; seen += hist[h + v]!) v += 1;
+        grid[cell * 3 + c] = v;
+      }
       fixed[cell] = 1;
     }
   }
@@ -554,52 +754,73 @@ export function estimateStudioSweepField(source: PixelBuffer): StudioSweepField 
   if (sCount < 16) return null;
   const fieldRms = Math.sqrt(sqSum / (sCount * 3));
   if (fieldRms > 4.5) return null;
-  devs.sort((a, b) => a - b);
-  const noiseSigma = devs[Math.floor(devs.length * 0.85)]!;
+  // The deviations are finite and never -0, so a typed array's numeric sort orders them as the comparator would.
+  const noiseSigma = Float64Array.from(devs).sort()[Math.floor(devs.length * 0.85)]!;
 
-  const matchSweep = new Uint8Array(n);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    sampleStudioSweepAt(fieldBase as StudioSweepField, x, y, bPix);
-    const i = y * width + x, p = i * 4;
-    const diff = Math.max(Math.abs(rgba[p]! - bPix[0]!), Math.abs(rgba[p + 1]! - bPix[1]!), Math.abs(rgba[p + 2]! - bPix[2]!));
-    if (diff <= sweepThreshold) matchSweep[i] = 1;
-  }
   const cleanSweep = new Uint8Array(n);
-  head = 0; tail = 0;
-  const seedClean = (i: number): void => { if (matchSweep[i] && !cleanSweep[i]) { cleanSweep[i] = 1; queue[tail++] = i; } };
-  for (let x = 0; x < width; x += 1) { seedClean(x); seedClean((height - 1) * width + x); }
-  for (let y = 1; y < height - 1; y += 1) { seedClean(y * width); seedClean(y * width + width - 1); }
-  while (head < tail) {
-    const i = queue[head++]!, x = i % width;
-    if (x > 0) seedClean(i - 1); if (x < width - 1) seedClean(i + 1);
-    if (i >= width) seedClean(i - width); if (i < n - width) seedClean(i + width);
-  }
+  markNearSweep(fieldBase, rgba, sweepThreshold, cleanSweep);
+  floodFromBorder(cleanSweep, width, height, queue);
 
+  // The shadow is every pixel reached from the clean sweep through pixels that read as an even darkening of it.
+  // That set does not depend on the visiting order, so only clean pixels with an unclean neighbour seed the flood,
+  // and a pixel that fails the test is marked 2 so it is tested once (2 is cleared to 0 at the end).
   const sweepShadow = cleanSweep.slice();
-  head = 0; tail = 0;
-  for (let i = 0; i < n; i += 1) if (cleanSweep[i]) queue[tail++] = i;
+  let head = 0, tail = 0;
+  // A clean pixel seeds when a neighbour inside the frame is not clean: frame-edge pixels test only their inside
+  // neighbours, interior pixels all four.
+  const seedEdge = (x: number, y: number): void => {
+    const i = y * width + x;
+    if (cleanSweep[i] && ((x > 0 && !cleanSweep[i - 1]) || (x < width - 1 && !cleanSweep[i + 1])
+      || (y > 0 && !cleanSweep[i - width]) || (y < height - 1 && !cleanSweep[i + width]))) queue[tail++] = i;
+  };
+  for (let y = 0; y < height; y += 1) {
+    if (y === 0 || y === height - 1) { for (let x = 0; x < width; x += 1) seedEdge(x, y); continue; }
+    seedEdge(0, y);
+    for (let i = y * width + 1, end = y * width + width - 1; i < end; i += 1) {
+      if (cleanSweep[i]! & ~(cleanSweep[i - 1]! & cleanSweep[i + 1]! & cleanSweep[i - width]! & cleanSweep[i + width]!)) queue[tail++] = i;
+    }
+    if (width > 1) seedEdge(width - 1, y);
+  }
+  // Grows the shadow into neighbour j (column jx) when it reads as an even darkening of the sweep.
+  const growShadow = (j: number, jx: number): void => {
+    if (sweepShadow[j]) return;
+    const jy = (j - jx) / width, p = j * 4;
+    sampleStudioSweepAt(fieldBase as StudioSweepField, jx, jy, bPix);
+    let rMin = Infinity, rMax = -Infinity;
+    for (let c = 0; c < 3; c += 1) {
+      const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
+      rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
+    }
+    if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
+      sweepShadow[j] = 1;
+      queue[tail++] = j;
+    } else {
+      sweepShadow[j] = 2;
+    }
+  };
   while (head < tail) {
     const i = queue[head++]!, x = i % width;
-    for (let d = 0; d < 4; d += 1) {
-      const nx = x + (d === 0 ? -1 : d === 1 ? 1 : 0);
-      if (nx < 0 || nx >= width) continue;
-      const j = i + (d === 0 ? -1 : d === 1 ? 1 : d === 2 ? -width : width);
-      if (j < 0 || j >= n || sweepShadow[j]) continue;
-      const jy = (j - nx) / width, p = j * 4;
-      sampleStudioSweepAt(fieldBase as StudioSweepField, nx, jy, bPix);
-      let rMin = Infinity, rMax = -Infinity;
-      for (let c = 0; c < 3; c += 1) {
-        const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
-        rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
-      }
-      if (rMax <= 1.02 && rMin >= 0.45 && rMax - rMin <= 0.055) {
-        sweepShadow[j] = 1;
-        queue[tail++] = j;
-      }
-    }
+    if (x > 0) growShadow(i - 1, x - 1);
+    if (x < width - 1) growShadow(i + 1, x + 1);
+    if (i >= width) growShadow(i - width, x);
+    if (i < n - width) growShadow(i + width, x);
   }
+  mapMaskBytes(sweepShadow, 0);
 
   return { ...fieldBase, fieldRms, noiseSigma, cleanSweep, sweepShadow };
+}
+
+// ── 5. Studio Sweep Cutout ──────────────────────────────────────────────────────────────────────────────────────
+
+/** The four neighbour steps of the hole-edge test, in the order left, right, up, down. */
+const HOLE_STEP_X = [-1, 1, 0, 0] as const;
+const HOLE_STEP_Y = [0, 0, -1, 1] as const;
+
+/** `Math.round(v * 255)` of each selection value, as a byte plane. */
+function selectionBytes(data: ArrayLike<number>): Uint8Array {
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 1) out[i] = Math.round(data[i]! * 255);
+  return out;
 }
 
 /**
@@ -615,29 +836,40 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   const fgSeed = new Uint8Array(n);
   const strictThreshold = Math.min(sweep.sweepThreshold, 11);
 
-  for (let y = 0; y < height; y += 1) {
-    const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
-    for (let x = 0; x < width; x += 1) {
-      sampleStudioSweepAt(sweep, x, y, bPix);
-      const i = y * width + x, p = i * 4;
-      const xl = Math.max(0, x - span), xr = Math.min(width - 1, x + span);
-      let diff = 0, minDrop = Infinity, maxDrop = -Infinity, rMin = Infinity, rMax = -Infinity, grad = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const drop = bPix[c]! - rgba[p + c]!;
-        diff = Math.max(diff, Math.abs(drop));
-        minDrop = Math.min(minDrop, drop);
-        maxDrop = Math.max(maxDrop, drop);
-        const ratio = rgba[p + c]! / Math.max(1, bPix[c]!);
-        rMin = Math.min(rMin, ratio);
-        rMax = Math.max(rMax, ratio);
-        const gx = Math.abs(rgba[(y * width + xr) * 4 + c]! - rgba[(y * width + xl) * 4 + c]!);
-        const gy = Math.abs(rgba[(yd * width + x) * 4 + c]! - rgba[(yu * width + x) * 4 + c]!);
-        grad = Math.max(grad, Math.hypot(gx, gy));
+  {
+    // The sweep sample is `sampleStudioSweepAt`'s expression inlined with its operands in the same order (bit-identical).
+    const { gw, grid, x0T, x1T, fxT, y0T, y1T, fyT } = sweep;
+    for (let y = 0; y < height; y += 1) {
+      const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
+      const r0 = y0T[y]! * gw, r1 = y1T[y]! * gw, fy = fyT[y]!, gy = 1 - fy;
+      const row = y * width, upRow = yu * width, downRow = yd * width;
+      for (let x = 0; x < width; x += 1) {
+        const x0 = x0T[x]!, x1 = x1T[x]!, fx = fxT[x]!, gx = 1 - fx;
+        const i00 = (r0 + x0) * 3, i01 = (r0 + x1) * 3, i10 = (r1 + x0) * 3, i11 = (r1 + x1) * 3;
+        const i = row + x, p = i * 4;
+        const xl = x < span ? 0 : x - span, xr = x + span > width - 1 ? width - 1 : x + span;
+        const pl = (row + xl) * 4, pr = (row + xr) * 4, pu = (upRow + x) * 4, pd = (downRow + x) * 4;
+        let diff = 0, minDrop = Infinity, maxDrop = -Infinity, rMin = Infinity, rMax = -Infinity, grad2 = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+          const v = rgba[p + c]!, drop = b - v;
+          const ad = drop < 0 ? -drop : drop;
+          if (ad > diff) diff = ad;
+          if (drop < minDrop) minDrop = drop;
+          if (drop > maxDrop) maxDrop = drop;
+          const ratio = v / (b > 1 ? b : 1);
+          if (ratio < rMin) rMin = ratio;
+          if (ratio > rMax) rMax = ratio;
+          // Byte differences are integers, so the squared gradient is exact and hypot(gx, gy) >= 6 iff it is >= 36.
+          const ex = rgba[pr + c]! - rgba[pl + c]!, ey = rgba[pd + c]! - rgba[pu + c]!;
+          const g2 = ex * ex + ey * ey;
+          if (g2 > grad2) grad2 = g2;
+        }
+        // Sharp refractive glass rims have a step gradient even when their neutral darkening overlaps floor-shadow levels.
+        const rimEdge = grad2 >= 36 && diff >= 4;
+        const softFloorShadow = !rimEdge && grad2 < 36 && minDrop >= -2 && maxDrop <= 32 && (rMax - rMin) <= 0.055;
+        if (rimEdge || (diff > strictThreshold && !softFloorShadow)) fgSeed[i] = 1;
       }
-      // Sharp refractive glass rims have a step gradient even when their neutral darkening overlaps floor-shadow levels.
-      const rimEdge = grad >= 6 && diff >= 4;
-      const softFloorShadow = !rimEdge && grad < 6 && minDrop >= -2 && maxDrop <= 32 && (rMax - rMin) <= 0.055;
-      if (rimEdge || (diff > strictThreshold && !softFloorShadow)) fgSeed[i] = 1;
     }
   }
 
@@ -795,7 +1027,8 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
         const i = y * width + x;
         if (holeLabels.labels[i] !== hole.id) continue;
         sampleStudioSweepAt(sweep, x, y, bPix);
-        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        for (let d = 0; d < 4; d += 1) {
+          const dx = HOLE_STEP_X[d]!, dy = HOLE_STEP_Y[d]!;
           const nx = x + dx, ny = y + dy;
           if (nx < 0 || nx >= width || ny < 0 || ny >= height || holeLabels.labels[ny * width + nx] === hole.id) continue;
           perim += 1;
@@ -832,13 +1065,14 @@ export function studioSweepCutout(source: PixelBuffer, sweep = estimateStudioSwe
   for (let i = 0; i < n; i += 1) normalized[i] = keep[parts.labels[i]!] ? 1 : 0;
   peelAttachedShade(normalized, rgba, width, height, sweep);
   const selection = shrinkSelection(growSelection(createSelectionFromNormalizedMask(width, height, normalized), 1), 1);
-  const unfeathered = Uint8Array.from(selection.data, v => Math.round(v * 255));
-  const feathered = featherSelection(selection, 1).data;
-  const alpha = Uint8Array.from(feathered, v => Math.round(v * 255));
+  const unfeathered = selectionBytes(selection.data);
+  const alpha = selectionBytes(featherSelection(selection, 1).data);
   if (!assessCutout(alpha, width, height).valid && !assessStudioProductSet(alpha, width, height)) return null;
   if (!maskSanity(alpha, { width, height }).sane) return null;
   return { alpha, unfeathered, sweep };
 }
+
+// ── 6. Attached Shade Peel ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Largest per-channel sRGB step between neighbours that still continues a shadow ramp (a product edge steps further). */
 const SHADE_PEEL_MAX_STEP = 12;
@@ -849,73 +1083,284 @@ const SHADE_PEEL_CRUMB = 0.01;
 /** Darkest border channel from which a sweep counts as white or off-white and its outline is not peeled. */
 const SHADE_PEEL_MAX_BACKDROP = 235;
 
+/** Share of a product's inner pixels brighter than the sweep from which it counts as pale (its shaded side reads as shade). */
+const PALE_PRODUCT_MIN_BRIGHT = 0.25;
+/** Longest frame side the pale-product peel runs at; its radii are set for the cutout's working raster. */
+const PALE_PEEL_MAX_SIDE = 1024;
+/** Smoothed sRGB change across four pixels from which a place is an outline rather than a shadow ramp. */
+const PALE_PEEL_EDGE = 12;
+/** Share of the new outline that must lie on such an edge; a cut through smooth product does not. */
+const PALE_PEEL_MIN_EDGE_SHARE = 0.9;
+/** Share of the mask a smooth patch must fill to count as a swallowed shadow. */
+const PALE_PEEL_MIN_PATCH = 0.003;
+/** A floor shadow starts below this share of the product's height; a flat panel can sit anywhere on it. */
+const PALE_PEEL_FLOOR_TOP = 0.6;
+/** Largest share of a patch's outer border that may lie on an edge: a shadow fades out, a product panel stops. */
+const PALE_PEEL_MAX_HARD_BORDER = 0.35;
+/** Share of the product's height, from its foot up, where a contact shadow is followed down to the darkest line. */
+const PALE_PEEL_FOOT = 0.06;
+const PALE_PEEL_FOOT_STEPS = 40;
+/** The foot may rise by this share of the product's height across at most this share of its width. */
+const PALE_PEEL_MAX_LIFT = 0.06;
+const PALE_PEEL_MAX_LIFTED_WIDTH = 1 / 3;
+/** Shade weight below which a pixel stays with the product: the kept shadow fades it out, which would leave a light gap. */
+const PALE_PEEL_KEPT_SHADE = 0.9;
+
+/**
+ * The cast shadow a pale product's mask swallowed, or null. Colour cannot tell such a product's shaded side from
+ * shade on the floor, but the floor shadow runs smoothly out into the sweep while the product has an outline. Smooth
+ * shade reached from outside marks the shadow, the rest of the mask marks the product, and the strongest edge between
+ * them becomes the outline. The answer is null unless there is one solid product, every patch lies low beside it and
+ * fades into the sweep, and nearly all of the new outline lies on a real edge.
+ */
+function paleProductShadow(body: Uint8Array, rgba: Uint8ClampedArray | Uint8Array, width: number, height: number,
+  shadeWeight: (i: number) => number, sweepRatio: (i: number) => number): Uint8Array | null {
+  const n = width * height, smooth = new Float32Array(n * 3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const sx = Math.max(0, Math.min(width - 1, x + dx)), sy = Math.max(0, Math.min(height - 1, y + dy));
+      sum += rgba[(sy * width + sx) * 4 + c]!;
+    }
+    smooth[(y * width + x) * 3 + c] = sum / 9;
+  }
+  const changeAcross = (x: number, y: number, span: number): number => {
+    const l = (y * width + Math.max(0, x - span)) * 3, r = (y * width + Math.min(width - 1, x + span)) * 3;
+    const u = (Math.max(0, y - span) * width + x) * 3, d = (Math.min(height - 1, y + span) * width + x) * 3;
+    let best = 0;
+    for (let c = 0; c < 3; c += 1) best = Math.max(best, Math.hypot(smooth[r + c]! - smooth[l + c]!, smooth[d + c]! - smooth[u + c]!));
+    return best;
+  };
+  const neighbours = (i: number, visit: (j: number) => void): void => {
+    const x = i % width;
+    if (x > 0) visit(i - 1);
+    if (x < width - 1) visit(i + 1);
+    if (i >= width) visit(i - width);
+    if (i < n - width) visit(i + width);
+  };
+  const edge = new Uint8Array(n);
+  let bodyCount = 0;
+  for (let i = 0; i < n; i += 1) {
+    bodyCount += body[i]!;
+    if (changeAcross(i % width, Math.floor(i / width), 2) >= PALE_PEEL_EDGE) edge[i] = 1;
+  }
+  // One pixel either side of an edge is closed too, so the flood cannot slip through a pinhole in an outline.
+  const nearEdge = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (edge[y * width + x]) {
+    for (let sy = Math.max(0, y - 1); sy <= Math.min(height - 1, y + 1); sy += 1) {
+      for (let sx = Math.max(0, x - 1); sx <= Math.min(width - 1, x + 1); sx += 1) nearEdge[sy * width + sx] = 1;
+    }
+  }
+
+  const flooded = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const enter = (j: number): void => {
+    if (body[j] && !flooded[j] && !nearEdge[j] && shadeWeight(j) >= 0.5) { flooded[j] = 1; queue[tail++] = j; }
+  };
+  for (let i = 0; i < n; i += 1) if (!body[i]) neighbours(i, enter);
+  while (head < tail) neighbours(queue[head++]!, enter);
+  const patches = labelComponents(dilate(erode(flooded, width, height, 2), width, height, 2), width, height, 4);
+  const isShadowPatch = new Uint8Array(patches.components.length + 1);
+  for (const part of patches.components) if (part.pixels >= bodyCount * PALE_PEEL_MIN_PATCH) isShadowPatch[part.id] = 1;
+  if (!isShadowPatch.includes(1)) return null;
+  const cores = labelComponents(erode(Uint8Array.from(body, (v, i) => v && !flooded[i] ? 1 : 0), width, height, 5), width, height, 4);
+  const core = cores.components.reduce<(typeof cores.components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
+  if (!core || cores.components.some(part => part !== core && part.pixels >= core.pixels * SHADE_PEEL_CRUMB)) return null;
+  const border = new Int32Array(isShadowPatch.length), hardBorder = new Int32Array(isShadowPatch.length);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    let outer = false;
+    if (body[i]) neighbours(i, j => { if (!body[j]) outer = true; });
+    if (!outer) continue;
+    // The opening trims a patch's thin outer rim, so the border belongs to the patch within three pixels of it.
+    let id = 0;
+    for (let sy = Math.max(0, y - 3); sy <= Math.min(height - 1, y + 3) && !id; sy += 1) {
+      for (let sx = Math.max(0, x - 3); sx <= Math.min(width - 1, x + 3) && !id; sx += 1) id = patches.labels[sy * width + sx]!;
+    }
+    border[id]! += 1;
+    hardBorder[id]! += nearEdge[i]!;
+  }
+  for (const part of patches.components) {
+    if (isShadowPatch[part.id] && (part.box.y < core.box.y + core.box.height * PALE_PEEL_FLOOR_TOP
+      || hardBorder[part.id]! > border[part.id]! * PALE_PEEL_MAX_HARD_BORDER)) return null;
+  }
+
+  // Grow both sides over the undecided mask, flattest places first, so they meet on the strongest edge between them.
+  const PRODUCT = 1, SHADOW = 2, side = new Uint8Array(n), levels: number[][] = Array.from({ length: 256 }, () => []);
+  const level = (i: number): number => Math.min(255, Math.round(changeAcross(i % width, Math.floor(i / width), 1) * 2));
+  const patchSeed = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    if (isShadowPatch[patches.labels[i]!]) { side[i] = SHADOW; patchSeed[i] = 1; }
+    else if (!body[i]) side[i] = SHADOW;
+    else if (cores.labels[i] === core.id) side[i] = PRODUCT;
+  }
+  for (let i = 0; i < n; i += 1) {
+    let open = false;
+    if (side[i]) neighbours(i, j => { if (!side[j]) open = true; });
+    if (open) levels[level(i)]!.push(i);
+  }
+  for (let at = 0; at < 256; at += 1) {
+    const bucket = levels[at]!;
+    for (let k = 0; k < bucket.length; k += 1) {
+      const i = bucket[k]!;
+      neighbours(i, j => { if (!side[j]) { side[j] = side[i]!; levels[Math.max(at, level(j))]!.push(j); } });
+    }
+  }
+
+  // Judge the outline where it faces a shadow patch; elsewhere the mask already ended at the product.
+  const nearPatch = dilate(patchSeed, width, height, 14);
+  let outline = 0, onEdge = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!body[i] || side[i] !== PRODUCT) continue;
+    let faces = false;
+    neighbours(i, j => { if (body[j] && side[j] === SHADOW && nearPatch[j]) faces = true; });
+    if (faces) { outline += 1; onEdge += nearEdge[i]!; }
+  }
+  if (!outline || onEdge < outline * PALE_PEEL_MIN_EDGE_SHARE) return null;
+
+  // Under the foot the shadow steepens into its contact line, so that strip is followed downhill to the darkest place.
+  const foot = Math.floor(core.box.y + core.box.height - core.box.height * PALE_PEEL_FOOT);
+  const light = (i: number): number => smooth[i * 3]! + smooth[i * 3 + 1]! + smooth[i * 3 + 2]!;
+  const close = dilate(patchSeed, width, height, PALE_PEEL_FOOT_STEPS);
+  let front: number[] = [];
+  for (let i = foot * width; i < n; i += 1) if (body[i] && side[i] === SHADOW && close[i]) front.push(i);
+  for (let step = 0; step < PALE_PEEL_FOOT_STEPS && front.length; step += 1) {
+    const next: number[] = [];
+    for (const i of front) neighbours(i, j => {
+      if (j < foot * width || !body[j] || side[j] === SHADOW || light(j) > light(i) + 3 || sweepRatio(j) > 0.95
+        || shadeWeight(j) < PALE_PEEL_KEPT_SHADE) return;
+      side[j] = SHADOW;
+      next.push(j);
+    });
+    front = next;
+  }
+  // Handles, knobs and posts are too thin to hold a product marker, so away from a patch SHADOW only means
+  // "undecided". There only shade the flood reached goes (an edge stops it at a thin part), and at the foot its contact line.
+  const nearFlood = dilate(flooded, width, height, 5);
+  const goes = (i: number): boolean => nearPatch[i] === 1 || flooded[i] === 1 || (i >= foot * width && nearFlood[i] === 1);
+  const shadow = Uint8Array.from(side, (v, i) => v === SHADOW && body[i] && goes(i) && shadeWeight(i) >= PALE_PEEL_KEPT_SHADE ? 1 : 0);
+
+  // A grey base merges with the shadow around it and the seam above it passes for the outline; losing it lifts the
+  // product's foot across its width, which a shadow lying beside the product does not. Only the main piece counts: a
+  // line of pixels left under a lost base is dropped later as a crumb.
+  const left = labelComponents(Uint8Array.from(body, (v, i) => v && !shadow[i] ? 1 : 0), width, height, 8);
+  const main = left.components.reduce<(typeof left.components)[number] | null>((a, b) => !a || b.pixels > a.pixels ? b : a, null);
+  if (!main) return null;
+  const lift = core.box.height * PALE_PEEL_MAX_LIFT;
+  let lifted = 0;
+  for (let x = core.box.x; x < core.box.x + core.box.width; x += 1) {
+    let before = height - 1;
+    while (before >= 0 && !body[before * width + x]) before -= 1;
+    let after = before;
+    while (after >= 0 && left.labels[after * width + x] !== main.id) after -= 1;
+    if (before - after > lift) lifted += 1;
+  }
+  return lifted > core.box.width * PALE_PEEL_MAX_LIFTED_WIDTH ? null : shadow;
+}
+
 /**
  * Removes floor shade the product mask swallowed. Steep contact shadows pass the seed's gradient
  * test for glass rims and a tinted floor's shade fails its neutral test, so the mask ends inside the
  * shadow on a hard, noisy outline that renders as a torn backdrop-coloured band. Only a product whose
  * colour differs from shade is peeled, from the outside in, through pixels that read as the sweep in
- * shade and continue a smooth ramp, on a sweep darker than off-white; a pale, grey or clear product keeps its mask.
+ * shade and continue a smooth ramp, on a sweep darker than off-white. A pale product is separated from its shadow by
+ * its outline instead (`paleProductShadow`); a grey or clear product keeps its mask.
  */
 function peelAttachedShade(body: Float32Array, rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, sweep: StudioSweepField): void {
   // On a white or off-white sweep the outline is left exactly as it was (a peeled off-white bottle read as not separated).
   if (Math.min(...sweep.borderRgb) >= SHADE_PEEL_MAX_BACKDROP) return;
   const n = width * height, bPix = new Float64Array(3);
-  const shadeAt = (i: number): number => {
+  // `shadeAt(i) >= 0.5` is a pure function of the pixel; each pixel is weighed once (0 unknown, 1 shade, 2 not shade).
+  const shadeKnown = new Uint8Array(n);
+  const shadeWeight = (i: number): number => {
     const x = i % width, p = i * 4;
     sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
     return sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix);
   };
-  const inner = erode(Uint8Array.from(body, v => v > 0 ? 1 : 0), width, height, 2);
-  let innerCount = 0, distinct = 0;
-  for (let i = 0; i < n; i += 1) {
+  const isShade = (i: number): boolean => {
+    let known = shadeKnown[i]!;
+    if (!known) {
+      known = shadeWeight(i) < 0.5 ? 2 : 1;
+      shadeKnown[i] = known;
+    }
+    return known === 1;
+  };
+  const before = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) before[i] = body[i]! > 0 ? 1 : 0;
+  const inner = erode(before, width, height, 2);
+  let innerCount = 0;
+  for (let i = 0; i < n; i += 1) innerCount += inner[i]!;
+  if (!innerCount) return;
+  // Weigh inner pixels only until the share of distinct colour is decided either way.
+  const needDistinct = innerCount * SHADE_PEEL_MIN_DISTINCT;
+  let distinct = 0, left = innerCount;
+  for (let i = 0; i < n && distinct < needDistinct && distinct + left >= needDistinct; i += 1) {
     if (!inner[i]) continue;
-    innerCount += 1;
-    if (shadeAt(i) < 0.5) distinct += 1;
+    left -= 1;
+    if (!isShade(i)) distinct += 1;
   }
-  if (!innerCount || distinct < innerCount * SHADE_PEEL_MIN_DISTINCT) return;
-  const peeled = new Uint8Array(n), queue = new Int32Array(n);
-  let head = 0, tail = 0, bodyCount = 0;
-  const smoothStep = (i: number, j: number): boolean => {
-    const p = i * 4, q = j * 4;
-    return Math.max(Math.abs(rgba[p]! - rgba[q]!), Math.abs(rgba[p + 1]! - rgba[q + 1]!), Math.abs(rgba[p + 2]! - rgba[q + 2]!)) <= SHADE_PEEL_MAX_STEP;
+  let bodyCount = 0;
+  for (let i = 0; i < n; i += 1) bodyCount += before[i]!;
+  // Takes a peel out of the mask, or leaves the mask alone and answers false when the peel cannot be trusted.
+  const take = (peeled: Uint8Array, count: number): boolean => {
+    // A peel that would take most of the mask has met a product the colour test cannot see; keep the mask.
+    if (!count || count > bodyCount * 0.5) return false;
+    const after = before.slice();
+    for (let i = 0; i < n; i += 1) if (peeled[i]) after[i] = 0;
+    // Deep contact shade the colour test cannot call shade can be left as crumbs once the rest is peeled; they go
+    // with it. Shade that joined two real parts of the product is not peeled apart.
+    const pieces = (mask: Uint8Array) => {
+      const parts = labelComponents(mask, width, height, 8);
+      const largest = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
+      return { parts, significant: parts.components.filter(part => part.pixels >= Math.max(24, largest * SHADE_PEEL_CRUMB)) };
+    };
+    const kept = pieces(after);
+    if (kept.significant.length > pieces(before).significant.length) return false;
+    const keep = new Uint8Array(kept.parts.components.length + 1);
+    for (const part of kept.significant) keep[part.id] = 1;
+    for (let i = 0; i < n; i += 1) if (!keep[kept.parts.labels[i]!]) body[i] = 0;
+    return true;
   };
-  const visit = (j: number, from: number): void => {
-    if (!body[j] || peeled[j] || !smoothStep(j, from) || shadeAt(j) < 0.5) return;
-    peeled[j] = 1;
-    queue[tail++] = j;
-  };
-  const neighbours = (i: number, fn: (j: number) => void): void => {
-    const x = i % width;
-    if (x > 0) fn(i - 1);
-    if (x < width - 1) fn(i + 1);
-    if (i >= width) fn(i - width);
-    if (i < n - width) fn(i + width);
-  };
-  for (let i = 0; i < n; i += 1) {
-    if (body[i]) { bodyCount += 1; continue; }
-    neighbours(i, j => visit(j, i));
+  if (distinct >= needDistinct) {
+    const peeled = new Uint8Array(n), queue = new Int32Array(n);
+    let head = 0, tail = 0;
+    const smoothStep = (i: number, j: number): boolean => {
+      const p = i * 4, q = j * 4;
+      return Math.max(Math.abs(rgba[p]! - rgba[q]!), Math.abs(rgba[p + 1]! - rgba[q + 1]!), Math.abs(rgba[p + 2]! - rgba[q + 2]!)) <= SHADE_PEEL_MAX_STEP;
+    };
+    const visit = (j: number, from: number): void => {
+      if (body[j] && !peeled[j] && smoothStep(from, j) && isShade(j)) {
+        peeled[j] = 1;
+        queue[tail++] = j;
+      }
+    };
+    // Neighbours in the order left, right, up, down, visited without a closure per pixel.
+    const visitNeighbours = (i: number): void => {
+      const x = i % width;
+      if (x > 0) visit(i - 1, i);
+      if (x < width - 1) visit(i + 1, i);
+      if (i >= width) visit(i - width, i);
+      if (i < n - width) visit(i + width, i);
+    };
+    for (let i = 0; i < n; i += 1) if (!body[i]) visitNeighbours(i);
+    while (head < tail) visitNeighbours(queue[head++]!);
+    // A refused peel ran on into the product's own shaded side, which the outline can still tell apart.
+    if (!tail || take(peeled, tail)) return;
   }
-  while (head < tail) {
-    const i = queue[head++]!;
-    neighbours(i, j => visit(j, i));
-  }
-  // A peel that would take most of the mask has met a product the colour test cannot see; keep the mask.
-  if (!tail || tail > bodyCount * 0.5) return;
-  const before = Uint8Array.from(body, v => v > 0 ? 1 : 0), after = before.slice();
-  for (let i = 0; i < n; i += 1) if (peeled[i]) after[i] = 0;
-  // Deep contact shade the colour test cannot call shade can be left as crumbs once the rest is peeled; they go
-  // with it. Shade that joined two real parts of the product is not peeled apart.
-  const pieces = (mask: Uint8Array) => {
-    const parts = labelComponents(mask, width, height, 8);
-    const largest = parts.components.reduce((best, part) => Math.max(best, part.pixels), 0);
-    return { parts, significant: parts.components.filter(part => part.pixels >= Math.max(24, largest * SHADE_PEEL_CRUMB)) };
+  if (Math.max(width, height) > PALE_PEEL_MAX_SIDE) return;
+  const sweepRatio = (i: number): number => {
+    const x = i % width, p = i * 4;
+    sampleStudioSweepAt(sweep, x, (i - x) / width, bPix);
+    return Math.max(rgba[p]! / Math.max(1, bPix[0]!), rgba[p + 1]! / Math.max(1, bPix[1]!), rgba[p + 2]! / Math.max(1, bPix[2]!));
   };
-  const kept = pieces(after);
-  if (kept.significant.length > pieces(before).significant.length) return;
-  const keep = new Uint8Array(kept.parts.components.length + 1);
-  for (const part of kept.significant) keep[part.id] = 1;
-  for (let i = 0; i < n; i += 1) if (!keep[kept.parts.labels[i]!]) body[i] = 0;
+  let bright = 0;
+  for (let i = 0; i < n; i += 1) if (inner[i] && sweepRatio(i) > 1.02) bright += 1;
+  if (bright < innerCount * PALE_PRODUCT_MIN_BRIGHT) return;
+  const shadow = paleProductShadow(before, rgba, width, height, shadeWeight, sweepRatio);
+  if (shadow) take(shadow, shadow.reduce((sum, v) => sum + v, 0));
 }
+
+// ── 7. Glass Contour ────────────────────────────────────────────────────────────────────────────────────────────
 
 function medianSpan(profile: Int32Array, row: number, radius: number): number {
   const samples = profile.slice(Math.max(0, row - radius), Math.min(profile.length, row + radius + 1));
@@ -999,6 +1444,8 @@ export function studioGlassContour(source: PixelBuffer, studio: NonNullable<Retu
   return { alpha, widenedBase: expandedBaseRows >= Math.max(3, box.height * 0.025) };
 }
 
+// ── 8. Public Cutout Entry Points ───────────────────────────────────────────────────────────────────────────────
+
 function computePlainBackgroundCutoutPair(source: PixelBuffer):
 { alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
   const { width, height, data } = source;
@@ -1008,7 +1455,7 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer):
   for (let y = 1; y < height - 1; y += 1) edge.push(y * width, y * width + width - 1);
   const statistics = cutoutBorderStatistics(source);
   if (!statistics) {
-    return studioSweepCutout(source);
+    return studioSweepCutoutOrWarmPaper(source);
   }
   const { sigma } = statistics;
   const threshold = Math.min(48, Math.max(12, 6 * sigma));
@@ -1032,7 +1479,66 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer):
     const fallback = cutoutPairFromMask(inverted, width, height);
     if (fallback) return fallback;
   }
-  return studioSweepCutout(source);
+  return studioSweepCutoutOrWarmPaper(source);
+}
+
+/**
+ * The studio-sweep arm of the plain-backdrop cutout. A pale sweep (the default field fits) takes exactly the
+ * default path. Only when the default field refuses the border does warm paper (beige, kraft) get the mid-tone
+ * field; neutral grey and coloured backdrops never do (grey keeps the studio-shadow-only mid-tone route). The
+ * sweep cut fills every region the exterior flood cannot reach, so a closed handle would keep paper inside it:
+ * a warm-paper matte enclosing paper-coloured pixels is held instead. The matte carries no `sweep`: callers
+ * treat `sweep` as the default-option field of the raster.
+ */
+function studioSweepCutoutOrWarmPaper(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
+  const field = estimateStudioSweepField(source);
+  if (field) return studioSweepCutout(source, field);
+  const paper = estimateStudioSweepField(source, { profile: 'mid-tone' });
+  if (!paper || !warmPaper(paper.borderRgb)) return null;
+  const cut = studioSweepCutout(source, paper);
+  if (!cut || enclosesPaper(source, cut.unfeathered, paper)) return null;
+  return { alpha: cut.alpha, unfeathered: cut.unfeathered };
+}
+
+/** Visibly warm paper: red >= green >= blue with at least 16 levels between red and blue. */
+function warmPaper(rgb: ArrayLike<number>): boolean {
+  const r = rgb[0]!, g = rgb[1]!, b = rgb[2]!;
+  return r >= g && g >= b && r - b >= 16;
+}
+
+/** Counts of the last `enclosesPaper` calls that held a matte (replay/test evidence). */
+export const warmPaperHoleHolds = { reached: 0, held: 0 };
+
+/**
+ * True when the matte, 3 px in from its edge, holds a connected region that reads as the paper itself (within
+ * the sweep threshold of the fitted field, or an even darkening of it, as in a hole in shadow) of at least 0.02%
+ * of the frame: a closed handle, or a product the same colour as the paper, whose cut cannot be trusted.
+ */
+function enclosesPaper(source: PixelBuffer, matte: Uint8Array, field: StudioSweepField): boolean {
+  warmPaperHoleHolds.reached += 1;
+  const { width, height, data: rgba } = source;
+  const n = width * height, paperLike = new Uint8Array(n), bPix = new Float64Array(3);
+  // Look 3 px inside the matte: a one- or two-pixel sliver of paper along the cut edge is not a hole.
+  const core = erode(Uint8Array.from(matte, a => a >= 128 ? 1 : 0), width, height, 3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = y * width + x;
+    if (!core[i]) continue;
+    sampleStudioSweepAt(field, x, y, bPix);
+    let diff = 0, minDrop = Infinity, maxDrop = -Infinity, rMin = Infinity, rMax = -Infinity;
+    for (let c = 0; c < 3; c += 1) {
+      const v = rgba[i * 4 + c]!, drop = bPix[c]! - v, ratio = v / Math.max(1, bPix[c]!);
+      diff = Math.max(diff, Math.abs(drop));
+      minDrop = Math.min(minDrop, drop); maxDrop = Math.max(maxDrop, drop);
+      rMin = Math.min(rMin, ratio); rMax = Math.max(rMax, ratio);
+    }
+    if (diff <= field.sweepThreshold || (minDrop >= -2 && maxDrop <= 48 && rMax - rMin <= 0.055)) paperLike[i] = 1;
+  }
+  const minimum = Math.max(32, Math.round(n * 0.0002));
+  if (labelComponents(paperLike, width, height, 4).components.some(part => part.pixels >= minimum)) {
+    warmPaperHoleHolds.held += 1;
+    return true;
+  }
+  return false;
 }
 
 function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {

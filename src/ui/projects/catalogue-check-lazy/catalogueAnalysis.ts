@@ -1,4 +1,5 @@
 import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { catalogueFindings, type CatalogueMeasurement } from './catalogueFindings';
 import type { CatalogueRequest, CatalogueResponse } from './catalogueWorkerRequests';
@@ -47,12 +48,17 @@ export function createCatalogueWorker() {
   return { run, close: () => { closed = true; finish?.(); worker?.terminate(); worker = null; } };
 }
 
+/** A handle without queryPermission counts as not granted here, unlike the seam's query-only default. */
+async function grantedOnly(handle: FileSystemFileHandle) {
+  return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
+}
+
 /** Read an already granted link without opening a picker or asking for access. */
 export async function catalogueLinkedFile(photo: LibraryDocumentRef): Promise<File | null> {
-  if (photo.source.kind !== 'handle') return null;
+  if (!isLinkedSource(photo.source)) return null;
   try {
-    const { handle } = photo.source;
-    return await handle.queryPermission?.({ mode: 'read' }) === 'granted' ? await handle.getFile() : null;
+    const read = await readLinkedFile(photo.source, { prompt: false, permission: grantedOnly });
+    return read.ok ? read.file : null;
   } catch { return null; }
 }
 
@@ -60,7 +66,7 @@ type CatalogueRunner = { run: ReturnType<typeof createCatalogueWorker>['run']; c
 
 export function defaultCataloguePoolSize() {
   const cores = typeof navigator === 'undefined' ? 2 : navigator.hardwareConcurrency || 2;
-  return Math.min(4, Math.max(1, Math.floor(cores / 2)));
+  return Math.min(12, Math.max(2, Math.floor(cores / 2)));
 }
 
 /** Independent workers, each with its own queue and timeout; a request goes to the least loaded one. */
@@ -76,11 +82,12 @@ export function createCatalogueWorkerPool(size = defaultCataloguePoolSize()) {
 }
 
 export async function checkCatalogue(project: LibraryProject, signal: AbortSignal,
-  progress: CheckProgress, worker: CatalogueRunner = createCatalogueWorkerPool()) {
+  progress: CheckProgress, worker: CatalogueRunner = createCatalogueWorkerPool(Math.max(1, Math.min(defaultCataloguePoolSize(), project.documents.length)))) {
   const photos = [];
   const documents = project.documents;
   const updateInterval = Math.max(FINDINGS_UPDATE_INTERVAL, Math.ceil(documents.length / 32));
-  const window = Math.max(1, worker.size ?? 1);
+  // Twice the workers, so idle workers stay fed past one slow photo at the head of the line.
+  const window = worker.size ? worker.size * 2 : 1;
   const inflight = new Map<string, Promise<CatalogueMeasurement | null>>();
 
   // Never rejects: an unreadable or aborted photo is a null measurement.

@@ -1,5 +1,26 @@
-export const PREFERENCES_COLORS_STORAGE_NOTE = 'Changes here are saved locally.';
+export const PREFERENCES_COPY = Object.freeze({
+  title: 'Preferences',
+  modeHeading: 'Workspace',
+  appearanceHeading: 'Appearance',
+  theme: 'Theme',
+  themes: Object.freeze({ dark: 'Dark', light: 'Light', system: 'System' } as const),
+  accent: 'Accent',
+  accentNamed: (name: string) => `Accent ${name}`,
+  customAccent: 'Custom accent color',
+  workspaceHeading: 'Editor',
+  pixelGrid: 'Show pixel grid',
+  pixelGridDescription: 'Visible at 800% zoom and higher.',
+  resetWorkspace: 'Reset Workspace',
+  /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
+  resetWorkspaceReason: 'Already the default layout.',
+});
+
 export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
   label: 'Allow paid image generation in Ask',
   description: 'Ask shows which service may receive a photo or crop before you send a request.',
+});
+
+export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
+  heading: 'Accounts',
+  open: 'Accounts…',
 });

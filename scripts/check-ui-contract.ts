@@ -67,8 +67,16 @@
  *     list is the population the tree actually renders.
  * 17. Copy modules use the terms people see in the editor, with no internal
  *     implementation vocabulary or HTTP status codes in the prose.
+ * 18. A button is never natively disabled by its own busy flag. A focused
+ *     button that becomes `disabled` drops keyboard focus to the page, so a
+ *     busy control stays mounted with `aria-disabled` and refuses the click
+ *     (`busyRefusal`). A busy flag is any identifier the same file sets with
+ *     `setX(true)`. See `busyDisabledViolations`.
+ * 19. A bounded `<DraftNumberInput>` passes `onClamp`, so a typed number moved
+ *     to its bounds is explained (`ClampNotice`) rather than silently replaced.
+ *     See `silentClampViolations`.
  *
- * Rules 14 and 16 carry a two-way ratchet of their own (rule 15 needs none: it
+ * Rules 14, 16, 18 and 19 carry a two-way ratchet of their own (rule 15 needs none: it
  * landed at zero). What those record are identifiers — cache keys, a GL program
  * name, mask digests, search aliases — not copy.
  */
@@ -92,7 +100,8 @@ import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 //   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
 //  10. Rule 16's AST Arm: an Adjective Between the Count and the Noun — Counted plurals the line arm cannot see because a modifier sits between the count and the noun, with their own backlog ratchet.
 //  11. Rule 17: Internal Terms in Copy Modules — Check literal copy without matching comments or machine keys.
-//  12. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
+//  12. Rules 18 and 19: Busy Buttons and Silent Clamps — Buttons natively disabled by their own busy flag, and bounded draft fields with no clamp notice, each with its own backlog ratchet.
+//  13. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
 // Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -460,6 +469,12 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  * - `aiTreatmentCompanion.ts` — a dimensions map key.
  * - `paidPatchPrompt.ts` — the size the image model is told in its prompt. It is
  *   model input, not copy, and changing its bytes changes what every paid edit asks for.
+ * - `generalImageProgramTask.ts` — the repair-finding strip line (`… px x… y… WxH`)
+ *   sent to the planner beside the review strip. It is model input, not copy.
+ * - `removalFloorTrigger.ts` — the local-hotspot escalation reason (`… at x,y WxH`).
+ *   It is a telemetry/witness line read by the run log and the planner, never rendered.
+ * - `handBuiltLookWords.ts` — the look-words normaliser folds `×` and `3x4` into one
+ *   spelling (` x `) so typed words match; its output feeds matching, nothing renders it.
  * - `projectMethodSynthesis.ts` — the `W x H:digest` text a role raster digest is
  *   hashed from. The digest binds approved evidence, so its bytes are a contract.
  * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
@@ -477,8 +492,11 @@ export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
   'src/lib/automation/generalImage/paidPatchPrompt.ts': 1,
   'src/lib/automation/generalImage/projectMethodSynthesis.ts': 1,
+  'src/lib/automation/generalImage/sources/removalFloorTrigger.ts': 1,
+  'src/automationRuntime/generalImage/generalImageProgramTask.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
+  'src/ui/projects/project-methods-lazy/handBuiltLookWords.ts': 1,
 };
 
 export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
@@ -598,6 +616,46 @@ interface ClassBinding {
 // ── 4. Class Text Expansion ──────────────────────────────────────────────────
 
 /**
+ * One parse and ONE walk per (file, text, script kind) in a collect run.
+ *
+ * Five AST rules read the same comment-blanked TSX text and two read the raw
+ * source. Each rule is written as a {@link TreeVisitor}: what it does at one
+ * node, and the state it hands that node's children. A collector parses each
+ * distinct text once and runs every rule that reads it in a single preorder
+ * walk ({@link walkTree}); a rule called on its own walks the same visitor over
+ * its own parse, so both routes run identical per-node code in identical order.
+ * Walks, not parses, were three quarters of the run before this.
+ */
+const SKIP_SUBTREE: unique symbol = Symbol('skip subtree');
+
+interface TreeVisitor<S> {
+  readonly root: S;
+  /** The state this rule hands `node`'s children, or SKIP_SUBTREE to read nothing below it. */
+  enter(node: ts.Node, state: S): S | typeof SKIP_SUBTREE;
+}
+
+/** One preorder walk of `sourceFile`, dispatching every node to every visitor still reading there. */
+function walkTree(sourceFile: ts.SourceFile, visitors: ReadonlyArray<TreeVisitor<unknown>>): void {
+  const count = visitors.length;
+  const visit = (node: ts.Node, states: readonly unknown[]): void => {
+    const next: unknown[] = new Array<unknown>(count);
+    let reading = false;
+    for (let index = 0; index < count; index += 1) {
+      const state = states[index];
+      const entered = state === SKIP_SUBTREE ? SKIP_SUBTREE : visitors[index]!.enter(node, state);
+      next[index] = entered;
+      if (entered !== SKIP_SUBTREE) reading = true;
+    }
+    if (reading) ts.forEachChild(node, (child) => { visit(child, next); });
+  };
+  visit(sourceFile, visitors.map(({ root }) => root));
+}
+
+function parseSource(file: string, text: string, kind?: ts.ScriptKind): ts.SourceFile {
+  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+}
+
+/**
  * Expand a `className` expression into every class string it can reach.
  *
  * A control's classes are routinely split across a concatenation, a ternary and
@@ -611,64 +669,130 @@ interface ClassBinding {
  * rule that must see those bytes has to be line-based instead.
  */
 export function createClassTextExpander(sourceFile: ts.SourceFile): (node: ts.Node) => string {
-  const classBindings: ClassBinding[] = [];
-  const isSimpleClassInitializer = (node: ts.Expression): boolean => {
-    if (
-      ts.isStringLiteral(node)
-      || ts.isNoSubstitutionTemplateLiteral(node)
-      || ts.isTemplateExpression(node)
-      || ts.isIdentifier(node)
-    ) return true;
-    if (ts.isParenthesizedExpression(node)) return isSimpleClassInitializer(node.expression);
-    if (ts.isBinaryExpression(node)) {
-      return isSimpleClassInitializer(node.left) && isSimpleClassInitializer(node.right);
+  const bindings = collectClassBindings(sourceFile);
+  return buildClassTextExpander(sourceFile, () => bindings);
+}
+
+function isSimpleClassInitializer(node: ts.Expression): boolean {
+  if (
+    ts.isStringLiteral(node)
+    || ts.isNoSubstitutionTemplateLiteral(node)
+    || ts.isTemplateExpression(node)
+    || ts.isIdentifier(node)
+  ) return true;
+  if (ts.isParenthesizedExpression(node)) return isSimpleClassInitializer(node.expression);
+  if (ts.isBinaryExpression(node)) {
+    return isSimpleClassInitializer(node.left) && isSimpleClassInitializer(node.right);
+  }
+  if (ts.isConditionalExpression(node)) {
+    return isSimpleClassInitializer(node.whenTrue) && isSimpleClassInitializer(node.whenFalse);
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    return node.elements.every((element) => (
+      ts.isExpression(element) && isSimpleClassInitializer(element)
+    ));
+  }
+  if (ts.isCallExpression(node)) {
+    const isJoin = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join';
+    const isClassHelper = ts.isIdentifier(node.expression)
+      && ['clsx', 'classnames', 'classNames'].includes(node.expression.text);
+    return isJoin || isClassHelper;
+  }
+  return false;
+}
+
+/** The class constant `node` declares, or null. */
+function classBindingOf(node: ts.Node, sourceFile: ts.SourceFile): ClassBinding | null {
+  if (
+    !ts.isVariableDeclaration(node)
+    || !ts.isIdentifier(node.name)
+    || !node.initializer
+    || !isSimpleClassInitializer(node.initializer)
+    || !ts.isVariableDeclarationList(node.parent)
+    || (node.parent.flags & ts.NodeFlags.Const) === 0
+  ) return null;
+  let scope: ts.Node = sourceFile;
+  for (let current: ts.Node | undefined = node.parent; current; current = current.parent) {
+    if (ts.isSourceFile(current) || ts.isBlock(current) || ts.isModuleBlock(current)) {
+      scope = current;
+      break;
     }
-    if (ts.isConditionalExpression(node)) {
-      return isSimpleClassInitializer(node.whenTrue) && isSimpleClassInitializer(node.whenFalse);
-    }
-    if (ts.isArrayLiteralExpression(node)) {
-      return node.elements.every((element) => (
-        ts.isExpression(element) && isSimpleClassInitializer(element)
-      ));
-    }
-    if (ts.isCallExpression(node)) {
-      const isJoin = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join';
-      const isClassHelper = ts.isIdentifier(node.expression)
-        && ['clsx', 'classnames', 'classNames'].includes(node.expression.text);
-      return isJoin || isClassHelper;
-    }
-    return false;
+  }
+  return { declaration: node, initializer: node.initializer, name: node.name.text, scope };
+}
+
+/** Every class constant in the file, in preorder. */
+function collectClassBindings(sourceFile: ts.SourceFile): ClassBinding[] {
+  const bindings: ClassBinding[] = [];
+  const collect = (node: ts.Node): void => {
+    const binding = classBindingOf(node, sourceFile);
+    if (binding) bindings.push(binding);
+    ts.forEachChild(node, collect);
   };
-  const lexicalScope = (declaration: ts.VariableDeclaration): ts.Node => {
-    let current: ts.Node | undefined = declaration.parent;
-    while (current) {
-      if (ts.isSourceFile(current) || ts.isBlock(current) || ts.isModuleBlock(current)) return current;
-      current = current.parent;
+  collect(sourceFile);
+  return bindings;
+}
+
+/** The `const` keyword; a word boundary keeps `constant` in a line comment from forcing a full collection. */
+const CONST_KEYWORD = /\bconst\b/;
+
+/**
+ * The expander a collector's fused walk uses: it learns class constants from
+ * the walk itself instead of walking the tree a second time beforehand.
+ *
+ * A lookup at `use` reads only bindings declared before `use` whose scope holds
+ * it. Every node that starts before the node the walk is at has been seen, so
+ * what can be missing is a declaration inside the current node. A statement
+ * inside a JSX element or attribute lives in a function body inside it, so such
+ * a declaration is in scope at `use` only inside the attribute that holds `use`,
+ * and its `const` keyword then lies between that attribute's start and `use`.
+ * When that text holds `const`, or `use` lies past the current node, the
+ * expander collects the whole file once and answers from that, so the result is
+ * always the eager expander's.
+ */
+function walkClassTextExpander(sourceFile: ts.SourceFile): {
+  visitor: TreeVisitor<true>;
+  expand: (node: ts.Node) => string;
+} {
+  const seen: ClassBinding[] = [];
+  let all = null as ClassBinding[] | null;
+  let at: ts.Node = sourceFile;
+  const text = sourceFile.text;
+  const bindingsBefore = (use: ts.Node): readonly ClassBinding[] => {
+    if (all) return all;
+    const position = use.getStart(sourceFile);
+    if (position <= at.getStart(sourceFile)) return seen;
+    // A statement inside this node sits in a function body inside it, so a
+    // declaration in scope at `use` sits in the attribute that holds `use`.
+    let holder: ts.Node = use;
+    while (holder !== at && !ts.isJsxAttribute(holder) && holder.parent) holder = holder.parent;
+    if (position > at.getEnd() || CONST_KEYWORD.test(text.slice(holder.getStart(sourceFile), position))) {
+      all = collectClassBindings(sourceFile);
+      return all;
     }
-    return sourceFile;
+    return seen;
   };
-  const collectClassConstants = (node: ts.Node): void => {
-    if (
-      ts.isVariableDeclaration(node)
-      && ts.isIdentifier(node.name)
-      && node.initializer
-      && isSimpleClassInitializer(node.initializer)
-      && ts.isVariableDeclarationList(node.parent)
-      && (node.parent.flags & ts.NodeFlags.Const) !== 0
-    ) {
-      classBindings.push({
-        declaration: node,
-        initializer: node.initializer,
-        name: node.name.text,
-        scope: lexicalScope(node),
-      });
-    }
-    ts.forEachChild(node, collectClassConstants);
+  return {
+    visitor: {
+      root: true,
+      enter(node) {
+        at = node;
+        const binding = classBindingOf(node, sourceFile);
+        if (binding) seen.push(binding);
+        return true;
+      },
+    },
+    expand: buildClassTextExpander(sourceFile, bindingsBefore),
   };
-  collectClassConstants(sourceFile);
+}
+
+function buildClassTextExpander(
+  sourceFile: ts.SourceFile,
+  bindingsBefore: (use: ts.Node) => readonly ClassBinding[],
+): (node: ts.Node) => string {
   const resolveClassBinding = (name: string, use: ts.Node): ClassBinding | null => {
     const usePosition = use.getStart(sourceFile);
-    const candidates = classBindings.filter((binding) => (
+    const candidates = bindingsBefore(use).filter((binding) => (
       binding.name === name
       && binding.declaration.getStart(sourceFile) < usePosition
       && binding.scope.getStart(sourceFile) <= usePosition
@@ -707,96 +831,138 @@ export function createClassTextExpander(sourceFile: ts.SourceFile): (node: ts.No
 
 // ── 5. Rule 7: Semantic Action Fills ────────────────────────────────────────
 
+/** The fill and text a JSX element inherits, and whether only its JSX children are read. */
+interface FillContext {
+  readonly fill: boolean;
+  readonly text: boolean;
+  readonly childrenOnly: boolean;
+}
+
+const FILL_CONTEXTS: readonly FillContext[] = [false, true].flatMap((fill) => [false, true].flatMap((text) => (
+  [false, true].map((childrenOnly) => ({ fill, text, childrenOnly }))
+)));
+
+function fillContext(fill: boolean, text: boolean, childrenOnly: boolean): FillContext {
+  return FILL_CONTEXTS[(fill ? 4 : 0) + (text ? 2 : 0) + (childrenOnly ? 1 : 0)]!;
+}
+
+/**
+ * Rule 7 at one node. A JSX element passes its fill and text down to its JSX
+ * children only: neither its own attributes nor a self-closing element's are
+ * read, so markup inside an attribute expression is outside this rule.
+ */
+function semanticActionFillVisitor(
+  file: string,
+  source: string,
+  sourceFile: ts.SourceFile,
+  expandedClassText: (node: ts.Node) => string,
+  violations: Violation[],
+): TreeVisitor<FillContext> {
+  type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
+  const classInitializer = (opening: Opening): { node: ts.JsxAttribute; text: string } | null => {
+    for (const property of opening.attributes.properties) {
+      if (
+        ts.isJsxAttribute(property)
+        && ts.isIdentifier(property.name)
+        && property.name.text === 'className'
+        && property.initializer
+      ) {
+        return { node: property, text: expandedClassText(property.initializer) };
+      }
+    }
+    return null;
+  };
+  const report = (node: ts.Node): void => {
+    const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+    const excerpt = source.split('\n')[start.line]?.trim().slice(0, 120) ?? 'className';
+    violations.push({
+      file,
+      line: start.line + 1,
+      rule: SEMANTIC_ACTION_RULE,
+      excerpt,
+    });
+  };
+  const hasVisibleText = (element: ts.JsxElement): boolean => element.children.some((child) => {
+    if (ts.isJsxText(child)) return child.text.trim().length > 0;
+    if (ts.isJsxElement(child)) return hasVisibleText(child);
+    if (ts.isJsxExpression(child) && child.expression) {
+      return !ts.isJsxElement(child.expression)
+        && !ts.isJsxFragment(child.expression)
+        && child.expression.kind !== ts.SyntaxKind.NullKeyword
+        && child.expression.kind !== ts.SyntaxKind.TrueKeyword
+        && child.expression.kind !== ts.SyntaxKind.FalseKeyword;
+    }
+    return false;
+  });
+  const inspectOpening = (
+    opening: Opening,
+    inheritedFill: boolean,
+    inheritedText: boolean,
+    containsVisibleText: boolean,
+  ): { fill: boolean; text: boolean } => {
+    const initializer = classInitializer(opening);
+    const ownFill = initializer ? RAW_STATE_FILL.test(initializer.text) : false;
+    const ownText = initializer ? VISIBLE_LABEL_TEXT.test(initializer.text) : false;
+    const sameElementPair = ownFill && ownText;
+    const inheritedPair = containsVisibleText
+      && ((ownFill && inheritedText) || (ownText && inheritedFill));
+    if (sameElementPair || inheritedPair) {
+      report(initializer?.node ?? opening);
+    }
+    return { fill: inheritedFill || ownFill, text: inheritedText || ownText };
+  };
+  return {
+    root: fillContext(false, false, false),
+    enter(node, context) {
+      if (
+        context.childrenOnly
+        && (ts.isJsxOpeningElement(node) || ts.isJsxClosingElement(node)
+          || ts.isJsxOpeningFragment(node) || ts.isJsxClosingFragment(node))
+      ) return SKIP_SUBTREE;
+      if (ts.isJsxElement(node)) {
+        const inner = inspectOpening(node.openingElement, context.fill, context.text, hasVisibleText(node));
+        return fillContext(inner.fill, inner.text, true);
+      }
+      if (ts.isJsxSelfClosingElement(node)) {
+        inspectOpening(node, context.fill, context.text, false);
+        return SKIP_SUBTREE;
+      }
+      if (ts.isJsxFragment(node)) return fillContext(context.fill, context.text, true);
+      return context.childrenOnly ? fillContext(context.fill, context.text, false) : context;
+    },
+  };
+}
+
+/** Runs one comment-blanked-TSX rule visitor per `.tsx` file, each over its own parse. */
+function eachBlankedTsx(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  visitorFor: (
+    file: string,
+    source: string,
+    sourceFile: ts.SourceFile,
+    expandedClassText: (node: ts.Node) => string,
+  ) => TreeVisitor<unknown> | null,
+): void {
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const sourceFile = parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX);
+    let expander = null as ((node: ts.Node) => string) | null;
+    const expandedClassText = (node: ts.Node): string => {
+      expander ??= createClassTextExpander(sourceFile);
+      return expander(node);
+    };
+    const visitor = visitorFor(file, source, sourceFile, expandedClassText);
+    if (visitor) walkTree(sourceFile, [visitor]);
+  }
+}
+
 export function semanticActionFillViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
-
-  for (const { file, source } of files) {
-    if (!file.endsWith('.tsx')) continue;
-
-    const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const expandedClassText = createClassTextExpander(sourceFile);
-
-    type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
-    const classInitializer = (opening: Opening): { node: ts.JsxAttribute; text: string } | null => {
-      for (const property of opening.attributes.properties) {
-        if (
-          ts.isJsxAttribute(property)
-          && ts.isIdentifier(property.name)
-          && property.name.text === 'className'
-          && property.initializer
-        ) {
-          return { node: property, text: expandedClassText(property.initializer) };
-        }
-      }
-      return null;
-    };
-    const report = (node: ts.Node): void => {
-      const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-      const excerpt = source.split('\n')[start.line]?.trim().slice(0, 120) ?? 'className';
-      violations.push({
-        file,
-        line: start.line + 1,
-        rule: SEMANTIC_ACTION_RULE,
-        excerpt,
-      });
-    };
-    const hasVisibleText = (element: ts.JsxElement): boolean => element.children.some((child) => {
-      if (ts.isJsxText(child)) return child.text.trim().length > 0;
-      if (ts.isJsxElement(child)) return hasVisibleText(child);
-      if (ts.isJsxExpression(child) && child.expression) {
-        return !ts.isJsxElement(child.expression)
-          && !ts.isJsxFragment(child.expression)
-          && child.expression.kind !== ts.SyntaxKind.NullKeyword
-          && child.expression.kind !== ts.SyntaxKind.TrueKeyword
-          && child.expression.kind !== ts.SyntaxKind.FalseKeyword;
-      }
-      return false;
-    });
-    const inspectOpening = (
-      opening: Opening,
-      inheritedFill: boolean,
-      inheritedText: boolean,
-      containsVisibleText: boolean,
-    ): { fill: boolean; text: boolean } => {
-      const initializer = classInitializer(opening);
-      const ownFill = initializer ? RAW_STATE_FILL.test(initializer.text) : false;
-      const ownText = initializer ? VISIBLE_LABEL_TEXT.test(initializer.text) : false;
-      const sameElementPair = ownFill && ownText;
-      const inheritedPair = containsVisibleText
-        && ((ownFill && inheritedText) || (ownText && inheritedFill));
-      if (sameElementPair || inheritedPair) {
-        report(initializer?.node ?? opening);
-      }
-      return { fill: inheritedFill || ownFill, text: inheritedText || ownText };
-    };
-    const visit = (node: ts.Node, inheritedFill = false, inheritedText = false): void => {
-      if (ts.isJsxElement(node)) {
-        const context = inspectOpening(
-          node.openingElement,
-          inheritedFill,
-          inheritedText,
-          hasVisibleText(node),
-        );
-        for (const child of node.children) visit(child, context.fill, context.text);
-        return;
-      }
-      if (ts.isJsxSelfClosingElement(node)) {
-        inspectOpening(node, inheritedFill, inheritedText, false);
-        return;
-      }
-      if (ts.isJsxFragment(node)) {
-        for (const child of node.children) visit(child, inheritedFill, inheritedText);
-        return;
-      }
-      ts.forEachChild(node, (child) => visit(child, inheritedFill, inheritedText));
-    };
-
-    visit(sourceFile);
-  }
-
+  eachBlankedTsx(files, (file, source, sourceFile, expand) => (
+    semanticActionFillVisitor(file, source, sourceFile, expand, violations)
+  ));
   return violations;
 }
 
@@ -936,18 +1102,33 @@ export function deadColorUtilityViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
   configSource: string,
 ): Violation[] {
-  const resolvableColors = new Set<string>([
+  const resolvableColors = resolvableColorNames(configSource);
+  const violations: Violation[] = [];
+  eachBlankedTsx(files, (file, source, sourceFile, expand) => (
+    deadColorUtilityVisitor(file, source, sourceFile, expand, resolvableColors, violations)
+  ));
+  return violations;
+}
+
+function resolvableColorNames(configSource: string): ReadonlySet<string> {
+  return new Set<string>([
     ...bareVarColorTokens(configSource),
     ...BASE_COLOR_KEYWORDS,
   ]);
-  const violations: Violation[] = [];
+}
 
-  for (const { file, source } of files) {
-    if (!file.endsWith('.tsx')) continue;
-    const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const expandedClassText = createClassTextExpander(sourceFile);
-    const visit = (node: ts.Node): void => {
+/** Rule 10 at one node. */
+function deadColorUtilityVisitor(
+  file: string,
+  source: string,
+  sourceFile: ts.SourceFile,
+  expandedClassText: (node: ts.Node) => string,
+  resolvableColors: ReadonlySet<string>,
+  violations: Violation[],
+): TreeVisitor<true> {
+  return {
+    root: true,
+    enter(node) {
       if (
         ts.isJsxAttribute(node)
         && ts.isIdentifier(node.name)
@@ -966,12 +1147,9 @@ export function deadColorUtilityViolations(
           });
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-
-  return violations;
+      return true;
+    },
+  };
 }
 
 // ── 7. Rule 11: Prohibited Naming Hosts ─────────────────────────────────────
@@ -1048,12 +1226,22 @@ export function prohibitedNamingHostViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
+  eachBlankedTsx(files, (file, source, sourceFile) => (
+    prohibitedNamingHostVisitor(file, source, sourceFile, violations)
+  ));
+  return violations;
+}
 
-  for (const { file, source } of files) {
-    if (!file.endsWith('.tsx')) continue;
-    const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const visit = (node: ts.Node): void => {
+/** Rule 11 at one node. */
+function prohibitedNamingHostVisitor(
+  file: string,
+  source: string,
+  sourceFile: ts.SourceFile,
+  violations: Violation[],
+): TreeVisitor<true> {
+  return {
+    root: true,
+    enter(node) {
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         const tag = node.tagName.getText(sourceFile);
         if (NAME_PROHIBITED_INTRINSICS.has(tag)) {
@@ -1082,12 +1270,9 @@ export function prohibitedNamingHostViolations(
           }
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-
-  return violations;
+      return true;
+    },
+  };
 }
 
 
@@ -1185,13 +1370,23 @@ export function tooltipOverDisabledViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
   const violations: Violation[] = [];
+  eachBlankedTsx(files, (file, source, sourceFile) => (
+    tooltipOverDisabledVisitor(file, source, sourceFile, violations)
+  ));
+  return violations;
+}
 
-  for (const { file, source } of files) {
-    if (!file.endsWith('.tsx')) continue;
-    if (TOOLTIP_OVER_DISABLED_SKIP_FILES.has(file.replaceAll('\\', '/'))) continue;
-    const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const visit = (node: ts.Node): void => {
+/** Rule 12 at one node; null for the one file the rule skips. */
+function tooltipOverDisabledVisitor(
+  file: string,
+  source: string,
+  sourceFile: ts.SourceFile,
+  violations: Violation[],
+): TreeVisitor<true> | null {
+  if (TOOLTIP_OVER_DISABLED_SKIP_FILES.has(file.replaceAll('\\', '/'))) return null;
+  return {
+    root: true,
+    enter(node) {
       if (ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === 'Tooltip') {
         let content: ts.JsxAttribute | null = null;
         for (const property of node.openingElement.attributes.properties) {
@@ -1244,12 +1439,9 @@ export function tooltipOverDisabledViolations(
           });
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-
-  return violations;
+      return true;
+    },
+  };
 }
 
 
@@ -1286,15 +1478,24 @@ export function elevatedProseViolations(
 ): Violation[] {
   const violations: Violation[] = [];
   const banned = inadmissibleProseTokens('bg-panel-raised');
+  eachBlankedTsx(files, (file, source, sourceFile, expand) => (
+    elevatedProseVisitor(file, source, sourceFile, expand, banned, violations)
+  ));
+  return violations;
+}
 
-  for (const { file, source } of files) {
-    if (!file.endsWith('.tsx')) continue;
-    const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const classTextOf = createClassTextExpander(sourceFile);
-    const found: Violation[] = [];
-
-    const visit = (node: ts.Node, onRaised: boolean): void => {
+/** Rule 13 at one node: the state is whether the node sits on the raised surface. */
+function elevatedProseVisitor(
+  file: string,
+  source: string,
+  sourceFile: ts.SourceFile,
+  classTextOf: (node: ts.Node) => string,
+  banned: readonly string[],
+  violations: Violation[],
+): TreeVisitor<boolean> {
+  return {
+    root: false,
+    enter(node, onRaised) {
       let raised = onRaised;
       if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
         const element = ts.isJsxElement(node) ? node.openingElement : node;
@@ -1329,7 +1530,7 @@ export function elevatedProseViolations(
             if (!emitsBareUtility(classText, token)) continue;
             const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
             const text = source.split('\n')[start.line]?.trim() ?? token;
-            found.push({
+            violations.push({
               file,
               line: start.line + 1,
               rule: ELEVATED_PROSE_RULE,
@@ -1339,14 +1540,9 @@ export function elevatedProseViolations(
           }
         }
       }
-      ts.forEachChild(node, (child) => { visit(child, raised); });
-    };
-
-    visit(sourceFile, false);
-    violations.push(...found);
-  }
-
-  return violations;
+      return raised;
+    },
+  };
 }
 
 // ── 10. Rule 16's AST Arm: an Adjective Between the Count and the Noun ───────
@@ -1461,76 +1657,124 @@ function guardedBySingularBranch(node: ts.Node): boolean {
   return false;
 }
 
+/**
+ * Whether a source can hold a rule-16 AST site, read on the raw text before
+ * parsing it. A superset test: it may keep a file with no site, never skip one.
+ *
+ * A site is literal text (a string, template or JSX text run) in which one or
+ * two words and then a COUNTED_NOUNS word follow whitespace, every word made
+ * of `[A-Za-z'-]` and separated only by whitespace (the clause
+ * `countedPluralAfterAdjectives` reads stops at anything else). Literal text
+ * appears in the source as written, except for escapes: `\n` `\t` and friends
+ * cook to whitespace, `\'` to a quote inside a word, and `\u`, `\x`, octal,
+ * line continuations and `&#` entities could spell any letter. So the source
+ * must show that shape with escaped whitespace and quotes allowed, or carry an
+ * escape that could spell a letter, or it is skipped. A quote may follow the
+ * noun: in the source it is the literal's closing delimiter.
+ */
+const BARE_PLURAL_SEPARATOR = String.raw`(?:\s|\\[ntrvfb])`;
+const BARE_PLURAL_RAW_SITE = new RegExp(
+  `${BARE_PLURAL_SEPARATOR}(?:(?:[A-Za-z'-]|\\\\['"\x60])+${BARE_PLURAL_SEPARATOR}+){1,${(BARE_PLURAL_AST_REACH - 1).toString()}}`
+  + `(?:${COUNTED_NOUNS.join('|')})(?![A-Za-z-])`,
+  'i',
+);
+const BARE_PLURAL_LETTER_ESCAPE = /\\(?:u|x|[0-7]|\r|\n|\u2028|\u2029)|&#/;
+
+export function barePluralMayMatch(source: string): boolean {
+  return BARE_PLURAL_LETTER_ESCAPE.test(source) || BARE_PLURAL_RAW_SITE.test(source);
+}
+
+/** Rule 16's AST arm across a run: per-file hits against the backlog, then the ratchet. */
+function barePluralTally(): {
+  visitor: (file: string, source: string, sourceFile: ts.SourceFile, found: Violation[]) => TreeVisitor<true>;
+  settle: (file: string, found: readonly Violation[]) => void;
+  finish: () => Violation[];
+} {
+  const violations: Violation[] = [];
+  const counts = new Map<string, number>();
+  return {
+    visitor: (file, source, sourceFile, found) => {
+      const flag = (run: string, node: ts.Node): void => {
+        const noun = countedPluralAfterAdjectives(run);
+        if (noun === null) return;
+        if (guardedBySingularBranch(node)) return;
+        const position = node.getStart(sourceFile);
+        const start = sourceFile.getLineAndCharacterOfPosition(position);
+        found.push({
+          file,
+          line: start.line + 1,
+          rule: BARE_PLURAL_AST_RULE,
+          excerpt: `${noun} — ${(source.split('\n')[start.line] ?? run).trim().slice(0, 100)}`,
+        });
+      };
+      return {
+        root: true,
+        enter(node) {
+          // `${expr} nested layers` — the literal that FOLLOWS each span's expression.
+          if (ts.isTemplateExpression(node)) {
+            for (const span of node.templateSpans) flag(span.literal.text, span.literal);
+          }
+          // `count.toString() + ' nested layers'` — a literal added to an expression.
+          if (
+            ts.isBinaryExpression(node)
+            && node.operatorToken.kind === ts.SyntaxKind.PlusToken
+            && ts.isStringLiteral(node.right)
+            && !ts.isStringLiteral(node.left)
+            && COUNT_EXPRESSION.test(node.left.getText(sourceFile).trim())
+          ) flag(node.right.text, node.right);
+          // `{count} selected layers` — the JSX text after an expression child.
+          if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+            node.children.forEach((child, index) => {
+              if (!ts.isJsxText(child)) return;
+              const previous = node.children[index - 1];
+              if (!previous || !ts.isJsxExpression(previous) || !previous.expression) return;
+              flag(child.text, child);
+            });
+          }
+          return true;
+        },
+      };
+    },
+    settle: (file, found) => {
+      counts.set(file, found.length);
+      const allowed = BARE_PLURAL_AST_BACKLOG[file] ?? 0;
+      if (found.length > allowed) violations.push(...found.slice(allowed));
+    },
+    finish: () => {
+      for (const [file, allowed] of Object.entries(BARE_PLURAL_AST_BACKLOG)) {
+        const seen = counts.get(file);
+        if (seen === undefined || seen >= allowed) continue;
+        violations.push({
+          file,
+          line: 1,
+          rule: `BARE_PLURAL_AST_BACKLOG records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+            + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+          excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+        });
+      }
+      return violations;
+    },
+  };
+}
+
+function rawScriptKind(file: string): ts.ScriptKind {
+  return file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+}
+
 export function barePluralAfterAdjectiveViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
-  const violations: Violation[] = [];
-  const counts = new Map<string, number>();
-
+  const tally = barePluralTally();
   for (const { file, source } of files) {
     if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const found: Violation[] = [];
-
-    const flag = (run: string, node: ts.Node): void => {
-      const noun = countedPluralAfterAdjectives(run);
-      if (noun === null) return;
-      if (guardedBySingularBranch(node)) return;
-      const position = node.getStart(sourceFile);
-      const start = sourceFile.getLineAndCharacterOfPosition(position);
-      found.push({
-        file,
-        line: start.line + 1,
-        rule: BARE_PLURAL_AST_RULE,
-        excerpt: `${noun} — ${(source.split('\n')[start.line] ?? run).trim().slice(0, 100)}`,
-      });
-    };
-
-    const visit = (node: ts.Node): void => {
-      // `${expr} nested layers` — the literal that FOLLOWS each span's expression.
-      if (ts.isTemplateExpression(node)) {
-        for (const span of node.templateSpans) flag(span.literal.text, span.literal);
-      }
-      // `count.toString() + ' nested layers'` — a literal added to an expression.
-      if (
-        ts.isBinaryExpression(node)
-        && node.operatorToken.kind === ts.SyntaxKind.PlusToken
-        && ts.isStringLiteral(node.right)
-        && !ts.isStringLiteral(node.left)
-        && COUNT_EXPRESSION.test(node.left.getText(sourceFile).trim())
-      ) flag(node.right.text, node.right);
-      // `{count} selected layers` — the JSX text after an expression child.
-      if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
-        node.children.forEach((child, index) => {
-          if (!ts.isJsxText(child)) return;
-          const previous = node.children[index - 1];
-          if (!previous || !ts.isJsxExpression(previous) || !previous.expression) return;
-          flag(child.text, child);
-        });
-      }
-      ts.forEachChild(node, visit);
-    };
-
-    visit(sourceFile);
-    counts.set(file, found.length);
-
-    const allowed = BARE_PLURAL_AST_BACKLOG[file] ?? 0;
-    if (found.length > allowed) violations.push(...found.slice(allowed));
+    if (barePluralMayMatch(source)) {
+      const sourceFile = parseSource(file, source, rawScriptKind(file));
+      walkTree(sourceFile, [tally.visitor(file, source, sourceFile, found)]);
+    }
+    tally.settle(file, found);
   }
-
-  for (const [file, allowed] of Object.entries(BARE_PLURAL_AST_BACKLOG)) {
-    const seen = counts.get(file);
-    if (seen === undefined || seen >= allowed) continue;
-    violations.push({
-      file,
-      line: 1,
-      rule: `BARE_PLURAL_AST_BACKLOG records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
-        + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
-      excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
-    });
-  }
-
-  return violations;
+  return tally.finish();
 }
 
 // ── 11. Rule 17: Internal Terms in Copy Modules ───────────────────────────────
@@ -1539,12 +1783,11 @@ const COPY_MODULE = /(?:^|\/)(?:copy|[^/]*Copy)\.tsx?$/i;
 const INTERNAL_COPY_TERM = /\b(?:workers?|digests?|checksums?|GPU(?:[’']s)?[^.!?\n]{0,45}\btextures?|HTTP[-\s]+[45]\d{2}|status(?: code)?\s+[45]\d{2}|409(?!\s*(?:px\b|×|%|bytes?\b)))\b/i;
 const MACHINE_COPY_TOKEN = /^[@\w]+(?:[-./:][\w@]+)+$/;
 
-function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source: string }>): Violation[] {
-  const violations: Violation[] = [];
-  for (const { file, source } of files) {
-    if (!COPY_MODULE.test(file)) continue;
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-    const visit = (node: ts.Node): void => {
+/** Rule 17 at one node. */
+function internalCopyTermVisitor(file: string, sourceFile: ts.SourceFile, violations: Violation[]): TreeVisitor<true> {
+  return {
+    root: true,
+    enter(node) {
       if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
         // A matching property name or a machine key never forms part of the sentence.
         const key = (ts.isPropertyAssignment(node.parent) || ts.isPropertySignature(node.parent)) && node.parent.name === node;
@@ -1562,14 +1805,210 @@ function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source:
           });
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
-  }
-  return violations;
+      return true;
+    },
+  };
 }
 
-// ── 12. Collection and Entrypoint ────────────────────────────────────────────
+// ── 12. Rules 18 and 19: Busy Buttons and Silent Clamps ──────────────────────
+
+export const BUSY_DISABLED_RULE =
+  'a focused button that becomes natively disabled drops keyboard focus to the page. Keep it mounted '
+  + 'with aria-disabled and refuse the click (busyRefusal in src/ui/primitives/busyRefusal.ts).';
+
+export const SILENT_CLAMP_RULE =
+  'the field moves a typed number to its bounds without saying why. Pass onClamp and show ClampNotice.';
+
+/**
+ * Rule 18 stays out of the paths another session is converting on its own
+ * schedule (session R: the recorded Ask cards, the project methods screen and
+ * the project run automation). Its sites there are that session's to move, and
+ * a backlog entry here would make every one of its conversions a two-session
+ * edit. Delete an entry to put that path under the guard.
+ */
+export const BUSY_DISABLED_EXCLUDED_PATHS: readonly string[] = [
+  'src/ui/panels/recorded-lazy/',
+  'src/ui/projects/recorded-lazy/',
+  'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx',
+  'ProjectRunAutomation',
+];
+
+/** Whether rule 18 reads `file`: shipping TSX under `src/ui/`, minus the excluded paths. */
+export function busyDisabledInScope(file: string): boolean {
+  if (!file.startsWith('src/ui/') || !file.endsWith('.tsx') || /\.test\.tsx$/.test(file)) return false;
+  const name = file.slice(file.lastIndexOf('/') + 1);
+  return !BUSY_DISABLED_EXCLUDED_PATHS.some((path) => (
+    path.includes('/') ? file.startsWith(path) : name.startsWith(path)
+  ));
+}
+
+/**
+ * Rule 18's backlog, measured 2026-12-14 at main 49f1fc3ba1, after every busy
+ * sweep (Ask, methods, automation, projects) had landed: 44 sites in 8 files. Same
+ * two-way ratchet as rule 16's AST arm: a file that rises fails, a file that
+ * drops below its number fails, and a file absent from the map must be at zero.
+ */
+export const BUSY_DISABLED_BACKLOG: Readonly<Record<string, number>> = {
+  'src/ui/automation/agentRun/generalImage/collection/CollectionTask.tsx': 1,
+  'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': 2,
+  'src/ui/creativeStudio/CreativeStudioRoot.tsx': 1,
+  'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx': 2,
+  'src/ui/hosted/HostedAccessGateImpl.tsx': 1,
+};
+
+/** Rule 19's backlog. Both clamp sweeps took it to zero before the rule landed, so every hit is a defect. */
+export const SILENT_CLAMP_BACKLOG: Readonly<Record<string, number>> = {};
+
+/** One rule's per-file count against its backlog across a run, then the ratchet's other direction. */
+function backlogRatchet(name: string, backlog: Readonly<Record<string, number>>): {
+  settle: (file: string, found: readonly Violation[]) => void;
+  finish: () => Violation[];
+} {
+  const violations: Violation[] = [];
+  const counts = new Map<string, number>();
+  return {
+    settle: (file, found) => {
+      counts.set(file, found.length);
+      const allowed = backlog[file] ?? 0;
+      if (found.length > allowed) violations.push(...found.slice(allowed));
+    },
+    finish: () => {
+      for (const [file, allowed] of Object.entries(backlog)) {
+        const seen = counts.get(file);
+        if (seen === undefined || seen >= allowed) continue;
+        violations.push({
+          file,
+          line: 1,
+          rule: `${name} records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
+            + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
+          excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
+        });
+      }
+      return violations;
+    },
+  };
+}
+
+function jsxAttributeNamed(element: ts.JsxOpeningLikeElement, name: string): ts.JsxAttribute | null {
+  for (const property of element.attributes.properties) {
+    if (ts.isJsxAttribute(property) && ts.isIdentifier(property.name) && property.name.text === name) return property;
+  }
+  return null;
+}
+
+function siteAt(file: string, source: string, sourceFile: ts.SourceFile, node: ts.Node, rule: string): Violation {
+  const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  return { file, line: line + 1, rule, excerpt: (source.split('\n')[line] ?? '').trim().slice(0, 120) };
+}
+
+/**
+ * Rule 18 at one node. A busy setter can sit anywhere in the file, before or
+ * after the button, so the walk collects both halves and `found` is decided
+ * once the walk is over (`resolve`).
+ */
+function busyDisabledVisitor(file: string, source: string, sourceFile: ts.SourceFile): {
+  visitor: TreeVisitor<true>;
+  resolve: () => Violation[];
+} {
+  const busyFlags = new Set<string>();
+  const candidates: Array<{ attribute: ts.JsxAttribute; names: ReadonlySet<string> }> = [];
+  return {
+    visitor: {
+      root: true,
+      enter(node) {
+        if (
+          ts.isCallExpression(node)
+          && ts.isIdentifier(node.expression)
+          && /^set[A-Z]/.test(node.expression.text)
+          && node.arguments.length === 1
+          && node.arguments[0]!.kind === ts.SyntaxKind.TrueKeyword
+        ) {
+          const setter = node.expression.text;
+          busyFlags.add(setter.charAt(3).toLowerCase() + setter.slice(4));
+        }
+        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+          const tag = node.tagName.getText(sourceFile);
+          const attribute = tag === 'button' || tag.endsWith('Button') ? jsxAttributeNamed(node, 'disabled') : null;
+          const initializer = attribute?.initializer;
+          if (
+            attribute
+            && initializer
+            && ts.isJsxExpression(initializer)
+            && initializer.expression
+            && initializer.expression.kind !== ts.SyntaxKind.FalseKeyword
+          ) {
+            const names = new Set<string>();
+            const collect = (child: ts.Node): void => {
+              if (ts.isIdentifier(child)) names.add(child.text);
+              ts.forEachChild(child, collect);
+            };
+            collect(initializer.expression);
+            candidates.push({ attribute, names });
+          }
+        }
+        return true;
+      },
+    },
+    resolve: () => candidates
+      .filter(({ names }) => [...names].some((name) => busyFlags.has(name)))
+      .map(({ attribute }) => siteAt(file, source, sourceFile, attribute, BUSY_DISABLED_RULE)),
+  };
+}
+
+/** Rule 19 at one node: a `<DraftNumberInput>` given bounds (or a spread that may carry them) and no `onClamp`. */
+function silentClampVisitor(file: string, source: string, sourceFile: ts.SourceFile, found: Violation[]): TreeVisitor<true> {
+  return {
+    root: true,
+    enter(node) {
+      if (
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))
+        && node.tagName.getText(sourceFile) === 'DraftNumberInput'
+      ) {
+        const bounded = node.attributes.properties.some((property) => ts.isJsxSpreadAttribute(property))
+          || jsxAttributeNamed(node, 'min') !== null
+          || jsxAttributeNamed(node, 'max') !== null;
+        if (bounded && !jsxAttributeNamed(node, 'onClamp')) {
+          found.push(siteAt(file, source, sourceFile, node, SILENT_CLAMP_RULE));
+        }
+      }
+      return true;
+    },
+  };
+}
+
+/** Rule 18 alone over `files`, each over its own parse, against `backlog`. */
+export function busyDisabledViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  backlog: Readonly<Record<string, number>> = BUSY_DISABLED_BACKLOG,
+): Violation[] {
+  const ratchet = backlogRatchet('BUSY_DISABLED_BACKLOG', backlog);
+  for (const { file, source } of files) {
+    if (!busyDisabledInScope(file)) continue;
+    const sourceFile = parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX);
+    const busy = busyDisabledVisitor(file, source, sourceFile);
+    walkTree(sourceFile, [busy.visitor]);
+    ratchet.settle(file, busy.resolve());
+  }
+  return ratchet.finish();
+}
+
+/** Rule 19 alone over `files`, each over its own parse, against `backlog`. */
+export function silentClampViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  backlog: Readonly<Record<string, number>> = SILENT_CLAMP_BACKLOG,
+): Violation[] {
+  const ratchet = backlogRatchet('SILENT_CLAMP_BACKLOG', backlog);
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const sourceFile = parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX);
+    const found: Violation[] = [];
+    walkTree(sourceFile, [silentClampVisitor(file, source, sourceFile, found)]);
+    ratchet.settle(file, found);
+  }
+  return ratchet.finish();
+}
+
+// ── 13. Collection and Entrypoint ────────────────────────────────────────────
 
 /**
  * The AST rules, as data so the summary line cannot misreport them.
@@ -1578,23 +2017,92 @@ function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source:
  * more rules were added beside it. That is this round's own defect class in this script's
  * own output, so the number is now derived from the list that actually executes.
  */
-const AST_RULE_COUNT = 7;
+const AST_RULE_COUNT = 9;
 
-export function collectUiContractViolations(
+/**
+ * Every AST rule over a run, one file at a time, in ONE walk per parsed text.
+ *
+ * A `.tsx` file's comment-blanked tree carries rules 7, 10, 11, 12, 13, 18
+ * and 19 (and the class-constant collection the expander needs); its raw tree
+ * carries the plural rule and, for a copy module, rule 17. A file with no block
+ * comment has one text, so all nine ride one walk. Each rule keeps its own list, so the
+ * lists come back in report order exactly as the rules called one by one would
+ * produce them. Trees are dropped as soon as their file is done.
+ */
+function astRuleRun(configSource: string): {
+  file: (file: string, source: string) => void;
+  finish: () => Violation[][];
+} {
+  const resolvableColors = resolvableColorNames(configSource);
+  const banned = inadmissibleProseTokens('bg-panel-raised');
+  const fills: Violation[] = [];
+  const deadColors: Violation[] = [];
+  const namingHosts: Violation[] = [];
+  const tooltips: Violation[] = [];
+  const elevated: Violation[] = [];
+  const copyTerms: Violation[] = [];
+  const plural = barePluralTally();
+  const busyRatchet = backlogRatchet('BUSY_DISABLED_BACKLOG', BUSY_DISABLED_BACKLOG);
+  const clampRatchet = backlogRatchet('SILENT_CLAMP_BACKLOG', SILENT_CLAMP_BACKLOG);
+
+  return {
+    file: (file, source) => {
+      const tsx = file.endsWith('.tsx');
+      const script = tsx || file.endsWith('.ts');
+      const readsPlural = script && barePluralMayMatch(source);
+      const readsCopy = COPY_MODULE.test(file);
+      const found: Violation[] = [];
+      const rawVisitors = (sourceFile: ts.SourceFile): Array<TreeVisitor<unknown>> => [
+        ...(readsPlural ? [plural.visitor(file, source, sourceFile, found)] : []),
+        ...(readsCopy ? [internalCopyTermVisitor(file, sourceFile, copyTerms)] : []),
+      ];
+
+      let rawRead = false;
+      if (tsx) {
+        const scannable = blankBlockComments(source);
+        const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
+        const expander = walkClassTextExpander(sourceFile);
+        const tooltip = tooltipOverDisabledVisitor(file, source, sourceFile, tooltips);
+        const busy = busyDisabledInScope(file) ? busyDisabledVisitor(file, source, sourceFile) : null;
+        const clamps: Violation[] = [];
+        const visitors: Array<TreeVisitor<unknown>> = [
+          expander.visitor,
+          semanticActionFillVisitor(file, source, sourceFile, expander.expand, fills),
+          deadColorUtilityVisitor(file, source, sourceFile, expander.expand, resolvableColors, deadColors),
+          prohibitedNamingHostVisitor(file, source, sourceFile, namingHosts),
+          ...(tooltip ? [tooltip] : []),
+          elevatedProseVisitor(file, source, sourceFile, expander.expand, banned, elevated),
+          ...(busy ? [busy.visitor] : []),
+          silentClampVisitor(file, source, sourceFile, clamps),
+        ];
+        // The raw rules parse the raw text with the same kind; with no block
+        // comment that is this very text, so they share this walk.
+        if (scannable === source) {
+          visitors.push(...rawVisitors(sourceFile));
+          rawRead = true;
+        }
+        walkTree(sourceFile, visitors);
+        if (busy) busyRatchet.settle(file, busy.resolve());
+        clampRatchet.settle(file, clamps);
+      }
+      if (!rawRead && (readsPlural || readsCopy)) {
+        const sourceFile = parseSource(file, source, rawScriptKind(file));
+        walkTree(sourceFile, rawVisitors(sourceFile));
+      }
+      if (script) plural.settle(file, found);
+    },
+    finish: () => [
+      fills, deadColors, namingHosts, tooltips, elevated, plural.finish(), copyTerms,
+      busyRatchet.finish(), clampRatchet.finish(),
+    ],
+  };
+}
+
+function combineViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
-  configSource: string = readTailwindConfigSource(),
+  astRules: readonly Violation[][],
 ): Violation[] {
-  const astRules = [
-    semanticActionFillViolations(files),
-    deadColorUtilityViolations(files, configSource),
-    prohibitedNamingHostViolations(files),
-    tooltipOverDisabledViolations(files),
-    elevatedProseViolations(files),
-    barePluralAfterAdjectiveViolations(files),
-    internalCopyTermViolations(files),
-  ];
-
   if (astRules.length !== AST_RULE_COUNT) {
     throw new Error(
       `check-ui-contract: ${astRules.length.toString()} AST rules run but AST_RULE_COUNT says `
@@ -1613,6 +2121,37 @@ export function collectUiContractViolations(
     seen.add(key);
     return true;
   });
+}
+
+export function collectUiContractViolations(
+  rules: readonly Rule[],
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string = readTailwindConfigSource(),
+): Violation[] {
+  const run = astRuleRun(configSource);
+  for (const { file, source } of files) run.file(file, source);
+  return combineViolations(rules, files, run.finish());
+}
+
+/**
+ * `collectUiContractViolations` with the same result, yielding to the event
+ * loop between files. The sync collector is one long call on the shipping tree,
+ * long enough under load to starve a test worker's RPC heartbeat; the longest
+ * step here is one file's parse and walk, then the line rules.
+ */
+export async function collectUiContractViolationsAsync(
+  rules: readonly Rule[],
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string = readTailwindConfigSource(),
+): Promise<Violation[]> {
+  const pause = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+  const run = astRuleRun(configSource);
+  for (const { file, source } of files) {
+    await pause();
+    run.file(file, source);
+  }
+  await pause();
+  return combineViolations(rules, files, run.finish());
 }
 
 export function collectViolations(
@@ -1712,7 +2251,9 @@ export const ASK_CONTRAST_PAIRS = [
 
 /** Both themes keep Ask labels and frames legible independently of the personal accent. */
 export function askContrasts(tokens: string): { failures: string[]; measurements: string[] } {
-  const blocks = [...tokens.matchAll(/:root(?:\[data-theme='light'\])?\s*\{([^}]+)\}/g)];
+  // Top-level theme blocks only: an indented `:root` (the reduced-motion media block) carries no
+  // colours and would re-measure the light pairs under a third label.
+  const blocks = [...tokens.matchAll(/^:root(?:\[data-theme='light'\])?\s*\{([^}]+)\}/gm)];
   const base = new Map<string, string>();
   const failures: string[] = [];
   const measurements: string[] = [];

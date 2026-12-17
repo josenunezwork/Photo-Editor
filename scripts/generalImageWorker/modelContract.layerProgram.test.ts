@@ -138,14 +138,21 @@ describe('modelContract LayerProgram integration', () => {
     const repair = projectAgyRequest(makeRequest({ mode: 'repair', scene, refusedRungs: [] }, { previews: [] }));
     expect(repair.systemAppend).toBe(plan.systemAppend);
     expect(repair.promptBlocks[0]).toEqual(plan.promptBlocks[0]);
-    expect(JSON.parse(repair.schemaText).$defs).toEqual(JSON.parse(plan.schemaText).$defs);
-    expect(repair.promptBlocks[2]).toMatchObject({ text: repair.stableMetadata });
-    expect(repair.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
+    // A repair keeps the plan's layer and part-ref definitions; both mattes name part refs from $defs, and the repair's
+    // offers the inner ring.
+    const repairDefs = JSON.parse(repair.schemaText).$defs, planDefs = JSON.parse(plan.schemaText).$defs;
+    expect(repairDefs.layer).toEqual(planDefs.layer);
+    expect(repairDefs.ref).toEqual(planDefs.ref);
+    expect(planDefs.matte.anyOf[0]).toEqual({ $ref: '#/$defs/ref' });
+    expect(JSON.stringify(repairDefs.matte)).toContain('"px":{"anyOf":[{"type":"integer","minimum":-64,"maximum":-1}');
+    // Instructions go before the per-task metadata so the shared prefix runs through them (es-planprompt).
+    expect(repair.promptBlocks[3]).toMatchObject({ text: repair.stableMetadata });
+    expect(repair.promptBlocks[2]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
   });
 
   it.each(['plan', 'repair', 'diff'] as const)('gives %s turns positive, concrete protect-noun guidance', mode => {
     const request = projectAgyRequest(makeRequest({ mode, scene, refusedRungs: [] }));
-    expect(request.promptBlocks[3]).toMatchObject({
+    expect(request.promptBlocks[2]).toMatchObject({
       text: expect.stringContaining(COPY.protectNounGuidance),
     });
   });
@@ -161,9 +168,9 @@ describe('modelContract LayerProgram integration', () => {
     expect(first.schemaText).not.toContain('first');
     expect(first.stableMetadata).toContain('"allowedLayerIds":["first"]');
     const text = first.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : []);
-    expect(text[1]).toBe(first.stableMetadata);
-    expect(text[2]).toContain('Copy findings[].l verbatim from allowedLayerIds');
-    expect(text[2]).toContain('Review first.');
+    expect(text[2]).toBe(first.stableMetadata);
+    expect(text[1]).toContain('Copy findings[].l verbatim from allowedLayerIds');
+    expect(text[1]).toContain('Review first.');
     expect(second.promptBlocks[1]).not.toEqual(first.promptBlocks[1]);
   });
 
@@ -205,8 +212,8 @@ describe('modelContract LayerProgram integration', () => {
     expect(a.promptBlocks[0]).toEqual(b.promptBlocks[0]);
     expect(a.promptBlocks[0]).toMatchObject({ text: expect.stringContaining('Adjustment parameter declarations') });
     expect(a.schemaText).not.toBe(b.schemaText);
-    expect(b.promptBlocks[2]).toMatchObject({ text: expect.stringContaining('"refusedRungs":["source:fill"]') });
-    expect(b.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('only when the person explicitly asks to edit the entire selection') });
+    expect(b.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('"refusedRungs":["source:fill"]') });
+    expect(b.promptBlocks[2]).toMatchObject({ text: expect.stringContaining('only when the person explicitly asks to edit the entire selection') });
   });
 
   it('prepares a stateless agy-compatible contract under 65 KiB schema limit and disables warm session reuse', () => {

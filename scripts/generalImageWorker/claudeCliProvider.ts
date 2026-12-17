@@ -5,6 +5,8 @@ import { runWorkerRaster } from './computePool';
  */
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
+import type { GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -107,16 +109,19 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
   let inFlight = 0, halted = false;
   let reported = '';
   const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
+  // Advisory: a sign-out a turn met, kept until a turn goes through, so the status can say it before the next Send.
+  let providerState: GeneralImageProviderState | null = null;
   let verified: VerifiedClaudeExecutable | null = null;
   // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyClaudeExecutable(path, signal, deadline, profile);
   return {
     async status(signal) {
       if (signal.aborted) throw aborted();
-      let providerReady = false;
-      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
+      let providerReady = false, missing: GeneralImageEngineProblem | null = null;
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; missing = generalImageMissingCommandProblem(error, CLAUDE_CLI_PLANNER_PROVIDER); reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
-      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
+      const state = providerReady ? providerState : null;
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(missing ? { engineProblem: missing } : {}), ...(state ? { providerState: state } : {}) };
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
@@ -157,6 +162,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (signal.aborted) throw aborted();
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
+          if (failure?.cliCause === 'not-signed-in') providerState = { kind: 'signed-out', since: Date.now() };
           if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
           throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null);
         }
@@ -167,12 +173,12 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause, undefined, error.problem);
         }
         if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:usage');
         if (signal.aborted) throw aborted();
         if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:deadline', 'turn-deadline');
-        delivered = true; stage = 'validated';
+        delivered = true; providerState = null; stage = 'validated';
         turnResult = { proposal: admission.proposal, receipt };
       } finally {
         inFlight -= 1;

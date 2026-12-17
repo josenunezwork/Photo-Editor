@@ -5,8 +5,9 @@ import { SPOT_HEAL_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_MAX_DIAMETER, HEAL_MAX_RADIUS } from '@/lib/shell/healReadout';
 import { brushCursorMetrics } from './brushCursor';
 
-const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'> = {
+const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'> = {
   brushHardness: 80,
+  healHardness: 80,
   brushSize: 40,
   liquifySize: 120,
 };
@@ -27,7 +28,7 @@ describe('brushCursorMetrics', () => {
   });
 
   it('omits the inner ring at full hardness', () => {
-    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, liquifySize: 120 }, 1)).toEqual({
+    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, healHardness: 80, liquifySize: 120 }, 1)).toEqual({
       innerRadius: null,
       outerRadius: 20,
     });
@@ -96,5 +97,12 @@ describe('brushCursorMetrics', () => {
 
 
 it('shows the firm automatic healing core and its feather at the actual diameter', () => {
-  expect(brushCursorMetrics('heal', { brushSize: 60, brushHardness: 10, healAutomatic: true, liquifySize: 60 }, 1)).toEqual({ outerRadius: 30, innerRadius: 24 });
+  expect(brushCursorMetrics('heal', { brushSize: 60, brushHardness: 90, healHardness: 10, healAutomatic: true, liquifySize: 60 }, 1)).toEqual({ outerRadius: 30, innerRadius: 24 });
+});
+
+// Heal keeps its own hardness: the Brush value must not size the Heal core, and the other way round.
+it('sizes the heal core from the Heal hardness and the brush core from the Brush hardness', () => {
+  const split = { brushSize: 100, brushHardness: 30, healHardness: 60, healAutomatic: false, liquifySize: 60 };
+  expect(brushCursorMetrics('heal', split, 1)).toEqual({ outerRadius: 50, innerRadius: 30 });
+  expect(brushCursorMetrics('brush', split, 1)).toEqual({ outerRadius: 50, innerRadius: 15 });
 });

@@ -14,7 +14,7 @@ vi.mock('@/ui/primitives', () => ({
   Dialog: ({ title, children }: { title: string; children: ReactNode }) => <div role="dialog" aria-label={title}>{children}</div>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
-  useCanvasActions: () => ({ renderPrecision: null, readProjectSaveDestination: () => destination }),
+  useCanvasActionsView: () => ({ renderPrecision: null, readProjectSaveDestination: () => destination }),
 }));
 vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({ AutosaveProtectionIndicator: () => null }));
 vi.mock('@/ui/dialogs/ProjectSaveDetailsDialog', () => ({

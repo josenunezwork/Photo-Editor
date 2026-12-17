@@ -2,9 +2,10 @@ import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
-import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
+import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
   Suspense,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -18,6 +19,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { conditionNotificationPolicy } from '@/lib/platform/notifications';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
@@ -33,14 +35,13 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
-import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
+import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import {
   ConfirmDialog,
   Dialog,
   IconButton,
   Tooltip,
-  TooltipProvider,
 } from '@/ui/primitives';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
@@ -78,7 +79,8 @@ import {
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
-import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -97,6 +99,7 @@ import {
   APP_SHELL_HISTORY_COPY,
   HISTORY_ANNOUNCEMENT_REPEAT_MARK,
 } from '@/ui/layout/appShellHistoryCopy';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -131,8 +134,11 @@ const AutomationRoot = retryableSurface(async () => ({
 }), 'Automation', 'inline');
 
 // All five lazy seats share the EditorChrome barrel. Hub actions that open the
-// editor can start that import while preparing the document, leaving Hub-only
-// visits free of the chrome's fetch and evaluation.
+// editor start that import on hover, focus or press while preparing the
+// document, and once the Hub has painted one idle callback starts it too
+// (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
+// chunk. Save-Data, 2G and background tabs skip the idle run and keep the old
+// fetch-on-intent behaviour.
 //
 // Offline cost depends on the build. The offline/static build registers the
 // service worker, which precaches every chunk at install, so the boundary is
@@ -172,6 +178,49 @@ const warmEditorChromeSurfaces = (): void => {
     PanelDock.preload(),
   ]);
 };
+
+/** Idle callbacks may wait this long before the browser runs them anyway. */
+const IDLE_EDITOR_WARMUP_TIMEOUT_MS = 3000;
+
+// Same network rule as the offline worker's background download (ADR 0287): nothing under data saver or on 2G.
+function editorWarmupShouldSkip(): boolean {
+  const connection = (navigator as Navigator & { connection?: Parameters<typeof mayStoreInBackground>[0] }).connection;
+  return !mayStoreInBackground(connection) || document.visibilityState === 'hidden';
+}
+
+/**
+ * After the Hub's first painted frame, one idle callback runs the registered
+ * editor-entry warm-ups. Returns a canceller; `onSettled` fires once the run
+ * happened or was skipped (Save-Data, 2G, hidden page).
+ */
+function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
+  let frame = null as number | null;
+  let idle = null as number | null;
+  let timer = null as number | null;
+  const run = () => {
+    idle = null;
+    timer = null;
+    onSettled();
+    if (!editorWarmupShouldSkip()) warmEditorEntry();
+  };
+  if (editorWarmupShouldSkip()) {
+    onSettled();
+    return () => undefined;
+  }
+  frame = window.requestAnimationFrame(() => {
+    frame = null;
+    if (typeof window.requestIdleCallback === 'function') {
+      idle = window.requestIdleCallback(run, { timeout: IDLE_EDITOR_WARMUP_TIMEOUT_MS });
+    } else {
+      timer = window.setTimeout(run, 1000);
+    }
+  });
+  return () => {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    if (idle !== null) window.cancelIdleCallback(idle);
+    if (timer !== null) window.clearTimeout(timer);
+  };
+}
 
 // The dedicated Agent workspace. It replaces the right column while it is open
 // and hands the column straight back on close, so it never rewrites the
@@ -395,7 +444,7 @@ export function AgentWorkspaceLoadingSurface({
         className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
         role="status"
       >
-        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
         {`Loading ${loadingName}…`}
       </div>
     </div>
@@ -441,7 +490,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
         className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
         role="status"
       >
-        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
         Loading Creative Studio…
       </div>
     </div>
@@ -513,11 +562,6 @@ export function AppShell() {
   const zenMode = useEditorStore((state) => state.zenMode);
   const setZenMode = useEditorStore((state) => state.setZenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
-  const automationCoordinatorPublished = useAutomationJobCoordinatorPublished();
-  const activeEssentialPanel = useEditorStore(
-    (state) => state.activeEssentialPanel,
-  );
-  const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const panelDockFocusRequestGeneration = useEditorStore(
     (state) => state.panelDockFocusRequest?.generation ?? null,
   );
@@ -735,7 +779,6 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<PendingNarrowAutomationFocus | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
-  const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
   const outsideNotice = useContext(EditorNoticeContentContext);
@@ -748,8 +791,6 @@ export function AppShell() {
   const panelDockFocusSurfaceRef = useRef<'narrow' | 'wide' | null>(null);
   const previousNarrowWorkspaceRef = useRef(narrowWorkspace);
   const previousShowPanelsRef = useRef(showPanels);
-  const previousEssentialPanelRef = useRef(activeEssentialPanel);
-  const previousCollapsedPanelsRef = useRef(collapsedPanels);
   const automationShowLifecycleRef = useRef<AutomationShowLifecycle>({ generation: 0, current: null });
 
   const retireAutomationShow = useCallback((request: AutomationShowRequest | null = automationShowLifecycleRef.current.current): void => {
@@ -838,6 +879,18 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
+  const idleEditorWarmupSettledRef = useRef(false);
+  useEffect(() => {
+    if (idleEditorWarmupSettledRef.current) return;
+    // Entering the editor mounts the chrome itself; the idle run is only for the Hub.
+    if (!hubOpen) {
+      idleEditorWarmupSettledRef.current = true;
+      return;
+    }
+    return scheduleIdleEditorEntryWarmup(() => {
+      idleEditorWarmupSettledRef.current = true;
+    });
+  }, [hubOpen]);
 
   // UX10 F2 — the engine's printed `#engine=` link lands in Ask, as the Start screen's Open Ask does.
   useEffect(() => {
@@ -946,23 +999,17 @@ export function AppShell() {
     }
   }, [narrowWorkspace, retireAutomationShow, showPanels]);
 
+  // Choosing or collapsing a dock panel opens the narrow Inspector sheet. Read
+  // through a store subscription, not a selector: AppShell renders the whole
+  // editor, and a selector here re-rendered all of it on every panel tab click.
   useEffect(() => {
-    const changed = previousEssentialPanelRef.current !== activeEssentialPanel;
-    previousEssentialPanelRef.current = activeEssentialPanel;
-
-    if (changed && narrowWorkspace && showPanels) {
-      setNarrowPanelSheetOpen(true);
-    }
-  }, [activeEssentialPanel, narrowWorkspace, showPanels]);
-
-  useEffect(() => {
-    const changed = previousCollapsedPanelsRef.current !== collapsedPanels;
-    previousCollapsedPanelsRef.current = collapsedPanels;
-
-    if (changed && narrowWorkspace && showPanels) {
-      setNarrowPanelSheetOpen(true);
-    }
-  }, [collapsedPanels, narrowWorkspace, showPanels]);
+    if (!narrowWorkspace || !showPanels) return undefined;
+    return useEditorStore.subscribe((state, previous) => {
+      if (state.activeEssentialPanel !== previous.activeEssentialPanel || state.collapsedPanels !== previous.collapsedPanels) {
+        setNarrowPanelSheetOpen(true);
+      }
+    });
+  }, [narrowWorkspace, showPanels]);
 
   // A focus request can name the panel that is already selected (Essentials)
   // or isolated (Pro), so it must open the narrow Inspector sheet without
@@ -1092,12 +1139,6 @@ export function AppShell() {
     else stage.removeAttribute('inert');
   }, [creativeStudioOpen]);
 
-  useEffect(() => {
-    const host = externalAutomationHostRef.current;
-    if (!host) return;
-    if (creativeStudioOpen) host.setAttribute('inert', '');
-    else host.removeAttribute('inert');
-  }, [automationCoordinatorPublished, creativeStudioOpen]);
 
   useEffect(() => {
     if (creativeStudioOpen) setCreativeStudioMounted(true);
@@ -1215,8 +1256,7 @@ export function AppShell() {
           <Suspense fallback={null}>
             <AutomationRoot />
           </Suspense>
-          <TooltipProvider>
-            <EditorNoticeSeatContext.Provider value={noticeSeat}>
+          <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
@@ -1481,8 +1521,7 @@ export function AppShell() {
                 />
               </Suspense>
             ) : null}
-            </EditorNoticeSeatContext.Provider>
-          </TooltipProvider>
+          </EditorNoticeSeatContext.Provider>
           {/*
             The host consumes the job coordinator, which now arrives with the lazy
             `AutomationRoot` above rather than from an ancestor provider. Both are
@@ -1490,26 +1529,58 @@ export function AppShell() {
             throw on a missing coordinator, taking the tree down through
             `AppErrorBoundary`.
           */}
-          {automationIsolationQuarantine || effectiveStudioPublicationQuarantine || !automationCoordinatorPublished ? null : (
-            <div
-              aria-hidden={creativeStudioOpen || undefined}
-              data-editor-stage-gutters="true"
-              ref={externalAutomationHostRef}
-              // The Jobs launcher inside is `fixed` and lives OUTSIDE `.app-chrome`, so the
-              // stage gutters must be declared here too or its `var()` seats fall back to 0.
-              data-ask-stage={agentSharedRowActive || undefined}
-              style={editorStageGutterStyle}
-            >
-              <Suspense fallback={null}>
-                <AutomationWorkspaceHost />
-              </Suspense>
-            </div>
+          {automationIsolationQuarantine || effectiveStudioPublicationQuarantine ? null : (
+            <ExternalAutomationHostSeat
+              askStage={agentSharedRowActive}
+              creativeStudioOpen={creativeStudioOpen}
+              gutterStyle={editorStageGutterStyle}
+            />
           )}
         </EditorCommandRegistryProvider>
       </CanvasActionsProvider>
     </LazyBoundary>
   );
 }
+
+/**
+ * Mounts the external automation host once the lazy `AutomationRoot` has
+ * published its job coordinator. The subscription lives here, not in
+ * `AppShell`: the coordinator republishes on every background job-pump pass
+ * (a new runner object each time), and each publication re-rendered the whole
+ * editor twice, every few seconds, with nothing happening.
+ */
+const ExternalAutomationHostSeat = memo(function ExternalAutomationHostSeat({ askStage, creativeStudioOpen, gutterStyle }: {
+  askStage: boolean;
+  creativeStudioOpen: boolean;
+  gutterStyle: CSSProperties;
+}) {
+  const published = useAutomationJobCoordinatorPublished();
+  const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (creativeStudioOpen) host.setAttribute('inert', '');
+    else host.removeAttribute('inert');
+  }, [published, creativeStudioOpen]);
+
+  if (!published) return null;
+  return (
+    <div
+      aria-hidden={creativeStudioOpen || undefined}
+      data-editor-stage-gutters="true"
+      ref={hostRef}
+      // The Jobs launcher inside is `fixed` and lives OUTSIDE `.app-chrome`, so the
+      // stage gutters must be declared here too or its `var()` seats fall back to 0.
+      data-ask-stage={askStage || undefined}
+      style={gutterStyle}
+    >
+      <Suspense fallback={null}>
+        <AutomationWorkspaceHost />
+      </Suspense>
+    </div>
+  );
+});
 
 // ── 5. Automation Recovery Guard ──────────────────────────────────────────────
 
@@ -1749,43 +1820,32 @@ function CanvasProjectPhotoConflict() {
   return <EditorNotice><ProjectEditorPhotoConflictNotice actions={actions} /></EditorNotice>;
 }
 
+/**
+ * The update notice is a toast that ends when its condition does: reloading
+ * replaces the page, so the toast needs no timer and no separate Later button
+ * (the toast's own Dismiss is that exit). It is raised once per session.
+ */
+export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is available.';
+
 function ServiceWorkerUpdateBanner() {
+  const actions = useOptionalCanvasActions();
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
   const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
   const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
+  const raised = useRef(false);
 
-  if (!updateReady || noticeDismissed) {
-    return null;
-  }
+  useEffect(() => {
+    if (!updateReady || noticeDismissed || raised.current || !actions) return;
+    raised.current = true;
+    // A toast's own dismissal must not bring it back when a second worker waits.
+    dismissUpdateNotice();
+    actions.showToast(SERVICE_WORKER_UPDATE_TOAST_MESSAGE, 'info', {
+      label: 'Reload',
+      run: () => reloadForServiceWorkerUpdate(),
+    }, undefined, conditionNotificationPolicy(null, 'service-worker-update'));
+  }, [actions, dismissUpdateNotice, noticeDismissed, updateReady]);
 
-  return (
-    <EditorNotice>
-      <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent bg-panel-raised'} role="status">
-        <RefreshCw
-          aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0 text-accent"
-        />
-        <span className={EDITOR_NOTICE_MESSAGE_CLASS}>
-          A new version of GIMPshop Web is available.
-        </span>
-        <button
-          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:h-11"
-          onClick={() => reloadForServiceWorkerUpdate()}
-          type="button"
-        >
-          Reload
-        </button>
-        <button
-          aria-label="Later: dismiss update notice"
-          className="focus-ring pointer-events-auto h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
-          onClick={() => dismissUpdateNotice()}
-          type="button"
-        >
-          Later
-        </button>
-      </div>
-    </EditorNotice>
-  );
+  return null;
 }
 
 /**
@@ -2388,22 +2448,9 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
 
   return (
     <EditorNotice>
-      {showHint ? (
-        <div
-          className={EDITOR_NOTICE_CLASS + ' animate-slide-up-fade border-border bg-panel font-medium'}
-          role="status"
-        >
-          Zen mode ·
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
-            F
-          </kbd>
-          or
-          <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
-            Esc
-          </kbd>
-          to exit
-        </div>
-      ) : null}
+      <span className="sr-only" role="status">
+        {showHint ? 'Zen mode. Press F or Escape to exit.' : ''}
+      </span>
       <div className="ml-auto">
         <Tooltip content="Exit zen mode (F or Esc)" side="left">
           <IconButton

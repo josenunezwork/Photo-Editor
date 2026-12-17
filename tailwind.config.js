@@ -10,6 +10,13 @@ export default {
         panel: 'var(--bg-panel)',
         'panel-raised': 'var(--bg-panel-raised)',
         input: 'var(--bg-input)',
+        elevated: 'var(--bg-elevated)',
+        'dialog-footer': 'var(--bg-dialog-footer)',
+        hairline: 'var(--hairline)',
+        // Spec name `control-fill`; the CSS variable is --field-fill because --control-fill is the older opaque fill.
+        'control-fill': 'var(--field-fill)',
+        'control-fill-hover': 'var(--control-fill-hover)',
+        'control-track': 'var(--control-track)',
         hover: 'var(--bg-hover)',
         active: 'var(--bg-active)',
         border: 'var(--border)',
@@ -59,12 +66,24 @@ export default {
         warn: 'var(--warn)',
         'warn-surface': 'var(--warn-surface)',
         'warn-border': 'var(--warn-border)',
+        // AI states (src/theme/tokens.css): one name per meaning, so Ask's surfaces say the same thing the same way.
+        'ai-working': 'var(--ai-working)',
+        'ai-ready': 'var(--ai-ready)',
+        'ai-advisory': 'var(--ai-advisory)',
+        'ai-advisory-surface': 'var(--ai-advisory-surface)',
+        'ai-error': 'var(--ai-error)',
+        'ai-error-raised': 'var(--ai-error-raised)',
       },
       borderRadius: {
         DEFAULT: 'var(--radius)',
         md: 'var(--radius)',
         panel: 'var(--radius-panel)',
         floating: 'var(--radius-floating)',
+        dialog: 'var(--radius-dialog)',
+      },
+      boxShadow: {
+        dialog: 'var(--shadow-dialog)',
+        thumb: 'var(--thumb-shadow)',
       },
       spacing: {
         toolbar: 'var(--toolbar-w)',
@@ -78,6 +97,13 @@ export default {
       },
       transitionTimingFunction: {
         pro: 'var(--ease-out)',
+        ai: 'var(--ease-ai)',
+        'ai-settle': 'var(--ease-ai-settle)',
+      },
+      transitionDuration: {
+        'ai-enter': 'var(--motion-ai-enter)',
+        'ai-reveal': 'var(--motion-ai-reveal)',
+        'ai-region': 'var(--motion-ai-region)',
       },
       keyframes: {
         'fade-in': {

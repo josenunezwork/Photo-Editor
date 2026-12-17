@@ -21,8 +21,11 @@ describe('offline browser colour pixel transfer', () => {
     const pixels = Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 251);
     const originalFetch = globalThis.fetch;
     const sizes: number[] = [];
+    let bufferBodies = 0;
     vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
-      if (options?.body instanceof Uint8Array) sizes.push(options.body.byteLength);
+      // Each chunk goes as a Blob: Chromium uploads an ArrayBuffer body to the loopback origin about 7x slower.
+      if (options?.body instanceof Blob) sizes.push(options.body.size);
+      if (ArrayBuffer.isView(options?.body)) bufferBodies += 1;
       return originalFetch(new URL(url, browser.origin), options);
     });
     vi.stubGlobal('createImageBitmap', async () => ({ width, height, close: vi.fn() }));
@@ -37,6 +40,7 @@ describe('offline browser colour pixel transfer', () => {
       expect(sizes.length).toBeGreaterThan(1);
       expect(Math.max(...sizes)).toBeLessThanOrEqual(1024 * 1024);
       expect(sizes.reduce((a, b) => a + b, 0)).toBe(pixels.byteLength);
+      expect(bufferBodies).toBe(0);
     } finally { await decoder.close(); }
     expect(browser.close).toHaveBeenCalledOnce();
   });
@@ -58,8 +62,8 @@ describe('offline browser colour pixel transfer', () => {
     const originalFetch = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, options?: RequestInit) => {
       const body = options?.body;
-      return originalFetch(new URL(url, browser.origin), body instanceof Uint8Array
-        ? { ...options, body: body.slice(0, body.length - 1) as Uint8Array<ArrayBuffer> } : options);
+      return originalFetch(new URL(url, browser.origin), body instanceof Blob
+        ? { ...options, body: body.slice(0, body.size - 1) } : options);
     });
     vi.stubGlobal('createImageBitmap', async () => ({ width: 8, height: 8, close: vi.fn() }));
     vi.stubGlobal('OffscreenCanvas', class {

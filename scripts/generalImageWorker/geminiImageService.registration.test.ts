@@ -70,7 +70,7 @@ function encodeTransformedCarrierJpeg(
 
 async function runEdit(width: number, height: number, source: Uint8Array, mask: Uint8Array, prompt: string, replyBytes: Buffer) {
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => (init?.method === 'POST' ? output(replyBytes) : catalog()));
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+  const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
   const identity = await adapter.status(signal());
   const request: GeneralImageServiceRequest = {
     version: GENERAL_IMAGE_PROTOCOL,

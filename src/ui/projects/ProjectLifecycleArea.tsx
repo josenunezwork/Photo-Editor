@@ -4,50 +4,97 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { Archive, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives';
+import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { SECONDARY } from './projectButtonStyles';
+import { pickCoverThumbnails } from './browserModel';
+import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 
 
-export function ProjectDeletionNotice() {
-  const id = useLibraryStore(state => state.lastDeletedProjectId);
-  const project = useLibraryStore(state => state.projects.find(item => item.id === id));
+/** What Delete Permanently removes and what it leaves, as the confirmation's rows. */
+const PERMANENT_FACTS: readonly DialogFact[] = [
+  { label: 'Stored photos and saved versions', value: 'Deleted', tone: 'danger' },
+  { label: 'This cannot be undone', tone: 'warn' },
+  { label: 'Original files on disk', value: 'Untouched', tone: 'success' },
+];
+
+/** The one lifecycle Undo bar: the most recent Archive or move to Recently deleted, named, with Undo and ⌘Z. */
+export function ProjectLifecycleNotice() {
+  const deletedId = useLibraryStore(state => state.lastDeletedProjectId);
+  const archivedId = useLibraryStore(state => state.lastArchivedProjectId);
+  const deleted = useLibraryStore(state => state.projects.find(item => item.id === deletedId && item.deletedAt !== undefined));
+  const archived = useLibraryStore(state => state.projects.find(item => item.id === archivedId && item.archivedAt !== undefined && item.deletedAt === undefined));
+  const notice = deleted ? { kind: 'deleted' as const, project: deleted } : archived ? { kind: 'archived' as const, project: archived } : null;
+  if (!notice) return null;
+  return <LifecycleUndoBar key={`${notice.kind}:${notice.project.id}`} kind={notice.kind} project={notice.project} />;
+}
+
+/** Kept for existing importers: the delete bar is now the lifecycle bar. */
+export const ProjectDeletionNotice = ProjectLifecycleNotice;
+
+/** Surfaces with their own Undo or text editing: the lifecycle Cmd+Z never acts inside them. */
+const OWNS_UNDO = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], canvas, '
+  + '[role="grid"], [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], '
+  + '[data-project-doc-grid], [data-project-families-grid]';
+const OPEN_MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"], [role="dialog"][data-state="open"]';
+function ownsUndo(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable || target.closest(OWNS_UNDO) !== null);
+}
+/** After a failed action: return focus to its control only when focus was lost (on body or nowhere), never when the person moved it. */
+function refocusIfLost(control: HTMLElement | null | undefined) {
+  if (document.activeElement === null || document.activeElement === document.body) control?.focus();
+}
+
+function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; project: LibraryProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const undo = async () => {
-    if (!id || busy) return;
+    if (busy) return;
     setBusy(true); setError(false);
-    try { await useLibraryStore.getState().restoreDeletedProject(id); }
-    catch { setError(true); }
+    try {
+      const library = useLibraryStore.getState();
+      if (kind === 'deleted') await library.restoreDeletedProject(project.id);
+      else await library.archiveProject(project.id, false);
+    }
+    catch { setError(true); refocusIfLost(undoButton.current); }
     finally { setBusy(false); }
   };
+  // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
+  useEffect(() => useEditorStore.subscribe((state, before) => {
+    if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
+  }), []);
   useEffect(() => {
+    // Bubble phase, after every surface's own handler: one that handled Cmd+Z marks it
+    // defaultPrevented. Acts only on the hub's project list, never on a surface that owns Undo.
     const keydown = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.key.toLowerCase() !== 'z'
-        || project?.deletedAt === undefined || !useEditorStore.getState().hubOpen
-        || (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, [role="dialog"], [role="alertdialog"]')))) return;
-      event.preventDefault(); event.stopPropagation(); void undo();
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)
+        || event.key.toLowerCase() !== 'z' || !useEditorStore.getState().hubOpen || useLibraryStore.getState().hubProjectId !== null
+        || ownsUndo(event.target) || document.querySelector(OPEN_MODAL)) return;
+      event.preventDefault(); void undo();
     };
-    window.addEventListener('keydown', keydown, true);
-    return () => window.removeEventListener('keydown', keydown, true);
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
   });
-  if (!project || project.deletedAt === undefined) return null;
-  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2" data-project-deleted-notice>
-    <p className="text-[12px] text-primary" role="status">{COPY.deletedNotice} ·</p>
-    <button className={SECONDARY} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
+  return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2"
+    data-project-deleted-notice={kind === 'deleted' ? true : undefined} data-project-lifecycle-notice={kind}>
+    <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
+      {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
+    <button aria-disabled={busy} className={SECONDARY} onClick={() => void undo()} ref={undoButton} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
 }
 
-const SEGMENT = 'focus-ring inline-flex h-6 items-center rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-[var(--control-fill)] aria-[current=page]:text-primary [@media(pointer:coarse)]:h-9';
+/** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label; unselected hover changes ink only so only the current view is filled. */
+export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-accent-surface aria-[current=page]:font-semibold aria-[current=page]:text-primary [@media(pointer:coarse)]:h-9';
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
   return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-input p-0.5" data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={SEGMENT} key={value}
+      className={LIFECYCLE_SEGMENT_CLASS} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }
@@ -59,20 +106,45 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [error, setError] = useState(false);
   const shown = projectsInView(projects, view);
   const searchHit = useRef<HTMLLIElement>(null);
+  const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  const focusAfter = useRef<{ id: string | null } | null>(null);
+  const viewEpoch = useRef(0);
+  useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
+  useLayoutEffect(() => {
+    const want = focusAfter.current;
+    if (!want || !restored) return;
+    focusAfter.current = null;
+    const row = want.id === null ? null : Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === want.id);
+    (row?.querySelector<HTMLElement>('button') ?? notice.current)?.focus();
+  }, [restored]);
   useLayoutEffect(() => {
     searchHit.current?.focus({ preventScroll: true });
     searchHit.current?.scrollIntoView?.({ block: 'nearest' });
   }, [searchHitId]);
   const restore = async (id: string) => {
     if (busy) return;
-    setBusy(true); setError(false);
+    setBusy(true); setError(false); setRestored(null);
+    const epoch = viewEpoch.current;
+    const index = shown.findIndex(item => item.id === id);
+    const name = shown[index]?.name ?? '';
+    const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
+    const focusInside = !!row && row.contains(document.activeElement);
+    const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
     try {
       if (view === 'deleted') await useLibraryStore.getState().restoreDeletedProject(id);
       else await useLibraryStore.getState().archiveProject(id, false);
-    } catch { setError(true); }
+      if (viewEpoch.current === epoch) { focusAfter.current = focusInside ? { id: neighbour } : null; setRestored({ name, view }); }
+    } catch {
+      setError(true);
+      refocusIfLost(Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id)?.querySelector<HTMLElement>('button'));
+    }
     finally { setBusy(false); }
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]}>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
+    {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
+      {restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
@@ -80,14 +152,27 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
+        data-project-row={project.id}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
+        <LifecycleRowThumbnail project={project} />
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
-        <button className={SECONDARY} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button className={SECONDARY} disabled={busy} onClick={() => setTarget(project)} type="button">{COPY.permanent}</button> : null}
+        <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button aria-disabled={busy} className={SECONDARY} onClick={() => { if (!busy) setTarget(project); }} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
+      facts={PERMANENT_FACTS} icon={Trash2} subtitle={target?.name} tone="danger"
       onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}
       onOpenChange={open => { if (!open) setTarget(null); }} open={target !== null} title={COPY.permanentTitle} />
   </section>;
+}
+
+/** The newest photo with a stored thumbnail, as on the project's card; nothing when no photo has one. */
+function LifecycleRowThumbnail({ project }: { project: LibraryProject }) {
+  const cover = pickCoverThumbnails(project.documents)[0];
+  const source = useLibraryThumbnailSource(cover?.thumbnail);
+  if (!cover) return null;
+  return <div aria-hidden="true" className="h-10 w-10 shrink-0 overflow-hidden rounded bg-inset" data-project-row-thumbnail={project.id}>
+    {source ? <img alt="" className="block h-full w-full object-cover" decoding="async" src={source} /> : null}
+  </div>;
 }

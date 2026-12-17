@@ -1,15 +1,32 @@
-import type { ImageDecodeRequest } from './decodeWorkerClient';
+import type { DecodedImagePayload, ForeignImageDecodeReply, ForeignImageDecodeRequest, ImageDecodeRequest } from './decodeWorkerClient';
 import { decodeImageSurface } from './decodeImageSurface';
 
 const scope = globalThis as unknown as {
-  onmessage: ((event: MessageEvent<ImageDecodeRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<ImageDecodeRequest | ForeignImageDecodeRequest>) => void) | null;
   postMessage(message: unknown, transfer?: Transferable[]): void;
 };
 
 scope.onmessage = (event) => {
-  void decodeImageSurface(event.data).then(payload => {
-    scope.postMessage(payload, ['pixels' in payload ? payload.pixels.data.buffer as ArrayBuffer : payload.bitmap]);
+  const request = event.data;
+  // The HEIC job is imported on first use, so a JPEG or PNG decode never fetches the HEIC decoder's wrapper.
+  const decoded: Promise<DecodedImagePayload | ForeignImageDecodeReply> = 'foreign' in request
+    ? import('./foreignImageDecode').then(({ decodeForeignImageForOpen }) => decodeForeignImageForOpen(request))
+    // Bytes the caller already read arrive with the request, so the file is not read a second time.
+    : decodeImageSurface(request, request.bytes);
+  void decoded.then(payload => {
+    const transfer: Transferable[] = 'png' in payload
+      ? []
+      : 'pixels' in payload
+        ? [payload.pixels.data.buffer as ArrayBuffer]
+        : 'deepPixels' in payload
+          ? [payload.deepPixels.data.buffer as ArrayBuffer]
+          : [payload.bitmap];
+    scope.postMessage(payload, transfer);
   }).catch((error: unknown) => {
-    scope.postMessage({ error: error instanceof Error ? error.message : 'The image could not be decoded.' });
+    // The name and a string code cross with the message, so the page can tell a plain refusal (a TIFF layout it
+    // does not read) from a damaged file without importing the decoder.
+    if (!(error instanceof Error)) { scope.postMessage({ error: 'The image could not be decoded.' }); return; }
+    const code = (error as { code?: unknown }).code;
+    scope.postMessage({ error: error.message, name: error.name, ...(typeof code === 'string' ? { code } : {}) });
   });
 };

@@ -28,7 +28,7 @@ async function fixture(context: ProjectContextManifestV1 | null = null) {
   const coverage = createCreativePartnerCoverageV1({ version: 'creative-partner-sharing-scope-v1', agreementId: 'agreement-1', assignmentId: attempt.assignmentId, sessionId: attempt.sessionId,
     provider: request.provider, model: request.model, sources: [attempt.source], referenceDigests: [], allowDerived: true,
     selectedText: [request.text], context: structuredClone(context), operations: request.operations, maxImageBytes: 1_048_576, maxImageEdge: 1024 },
-    { sourceIsCovered: () => current, imageIsCurrentAndCovered: () => current, attemptIsCurrent: () => current, contextIsCurrent: () => current })!;
+    { sourceIsCovered: () => current, recipientIsCurrent: () => true, imageIsCurrentAndCovered: () => current, attemptIsCurrent: () => current, contextIsCurrent: () => current })!;
   const captures = [{ partId: 'part-1', dataUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...bytes)) }];
   const prepare = () => prepareCreativePartnerProviderRequestV1(request, captures, new AbortController().signal);
   return { request, coverage, captures, prepare, stale() { current = false; } };

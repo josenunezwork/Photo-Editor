@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DROP_PROJECT_MIN_PHOTOS,
+  canPreviewDroppedPhoto,
+  createDropPreviews,
   dropFolderScanOptions,
   dropProjectName,
   hubDropRoutesToProject,
@@ -131,5 +133,57 @@ describe('drop requests that match an existing project', () => {
     expect(takeDropProjectRequest()).toBe(third);
     expect(takeDropProjectRequest()).toBeNull();
     useLibraryStore.setState({ projects: [] });
+  });
+});
+
+describe('dropped photo previews', () => {
+  function urlApi() {
+    let next = 0;
+    const live = new Set<string>();
+    return {
+      live,
+      createObjectURL: vi.fn((_file: Blob) => { const url = `blob:preview-${(next += 1).toString()}`; live.add(url); return url; }),
+      revokeObjectURL: vi.fn((url: string) => { live.delete(url); }),
+    };
+  }
+  const files = ['a.jpg', 'b.PNG', 'c.heic', 'd.webp', 'a.jpg'].map((name) => new File(['x'], name));
+
+  it('makes one URL per photo the browser can draw and none for the rest', () => {
+    expect(canPreviewDroppedPhoto({ name: 'IMG.JPEG' })).toBe(true);
+    expect(canPreviewDroppedPhoto({ name: 'IMG.HEIC' })).toBe(false);
+    expect(canPreviewDroppedPhoto({ name: 'scan.tif' })).toBe(false);
+    const api = urlApi();
+    const previews = createDropPreviews(files, api);
+    expect(previews.urls.map((url) => url !== null)).toEqual([true, true, false, true, true]);
+    expect(api.createObjectURL).toHaveBeenCalledTimes(4);
+    expect(api.live.size).toBe(4);
+  });
+
+  it('revokes a URL once when its photo commits and every remaining one when the landing ends', () => {
+    const api = urlApi();
+    const previews = createDropPreviews(files, api);
+    previews.release(1);
+    previews.release(1);
+    previews.release(2);
+    expect(api.revokeObjectURL).toHaveBeenCalledTimes(1);
+    expect(api.revokeObjectURL).toHaveBeenCalledWith(previews.urls[1]);
+    previews.releaseAll();
+    previews.releaseAll();
+    expect(api.revokeObjectURL).toHaveBeenCalledTimes(4);
+    expect(api.live.size).toBe(0);
+  });
+
+  it('claims repeated file names in drop order', () => {
+    const previews = createDropPreviews(files, urlApi());
+    expect(previews.claim('a.jpg')).toBe(0);
+    expect(previews.claim('a.jpg')).toBe(4);
+    expect(previews.claim('a.jpg')).toBe(-1);
+    expect(previews.claim('d.webp')).toBe(3);
+  });
+
+  it('shows grey tiles instead when the browser cannot make URLs', () => {
+    expect(createDropPreviews(files, null).urls).toEqual([null, null, null, null, null]);
+    const throwing = { createObjectURL: () => { throw new Error('no'); }, revokeObjectURL: vi.fn() };
+    expect(createDropPreviews(files, throwing).urls.every((url) => url === null)).toBe(true);
   });
 });

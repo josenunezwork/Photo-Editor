@@ -151,8 +151,11 @@ export function parseGeneralImageModelRoutingPolicy(value: unknown): GeneralImag
   });
 }
 
+/** At most one id per preview a model request may carry. */
+const GENERAL_IMAGE_MAX_RECEIPT_REFERENCE_IDS = 17;
+
 export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModelReceipt | null {
-  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'policyId', 'route', 'model', 'reservedMicros', 'usage'], optional: ['provider', 'proposalDiagnostics'] });
+  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'policyId', 'route', 'model', 'reservedMicros', 'usage'], optional: ['provider', 'proposalDiagnostics', 'referenceAssetIds'] });
   if (!v || !id(v.taskId) || !integer(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !digest(v.policyId) || (v.route !== 'routine' && v.route !== 'repair' && v.route !== 'critic' && v.route !== 'expert-critic') || !model(v.model) || !integer(v.reservedMicros, 100_000_000) || !v.reservedMicros) return null;
   let proposalDiagnostics: readonly GeneralImageProposalDiagnostic[] | undefined;
   if (Object.hasOwn(v, 'proposalDiagnostics')) {
@@ -161,6 +164,13 @@ export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModel
     const parsed = rows.map(parseGeneralImageProposalDiagnostic);
     if (parsed.some(item => item === null)) return null;
     proposalDiagnostics = Object.freeze(parsed as GeneralImageProposalDiagnostic[]);
+  }
+  // A retained receipt names the reference previews its call sent; a stored receipt (e.g. a method qualification) round-trips it.
+  let referenceAssetIds: readonly string[] | undefined;
+  if (Object.hasOwn(v, 'referenceAssetIds')) {
+    const ids = readDenseDataArray(v.referenceAssetIds, GENERAL_IMAGE_MAX_RECEIPT_REFERENCE_IDS);
+    if (!ids?.length || !ids.every(id)) return null;
+    referenceAssetIds = Object.freeze([...ids] as string[]);
   }
   let provider: GeneralImagePlannerProviderId | undefined;
   if (Object.hasOwn(v, 'provider')) {
@@ -178,7 +188,7 @@ export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModel
     if (!integer(u.inputTokens, inputCap) || !integer(u.outputTokens, outputCap) || !integer(u.cachedInputTokens, inputCap) || !integer(u.cacheWriteTokens, inputCap) || u.cachedInputTokens + u.cacheWriteTokens > u.inputTokens) return null;
     usage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cachedInputTokens: u.cachedInputTokens, cacheWriteTokens: u.cacheWriteTokens, estimatedCostMicros: u.estimatedCostMicros };
   }
-  return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, ...(provider !== undefined ? { provider } : {}), model: v.model, reservedMicros: v.reservedMicros, usage, ...(proposalDiagnostics ? { proposalDiagnostics } : {}) };
+  return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, ...(provider !== undefined ? { provider } : {}), model: v.model, reservedMicros: v.reservedMicros, usage, ...(proposalDiagnostics ? { proposalDiagnostics } : {}), ...(referenceAssetIds ? { referenceAssetIds } : {}) };
 }
 
 /** Advisory capacity includes the next call and uses its route ceiling, not estimated usage or an external runner cap. */

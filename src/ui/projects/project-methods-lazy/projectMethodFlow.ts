@@ -2,7 +2,7 @@ import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation }
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
-import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness, runMethodSampleTrial,
+import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
 import { editMethodVersion, methodVersionView } from '@/lib/automation/generalImage/methodVersionModel';
@@ -38,6 +38,8 @@ import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { runProjectMethodSampleTrial } from './projectMethodSampleTrialClient';
+export { prewarmProjectMethodSampleTrials } from './projectMethodSampleTrialClient';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { assessProjectSampleSubject, projectMethodSubjectFraming, UNASSESSED_PROJECT_SAMPLE, type ProjectMethodSubjectFraming, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
@@ -101,6 +103,8 @@ export const projectSampleFound = (subject: ProjectSampleSubject) => (subject.su
 
 export interface ProjectSampleOption extends MethodSampleOption, ProjectSampleSubject {
   readonly hasPreview: boolean;
+  /** Set only for a photo flagged as a reject in the cull, so Looks does not suggest it. */
+  readonly rejected?: true;
 }
 
 /** Try still reads and binds its own witness. Neither the thumbnail nor this assessment is proof. */
@@ -109,11 +113,18 @@ export async function projectSampleOption(ref: LibraryDocumentRef, thumbnail: st
   const digest = await sha256Text(`${ref.id}\n${ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : ref.source.kind}\n${thumbnail ?? ''}`);
   return { sample: { id: ref.id, sourceIdentity: ref.id, revision: 'thumbnail', originalByteDigest: digest, pixelDigest: digest,
     width: Math.max(1, ref.width), height: Math.max(1, ref.height), decoder: 'thumbnail', orientation: 1, profile: 'srgb', originalProfile: null },
-  ...projectSampleFeatures(pixels, anchorClipped), hasPreview: pixels !== null };
+  ...projectSampleFeatures(pixels, anchorClipped), hasPreview: pixels !== null,
+  ...((ref as LibraryDocumentRef & { readonly flag?: unknown }).flag === 'reject' ? { rejected: true as const } : {}) };
 }
 
-export function suggestProjectSamples(options: readonly MethodSampleOption[], total: number): readonly string[] {
-  return suggestMethodSamples(options, Math.min(5, 3 + Math.floor(total / 8))).selected.map(o => o.sample.id);
+/** The fewest photos a look is tried on; rejects are left out only while at least this many others remain. */
+const MIN_SUGGESTED_SAMPLES = 3;
+
+export function suggestProjectSamples(options: readonly (MethodSampleOption & { readonly rejected?: true })[], total: number): readonly string[] {
+  // A culled reject is not what the look should be built from. When the cull left too few others, suggest as before.
+  const kept = options.filter(option => option.rejected !== true);
+  const pool = kept.length >= MIN_SUGGESTED_SAMPLES ? kept : options;
+  return suggestMethodSamples(pool, Math.min(5, 3 + Math.floor(total / 8))).selected.map(o => o.sample.id);
 }
 
 // ── Proof ───────────────────────────────────────────────────────────────────
@@ -207,7 +218,8 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
           : undefined;
         if (signal?.aborted) break;
         const trial = witness
-          ? await runMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions)
+          ? await runProjectMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions,
+            { ...(signal ? { signal } : {}) })
           : null;
         let enlargementFraming: ProjectMethodSubjectFraming | undefined;
         if (trial?.result.receipt.failures?.includes('source-enlargement-required') && version.definition.schema === 'general-image-method-v6') {

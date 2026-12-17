@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { effectDraftWitness, ownsEffectDraft, type EffectDraftResult, type EffectDraftToken } from '@/state/effectDraft';
@@ -16,7 +17,12 @@ interface RecoveryFeedback {
 }
 
 export function EffectDraftRecovery() {
-  const draft = useEditorStore(state => state.effectDraft);
+  // Preview ticks republish effectDraft with a fresh witness each time; only
+  // the identity and phase fields below change what this section shows.
+  const draft = useEditorStore(useShallow(state => state.effectDraft ? {
+    token: state.effectDraft.token, phase: state.effectDraft.phase,
+    layerId: state.effectDraft.layerId, nodeId: state.effectDraft.nodeId,
+  } : null));
   const sectionRef = useRef<HTMLElement | null>(null);
   const intentRef = useRef<RecoveryIntent | null>(null);
   const feedbackRef = useRef<RecoveryFeedback | null>(null);

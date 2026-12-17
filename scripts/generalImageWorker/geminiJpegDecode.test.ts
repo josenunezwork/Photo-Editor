@@ -54,3 +54,10 @@ it('decodes only the exact opt-in 2K carrier without relaxing the default profil
   expect(Array.from(decoded.slice(0, 4))).toEqual([180, 180, 180, 255]);
   await expect(decodeGeminiJpeg(encoded, 32, 24, new AbortController().signal, '2K')).rejects.toThrow('geometry');
 }, 15000);
+
+it('decodes the largest Nano Banana 3 2K carrier (4:5, 1817x2272) in the isolated decoder', async () => {
+  const width = 1817, height = 2272;
+  const bytes = Uint8Array.from(jpeg.encode({ width, height, data: new Uint8Array(width * height * 4).fill(90) }, 80).data);
+  const decoded = await decodeGeminiJpeg(bytes, width, height, new AbortController().signal, '2K');
+  expect(decoded.length).toBe(width * height * 4);
+}, 15000);

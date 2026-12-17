@@ -1,10 +1,19 @@
 import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
 import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
+  /** The card's actions button tooltip; its accessible name adds the project name. */
+  menuTitle: 'Project actions',
+  /**
+   * Why a card menu row is refused, phrased like `refusedProjectControlCopy.ts` so it reads both as
+   * a tooltip and after an em dash.
+   */
+  ingestRefusal: 'Unavailable while photos are being added',
+  duplicateRefusal: 'Unavailable while another project is being copied',
   /** An empty project's cover: the card is where its photos go. */
   dropHere: 'Drop photos here',
   /** While files hover a card: which project the drop adds to. */
@@ -18,6 +27,9 @@ export const PROJECT_CARD_COPY = {
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
+  /** A Keep All Ready still running for this project: the band's own words. */
+  keeping: (done: number, total: number, stopping: boolean) =>
+    stopping ? CATALOGUE_BAND_COPY.stoppingKeep : CATALOGUE_BAND_COPY.keeping(done, total),
   ready: (count: number) => `${count} ready to keep`,
   cardReady: (count: number) => `${count} ready`,
   held: (count: number) => `${count} held`,
@@ -26,7 +38,8 @@ export const PROJECT_CARD_COPY = {
   // A resumable stop or pause says where it stopped, why when known, and what is ready, so ready photos never hide it.
   stoppedAt: (done: number, total: number, ready: number, reason?: string) =>
     `Stopped at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
-  pausedAt: (done: number, total: number, ready: number) => `Paused at ${done} of ${total}${ready ? ` · ${ready} ready` : ''}`,
+  pausedAt: (done: number, total: number, ready: number, reason?: string) =>
+    `Paused at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
   stoppedCompact: 'Stopped · Resume',
   pausedCompact: 'Paused · Resume',
   resumeOrReview: 'Resume or Review',
@@ -53,6 +66,11 @@ export const PROJECT_CARD_COPY = {
   dismissPhotosToTry: 'Dismiss photos to try reminder',
   colorSaveFailed: (_name: string) => 'Could not confirm the color update. Check the project color before trying again.',
   colorLabel: 'Color Label',
+  /** After a card's colour label changes; the menu's own words, and Undo offers the previous label back. */
+  colorSet: (name: string, tag: ProjectColorTag | null) => tag
+    ? `Color label for “${name}” set to ${projectColorOptionLabel(tag)}.`
+    : `Color label removed from “${name}”.`,
+  colorUndo: 'Undo',
   noColorLabel: 'No Color Label',
   importPreparing: 'Preparing dropped files…',
   importStopping: 'Stopping import…',
@@ -61,15 +79,17 @@ export const PROJECT_CARD_COPY = {
   importUnsupported: 'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
+  renameAction: 'Rename Project…',
+  renameFailed: (name: string) => `Could not rename “${name}”. Check the project name before trying again.`,
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',
   duplicatePending: (name: string) => `Creating a local copy of “${name}”…`,
-  duplicateSemantics: 'The copy shares photos and saved versions with this project. It keeps your notes and brief. Saved looks and pending review, including unkept drafts and photos that need a check, stay in the original project. Cloud backup stays off.',
-  duplicateSourceTiming: 'The copy uses available project data when duplication runs; unfinished imports may be excluded.',
+  duplicateSemantics: 'The copy shares this project\'s photos and saved versions, plus your notes. Looks and photos waiting for review stay here. Cloud backup stays off.',
+  duplicateSourceTiming: 'Photos still importing may not be copied.',
   duplicateCreated: (source: string, name: string, count: number) => `Created “${name}” from “${source}” with ${countNoun(count, 'document')}.`,
   duplicateUnavailable: (name: string) => `“${name}” is unavailable. This request did not create a copy.`,
-  duplicateUnconfirmed: 'The copy outcome could not be confirmed. A copy may already exist; review Projects before duplicating again.',
-  duplicateCopyUnavailable: 'The created copy is no longer available in the displayed project list. This result still identifies the copy that was created.',
+  duplicateUnconfirmed: 'The copy may already exist. Check Projects before trying again.',
+  duplicateCopyUnavailable: 'The copy was made, but it is no longer in the list.',
   duplicateOpen: 'Open Copy',
   duplicateViewProjects: 'View Projects',
   duplicateClose: 'Close',

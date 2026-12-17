@@ -54,6 +54,35 @@ describe('healing stroke', () => {
     expect(new Uint8Array(live[0]!.data.buffer)).toEqual(new Uint8Array(last.data.buffer));
   });
 
+  it('captures a before tile only for tiles the gesture has not changed yet', () => {
+    const tiles = new HealStrokeTiles();
+    const rects = [{ x: 0, y: 0, width: 1, height: 1 }, { x: 1, y: 0, width: 1, height: 1 }];
+    const asked: number[][] = [];
+    const capture = (wanted: readonly { x: number }[]) => {
+      asked.push(wanted.map((rect) => rect.x));
+      return wanted.map((rect) => tile(0.3, rect.x));
+    };
+    expect(tiles.before(rects, capture).map((t) => t.x)).toEqual([0, 1]);
+    const after = tile(0.6);
+    tiles.append({ before: [tile(0.3)], after: [after], bytes: 32 });
+    const next = tiles.before(rects, capture);
+    // Tile 0 is the very snapshot the last dab left; only tile 1 is read from the layer.
+    expect(next[0]).toBe(after);
+    expect(next[1]!.x).toBe(1);
+    expect(asked).toEqual([[0, 1], [1]]);
+    tiles.append({ before: [tile(0.3, 1)], after: [tile(0.5, 1)], bytes: 32 });
+    expect(tiles.before(rects, () => { throw new Error('Nothing is left to capture.'); })).toHaveLength(2);
+  });
+
+  it('reports a short capture instead of padding it, and re-captures a tile whose grid changed', () => {
+    const tiles = new HealStrokeTiles();
+    tiles.append({ before: [tile(0.1)], after: [tile(0.2)], bytes: 32 });
+    expect(tiles.before([{ x: 0, y: 0, width: 1, height: 1 }, { x: 1, y: 0, width: 1, height: 1 }], () => [])).toEqual([]);
+    const asked: number[] = [];
+    tiles.before([{ x: 0, y: 0, width: 2, height: 1 }], (wanted) => { asked.push(wanted.length); return [tile(0.2)]; });
+    expect(asked).toEqual([1]);
+  });
+
   it('discards a tile returned exactly to its initial state', () => {
     const tiles = new HealStrokeTiles();
     tiles.append({ before: [tile(0.1)], after: [tile(0.9)], bytes: 32 });

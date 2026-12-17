@@ -1,20 +1,29 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { planLocalMethodLayout } from '@/lib/automation/generalImage/methodLocalFraming';
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
+import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrepSubject';
+import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { handBuiltSettingsOf, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_ENLARGEMENT_STEPS, HAND_BUILT_SIZES, handBuiltSettingsOf, type HandBuiltMethodSettings }
+  from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { projectMethodFits, sameProjectMethodSize } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { nextProposalStep, type ProposalStep } from './catalogueLookProposalSteps';
-import type { LookChip } from './catalogueLookChips';
+import type { LookChip, LookSizeChoice } from './catalogueLookChips';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
 import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
 import { NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 type ProposalView = 'samples' | 'request' | 'proof';
+/** Settings the Looks dialog hands back as it closes; `marginSetByPerson` is false when its margin is its own automatic one. */
+export interface LookSettingsHandBack extends HandBuiltMethodSettings {
+  readonly marginSetByPerson?: boolean;
+}
 /** `available` is decided once per mount: a project with any saved look gets no suggestion. */
 type Availability = 'checking' | 'available' | 'unavailable';
 /** A started automatic step waits for its trial to begin ('start') and then to finish ('finish'). */
@@ -31,6 +40,67 @@ export interface CatalogueLookProposalHost {
   readonly onStarted: (jobId: string) => void;
   /** Whether a suggestion applies to this project (it has no saved look); reported once per mount. */
   readonly onAvailability?: (available: boolean) => void;
+  /**
+   * Whether the look is being tried on its samples on this device right now; false again when the try settles, fails
+   * or the suggestion unmounts. The page pauses its own background photo prep meanwhile, so the two do not share cores.
+   */
+  readonly onTrying?: (trying: boolean) => void;
+}
+
+/** How long the line that names a replaced sample stays. */
+const NOTE_MS = 3000;
+
+/**
+ * Fill More's enlargement: the largest step the dialog's "Maximum enlargement" offers. The look already allows the
+ * default step (1.25x) and the samples were refused at it, so the default would change nothing.
+ */
+export const FILL_MORE_ENLARGEMENT = Math.max(...HAND_BUILT_ENLARGEMENT_STEPS);
+/** Fill More looks for the smallest margin that fits in steps this fine (the dialog's slider shows 0.5%). */
+const FILL_MORE_MARGIN_STEP = 0.005;
+
+/** The automatic sizing fix widened the margin: from what, to what, and the products that needed it. */
+interface MarginWidening {
+  readonly from: number;
+  readonly to: number;
+  readonly size: Size;
+  readonly framings: readonly ProjectMethodSubjectFraming[];
+}
+
+/** Why the look's margin is wider than it started, and the two ways back to a fuller frame the person can choose. */
+export interface MarginWhy {
+  /** The widened margin, as the look line shows it (percent, one decimal). */
+  readonly percent: number;
+  /** Null on a look the person already changed: the reason stays, nothing is offered over their choice. */
+  readonly fillMore: (() => void) | null;
+  readonly smallerSize: { readonly choice: LookSizeChoice; readonly size: Size; readonly choose: () => void } | null;
+}
+
+const fitsWithin = (framing: ProjectMethodSubjectFraming, size: Size, margin: number, enlargement: number) => {
+  const layout = planLocalMethodLayout(framing.bounds, framing.sourceSize, size, margin, framing.clipped);
+  return layout !== null && layout.scale <= enlargement + 1e-6;
+};
+
+/** The original margin when every widened-for product fits Fill More's enlargement there, else the smallest that does. */
+export function fillMoreMargin(widening: MarginWidening): number | null {
+  for (let margin = widening.from; margin < widening.to - 1e-9; margin = Math.round((margin + FILL_MORE_MARGIN_STEP) * 1000) / 1000) {
+    if (widening.framings.every(framing => fitsWithin(framing, widening.size, margin, FILL_MORE_ENLARGEMENT))) return margin;
+  }
+  return null;
+}
+
+/** The largest size chip of the look's shape, no bigger than its size, on which every widened-for product fits at the original margin. */
+export function smallerSizeChoice(widening: MarginWidening, choices: readonly LookSizeChoice[]): { readonly choice: LookSizeChoice; readonly size: Size } | null {
+  let best = null as { readonly choice: LookSizeChoice; readonly size: Size } | null;
+  for (const choice of choices) {
+    if (choice === 'photos') continue;
+    const size = HAND_BUILT_SIZES[choice];
+    if (size.width > widening.size.width || size.height > widening.size.height || sameProjectMethodSize(size, widening.size)) continue;
+    // Same shape only: a smaller size should not also turn square photos into portrait ones.
+    if (Math.abs(size.width / size.height - widening.size.width / widening.size.height) > 0.01) continue;
+    if (!widening.framings.every(framing => projectMethodFits(framing, size, widening.from))) continue;
+    if (!best || size.width * size.height > best.size.width * best.size.height) best = { choice, size };
+  }
+  return best;
 }
 
 /**
@@ -39,7 +109,7 @@ export interface CatalogueLookProposalHost {
  * click, accepts the samples, saves the look and starts it on every photo through the dialog's own Apply.
  * Unmounting cancels whatever is still being tried; nothing is saved or run before the click.
  */
-export function useCatalogueLookProposal({ project, onStarted, onAvailability }: CatalogueLookProposalHost) {
+export function useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying }: CatalogueLookProposalHost) {
   const [availability, setAvailability] = useState<Availability>('checking');
   const [view, setView] = useState<ProposalView>('samples');
   const [message, setMessage] = useState<string | null>(null);
@@ -49,12 +119,14 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   const [sizingFixesUsed, setSizingFixesUsed] = useState(0);
   const [substitutesUsed, setSubstitutesUsed] = useState(0);
   const [committing, setCommitting] = useState(false);
+  const [widening, setWidening] = useState<MarginWidening | null>(null);
   const saveStarted = useRef(false);
   const lookSaved = useRef(false);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const hostCallbacks = useRef({ onStarted, onAvailability });
-  hostCallbacks.current = { onStarted, onAvailability };
+  const hostCallbacks = useRef({ onStarted, onAvailability, onTrying });
+  hostCallbacks.current = { onStarted, onAvailability, onTrying };
+  useEffect(() => () => hostCallbacks.current.onTrying?.(false), []);
 
   useEffect(() => {
     let current = true;
@@ -70,6 +142,13 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     });
     return () => { current = false; };
   }, [project.id]);
+
+  // A replaced sample's line says why for a few seconds, then gives the status line back.
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(current => current === note ? null : current), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [note]);
 
   const { setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
@@ -93,7 +172,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   };
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
   const authoring = useProjectLookAuthoring({
-    project, selectedIds: [], view: availability === 'available' ? view : 'idle', setView, setMessage,
+    project, selectedIds: [], view: availability === 'available' ? view : 'idle', setView, setMessage, fetchObjectModelEarly: true,
     rereadSaved: async () => readSavedProjectMethods(project.id),
     onLookSaved: saved => { lookSaved.current = true; void startRun(saved, projectPhotoIdsRef.current); },
   });
@@ -106,6 +185,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   // The dialog's Continue: the same selection check over the same assessed options.
   const canTry = pickerOptions.length > 0 && methodSampleSelectionView(pickerOptions, samples).canTry;
   const chips = useCatalogueLookChips(authoring);
+  const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
+  useEffect(() => { hostCallbacks.current.onTrying?.(trying); }, [trying]);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
     view,
     choosingSizeGroup: authoring.choosingSizeGroup,
@@ -117,7 +198,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     tooFewPassed: authoring.tooFewPassed
       || (samples.length === 0 && authoring.currentInventory?.pending.length === 0 && authoring.brandMarksReady),
     tried,
-    trying: trialProgress !== null || awaiting !== null || chips.busy,
+    trying,
     sampleCount: samples.length,
     trialCount: trials.filter(trial => samples.includes(trial.refId)).length,
     previousCount: previousTrials.filter(id => samples.includes(id)).length,
@@ -155,6 +236,13 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
       case 'sizing-fix':
         if (!a.sizingFix) return;
         setSizingFixesUsed(used => used + 1); setAwaiting('start'); setNote(null);
+        {
+          // A wider margin is remembered with the products that needed it, so the line can say why once the try ends.
+          const before = a.version ? handBuiltSettingsOf(a.version) : null;
+          const framings = a.trials.filter(t => !a.previousTrials.includes(t.refId)).flatMap(t => t.enlargementFraming ?? []);
+          setWidening(a.sizingFix.margin !== undefined && before ? { from: before.margin, to: a.sizingFix.margin,
+            size: before.size ?? HAND_BUILT_DEFAULTS.size, framings } : null);
+        }
         a.retryWithSizingFix(a.sizingFix);
         return;
       case 'try-remaining':
@@ -205,10 +293,12 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     return result;
   };
   // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
-  // derived choices (logos, tone) never start a try on their own.
-  const adoptSettings = (next: HandBuiltMethodSettings) => {
+  // derived choices (logos, tone) never start a try on their own. The margin is taken only when the person set it there;
+  // the dialog's automatic margin is measured on its own samples and would move the card's look unasked.
+  const adoptSettings = (next: LookSettingsHandBack) => {
     if (committing || !version) return;
-    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size, margin: next.margin, background: next.background, shadow: next.shadow });
+    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size,
+      margin: next.marginSetByPerson ? next.margin : authoring.settings.margin, background: next.background, shadow: next.shadow });
   };
   const applyToAll = async () => {
     if (!ready) return;
@@ -221,6 +311,27 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
   useEffect(() => {
     if (committing && !saveStarted.current && message === METHODS_COPY.saveRefused) setCommitting(false);
   }, [committing, message]);
+
+  // The reason stays while the look still has the widened margin and nothing is being tried.
+  const lookMargin = chips.adjusted ? authoring.settings.margin : version ? handBuiltSettingsOf(version)?.margin : undefined;
+  const marginWhy = ((): MarginWhy | null => {
+    if (!widening || step.kind === 'sizing-fix' || awaiting !== null || trialProgress !== null || chips.busy || committing) return null;
+    if (lookMargin === undefined || Math.abs(lookMargin - widening.to) > 1e-6) return null;
+    const percent = Math.round(widening.to * 1000) / 10;
+    if (chips.adjusted) return { percent, fillMore: null, smallerSize: null };
+    const followsPhotos = chips.view.size === 'photos';
+    const margin = fillMoreMargin(widening);
+    const smaller = smallerSizeChoice(widening, chips.view.sizes);
+    return {
+      percent,
+      fillMore: margin === null ? null : () => {
+        if (canAdjust) chips.revise({ ...authoring.settings, maxEnlargement: FILL_MORE_ENLARGEMENT, margin }, followsPhotos);
+      },
+      smallerSize: smaller && { ...smaller, choose: () => {
+        if (canAdjust) chips.revise({ ...authoring.settings, size: smaller.size, margin: widening.from }, false);
+      } },
+    };
+  })();
 
   const handoff = useMemo((): ProjectLookProposalHandoff => {
     // After a chip change the settings shown are the look, even before their try has finished.
@@ -250,6 +361,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     undoChange,
     reviseByWords,
     adoptSettings,
+    marginWhy,
   };
 }
 

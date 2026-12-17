@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import {
   checkLayerProgramAdmission,
@@ -73,5 +74,14 @@ describe('KT5 LayerProgram plan admission and loop bounds', () => {
     });
     expect(outOfRange.ok).toBe(false);
     expect(outOfRange.clientParsed).toBe(false);
+  });
+
+  it('names no private baselines folder and keeps the other counts', async () => {
+    const source = await readFile(new URL('./replayLayerProgramAdmission.ts', import.meta.url), 'utf8');
+    expect(source).not.toContain('engine-baselines');
+    const report = await runKt5Replay();
+    expect(report).not.toHaveProperty('baselineDevReceiptsScanned');
+    expect(report.forged.total).toBe(KT5_FORGED_FAMILIES.length);
+    expect(report.open40.total).toBe(40);
   });
 });

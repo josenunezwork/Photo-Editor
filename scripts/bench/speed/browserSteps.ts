@@ -37,12 +37,14 @@ interface PageMarks {
   lastDrawFrame: number;
   expected: number;
   exportError?: string;
+  /** Set by the Ask pass: every workspace draw with the frame that showed it. */
+  drawLog?: { draw: number; frame: number; width: number; height: number }[];
 }
 
-type MarkWindow = Window & { __speedbench?: PageMarks };
+export type MarkWindow = Window & { __speedbench?: PageMarks };
 
 /** Installed before any app script. Pure DOM; the strings it matches are the app's own visible labels. */
-function installPageInstrumentation(): void {
+export function installPageInstrumentation(): void {
   const w = window as MarkWindow;
   const marks: PageMarks = { armed: null, triggers: {}, ends: {}, draws: 0, lastDrawFrame: 0, expected: 0 };
   w.__speedbench = marks;
@@ -82,14 +84,22 @@ function installPageInstrumentation(): void {
   // 3. Canvas draws inside the editor workspace (rulers and small canvases excluded). The frame after the last
   //    draw is when the result is on screen.
   let framePending = false;
+  let unframed: { frame: number }[] = [];
   const noteDraw = (canvas: unknown): void => {
     if (!(canvas instanceof HTMLCanvasElement) || canvas.width < 200 || canvas.height < 200 || !canvas.closest('#canvas-workspace')) return;
     marks.draws += 1;
+    if (marks.drawLog) {
+      const entry = { draw: performance.now(), frame: 0, width: canvas.width, height: canvas.height };
+      marks.drawLog.push(entry);
+      unframed.push(entry);
+    }
     if (framePending) return;
     framePending = true;
     requestAnimationFrame(() => {
       framePending = false;
       marks.lastDrawFrame = performance.now();
+      for (const entry of unframed) entry.frame = marks.lastDrawFrame;
+      unframed = [];
     });
   };
   for (const proto of [WebGL2RenderingContext.prototype, WebGLRenderingContext.prototype] as unknown as Record<string, unknown>[]) {
@@ -127,11 +137,11 @@ async function stageInputs(page: Page, inputs: readonly InputPhoto[]): Promise<v
   }, payload);
 }
 
-async function arm(page: Page, name: string, type: 'click' | 'dblclick'): Promise<void> {
+export async function arm(page: Page, name: string, type: 'click' | 'dblclick'): Promise<void> {
   await page.evaluate(([n, t]) => { (window as MarkWindow).__speedbench!.armed = { name: n!, type: t! }; }, [name, type]);
 }
 
-async function trigger(page: Page, name: string): Promise<number> {
+export async function trigger(page: Page, name: string): Promise<number> {
   const value = await page.evaluate(n => (window as MarkWindow).__speedbench!.triggers[n], name);
   if (value === undefined) throw new Error(`The ${name} start event was not seen.`);
   return value;
@@ -190,13 +200,13 @@ async function waitForSettledFrame(page: Page, since: number): Promise<number> {
   return (await handle.jsonValue()) as number;
 }
 
-async function startProfiler(cdp: CDPSession): Promise<void> {
+export async function startProfiler(cdp: CDPSession): Promise<void> {
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
   await cdp.send('Profiler.start');
 }
 
-async function stopProfiler(cdp: CDPSession): Promise<CpuProfile> {
+export async function stopProfiler(cdp: CDPSession): Promise<CpuProfile> {
   const { profile } = await cdp.send('Profiler.stop');
   return profile as unknown as CpuProfile;
 }

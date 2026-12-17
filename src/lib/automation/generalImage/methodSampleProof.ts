@@ -123,6 +123,53 @@ export async function runMethodSampleTrial(version: GeneralImageMethodVersion, s
   issuedTrials.set(trial, trialSnapshot(trial));
   return trial;
 }
+/**
+ * Admits a trial that `runMethodSampleTrial` produced in a worker. The reply is untrusted: every digest acceptance relies on
+ * is recomputed here from the returned bytes against the page's own Look, parameters, witness and source, and only a result
+ * shape the in-thread runner can produce is admitted. Registration is the last step, so a refused or abandoned reply is
+ * never issued and `acceptMethodSampleTrial` keeps refusing it.
+ */
+export async function admitWorkerMethodSampleTrial(version: GeneralImageMethodVersion, sample: MethodSampleWitness, source: LocalMethodSource,
+  parameters: MethodProofContext['parameters'], reply: unknown): Promise<MethodSampleTrial | null> {
+  try {
+    const method = parseStoredGeneralImageMethodVersion(version);
+    const witness = parseMethodSampleWitness(sample);
+    const resolved = method && resolveParameters(method, parameters);
+    const trial = reply as MethodSampleTrial;
+    const result = trial?.result;
+    const receipt = result?.receipt;
+    if (!method || method.definition.schema !== 'general-image-method-v6' || !witness || !resolved || !receipt
+      || json(trial.sample) !== json(witness) || receipt.pixelDigest !== witness.pixelDigest
+      || !Array.isArray(receipt.failures) || !Array.isArray(receipt.checks)) return null;
+    const { rgba: _rgba, evidence: _evidence, toneEvidence: _tone, markEvidence: _mark, ...sourceFields } = source;
+    if (json(receipt.source) !== json(sourceFields)) return null;
+    const methodDigest = method.contentDigest;
+    const invocationDigest = await sha256Text(json(resolved));
+    const catalog = await localMethodCatalogForArtifact(method.definition.artifact);
+    const catalogDigest = catalog ? await sha256Text(json(catalog)) : null;
+    if (await digestGeneralImageMethodDefinition(method.definition) !== methodDigest) return null;
+    if (result.status === 'needs-check') {
+      // In-thread refusals always name a failure; digests not reached yet stay null.
+      if (!receipt.failures.length || (receipt.methodDigest !== null && receipt.methodDigest !== methodDigest)
+        || (receipt.invocationDigest !== null && receipt.invocationDigest !== invocationDigest)
+        || (receipt.catalogDigest !== null && receipt.catalogDigest !== catalogDigest)) return null;
+    } else if (result.status === 'checks-passed') {
+      const candidate = result.candidate;
+      if (receipt.failures.length || !catalogDigest || receipt.methodDigest !== methodDigest || receipt.invocationDigest !== invocationDigest
+        || receipt.catalogDigest !== catalogDigest || !candidate || !(candidate.mask instanceof Uint8Array)
+        || !(candidate.preview?.rgba instanceof Uint8Array) || !(candidate.source?.rgba instanceof Uint8Array)
+        || Boolean(candidate.logo) !== Boolean(receipt.logoDigest)) return null;
+      if (candidate.logo && await sha256Bytes(candidate.logo.rgba) !== receipt.logoDigest) return null;
+      const planJson = samplePlanJson(result, methodDigest);
+      if (!planJson || await sha256Bytes(candidate.mask) !== receipt.maskDigest || await sha256Text(planJson) !== receipt.planDigest
+        || await sha256Bytes(candidate.preview.rgba) !== receipt.outputPixelDigest
+        || await sha256Bytes(candidate.source.rgba) !== witness.pixelDigest) return null;
+    } else return null;
+    const admitted = Object.freeze({ sample: freezeData(witness), result });
+    issuedTrials.set(admitted, trialSnapshot(admitted));
+    return admitted;
+  } catch { return null; }
+}
 function samplePlanJson(result: Extract<LocalMethodResult, { status: 'checks-passed' }>, methodDigest: string | null) {
   const { candidate: c, receipt: r } = result;
   if (!r.derived) return null;

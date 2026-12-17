@@ -70,3 +70,32 @@ it('groups corner-logo photos on their own and sorts them with the other finding
   ]);
   expect(result.different).toBe(4);
 });
+
+it('groups photos tilted more than 0.7 degrees, most tilted first, and ignores level or unmeasured ones', () => {
+  const result = catalogueFindings([
+    ...peers,
+    photo('level', { tiltDegrees: 0.4 }), photo('unmeasured', { tiltDegrees: null }), photo('edge', { tiltDegrees: -0.7 }),
+    photo('slight', { tiltDegrees: 1.1 }), photo('strong', { tiltDegrees: -3.2 }),
+  ]);
+  expect(result.findings).toEqual([{ kind: 'tilted', ids: ['strong', 'slight'] }]);
+  expect(result.different).toBe(2);
+});
+
+it('lets a small tilted group give way to six larger groups and leaves them in their order', () => {
+  const base = [
+    ...peers,
+    photo('small', { width: 320, height: 320, background: 12 }),
+    photo('smaller', { width: 280, height: 280, background: 6 }),
+    photo('busy', { busy: true, brightness: 0.2, framing: null, background: 62 }),
+    photo('multiple', { busy: true, brightness: 0.25, subjectReason: 'more-than-one-product', framing: null }),
+    photo('cropped', { clipped: 0.24 }),
+    photo('mismatch', { width: 1000, height: 1200, brightness: 0.2, framing: { x: 0.6, y: 0.54, fill: 0.45 } }),
+  ];
+  const without = catalogueFindings(base);
+  const withTilt = catalogueFindings([...base, photo('tilted', { tiltDegrees: 2 })]);
+  expect(withTilt.findings).toEqual(without.findings);
+  expect(withTilt.findings.map(finding => finding.kind)).not.toContain('tilted');
+  const many = catalogueFindings([...base, ...['t1', 't2', 't3', 't4'].map((id, i) => photo(id, { tiltDegrees: 1 + i }))]);
+  expect(many.findings[0]).toEqual({ kind: 'tilted', ids: ['t4', 't3', 't2', 't1'] });
+  expect(many.findings).toHaveLength(6);
+});

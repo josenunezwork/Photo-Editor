@@ -4,6 +4,7 @@ import { projectMethodPhotos, readProjectKeptLooks } from '@/lib/automation/proj
 import { encodeStoredThumbnail, parseLibraryThumbnailReference, storedThumbnailMimeType,
   type StoredDocumentThumbnail } from '@/lib/library/documentThumbnailStore';
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -63,7 +64,12 @@ async function thumbnailSignature(ref: LibraryDocumentRef, record: StoredDocumen
   }
 }
 
-async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal) {
+/** A handle without queryPermission counts as not granted here, unlike the seam's query-only default. */
+async function grantedOnly(handle: FileSystemFileHandle) {
+  return await handle.queryPermission?.({ mode: 'read' }) === 'granted';
+}
+
+export async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal) {
   if (ref.source.kind === 'snapshot') {
     const header = await loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId);
     if (!header) throw new Error('Stored photo is unavailable.');
@@ -71,12 +77,14 @@ async function photoDetails(ref: LibraryDocumentRef, signal: AbortSignal) {
       exact: header.compositeResource ? 'snapshot:' + header.compositeResource.contentHash : 'tile:' + ref.source.tileDocumentId,
       fileBytes: null,
       notes: header.document.annotations.map(note => JSON.stringify([note.text, note.x, note.y])),
-      edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.versions?.length
+      edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.originalFolder || !!ref.versions?.length
         || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
     };
   }
-  if (ref.source.kind === 'handle' && await ref.source.handle.queryPermission?.({ mode: 'read' }) === 'granted') {
-    const file = await ref.source.handle.getFile();
+  const read = isLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
+  if (read && !read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
+  if (read?.ok) {
+    const { file } = read;
     signal.throwIfAborted();
     const exact = file.size <= MAX_LINKED_DIGEST_BYTES ? 'file:' + await sha256Blob(file) : null;
     return { exact, fileBytes: file.size, notes: [], edits: ref.layerCount > 1 || !!ref.versions?.length };

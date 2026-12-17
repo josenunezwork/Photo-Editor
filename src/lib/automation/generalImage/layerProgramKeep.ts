@@ -3,7 +3,9 @@ import { restoreCompositeProduct, type CompositeProductInterior } from './compos
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   issueGeneralImageFrameKeep,
+  mirrorGeneralImageFrameMask,
   parseGeneralImageFrameTransform,
+  unmirrorGeneralImageFrameMask,
   type GeneralImageRetainedFrame,
   type GeneralImageFrameKeep,
 } from './framing';
@@ -21,7 +23,7 @@ import {
 } from './operationPlanRunner';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { canSnapRetainedMask } from './nativeMaskReplay';
-import type { PaidRemovalZone } from './paidMarkFootprint';
+import { removalZoneReach, type PaidRemovalZone } from './paidMarkFootprint';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
@@ -78,6 +80,8 @@ export function isNativeResolutionKeepExecution(
   for (const patch of execution.retainedPatches) {
     if (patch.nativeRoi !== undefined) continue;
     const replay = patch.nativeReplay;
+    // Compression repair reruns on native pixels or writes nothing (operationPlanRunner applyRetainedMaskedPatch).
+    if (replay?.kind === 'compression-repair') continue;
     if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return false;
     const { width: w, height: h } = patch.roi;
     let minX = w, minY = h, maxX = -1, maxY = -1;
@@ -179,7 +183,8 @@ export function buildLayerProgramOperationRaster(
         const frame = section === 'pre' ? execution.reframeFrame : null;
         const mask = frame?.crop || frame?.resizeSource
           ? warpRetainedFrameMaskOnto(adj.mask, frame, adj.maskSize, frame.transform.output)
-          : frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+          : frame ? warpGeneralImageFrameMask(frame.mirror ? mirrorGeneralImageFrameMask(adj.mask, adj.maskSize, frame.mirror, frame.transform.source) : adj.mask,
+            frame.transform).mask : adj.mask;
         if (mask.some(value => value !== 0)) {
           const maskSize = frame?.transform.output ?? adj.maskSize;
           // Whole-photo adjustment-only Keep reads the native raster when a native limit is present.
@@ -220,7 +225,8 @@ function projectZoneMask(zone: PaidRemovalZone, mask: Uint8Array, roi: PixelRect
 }
 
 /**
- * A paid soft-zone patch writes at native size only inside its zone and never on protect, whatever
+ * A paid soft-zone patch writes at native size only inside its zone (and where it followed a lifted shadow: the patch's
+ * own write limit holds only the pixels it changed) and never on protect, whatever
  * alpha the carrier blend produced; the core keeps full coverage (no native softening).
  */
 function paidZoneLimits(
@@ -233,7 +239,7 @@ function paidZoneLimits(
     preserveAlpha: true as const,
     preserveCoverage: true as const,
     nativeWriteLimit: (roi: PixelRect, raster: RgbaImage) => {
-      const allowed = projectZoneMask(zone, zone.zone, roi, raster);
+      const allowed = projectZoneMask(zone, removalZoneReach(zone), roi, raster);
       const blocked = projectZoneMask(zone, zone.protect, roi, raster);
       const prior = writeLimit?.(roi, raster);
       for (let i = 0; i < allowed.length; i++) {
@@ -310,7 +316,8 @@ export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, s
     }
   }
   if (frame) {
-    const original = unwarpRetainedFrameMask(postAlpha, frame);
+    const unwarped = unwarpRetainedFrameMask(postAlpha, frame);
+    const original = frame.mirror ? unmirrorGeneralImageFrameMask(unwarped, frame.transform.source, frame.mirror, frame.transform.source) : unwarped;
     for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, original[index]!);
   }
   return alpha;
@@ -372,15 +379,23 @@ function* renderPublication(
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
+  // Every step copies on write, so a raster never changes after it is yielded: upscale each one once per run.
+  const upscaled = new Map<RgbaImage, RgbaImage>();
   function* frameRaster(raster: RgbaImage): Generator<ModelFrame, RgbaImage, RgbaImage> {
     if (!frame || !framedSize) return raster;
     if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
-    return yield { raster, output: framedSize, frame };
+    const known = upscaled.get(raster);
+    if (known) return known;
+    const result: RgbaImage = yield { raster, output: framedSize, frame };
+    upscaled.set(raster, result);
+    return result;
   }
   const retainedTransform = frame && framedSize ? retainedFrameTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) => {
     if (frame?.resizeSource && framedSize) return warpRetainedFrameMaskOnto(mask, frame, source, framedSize, mask === permission);
-    return retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
+    // A mirrored frame flips the source first, so a source-grid mask follows its pixels before the warp.
+    const placed = frame?.mirror ? mirrorGeneralImageFrameMask(mask, source, frame.mirror, frame.transform.source) : mask;
+    return retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(placed, retainedTransform, source, framedSize) : placed;
   };
   const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
   const exterior = hasExteriorPatch && frame?.nativeExpansion && retainedTransform && framedSize

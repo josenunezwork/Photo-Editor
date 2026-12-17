@@ -9,6 +9,7 @@ import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
@@ -26,7 +27,7 @@ const result: ProjectDocumentBatchResult = {
   })),
 };
 const props = {
-  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
+  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null, onUndoFocusLost: () => undefined,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 afterEach(cleanup);
@@ -183,10 +184,35 @@ it('keeps export failures visible and exposes their per-photo reasons without a 
 });
 
 
+it('says only the non-zero counts after a rating, in plain words, with a short retry', () => {
+  const rating: ProjectDocumentBatchResult = {
+    projectId: 'p', operation: { kind: 'rating', value: 3 },
+    outcomes: [
+      ...Array.from({ length: 3 }, (_, index) => ({ target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const }, status: 'changed' as const })),
+      { target: { id: 'u', title: 'Photo u', sourceKind: 'handle' }, status: 'unconfirmed' },
+    ],
+  };
+  render(<ProjectDocumentSelectionResults {...props} retryAvailable result={rating} />);
+  expect(screen.getByText('3 changes saved · 1 photo to check')).toBeTruthy();
+  expect(screen.queryByText(/\b0 /)).toBeNull();
+  expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry Failed' })).toBeTruthy();
+  expect(screen.getByText('Retries only the photos that failed here and are still in this project.')).toBeTruthy();
+  expect(screen.getByText(/Not confirmed; check the project before retrying/)).toBeTruthy();
+});
+
+it('joins only non-zero selection counts in their fixed order, and says "0 changes saved" when all are zero', () => {
+  expect(SELECTION_COPY.summary(3, 0, 0, 0, 0, 0)).toBe('3 changes saved');
+  expect(SELECTION_COPY.summary(0, 2, 0, 1, 0, 0)).toBe('2 photos unchanged · 1 missing project');
+  expect(SELECTION_COPY.summary(1, 1, 1, 1, 1, 1)).toBe('1 change saved · 1 photo unchanged · 1 photo to check · 1 missing project · 1 photo not processed · 1 download started');
+  expect(SELECTION_COPY.summary(0, 0, 0, 0, 0, 0)).toBe('0 changes saved');
+  expect(SELECTION_COPY.missing).toBe('Project no longer exists; the rest were skipped');
+});
+
 it('keeps Ask progress in one line with a real Stop action', () => {
   const stop = vi.fn();
   render(<ProjectBatchExportStatus compact view={{ ...view, phase: 'running', processed: 1, requested: 1, current: { id: 'next', title: 'Next photo' } }} onStop={stop} />);
-  expect(screen.getByText(COPY.progress(1, 3, 1, 'Next photo'))).toBeTruthy();
+  expect(screen.getByText(COPY.runningLine(1, 3, undefined))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.running }));
   expect(stop).toHaveBeenCalledOnce();
   expect(screen.queryByText(COPY.notice)).toBeNull();
@@ -241,4 +267,18 @@ it('names incomplete photos on the first page even when they come after 200 succ
   expect(first?.textContent).toContain(unreadable.target.title);
   expect(first?.textContent).toContain(unreadable.reason);
   expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1))).toBeTruthy();
+});
+
+it.each([[1, PROJECT_GRID_COPY.renameMenuOne], [3, PROJECT_GRID_COPY.renameMenu]])('labels the rename action for %i selected photos', async (total, label) => {
+  const user = userEvent.setup();
+  render(<ProjectDocumentSelectionToolbar
+    busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
+    inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
+    onAddToProject={vi.fn()} onAskSet={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
+    onExport={vi.fn()} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
+    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
+    onSelectShown={vi.fn()} shown={5} total={total} triggerRef={createRef<HTMLButtonElement>()} />);
+  await user.click(screen.getByRole('button', { name: SELECTION_COPY.moreLabel }));
+  expect(await screen.findByRole('menuitem', { name: label })).toBeTruthy();
+  expect(label).toBe(total === 1 ? 'Rename Photo…' : 'Rename Photos…');
 });

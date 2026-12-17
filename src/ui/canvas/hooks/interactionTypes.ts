@@ -5,6 +5,7 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
@@ -69,6 +70,8 @@ export interface HealSession {
   spacing: HealStrokeSpacing;
   dabs: HealStrokeDabs;
   tiles: HealStrokeTiles;
+  /** Layer pixels read so far in this gesture, kept in step with every checked dab upload. */
+  pixels: HealStrokePixels;
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;
@@ -92,18 +95,20 @@ export interface CloneSession {
   destPixels: PixelBuffer | null;
   /**
    * The pixels the last frame uploaded: rect-packed for the scoped path, whole
-   * drawable for the fallback and for Heal's membrane solve. Only ever read for
-   * `hasVisibleAlpha`, which asks the same question of either shape — every
-   * covered pixel lies inside the stroke's dirty rect.
+   * drawable for the fallback and for Heal's membrane solve. Pending-only CPU
+   * frames replace this with the newest rect each frame, so {@link hasVisiblePaint}
+   * tracks whether any earlier frame already painted visible pixels.
    */
   outputPixels: Uint8Array;
   /**
    * Backing store reused across the gesture's scoped frames, so a stroke costs
-   * one growing rect-sized allocation instead of a fresh whole-drawable one
-   * (64 MiB on a 4096² layer) per pointer sample. Grown, never shrunk, and
-   * zeroed on each reuse — the dirty rect's origin and stride move with it.
+   * one rect-sized allocation instead of a fresh whole-drawable one (64 MiB on
+   * a 4096² layer) per pointer sample. Grown, never shrunk, and zeroed on each
+   * reuse — the pending dirty rect's origin and stride move with it.
    */
   frameBuffer?: Uint8Array;
+  /** Reusable coverage scratch buffer for `readStrokeCoverageRegion` across scoped frames; grown, never shrunk. */
+  coverageBuffer?: Float32Array;
   sampleOffset: LocalPoint;
   sampleSpace: 'document' | 'layer';
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;
@@ -120,13 +125,25 @@ export interface CloneSession {
     pendingAsyncCommitRef?: { current: { settleSync: () => void; cancel: () => void } | null };
     isActive: () => boolean;
   } | null;
+  /** Display-frame coalescing for CPU Clone frames, matching Blur/Sharpen and Smudge. */
+  frameFlush?: RasterFrameFlush | null;
+  /**
+   * Sticky flag set once any flushed frame produced visible alpha, so an empty
+   * trailing move (sampling outside source bounds or outside the selection)
+   * cannot discard an earlier painted stroke on release.
+   */
+  hasVisiblePaint?: boolean;
+  /** Set when GPU clone retires mid-gesture so the first CPU takeover repaints cumulative coverage once. */
+  needsCumulativeFlush?: boolean;
+  /** Opacity applied by the last scoped CPU frame; a mid-gesture change triggers one cumulative repaint. */
+  lastAppliedOpacity?: number;
   /** See {@link ConvolveSession.wholeDrawableRewrite}. */
   wholeDrawableRewrite?: boolean;
 }
 
 /**
- * Display-frame coalescing for a CPU raster gesture (Blur/Sharpen, Smudge): the
- * first frame uploads at once, later samples queue one flush for the next
+ * Display-frame coalescing for a CPU raster gesture (Clone, Blur/Sharpen, Smudge):
+ * the first frame uploads at once, later samples queue one flush for the next
  * display frame, and release settles it synchronously.
  */
 export interface RasterFrameFlush {

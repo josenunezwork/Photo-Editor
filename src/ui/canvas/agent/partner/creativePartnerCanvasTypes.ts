@@ -256,8 +256,9 @@ export interface CreativePartnerCanvasSessionV1 {
    * so this call normally only binds. A call while that preparation is in flight awaits it instead of
    * starting a second; a preparation for a photo that has since changed is discarded, never bound.
    * `source` says the photo, not the request, was refused (see `CreativePartnerSourceRefusalDetailV1`).
+   * `wanted` turns false when the person stops the request; a photo check still running then ends at once.
    */
-  admitSource(expectedDocument: Document): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & Partial<CreativePartnerSourceRefusalDetailV1>>>;
+  admitSource(expectedDocument: Document, wanted?: () => boolean): Promise<Readonly<{ code: 'admitted' }> | Readonly<CreativeAssignmentRefusedV1 & Partial<CreativePartnerSourceRefusalDetailV1>>>;
   /**
    * True when the bound photo and the live one differ only by editor selection steps. A selection marks the area
    * to change, so the host admits the live photo itself instead of waiting for Continue From This Photo.
@@ -297,7 +298,8 @@ export interface CreativePartnerCanvasSessionV1 {
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */
   refersToKeep?(text: string): boolean;
   peekRestorableKeep?(): import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null;
-  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean;
+  /** A Keep with a marked area resolves later: its area is bound afresh to the restored photo first. */
+  restoreUndoneKeep?(snapshot: import('@/lib/automation/agent/creativePartner/assignmentPorts').CreativeAssignmentRestorableKeepV1 | null): boolean | Promise<boolean>;
   /** See the assignment controller's `rememberEarlierKeep`. */
   rememberEarlierKeep?(read: (() => import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentEarlierKeepV1 | null) | null): void;
   /** Consumes only the exact live review prepared by the private native host. */

@@ -197,6 +197,11 @@ describe('Local Font Access discovery', () => {
 
     await expect(discoverLocalFonts(denied)).resolves.toMatchObject({ status: 'denied', faces: [] });
     await expect(discoverLocalFonts(failed)).resolves.toMatchObject({ status: 'error', faces: [] });
+    const ending = 'Built-in fonts are still available.';
+    expect((await discoverLocalFonts(denied)).message).toMatch(new RegExp(ending.replace(/\./g, '\\.') + '$'));
+    expect((await discoverLocalFonts(failed)).message).toMatch(new RegExp(ending.replace(/\./g, '\\.') + '$'));
+    expect((await discoverLocalFonts({ queryLocalFonts: undefined })).message).toMatch(new RegExp(ending.replace(/\./g, '\\.') + '$'));
+    expect((await discoverLocalFonts({ queryLocalFonts: undefined })).message).not.toContain('CSS');
   });
 });
 

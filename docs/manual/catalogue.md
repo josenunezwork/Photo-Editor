@@ -27,41 +27,82 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 npm run catalogue:release -- --in /absolute/path/to/product-photos --out /private/work/custom-release --look /private/work/shop.look.json
 ```
 
-Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32)
+Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32; the person check
+uses up to 4 of them where memory allows)
 default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
 resume may use different numbers. `--dry-run` checks the originals, Look and output folder, prints the
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
-Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
-folder. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
+Use a flat folder of PNG, JPEG, WebP or HEIC/HEIF originals and an existing private output parent outside that
+folder. Prepare reads PNG and JPEG; WebP, HEIC (and `.jpe`) originals go straight to Method, which decodes
+them (HEIC with the editor's own decoder, upright, colour profile converted to sRGB). Other entries are not
+processed but are listed under `skipped` in the dry-run plan and in `report.json`: TIFF, AVIF and other photo formats (`unsupported-format`) and subfolders
+(`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
+`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
+`--recursive` reads subfolders too: each folder that holds originals is released into the same
+relative folder under `--out` with its own `report.json`, every folder gets the same canvas size,
+and `release-tree.json` at the top sums them up and lists unreadable entries by relative path. Each
+folder is its own set for tone matching. `--recursive` cannot be combined with `--paid-outline`. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
 quality 95 for Prepare, and its square size comes from the folder: the largest of 1000, 1200,
 1600 or 2000 px that is no longer than the 25th-percentile long edge of the originals (read from
 headers; originals under 800 px count only when none reach it). A folder of 1000 px originals
 gets a 1000 px frame, so Method is not asked to enlarge every photo. The fixed 2000 px size
-applies only when that edge is 2000 or more, or when any original's size cannot be read from its
-header. `audit-set` (below) prints the same size. The quickstart below is a separate, hand-written
+applies only when that edge is 2000 or more, or when no original's size can be read from its
+header. An original whose header cannot be read is left out of the count; the readable ones
+decide. `audit-set` (below) derives its target with the same rule over the same readable headers, so
+a folder whose headers can be read shows the same size in both. When no header is readable the two differ
+by design: this fallback keeps 2000 px, while `audit-set` derives its size from the photos it decodes. The quickstart below is a separate, hand-written
 2000 px example. Method writes PNGs and editable projects. A supplied Look's size,
 background, default margin and shadow also configure Prepare; its other settings apply to Method.
 The Look must use `logos: remove`. Neither stage calls a provider.
+
+A photo too small for the frame (its product would need more than the Look's enlargement limit, 1.5x for the
+fallback Look) is released on a smaller frame of the same shape, no larger than the original, instead of being
+held. The smaller frame's shorter edge must be at least 1000 px, the marketplace zoom minimum. Below that, the
+product is placed at native scale (never enlarged) in the Look's own frame when it fills at least half the space the
+margin leaves; otherwise the photo stays held as `source-too-small` with the factor it needs. Its `report.json` row carries
+`smaller: { width, height, note }` (for example `released at 1200x1200, smaller than the 2000x2000 frame: source
+too small`). A source at least as large as the frame whose product is too small to enlarge is kept at native scale
+in the full frame instead (`released in the 1000x1000 frame at native scale, not enlarged (product spans 53% of
+it): source too small`). The top-level `releasedSmaller` counts both kinds, and the summary line says how many. Output names
+and folders are unchanged. `--no-smaller` holds them instead, as before; a resumed run keeps the setting it
+started with.
+
+A photo with a person or a hand in it is not released as a main image: it is held as a lifestyle photo
+(`room-scene:lifestyle-source`, grouped under `room-scene`), whichever stage would have released it. Before the
+report is written, every photo about to be released is checked on device with the bundled person model. A person
+mask lying almost wholly on the product (the model can call a watch or a mug a person) is set aside only when the
+object model measures it on the product and SAM 3.1, when installed, confidently sees no person or animal; without
+SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, samSeesPerson }` when the model found a
+mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
+not listed as released.
 
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
 that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
-reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap; use the top-level `held` count for the number of held photos. Originals with Prepare errors
+reasons), and `logo kept: removal unsafe` advisories. A photo that needs a larger original is listed only under
+`source-too-small`, and a room scene Method read as a busy scene only under `room-scene`; other groups can overlap,
+so use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
 
 Rerun the same command to resume. It checks the original file hashes and Look before reusing the
-existing stage journals, which verify their own outputs. Changed sources or settings need a fresh
-output directory. Exit **0** means every photo released; **2** means the run completed with holds;
+existing stage journals, which verify their own outputs. Prepare's source logo check also keeps the
+set's learned corner marks and each "nothing to clean" answer under `prepared/mark-guard/`, keyed by
+file contents, so a resume rechecks only photos that had a mark or a hold. Changed sources or settings need a fresh
+output directory. When the Look removes logos, Method sets a small detached piece in a corner of a plain backdrop aside as a
+logo before it counts products (receipt `cornerMarksSetAside`), so a badged photo is no longer held as
+"more than one product"; a mark pressed against the product is still not removed. Exit **0** means every photo released; **2** means the run completed with holds or skipped photos;
 **1** means invalid inputs or an incomplete run. An interrupted stage writes `complete: false` and
 exit code 1 in the combined report when possible. Do not publish an incomplete report. The commands
 below remain available for listing metadata, custom Prepare specs, and manual stage execution.
 
 ## Batch quickstart for a local folder
 
-Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
+Run from this checkout with its npm dependencies installed. `automation:agent-preflight` checks
+the agent tools (Codex, agy, Node); the catalogue's own stage requirements (Chromium with WebGL2,
+NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
 
@@ -84,7 +125,7 @@ writeFileSync(join(process.env.BATCH_WORK, 'spec.json'), JSON.stringify({
   sizes: [{ name: 'square', width: 2000, height: 2000 }],
   format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null,
   filename: '{listingId}-{n}.{ext}',
-  blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'],
+  blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'],
   stages: { separation: 'editor', tone: 'match' }
 }, null, 2));
 JS
@@ -174,7 +215,8 @@ to learn shared marks.
 
 ## Audit a folder before a run
 
-`audit-set` reads a flat folder of PNG/JPEG originals, derives the Look target a run would use,
+`audit-set` reads a flat folder of PNG, JPEG, WebP or HEIC originals (`--recursive`: subfolders too, as
+one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
 nothing unless `--out` is given.
 
@@ -182,26 +224,37 @@ nothing unless `--out` is given.
 npm run catalogue:prepare -- audit-set --in /absolute/path/to/product-photos --out /private/work/audit
 ```
 
+The same command also runs as `npm --silent run method -- audit-set ...`. `audit-set --help` prints
+its usage and exits 0.
+
 `--limit N` (3 to 500, default 48) caps how many photos are decoded and measured, spread evenly across
 the folder; every header is still read for size drift. The table goes to stderr, the JSON to stdout, and
-`--out` also saves it as `set-audit.json`. A made-up table looks like this:
+`--out` also saves it as `set-audit.json`. The rows below come from the tool run on synthetic photos (a test
+rebuilds them and compares), so the two cannot drift apart; the header lines are illustrative:
 
 ```text
-Set audit: 120 photos, 48 measured, 2 drifting.
+Set audit: 120 photos, 48 measured, 3 drifting.
 Target: 1600x1600, margin 0.08, background #f4f2ee, shadow contact, small sources keep-size.
 Set: backdrop #f4f2ee, shadow contact.
 
 Photo | Why | $0 unlock
-img-017.jpg | backdrop differs from the set backdrop | Recolour the backdrop to the set backdrop (local backdrop match).
-img-093.jpg | source long edge 600 px needs more than 1.25x to fill 1600 px | Keep the native size (whenTooSmall: keep-size) or fit a 1000 px canvas.
+img-017.png | backdrop differs from the set backdrop | Recolour the backdrop to the set backdrop (local backdrop match).
+img-093.png | source long edge 600 px needs more than 1.25x to fill 1600 px | Needs a cleaner original (at least 800 px on the long edge for the smallest frame, 1000 px), or keep the native size (whenTooSmall: keep-size).
+img-101.png | source long edge 1100 px needs more than 1.25x to fill 1600 px | Keep the native size (whenTooSmall: keep-size) or fit a 1200 px canvas.
 ```
 
 Read the table by row. Photo is the file name; Why lists what differs from the set median (backdrop
-colour, each margin, ground line, shadow style, strength or direction) or that the source is too small
-for the target canvas; $0 unlock is the local change that would fix it (re-frame, recolour the backdrop,
-match the shadow, keep native size or use a smaller canvas). Photos that match the set do not appear.
+colour, each margin, ground line, shadow style, strength, direction or edge softness) or that the
+source is too small for the target canvas; $0 unlock is the local change that would fix it (re-frame,
+recolour the backdrop, match the shadow, keep native size or use a smaller canvas). A smaller canvas
+is offered only when the source can fill it within the 1.25x enlargement limit; a source below that
+for the smallest (1000 px) canvas is told it needs a cleaner original. Photos that match the set do
+not appear. A source is listed as too small only when its long edge times 1.25 falls short of the canvas, so a
+1300 px source does not appear under a 1600 px canvas (1300 x 1.25 = 1625).
 The JSON `drift` rows carry the measured value, set median and limit for each reason. `Target` needs at
-least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`.
+least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`,
+including photos whose header cannot be read (left out of the size rule), photos in formats the run does
+not read, and subfolders.
 
 ## Report the release and the remaining holds
 
@@ -248,13 +301,19 @@ matching is selected. Optional SAM, tone backends and web delivery are separate 
 Prepare never selects them automatically. The `web:delivery` pipeline requires Node major 24.
 
 For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
-one invocation. The default is one session, so omitting the flag runs serially. The pool never
-exceeds the number of photos needing that pass. The log shows the resolved session count.
+one invocation. Without the flag, Prepare sizes the pool from the machine: one session per spare
+CPU and per 4 GiB of available memory, at most 4 and at least 1 (an 18-core, 64 GB Mac gets 4).
+Set `GIMPSHOP_PREPARE_CONCURRENCY=1` (any 1–8) to pin the automatic count, for example when a
+scheduler gives the run one browser slot; an explicit `--concurrency` still wins. The pool never
+exceeds the number of photos needing that pass. The log shows the resolved session count and
+`requested auto` when no flag was given. On the 142 development photos, 4 sessions took Prepare
+from 269.6 s to 123.4 s with byte-identical outputs and the same release decisions.
 
 On the development batches, one session peaked at 4.96 GiB of aggregate resident memory for
 43 mailbox photos and 5.66 GiB for 99 locker photos. With `--concurrency 2`, those peaks rose to
-8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch. Use these figures to
-budget headroom for a higher `--concurrency` on a machine with more memory, then measure a
+8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch, which is why the
+automatic count budgets 4 GiB per session. Use these figures to budget headroom for a higher
+`--concurrency` on a machine with more memory, then measure a
 representative batch. The measurements include the CLI and its child processes, count shared pages
 in each process, and vary with the input photos and output sizes.
 
@@ -264,7 +323,8 @@ new analysis. Rows and journal records publish in input order even when photos f
 Resume verifies the same identities and outputs at any concurrency. Concurrency changes execution
 time, not the presentation spec, image bytes or release rules. Real manifest timings can differ.
 The entire `marketplace-cpu` separation path stays serial, including with `--only`. The separate
-`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation.
+`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation,
+so a scheduled run that must stay within one Chromium sets the pin above.
 
 ## Inputs
 
@@ -441,8 +501,11 @@ set; consistency reports differing layout policies and the manifest shows each p
 resume with the desired spec to converge the whole set. Removed listings drop out of the current
 manifest; older attempt/output bytes remain as evidence and are never deleted automatically.
 
-A writer lock prevents simultaneous work in one output directory. After a crash, inspect the PID in
-`catalogue.lock`, ensure that process stopped, then remove only that lock to resume. Do not edit saved
+A writer lock prevents simultaneous work in one output directory. Each run claims a file named
+`<pid>-<id>` in the output's `.batch-locks/` folder; a later run removes a claim whose process has
+stopped, so after Ctrl-C or a crash rerunning the same command resumes without manual cleanup. A
+claim whose process is still running refuses the new run. Older outputs may hold a legacy
+`catalogue.lock`, which is honoured the same way. Do not edit saved
 output bytes in place: if their digest differs, resume creates a fresh attempt and retains the
 damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
 Concurrent shards must use distinct output roots; there is no automatic shard-merging command.

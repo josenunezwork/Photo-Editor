@@ -1,6 +1,8 @@
+import { RotateCcw } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 
@@ -11,6 +13,10 @@ export interface ProjectVersionRestoreTarget {
   readonly ref: Readonly<{ id: string; title: string }>;
   readonly version: Readonly<{ id: string }>;
   readonly description: string;
+  /** Thumbnail of the saved version, shown when the caller has one. */
+  readonly thumbnailSrc?: string;
+  /** When the version was saved (ms since epoch); the date card is left out without it. */
+  readonly savedAt?: number;
 }
 
 export type ProjectVersionRestoreOutcome =
@@ -22,6 +28,16 @@ interface RestorePresentation {
   phase: 'review' | 'pending' | 'not-restored' | 'unconfirmed' | 'busy' | OtherTabRefusal;
   reason?: string;
   view?: Exclude<ProjectVersionViewOutcome, 'shown'>;
+}
+
+/** Cards from structured data only; a missing or invalid savedAt leaves its card out. */
+function restoreStats(target: ProjectVersionRestoreTarget): { label: string; value: string }[] {
+  const stats = [{ label: 'Photo', value: target.ref.title }];
+  const date = target.savedAt === undefined ? null : new Date(target.savedAt);
+  if (date && Number.isFinite(date.getTime())) {
+    stats.push({ label: 'Version saved', value: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date) });
+  }
+  return stats;
 }
 
 /** A captured-target visit owns feedback; retiring it does not cancel native restore. */
@@ -63,9 +79,14 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
   };
 
   return <Dialog description={COPY.restoreVersionBody(target.description, target.ref.title)}
-    descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
-    dismissable={false} initialFocusRef={cancel} onOpenChange={() => {}} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
+    descriptionClassName="text-[12px] leading-5 text-secondary"
+    icon={RotateCcw} tone="danger"
+    dismissable={false} escapeDismissable={!pending} initialFocusRef={cancel}
+    onOpenChange={open => { if (!open && !pending) close(target, document.activeElement); }} open role="alertdialog" showCloseButton={false} title={COPY.restoreVersionTitle}>
     <div aria-busy={pending} className="mt-3 space-y-2 text-[12px] leading-5 text-secondary">
+      {target.thumbnailSrc ? <DialogPreviewStrip images={[{ alt: '', src: target.thumbnailSrc }]} label="Version to restore" /> : (
+        <DialogStatRow label="Version to restore" stats={restoreStats(target)} />
+      )}
       <p aria-live="polite" aria-atomic="true">{pending ? COPY.restoreVersionWorking : null}</p>
       {!review && !pending ? <div className="rounded border border-danger bg-danger-surface p-2 text-primary" role="alert">
         <p>{otherTabNotice ?? (presentation.phase === 'not-restored' ? COPY.restoreVersionNotRestored
@@ -76,12 +97,14 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
       {presentation.view ? <p role="alert">{presentation.view === 'busy' ? COPY.restoreVersionViewBusy : COPY.restoreVersionViewUnavailable}</p> : null}
     </div>
     <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={pending} onClick={event => close(target, event.currentTarget)} ref={cancel} type="button">
+      <button aria-disabled={pending} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:opacity-50'}
+        onClick={event => { if (!pending) close(target, event.currentTarget); }} ref={cancel} type="button">
         {review ? COPY.restoreVersionCancel : COPY.restoreVersionClose}
       </button>
-      <button className={'focus-ring rounded border px-3 text-[12px] disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS
+      <button className={'focus-ring rounded border px-3 text-[12px] aria-disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS
         + (review || pending ? ' border-danger bg-danger-action text-white hover:bg-danger-action-hover' : ' border-border bg-input text-secondary hover:bg-hover')}
-        disabled={pending} onClick={event => {
+        aria-disabled={pending} onClick={event => {
+          if (pending) return;
           if (review) void confirm(event.currentTarget.ownerDocument.activeElement);
           else {
             void Promise.resolve(viewVersions(target)).then(outcome => {

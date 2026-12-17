@@ -330,31 +330,32 @@ either case, and several phrasings of the numbers (`72`, `72 px`, `size 72`, `li
 
 Each family has its own save button at the end of its chip row. All three begin with the **current
 state of the selected layer**. Save Look also lets you choose which captured effects to include.
-Edit effect values on the layer before opening the review.
+Edit effect values on the layer before opening the dialog.
 
 ### Save a look
 
 1. Build the effect stack you want on a layer.
 2. Click **+ Save look** at the end of the Looks chip row.
-3. Review the captured stack in processing order. The name starts as the layer's name plus
-   ` Look` (or `Custom Look`). Each row shows its strength and enabled state. Portable effects
-   start selected; deselect effects you want to leave out. LUT binary data and unavailable
-   operations are excluded with an explanation.
+3. Check the effects, listed in their current order. The name starts as the layer's name plus
+   ` Look` (or `Custom Look`). Each row shows its strength and on/off state. Effects that can be
+   saved start chosen; clear the ones you want to leave out. A LUT that needs a file on this device
+   and unavailable effects are excluded, with the reason shown.
 4. Choose **Save**. The result stays in the dialog and names the actual saved Look, including
    any suffix needed to avoid a duplicate custom name.
 5. Choose **Show Saved Look** to clear the Looks search, open the row, and reach that saved
-   result without auditioning or applying it. **Done** simply closes the review.
+   result without auditioning or applying it. **Done** simply closes the dialog.
 
 Included effects retain their captured parameters, order, strength, and enabled state. Choosing a
 subset does not edit the layer. A disabled effect is saved as disabled and will arrive disabled.
-Saving requires at least one portable effect and a non-empty name. Unavailable Save controls explain
-the source requirement; groups and stacks containing only excluded effects cannot supply a Look.
+Saving requires at least one effect that can be saved and a non-empty name. Unavailable Save
+controls say what the layer needs; groups and stacks containing only excluded effects cannot supply
+a Look.
 
-If the source changes, **Refresh Capture** reads its current settled stack and selects all portable
-effects again. Leaving the source retires the old review. A refused save keeps its name and chosen
-effects available for **Retry Save**, which uses the same reserved Look identity. An unconfirmed
-outcome means the earlier save may already be stored; Refresh starts a new reviewed save and says so.
-Admission refusals appear inside the review so you can resolve them before retrying.
+If the layer changes, **Refresh Capture** shows its current effects and chooses all of them again.
+Leaving the layer ends the dialog. If the Look was not saved, its name and chosen effects are kept
+for **Retry Save**, which will not make a second copy. If a save could not be confirmed, the Look
+may already be saved; Refresh starts a new save and says so. If an adjustment or document task is
+still open, the dialog asks you to finish or cancel it before saving.
 
 Saved looks appear in the same chip row with an accent-coloured border and an `×` delete affordance.
 They audition, apply, search, and appear in the command palette exactly like the built-ins.

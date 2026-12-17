@@ -45,3 +45,29 @@ it('keeps concurrent work bounded and retains input order after a photo failure'
   expect(results).toEqual([0, 'failed', 2, 3]);
   expect(maxInFlight).toBe(2);
 });
+
+it('shuts a worker down on exit, not on a close event Node never sends after disconnect', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-worker-close-'));
+  const script = (delayMs: number) => `
+    process.on('message', ({ work }) => process.send({ result: { photo: work, pid: process.pid } }));
+    process.on('disconnect', () => setTimeout(() => process.exit(0), ${delayMs}));
+  `;
+  await writeFile(join(root, 'prompt.mjs'), script(50));
+  await writeFile(join(root, 'slow.mjs'), script(60_000));
+  try {
+    // One still busy at the deadline is killed, and close() settles once it has exited (it used to wait forever).
+    const slow = new PersistentPhotoWorker<string, { pid: number }>('test-photo', 5000, join(root, 'slow.mjs'));
+    const { pid } = await slow.request('first');
+    await slow.close();
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
+    // A worker that exits promptly is done as soon as it exits, not after the 5 s shutdown deadline.
+    const prompt = new PersistentPhotoWorker<string, { pid: number }>('test-photo', 5000, join(root, 'prompt.mjs'));
+    await prompt.request('first');
+    const started = performance.now();
+    await prompt.close();
+    expect(performance.now() - started).toBeLessThan(3000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);

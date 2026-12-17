@@ -8,6 +8,7 @@ import type { Rect, Size } from '@/lib/marketplace/types';
 import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
 import { encodeOutput, JPEG_SUBSAMPLING, redecode, type ExportedImage } from '../marketplaceBatch/exportImage';
+import { JPEG_WASM_ENCODER_NAME, loadJpegWasmEncoder } from '../marketplaceBatch/jpegWasmEncoder';
 import { relativeMarkVariant, type MarkProductAt, type PresentationFrameContinuation } from './presentationFrameProgram';
 
 export interface PresentationMarkResult extends MarkResult {
@@ -191,11 +192,14 @@ export function presentationMarkReference(
     unmarked, marked: image.data, nativeChangedPixels: nativeSupport.pixels,
   };
 
-  // The final jpeg-js encode is 4:4:4. Align both controls to its 8×8 blocks and include
-  // one adjacent block so the same-settings reference also checks the immediate perimeter.
+  // The final encode (jpeg-js or the wasm jpeg-encoder, both baseline) is 4:4:4. Align both controls to its 8×8
+  // blocks and include one adjacent block so the same-settings reference also checks the immediate perimeter. The
+  // reference is encoded by the encoder the output names, so a fallback output is never compared with wasm controls.
   const { name, quality, subsampling } = output.encoder;
-  if (name !== 'jpeg-js' || subsampling !== JPEG_SUBSAMPLING || quality === undefined
+  if ((name !== 'jpeg-js' && name !== JPEG_WASM_ENCODER_NAME) || subsampling !== JPEG_SUBSAMPLING || quality === undefined
     || !Number.isInteger(quality) || quality < 1 || quality > 100) return null;
+  const wasm = name === JPEG_WASM_ENCODER_NAME ? loadJpegWasmEncoder() : null;
+  if (name === JPEG_WASM_ENCODER_NAME && !wasm) return null;
   const bounds = nativeSupport.bounds;
   const block = JPEG_MARK_DCT_BLOCK_PX;
   const x = Math.max(0, Math.floor(bounds.x / block) * block - block);
@@ -208,7 +212,7 @@ export function presentationMarkReference(
       const start = ((y + row) * image.width + x) * 4;
       pixels.set(data.subarray(start, start + width * 4), row * width * 4);
     }
-    return redecode(encodeOutput(pixels, width, height, 'jpeg', quality)).rgba;
+    return redecode(encodeOutput(pixels, width, height, 'jpeg', quality, wasm)).rgba;
   };
   return {
     region: { x, y, width, height }, nativeChangedPixels: nativeSupport.pixels,

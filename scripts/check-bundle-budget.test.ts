@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
+import { stampServiceWorker } from './sw-build';
 import {
+  readServiceWorkerStampErrors,
   type BundleBaseline,
   type BundleBudget,
   type BundleGrowthAllowance,
@@ -921,7 +923,7 @@ describe('evaluateBundleBudget', () => {
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
     expect([...ENTRY_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
-      'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
+      'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'heic-lazy', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
       'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy',
       // Designer Team (DT0): one first-use root per lane family.
       'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy',
@@ -987,12 +989,15 @@ describe('evaluateBundleBudget', () => {
       'image-codecs-',
       'export-dialog-',
       'wand-select-host-',
+      'desktop-host-',
       'photoshop-',
       'photoshop-vendor-',
       'gpu-paint-',
       'automation-panel-',
+      'automation-jobs-dialog-',
       'clear-history-',
       'project-photo-conflict-',
+      'menu-rare-',
     ]);
   });
 });
@@ -1333,6 +1338,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       baseRef: 'HEAD',
       allowancesPath: null,
       baselinePinPath: null,
+      desktop: false,
     });
     expect(() => parseBundleGuardCliArgs(['--unknown-flag'])).toThrow('Unknown CLI flag');
   });
@@ -1624,19 +1630,20 @@ describe('evaluateWasmBudget', () => {
   });
 
   it('keeps shipped WASM budgets above the measured LiteRT baseline and RAW at zero', () => {
-    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(18_702_115);
-    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(5_677_239);
+    expect(TOTAL_WASM_RAW_BUDGET_BYTES).toBeGreaterThan(28_147_949);
+    expect(TOTAL_WASM_GZIP_BUDGET_BYTES).toBeGreaterThan(8_541_329);
     expect(RAW_WASM_RAW_BUDGET_BYTES).toBe(0);
     expect(RAW_WASM_GZIP_BUDGET_BYTES).toBe(0);
     expect(Object.keys(APPROVED_WASM_ARTIFACTS)).toEqual([
       'litert-wasm/litert_wasm_compat_internal.wasm',
       'litert-wasm/litert_wasm_internal.wasm',
+      'litert-wasm/litert_wasm_threaded_internal.wasm',
     ]);
   });
 });
 
 describe('evaluateLiteRtRuntimeArtifacts', () => {
-  it('pins the exact no-options runtime distribution', () => {
+  it('pins the exact runtime distribution', () => {
     expect(evaluateLiteRtRuntimeArtifacts(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([]);
     expect(Object.keys(APPROVED_LITERT_RUNTIME_ARTIFACTS)).toEqual([
       'litert-wasm/NOTICE.txt',
@@ -1644,6 +1651,8 @@ describe('evaluateLiteRtRuntimeArtifacts', () => {
       'litert-wasm/litert_wasm_compat_internal.wasm',
       'litert-wasm/litert_wasm_internal.js',
       'litert-wasm/litert_wasm_internal.wasm',
+      'litert-wasm/litert_wasm_threaded_internal.js',
+      'litert-wasm/litert_wasm_threaded_internal.wasm',
     ]);
   });
 
@@ -1651,11 +1660,11 @@ describe('evaluateLiteRtRuntimeArtifacts', () => {
     const report = { ...APPROVED_LITERT_RUNTIME_ARTIFACTS } as Record<string, string>;
     delete report['litert-wasm/litert_wasm_internal.js'];
     report['litert-wasm/litert_wasm_compat_internal.js'] = '0'.repeat(64);
-    report['litert-wasm/litert_wasm_threaded_internal.js'] = '1'.repeat(64);
+    report['litert-wasm/litert_wasm_jspi_internal.js'] = '1'.repeat(64);
     expect(evaluateLiteRtRuntimeArtifacts(report)).toEqual([
       'LiteRT runtime artifact litert-wasm/litert_wasm_compat_internal.js has SHA-256 '
         + `${'0'.repeat(64)}, expected ${APPROVED_LITERT_RUNTIME_ARTIFACTS['litert-wasm/litert_wasm_compat_internal.js']}.`,
-      'Unapproved LiteRT runtime artifact litert-wasm/litert_wasm_threaded_internal.js.',
+      'Unapproved LiteRT runtime artifact litert-wasm/litert_wasm_jspi_internal.js.',
       'Approved LiteRT runtime artifact litert-wasm/litert_wasm_internal.js is missing from dist.',
     ]);
   });
@@ -1839,8 +1848,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/', 'automation-panel-lazy/', 'clear-history-lazy/', 'project-photo-conflict-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'project-duplicates-lazy/', 'project-families-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'batch-export-review-lazy/', 'project-methods-lazy/', 'catalogue-check-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'project-method-lazy/', 'canvas-extension-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'photoshop-lazy', 'photoshop-vendor-lazy', 'gpu-paint-lazy', 'automation-panel-lazy', 'clear-history-lazy', 'project-photo-conflict-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'project-duplicates-lazy', 'project-families-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'batch-export-review-lazy', 'project-methods-lazy', 'catalogue-check-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'project-method-lazy', 'canvas-extension-lazy', 'agent-provider-lazy', 'worker-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'desktop-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/', 'automation-panel-lazy/', 'automation-jobs-dialog-lazy/', 'clear-history-lazy/', 'project-photo-conflict-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'project-duplicates-lazy/', 'project-families-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'batch-export-review-lazy/', 'project-methods-lazy/', 'catalogue-check-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'project-method-lazy/', 'canvas-extension-lazy/', 'agent-provider-lazy/', 'heic-lazy/', 'menu-rare-lazy/', 'worker-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'desktop-host-lazy', 'photoshop-lazy', 'photoshop-vendor-lazy', 'gpu-paint-lazy', 'automation-panel-lazy', 'automation-jobs-dialog-lazy', 'clear-history-lazy', 'project-photo-conflict-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'project-duplicates-lazy', 'project-families-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'batch-export-review-lazy', 'project-methods-lazy', 'catalogue-check-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'project-method-lazy', 'canvas-extension-lazy', 'agent-provider-lazy', 'heic-lazy', 'menu-rare-lazy', 'worker-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
     // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.
@@ -1890,7 +1899,7 @@ describe('evaluatePrecacheManifest', () => {
 describe('evaluatePrecacheStaticImportBoundary', () => {
   const shell = ['./', './index.html'];
 
-  it('requires the emitted first-open worker and its codec imports in the install manifest', () => {
+  it('requires the emitted first-open worker and its codec imports in the install manifest, and installs export', () => {
     const worker = 'worker-lazy/codec-worker-decode-Dqz0QmXG.js';
     const codec = 'image-codecs-lazy/image-codecs-B82yU20D.js';
     const exportEncoder = 'image-codecs-lazy/export-jpeg-encoder-c833dW91.js';
@@ -1903,8 +1912,8 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     const installed = { offlineArtifact: true, urls };
     expect(evaluatePrecacheManifest(installed, precachePolicy)).toEqual([]);
     expect(evaluatePrecacheStaticImportBoundary(artifacts, installed, precachePolicy)).toEqual([]);
-    expect(evaluatePrecacheManifest({ ...installed, urls: [...urls, `./${exportEncoder}`] }, precachePolicy))
-      .toEqual([expect.stringContaining(exportEncoder)]);
+    // scripts/offline-plan.ts installs the export encoders, so a first offline export works.
+    expect(urls).toContain(`./${exportEncoder}`);
     expect(evaluatePrecacheStaticImportBoundary(
       artifacts, { ...installed, urls: urls.filter((url) => url !== `./${worker}`) }, precachePolicy,
     )).toEqual([expect.stringContaining(`missing ${worker}`)]);
@@ -2060,4 +2069,47 @@ describe('worker-build output routing', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('dist/assets/wholeLayerKernels-CKP4.js');
   });
+});
+
+describe('the offline worker of a finished build', () => {
+  it('fails when a file changed after the stamp, or the worker was never stamped', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-stamp-'));
+    try {
+      const page = '<script src="./assets/app.js"></script>';
+      const urls = ['./', './index.html', './assets/app.js'];
+      const source = readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js'), 'utf8');
+      const check = () => readServiceWorkerStampErrors(dist, { offlineArtifact: true, urls });
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), page);
+      writeFileSync(resolve(dist, 'assets/app.js'), 'app');
+      writeFileSync(resolve(dist, 'sw.js'), stampServiceWorker(source, 'v', new Map([['index.html', Buffer.from(page)], ['assets/app.js', Buffer.from('app')]]), urls));
+      expect(check()).toEqual([]);
+      writeFileSync(resolve(dist, 'assets/app.js'), 'changed');
+      expect(check()).toEqual([expect.stringContaining('./assets/app.js')]);
+      writeFileSync(resolve(dist, 'sw.js'), source);
+      expect(check()).toEqual([expect.stringContaining('never stamped')]);
+      expect(readServiceWorkerStampErrors(dist, { offlineArtifact: false, urls: null })).toEqual([]);
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  });
+
+  it('is part of the check that a release runs', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-stamp-cli-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('standalone')}" /><script type="module" src="./assets/index-a.js"></script>`);
+      writeFileSync(resolve(dist, 'assets/index-a.js'), 'app');
+      writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
+      writeFileSync(resolve(dist, 'sw.js'), readFileSync(resolve(import.meta.dirname, '..', 'public', 'sw.js')));
+      const run = spawnSync(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), 'scripts/check-bundle-budget.ts', dist], {
+        encoding: 'utf8', env: { ...process.env, VITEST: '' },
+      });
+      expect(run.status).toBe(1);
+      expect(run.stdout + run.stderr).toContain('sw.js was never stamped');
+    } finally {
+      rmSync(dist, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

@@ -155,6 +155,10 @@ function collectRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleName>): voi
     collectRolesFromMatteExpr(expr.holesOf, out);
     return;
   }
+  if ('box' in expr) {
+    if (expr.of) collectRolesFromMatteExpr(expr.of, out);
+    return;
+  }
   collectRolesFromMatteExpr(expr.not, out);
 }
 
@@ -647,6 +651,10 @@ function collectRequiredRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleNam
     collectRequiredRolesFromMatteExpr(expr.holesOf, out);
     return;
   }
+  if ('box' in expr) {
+    if (expr.of) collectRequiredRolesFromMatteExpr(expr.of, out);
+    return;
+  }
   collectRequiredRolesFromMatteExpr(expr.not, out);
 }
 
@@ -981,8 +989,12 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
   });
 }
 
-/** Fail-closed parser for a persisted on-device `ProgramMemorySnapshot`. */
-export function parseProgramMemorySnapshot(raw: unknown): ProgramMemorySnapshot | null {
+/**
+ * Parser for a persisted on-device `ProgramMemorySnapshot`. A wrong envelope is null. An entry that does not parse,
+ * or repeats an earlier id, is dropped and the rest are kept in order, so one damaged recipe cannot empty the project's
+ * memory on the next save; `onDropped` hears how many were dropped (only when some were).
+ */
+export function parseProgramMemorySnapshot(raw: unknown, onDropped?: (count: number) => void): ProgramMemorySnapshot | null {
   try {
     canonicalStableJson(raw, MEMORY_JSON_BUDGET);
   } catch {
@@ -994,12 +1006,17 @@ export function parseProgramMemorySnapshot(raw: unknown): ProgramMemorySnapshot 
   if (!list) return null;
   const entries: ProgramMemoryEntry[] = [];
   const seen = new Set<string>();
+  let dropped = 0;
   for (const item of list) {
     const entry = parseMemoryEntry(item);
-    if (!entry || seen.has(entry.entryId)) return null;
+    if (!entry || seen.has(entry.entryId)) {
+      dropped++;
+      continue;
+    }
     seen.add(entry.entryId);
     entries.push(entry);
   }
+  if (dropped > 0) onDropped?.(dropped);
   return Object.freeze({ schema: PROGRAM_MEMORY_SCHEMA, entries: Object.freeze(entries) });
 }
 
@@ -1431,7 +1448,9 @@ export function createProgramMemoryStore(
           || compiled.program.post.length > 0;
         const hasAmbiguityOrIncompatible =
           (compiled.ambiguousRoles?.length ?? 0) > 0
-          || (compiled.incompatibleParameters?.length ?? 0) > 0;
+          || (compiled.incompatibleParameters?.length ?? 0) > 0
+          // A fixed place that could not be placed: the layer or its protection was dropped, so never replay it.
+          || (compiled.boxHolds?.length ?? 0) > 0;
         if (!hasCompiledWork || hasAmbiguityOrIncompatible || compiled.missingRequiredRoles.length > 0) {
           if (sameCheckedIntent) {
             scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));
@@ -1553,6 +1572,11 @@ export function createProgramMemoryStore(
   };
 }
 
+function reportDroppedMemoryEntries(count: number): void {
+  // eslint-disable-next-line no-console -- development-only diagnostic; the dropped entries stay on the device.
+  if (import.meta.env?.DEV) console.debug(`Project memory skipped ${count} unreadable entr${count === 1 ? 'y' : 'ies'}.`);
+}
+
 /**
  * Browser on-device persistence wrapper for `ProgramMemoryStore`.
  * Never uploads anything; falls back gracefully to in-memory storage if localStorage is unavailable or corrupt.
@@ -1560,6 +1584,7 @@ export function createProgramMemoryStore(
 export function createLocalStorageProgramMemoryStore(
   storageKey: string = DEFAULT_PROGRAM_MEMORY_STORAGE_KEY,
   storage?: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>,
+  onDroppedEntries: (count: number) => void = reportDroppedMemoryEntries,
 ): ProgramMemoryStore {
   let targetStorage = storage;
   let initial: ProgramMemorySnapshot | undefined;
@@ -1567,7 +1592,7 @@ export function createLocalStorageProgramMemoryStore(
     targetStorage ??= globalThis.localStorage;
     const raw = targetStorage?.getItem(storageKey);
     if (raw) {
-      const parsed = parseProgramMemorySnapshot(JSON.parse(raw));
+      const parsed = parseProgramMemorySnapshot(JSON.parse(raw), onDroppedEntries);
       if (parsed) initial = parsed;
     }
   } catch {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { PNG } from 'pngjs';
 
 import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
@@ -24,6 +24,7 @@ import {
   closeCompletedRunnerPage,
   executeAiTreatmentToolCall,
   installRunnerPageTrustGuard,
+  launchRunnerBrowser,
   mockApprovedRolloutResponder,
   openTrustedEditorPage,
   parseAiTreatmentRunnerArgs,
@@ -1000,7 +1001,7 @@ describe('AI treatment external runner guards', () => {
     const bridge = { readiness: { state: 'awaiting-canvas-actions' } };
     const navigation = vi.fn(async () => undefined);
     const close = vi.fn(async () => undefined);
-    const unroute = vi.fn(async () => undefined);
+    const off = vi.fn();
     const waitForFunction = vi.fn(async (predicate: () => boolean) => {
       expect(predicate()).toBe(false);
       bridge.readiness.state = 'ready';
@@ -1010,10 +1011,8 @@ describe('AI treatment external runner guards', () => {
       close,
       evaluate: async (predicate: () => boolean) => predicate(),
       goto: navigation,
-      off: vi.fn(),
+      off,
       on: vi.fn(),
-      route: async () => undefined,
-      unroute,
       url: () => appUrl,
       waitForFunction,
     } as unknown as Page;
@@ -1035,45 +1034,100 @@ describe('AI treatment external runner guards', () => {
       });
       await expect(openTrustedEditorPage({ newPage: async () => page }, appUrl)).rejects.toThrow('automation marker');
       expect(close).toHaveBeenCalledOnce();
-      expect(unroute).toHaveBeenCalledOnce();
+      expect(off).toHaveBeenCalledWith('request', expect.any(Function));
+      expect(off).toHaveBeenCalledWith('framenavigated', expect.any(Function));
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('poisons a pixel-bearing page after a delayed redirect attempt', async () => {
-    const server = createHttpServer((_request, response) => {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end('<!doctype html><title>GIMPshop</title>');
-    });
-    await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP port.');
-    const appUrl = 'http://127.0.0.1:' + address.port.toString() + '/';
-    const browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
-    const guard = await installRunnerPageTrustGuard(page, appUrl);
+  it('keeps the runner browser on the app origin and poisons a page that tries to leave it, without interception', async () => {
+    const listen = async (body: string) => {
+      let hits = 0;
+      const server = createHttpServer((_request, response) => {
+        hits += 1;
+        response.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'text/html' });
+        response.end(body);
+      });
+      await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP port.');
+      return { hits: () => hits, port: address.port, server };
+    };
+    const app = await listen('<!doctype html><title>GIMPshop</title>');
+    const other = await listen('<!doctype html><title>elsewhere</title>');
+    const appUrl = 'http://127.0.0.1:' + app.port.toString() + '/';
+    const otherUrl = 'http://127.0.0.1:' + other.port.toString() + '/';
+    const launched = await launchRunnerBrowser(appUrl, true);
+    const newPage = vi.spyOn(launched.browser, 'newPage');
     try {
+      // The pinned page loads and stays trusted; nothing is intercepted.
+      const page = await launched.browser.newPage();
+      const route = vi.spyOn(page, 'route');
+      const guard = await installRunnerPageTrustGuard(page, appUrl);
       await page.goto(appUrl);
       guard.assertTrusted();
-      const blocked = page.waitForEvent('requestfailed', request =>
-        request.isNavigationRequest() && request.url() === 'https://example.invalid/collect',
-      );
-      await page.evaluate(() => { location.href = 'https://example.invalid/collect'; });
+      expect(route).not.toHaveBeenCalled();
+      expect(await page.title()).toBe('GIMPshop');
+
+      // An outside request (another loopback port, a non-loopback host, the same port under another
+      // host name) is refused by the egress sink.
+      const outside = await page.evaluate(async (urls) => Promise.all(urls.map(async (url) => {
+        try { await fetch(url); return 'reached'; } catch { return 'blocked'; }
+      })), [otherUrl, 'http://192.0.2.1/', 'http://localhost:' + app.port.toString() + '/']);
+      expect(outside).toEqual(['blocked', 'blocked', 'blocked']);
+      guard.assertTrusted();
+
+      // A main-frame navigation away is dropped and recorded; the page is poisoned for good.
+      const blocked = page.waitForEvent('requestfailed', (request) => request.isNavigationRequest() && request.url() === otherUrl);
+      await page.evaluate((url) => { location.href = url; }, otherUrl);
       await blocked;
+      expect(other.hits()).toBe(0);
+      expect(page.url()).toBe(appUrl);
       expect(() => guard.assertTrusted()).toThrow('attempted to navigate away');
       await expect(annotateVisionContext(page, {
         imageUrl: 'data:image/png;base64,AA==',
         label: 'Planning target',
         role: 'target',
       })).rejects.toThrow('attempted to navigate away');
-    } finally {
       await guard.dispose();
-      await page.close().catch(() => undefined);
-      await browser.close();
-      await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
+      await page.close();
+
+      // A same-origin navigation to another path is not dropped (it is the trusted app), but it still poisons.
+      const samePage = await launched.browser.newPage();
+      const sameGuard = await installRunnerPageTrustGuard(samePage, appUrl);
+      await samePage.goto(appUrl);
+      sameGuard.assertTrusted();
+      await samePage.evaluate(() => { location.href = '/spoof'; });
+      await samePage.waitForURL(appUrl + 'spoof');
+      expect(() => sameGuard.assertTrusted()).toThrow('attempted to navigate away');
+      await sameGuard.dispose();
+      await samePage.close();
+      expect(newPage).toHaveBeenCalledTimes(2);
+    } finally {
+      await launched.close();
     }
-  }, 20_000);
+
+    // The localhost app URL form is accepted: it loads, and the 127.0.0.1 spelling of the same port is refused.
+    const localhostUrl = 'http://localhost:' + app.port.toString() + '/';
+    const viaLocalhost = await launchRunnerBrowser(localhostUrl, true);
+    try {
+      const page = await viaLocalhost.browser.newPage();
+      const guard = await installRunnerPageTrustGuard(page, localhostUrl);
+      await page.goto(localhostUrl);
+      guard.assertTrusted();
+      const outside = await page.evaluate(async (url) => {
+        try { await fetch(url); return 'reached'; } catch { return 'blocked'; }
+      }, appUrl);
+      expect(outside).toBe('blocked');
+      await guard.dispose();
+    } finally {
+      await viaLocalhost.close();
+      for (const { server } of [app, other]) {
+        await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
+      }
+    }
+  }, 60_000);
 
   it('releases each completed target page before opening the next target', async () => {
     let activePages = 1;

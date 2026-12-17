@@ -704,12 +704,20 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
 
 type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
+/**
+ * How much of a child's stderr is kept to classify its failure. V8's "Last few GCs" preamble alone can reach
+ * 536 bytes on Node 24 before the FATAL ERROR line that says the heap ran out, so 512 was too short.
+ */
+const CHILD_STDERR_HEAD_CHARS = 4_096;
+
 interface ActiveChildState {
   readonly proc: PipedChild;
   readonly tempDir: string;
   readonly ownsTempDir: boolean;
   readonly reader: ParentStdoutFrameReader;
   hadStrayStderr: boolean;
+  /** The start of what the child wrote to stderr (V8's heap-limit report lands here before it aborts). */
+  readonly stderrHead: () => string;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
   onCrash: ((code: CapabilitySandboxErrorCode, debugDetail: string) => void) | null;
 }
@@ -852,6 +860,7 @@ function createNodeCapabilitySandboxSession(
       tempDir,
       ownsTempDir,
       hadStrayStderr: false,
+      stderrHead: () => stderrTail,
       onReply: null,
       onCrash: null,
       reader: createParentStdoutFrameReader({
@@ -873,8 +882,8 @@ function createNodeCapabilitySandboxSession(
     proc.stderr.on('data', (chunk: Buffer) => {
       if (chunk.length === 0) return;
       state.hadStrayStderr = true;
-      if (stderrTail.length < 512) {
-        stderrTail = (stderrTail + chunk.toString('utf8')).slice(0, 512);
+      if (stderrTail.length < CHILD_STDERR_HEAD_CHARS) {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(0, CHILD_STDERR_HEAD_CHARS);
       }
       if (!state.reader.isAwaitingReply()) {
         // Any stray stderr outside an active run invalidates the reused child immediately.
@@ -1009,6 +1018,14 @@ function createNodeCapabilitySandboxSession(
         };
 
         const timer = setTimeout(() => {
+          // V8 prints its heap-limit report before it aborts, and on Linux the abort can wait on the
+          // core-dump handler past the deadline: a child that already reported running out of memory
+          // ran out of memory, whichever of the two events arrives first.
+          const stderrHead = child.stderrHead().trim();
+          if (classifyCapabilityRuntimeError(stderrHead) === 'capability-out-of-memory') {
+            finishFailure('capability-out-of-memory', `timeout:${timeoutMs}ms stderr:${stderrHead}`);
+            return;
+          }
           finishFailure('capability-deadline-exceeded', `timeout:${timeoutMs}ms`);
         }, timeoutMs);
 

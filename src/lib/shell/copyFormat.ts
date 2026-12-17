@@ -1,5 +1,6 @@
 /**
- * The four shared copy formatters. One idea had three spellings across this tree (ASCII `x` vs
+ * The shared copy formatters (dimensions, arrows, counts, middle-ellipsis names) and the number
+ * helpers (`roundForDisplay`, `numberText`, `percentText`). One idea had three spellings across this tree (ASCII `x` vs
  * `×`, `->` vs `→`, ad-hoc plurals vs a helper); the decision lives here once,
  * `scripts/check-ui-contract.ts` rules 14-16 keep the old spellings from coming back, and
  * AGENTS.md §Copy conventions states them in prose. The counts behind the decision are in
@@ -50,6 +51,32 @@ export function arrowText(before: string, after: string): string {
 export function countNoun(count: number, singular: string, plural: string = singular + 's'): string {
   const safeCount = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
   return safeCount.toString() + ' ' + (safeCount === 1 ? singular : plural);
+}
+
+/**
+ * A number as people read it: at most `maxDecimals` places, no float noise, never `-0`.
+ *
+ * The helper owns the rounding but the CALLER OWNS THE PRECISION: a slider, a byte size and a
+ * ratio each want different places, so there is no good default beyond 2. NaN and the infinities
+ * pass through unchanged so the caller (or `numberText`) decides how to spell them.
+ */
+export function roundForDisplay(value: number, maxDecimals: number = 2): number {
+  if (!Number.isFinite(value)) return value;
+  const factor = 10 ** maxDecimals;
+  const rounded = Math.round(value * factor) / factor;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/** `'134.33'`: `roundForDisplay` as text, no trailing zeros; a non-finite value is `'—'`. */
+export function numberText(value: number, maxDecimals: number = 2): string {
+  if (!Number.isFinite(value)) return '—';
+  return roundForDisplay(value, maxDecimals).toString();
+}
+
+/** `'57%'` from the fraction `0.57`; the precision is the caller's, default whole percents. */
+export function percentText(fraction: number, maxDecimals: number = 0): string {
+  const text = numberText(fraction * 100, maxDecimals);
+  return text === '—' ? text : text + '%';
 }
 
 /**

@@ -2,7 +2,12 @@ import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { proposeStraighten, type StraightenAxis } from '@/tools/autoStraighten';
-import { deriveClassicalSubject, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
+import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout, sweepLinearLuminance } from '@/lib/marketplace/plainBackgroundCutout';
+import { maskSanity } from '@/lib/marketplace/subject';
+import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
+import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
+import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
+import { countSubjectMattePieces, deriveClassicalSubject, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationScene, type OperationCorner } from './operationRegistry';
 import { detectCornerBrandMark, prepareBrandMarkPixels } from './logoPlacement';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
@@ -262,6 +267,42 @@ export function measureGeneralImageTilt(source: RgbaImage, axis?: StraightenAxis
   return measureGeneralImageTiltDetails(source, axis)?.degrees ?? null;
 }
 
+/** studioShadowRaster's MIN_SWEEP_LUMINANCE: the darkest floor the shadow raster shades. */
+const MIN_SHADED_FLOOR_LUMINANCE = 0.15;
+
+/** How often the mid-tone sweep test ran and how often it turned an uncertain backdrop plain (replay counts). */
+export const midToneSweepAdmissions = { reached: 0, admitted: 0 };
+
+/**
+ * A darker or tinted plain sweep (grey, beige, kraft) with lighting falloff that the shared light-sweep
+ * estimator refuses. Runs only where the classical route admitted no product matte and the default
+ * estimator refuses the border; the smooth-field, clean-border and single-product tests stay strict.
+ */
+export function measureMidToneSweepSubject(working: { width: number; height: number; data: Uint8Array }): Uint8Array | null {
+  midToneSweepAdmissions.reached++;
+  if (estimateStudioSweepField(working)) return null;
+  const field = estimateStudioSweepField(working, { profile: 'mid-tone' });
+  const studio = field && studioSweepCutout(working, field);
+  if (!studio) return null;
+  const { width, height } = working;
+  const sanity = maskSanity(studio.alpha, { width, height });
+  if (!sanity.sane || Math.max(sanity.borderContact, measureMaxSourceEdgeContact(studio.alpha, { width, height })) > METHOD_CLIPPED_CONTACT
+    || countSubjectMattePieces(studio.alpha, width, height) !== 1
+    || assessSubjectMatteConfidenceV1({ width, height, rgba: working.data, subjectAlpha: studio.alpha, method: 'plain-background', hasFace: false }) === 'low') return null;
+  // The floor just under the product must be bright enough for the raster to shade (MIN_SWEEP_LUMINANCE).
+  let left = width, right = -1, bottom = -1;
+  for (let i = 0; i < studio.alpha.length; i++) {
+    if (studio.alpha[i]! < 128) continue;
+    const x = i % width, y = (i - x) / width;
+    left = Math.min(left, x); right = Math.max(right, x); bottom = Math.max(bottom, y);
+  }
+  const floor = new Float64Array(3);
+  sampleStudioSweepAt(studio.sweep, Math.round((left + right) / 2), Math.min(height - 1, bottom + Math.max(3, Math.round(height * 0.02))), floor);
+  if (sweepLinearLuminance(floor) < MIN_SHADED_FLOOR_LUMINANCE) return null;
+  midToneSweepAdmissions.admitted++;
+  return studio.alpha;
+}
+
 export interface GeneralImageOperationFacts {
   readonly scene: GeneralImageOperationScene;
   readonly source: RgbaImage;
@@ -305,8 +346,11 @@ export function measureGeneralImageOperationScene(
   const matte = analysis.evidence.alpha;
   const sourceAlphaCutout = analysis.evidence.route === 'source-alpha';
   const refractiveTrimap = analysis.evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
-  const tight = matte && analysis.workingAlpha && wholeProductBounds(
-    framingProductMatte(analysis.workingAlpha, analysis.working, !sourceAlphaCutout && !refractiveTrimap), analysis.working);
+  const midTone = !matte && !analysis.hasAlpha && !sourceAlphaCutout && !refractiveTrimap
+    ? measureMidToneSweepSubject(analysis.working) : null;
+  const tight = midTone ? wholeProductBounds(framingProductMatte(midTone, analysis.working, true), analysis.working)
+    : matte && analysis.workingAlpha && wholeProductBounds(
+      framingProductMatte(analysis.workingAlpha, analysis.working, !sourceAlphaCutout && !refractiveTrimap), analysis.working);
   const subject = tight ? {
     x: Math.floor(tight.x * working.width / analysis.working.width), y: Math.floor(tight.y * working.height / analysis.working.height),
     width: Math.ceil((tight.x + tight.width) * working.width / analysis.working.width) - Math.floor(tight.x * working.width / analysis.working.width),
@@ -320,5 +364,6 @@ export function measureGeneralImageOperationScene(
   const tilt = tiltDetails === null ? null : Math.abs(tiltDetails.degrees) < 0.25 ? 0 : tiltDetails.degrees;
   return { source, frame, corners, replacement, tiltAxis: tiltDetails?.axis ?? null, scene: { native: { width: native.width, height: native.height }, working,
     backdrop, subject, tilt,
-    corners: [...corners.keys()], logoReference: replacement !== null, upscale: upscaleAvailable && sameFrameSize(native, working) } };
+    corners: [...corners.keys()], logoReference: replacement !== null, upscale: upscaleAvailable && sameFrameSize(native, working),
+    ...(midTone && subject ? { midToneSweep: true as const } : {}) } };
 }

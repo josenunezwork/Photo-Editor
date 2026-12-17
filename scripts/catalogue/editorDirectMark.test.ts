@@ -40,10 +40,10 @@ const stagedDigests = {
     'ffdf1c89977c4682143dbabab4bcf96e3b5dfbede953eb67642dd0d46dd315ba',
   ],
   jpeg: [
-    '45e198048fc634f727b8cdc107dbd501113601efcd8445e88a403ec4774aa6ce',
-    '776b1898a2432bc44e0ceace65815065398c8c88752051a259493efa3847a4e3',
-    '9292896685a1ca636538281f4ca802316913beab68a8e03c8a852e8464a8faab',
-    '55b29e5f7a5f8995a3bb7814fefa798d20e4e55870d1a01caf8581d75492e551',
+    'cca533f70cfad493f577bf947cf3c57c4008bf9bb6715c8e9e59eb2ef19edac4',
+    '56bf4bf15e900640f66f6289d83499b2994d182afe0ba5e05b95c542ceab634b',
+    '5a8ab9836a92c53bac5486ce1680a3734490d0157ce87bc25f145a6f435c34ec',
+    'f83b8554873c69cbafa3158b976a5110539f178223605894e02554d408be6d48',
   ],
 };
 const temporary: string[] = [];
@@ -348,5 +348,20 @@ it('retains the native branding crop for a marked variant held after the first e
     expect(html).not.toContain('Branding detail for shop');
   } finally {
     check.mockRestore();
+  }
+});
+
+it('holds a photo whose render reports an outline hold, naming the size', async () => {
+  const { run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(async input => {
+    const rendered = await frame(input);
+    return { ...rendered, sizes: rendered.sizes.map(size => (size.name === 'wide' ? { ...size, renderHolds: ['outline-speck-sets-framing'] } : size)) };
+  });
+  const manifest = (await run())!;
+  for (const row of manifest.rows) {
+    expect(row.status).toBe('held');
+    expect(row.exceptions.filter(entry => entry.reason.startsWith('render:'))).toEqual([
+      expect.objectContaining({ stage: 'qc', reason: 'render:outline-speck-sets-framing', blocking: true, evidence: { size: 'wide' } }),
+    ]);
   }
 });

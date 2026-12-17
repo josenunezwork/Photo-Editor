@@ -5,7 +5,9 @@ import {
   clusterReplayAbByPhoto,
   renderReplayAbMarkdown,
   replayAbExitCode,
+  REPLAY_AB_NO_COMPETITION,
   REPLAY_AB_NO_EVIDENCE,
+  REPLAY_AB_SIGNALS_CAVEAT,
   signTestOneSided,
   type ReplayAbArmMeasures,
   type ReplayAbArmOutcome,
@@ -47,12 +49,16 @@ const worse = (id: string, photo = `photo-${id}`) => item(id, {
   photo, arms: { A: ok('a'), B: ok('b') }, measures: measures(arm({ truthLoss: 3 }), arm({ truthLoss: 9 })),
 });
 
-function report(items: readonly ReplayAbItemInput[], revisions = { A: 'a'.repeat(40), B: 'b'.repeat(40) }) {
-  return buildReplayAbReport({
+function reportInput(items: readonly ReplayAbItemInput[], revisions = { A: 'a'.repeat(40), B: 'b'.repeat(40) }) {
+  return {
     arms: { A: { revision: revisions.A, imageId: 'sha256:image' }, B: { revision: revisions.B, imageId: 'sha256:image' } },
     evaluatorRevision: 'c'.repeat(40), memory: '512m', workers: 2, wallMs: 4200, loadAverage: { start: 31.5, end: 40.25 },
     staleAfterLandings: 30, items,
-  });
+  };
+}
+
+function report(items: readonly ReplayAbItemInput[], revisions = { A: 'a'.repeat(40), B: 'b'.repeat(40) }) {
+  return buildReplayAbReport(reportInput(items, revisions));
 }
 
 describe('sign test', () => {
@@ -148,6 +154,56 @@ describe('report', () => {
     expect(replayAbExitCode(unreached, { requireReach: true })).toBe(2);
     expect(replayAbExitCode(unreached, { requireReach: false })).toBe(0);
     expect(replayAbExitCode(report([improved('1')]), { requireReach: true })).toBe(0);
+  });
+
+  it('in compete ranking states each arm\'s competitions first and calls zero competitions no evidence', () => {
+    const competed = (digest: string, competitionsRun: number): ReplayAbArmOutcome => ({ ...ok(digest), competitionsRun } as ReplayAbArmOutcome);
+    const changedWithout = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm({ truthLoss: 9 }), arm({ truthLoss: 3 })) });
+    const none = buildReplayAbReport({ ...reportInput([changedWithout]), ranking: 'compete' });
+    expect(none).toMatchObject({ ranking: 'compete', competitionsRun: { A: 0, B: 0 }, reach: 'no-evidence' });
+    expect(renderReplayAbMarkdown(none).split('\n').slice(0, 2)).toEqual([
+      'ranking compete, competitions A 0, B 0; changed drafts 1 of 1; improved 1, worse 0, sign-test p=0.500; stale 0',
+      REPLAY_AB_NO_COMPETITION,
+    ]);
+    expect(replayAbExitCode(none, { requireReach: true })).toBe(2);
+    const ran = buildReplayAbReport({ ...reportInput([{ ...changedWithout, arms: { A: competed('a', 2), B: competed('b', 3) } }]), ranking: 'compete' });
+    expect(ran).toMatchObject({ competitionsRun: { A: 2, B: 3 }, reach: 'reached' });
+    expect(replayAbExitCode(ran, { requireReach: true })).toBe(0);
+    expect(renderReplayAbMarkdown(ran)).toContain(`- ${REPLAY_AB_SIGNALS_CAVEAT}`);
+    // Source ranking keeps its old first line and JSON shape.
+    const source = report([changedWithout]);
+    expect(source.headline).toBe('changed drafts 1 of 1; improved 1, worse 0, sign-test p=0.500; stale 0');
+    expect(Object.keys(source)).not.toContain('competitionsRun');
+    expect(renderReplayAbMarkdown(source)).not.toContain(REPLAY_AB_SIGNALS_CAVEAT);
+  });
+
+  it('compete: a change no competition produced is not reached because another capture competed', () => {
+    const competed = (digest: string, competitionsRun: number): ReplayAbArmOutcome => ({ ...ok(digest), competitionsRun } as ReplayAbArmOutcome);
+    const changedWithout = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm({ truthLoss: 9 }), arm({ truthLoss: 3 })) });
+    const tieWith = item('2', { arms: { A: competed('z', 1), B: competed('z', 1) } });
+    const built = buildReplayAbReport({ ...reportInput([changedWithout, tieWith]), ranking: 'compete' });
+    expect(built.competitionsRun).toEqual({ A: 1, B: 1 });
+    expect(built.reach).toBe('no-evidence');
+    expect(renderReplayAbMarkdown(built).split('\n')[1]).toBe(REPLAY_AB_NO_COMPETITION);
+    expect(replayAbExitCode(built, { requireReach: true })).toBe(2);
+    // One arm competing on the changed capture is enough.
+    const oneArm = buildReplayAbReport({ ...reportInput([{ ...changedWithout, arms: { A: ok('a'), B: competed('b', 1) } }, tieWith]), ranking: 'compete' });
+    expect(oneArm.reach).toBe('reached');
+  });
+
+  it('source ranking keeps the old JSON and markdown when a verdict came from signals', () => {
+    const bySignals = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm(), arm(), { A: 0, B: 1 }) });
+    const built = report([bySignals]);
+    expect(built.items[0]!.classification.decidedBy).toBe('signals');
+    expect(Object.keys(built)).not.toContain('signalDecided');
+    expect(renderReplayAbMarkdown(built)).not.toContain(REPLAY_AB_SIGNALS_CAVEAT);
+  });
+
+  it('in compete ranking warns that a verdict from the draft comparator is weak evidence', () => {
+    const bySignals = item('1', { arms: { A: ok('a'), B: ok('b') }, measures: measures(arm(), arm(), { A: 0, B: 1 }) });
+    const built = buildReplayAbReport({ ...reportInput([bySignals]), ranking: 'compete' });
+    expect(built.signalDecided).toBe(1);
+    expect(renderReplayAbMarkdown(built)).toContain(REPLAY_AB_SIGNALS_CAVEAT);
   });
 
   it('names an A/A run as byte ties only when revision and image match and every capture tied', () => {

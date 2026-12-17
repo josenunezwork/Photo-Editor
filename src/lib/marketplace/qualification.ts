@@ -5,7 +5,7 @@ import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import type { LayoutTransform } from './layout';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
-import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
+import { estimateStudioSweepField, studioSweepCutout } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
 import type { Rect, RgbaImage, Size } from './types';
 
@@ -316,7 +316,9 @@ export function measureSourceObjectEnvelope(source: {
   const { width, height, data } = source;
   if (width < 160 || height < 160 || data.length !== width * height * 4) return null;
 
-  const sweepCutout = studioSweepCutout(source);
+  // One field serves both arms: `studioSweepCutout`'s default argument is this same call and never mutates the field.
+  const sweep = estimateStudioSweepField(source);
+  const sweepCutout = studioSweepCutout(source, sweep);
   if (sweepCutout) {
     const sanity = maskSanity(sweepCutout.alpha, { width, height });
     if (!sanity.sane || sanity.borderContact > 0.12) return null;
@@ -339,26 +341,38 @@ export function measureSourceObjectEnvelope(source: {
   }
 
   // Fallback for high-key sweeps with sharp borders where studioSweepCutout rejected multi-part scatter.
-  const sweep = estimateStudioSweepField(source);
   if (!sweep) return null;
   const n = width * height;
-  const bPix = new Float64Array(3);
   const fg = new Uint8Array(n);
   const span = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 320)));
-  for (let y = 0; y < height; y += 1) {
-    const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
-    for (let x = 0; x < width; x += 1) {
-      sampleStudioSweepAt(sweep, x, y, bPix);
-      const i = y * width + x, p = i * 4;
-      const xl = Math.max(0, x - span), xr = Math.min(width - 1, x + span);
-      let diff = 0, grad = 0;
-      for (let c = 0; c < 3; c += 1) {
-        diff = Math.max(diff, Math.abs(data[p + c]! - bPix[c]!));
-        const gx = Math.abs(data[(y * width + xr) * 4 + c]! - data[(y * width + xl) * 4 + c]!);
-        const gy = Math.abs(data[(yd * width + x) * 4 + c]! - data[(yu * width + x) * 4 + c]!);
-        grad = Math.max(grad, Math.hypot(gx, gy));
+  {
+    // The sweep sample is `sampleStudioSweepAt`'s expression inlined with its operands in the same order (bit-identical).
+    const { gw, grid, x0T, x1T, fxT, y0T, y1T, fyT } = sweep;
+    for (let y = 0; y < height; y += 1) {
+      const yu = y < span ? 0 : y - span, yd = y + span > height - 1 ? height - 1 : y + span;
+      const r0 = y0T[y]! * gw, r1 = y1T[y]! * gw, fy = fyT[y]!, gy = 1 - fy;
+      const row = y * width, upRow = yu * width, downRow = yd * width;
+      for (let x = 0; x < width; x += 1) {
+        const i = row + x, p = i * 4;
+        const xl = x < span ? 0 : x - span, xr = x + span > width - 1 ? width - 1 : x + span;
+        const pl = (row + xl) * 4, pr = (row + xr) * 4, pu = (upRow + x) * 4, pd = (downRow + x) * 4;
+        // Byte differences are integers, so the squared gradient is exact and hypot(gx, gy) >= 7 iff it is >= 49.
+        let grad2 = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const ex = data[pr + c]! - data[pl + c]!, ey = data[pd + c]! - data[pu + c]!;
+          const g2 = ex * ex + ey * ey;
+          if (g2 > grad2) grad2 = g2;
+        }
+        // The sweep difference only decides pixels whose gradient already passes.
+        if (grad2 < 49) continue;
+        const x0 = x0T[x]!, x1 = x1T[x]!, fx = fxT[x]!, gx = 1 - fx;
+        const i00 = (r0 + x0) * 3, i01 = (r0 + x1) * 3, i10 = (r1 + x0) * 3, i11 = (r1 + x1) * 3;
+        for (let c = 0; c < 3; c += 1) {
+          const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+          const d = data[p + c]! - b;
+          if ((d < 0 ? -d : d) >= 5) { fg[i] = 1; break; }
+        }
       }
-      if (grad >= 7 && diff >= 5) fg[i] = 1;
     }
   }
   const closed = erode(dilate(fg, width, height, 3), width, height, 3);
@@ -537,6 +551,43 @@ function verifyEncodedMark(
 }
 
 /**
+ * `percentileSorted` read from per-value counts: `counts[v]` is how many samples equal `v` (0..length-1) and `total`
+ * is their sum. Same nearest-rank rule, so it equals `percentileSorted` over the sorted samples.
+ */
+export function percentileFromCounts(counts: ArrayLike<number>, total: number, q: number): number {
+  if (total <= 0) return 0;
+  const rank = Math.min(total - 1, Math.max(0, Math.ceil(q * total) - 1));
+  let seen = 0;
+  for (let value = 0; value < counts.length; value += 1) {
+    seen += counts[value]!;
+    if (seen > rank) return value;
+  }
+  return counts.length - 1;
+}
+
+/**
+ * Growable Float64 samples sorted natively. Equal to a `(a, b) => a - b` sort for the values pushed here: none is NaN
+ * and none is -0 (absolute values, `Math.hypot` and a CIEDE2000 square root of a positive-definite sum), the two
+ * values where the typed-array order and the comparator order differ.
+ */
+class SampleBuffer {
+  private values = new Float64Array(1024);
+  length = 0;
+  push(value: number): void {
+    if (this.length === this.values.length) {
+      const grown = new Float64Array(this.values.length * 2);
+      grown.set(this.values);
+      this.values = grown;
+    }
+    this.values[this.length] = value;
+    this.length += 1;
+  }
+  sorted(): Float64Array {
+    return this.values.subarray(0, this.length).sort();
+  }
+}
+
+/**
  * Post-encoding qualification over the written JPEG/PNG bytes and re-decoded canvas pixels.
  * Only candidates passing every check are eligible for unattended release; failures hold with
  * the check name and measured number.
@@ -645,33 +696,39 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     if (a >= 0.5) halfMask[i] = 1;
     if (a >= 0.95) coreMask[i] = 1;
   }
-  const nearProduct = dilate(anyAlpha, W, H, 2);
+  // One any-alpha distance serves both the border band (within 2 px: squared distance <= 4, which is what
+  // `dilate(anyAlpha, W, H, 2)` computed from the same transform) and the halo ring below.
+  const distFromAny = squaredDistanceTransform(anyAlpha, W, H);
 
   let borderChecked = 0, borderWithin1 = 0, borderExact = 0;
-  const borderErrors: number[] = [];
+  // Border errors are integers 0..255 when the backdrop is an 8-bit colour, so a count per value replaces the sort.
+  const integerBackdrop = backgroundRgb.every(c => Number.isInteger(c) && c >= 0 && c <= 255);
+  const borderErrorCounts = new Float64Array(256);
+  const borderErrors = new SampleBuffer();
   let borderDeltaESum = 0;
   for (let y = 0; y < H; y += 1) {
     const inBorderY = y < borderBand || y >= H - borderBand;
     for (let x = 0; x < W; x += 1) {
       if (!inBorderY && x >= borderBand && x < W - borderBand) continue;
       const i = y * W + x;
-      if (nearProduct[i] || footprint[i]) continue;
+      if (distFromAny[i]! <= 4 || footprint[i]) continue;
       const p = i * 4;
       const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
       const chErr = Math.max(Math.abs(r - backgroundRgb[0]), Math.abs(g - backgroundRgb[1]), Math.abs(b - backgroundRgb[2]));
       borderChecked += 1;
       if (chErr === 0) borderExact += 1;
       if (chErr <= 1) borderWithin1 += 1;
-      borderErrors.push(chErr);
+      if (integerBackdrop) borderErrorCounts[chErr] += 1; else borderErrors.push(chErr);
       if (chErr > 0) {
         borderDeltaESum += deltaE2000Srgb8(r, g, b, backgroundRgb[0], backgroundRgb[1], backgroundRgb[2]);
       }
     }
   }
-  borderErrors.sort((a, b) => a - b);
   const borderWithin1Fraction = borderChecked > 0 ? borderWithin1 / borderChecked : 0;
   const borderExactFraction = borderChecked > 0 ? borderExact / borderChecked : 0;
-  const borderP99ChannelError = borderChecked > 0 ? percentileSorted(borderErrors, 0.99) : 255;
+  const borderP99ChannelError = borderChecked <= 0 ? 255
+    : integerBackdrop ? percentileFromCounts(borderErrorCounts, borderChecked, 0.99)
+      : percentileSorted(borderErrors.sorted(), 0.99);
   const borderMeanDeltaE = borderChecked > 0 ? borderDeltaESum / borderChecked : 100;
   const bgPassed = borderChecked >= 64
     && borderWithin1Fraction >= 0.995
@@ -746,7 +803,6 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   });
 
   // 5. Edge-band halo check (outer clear ring Lab luma/chroma + transition unmix residual).
-  const distFromAny = squaredDistanceTransform(anyAlpha, W, H);
   const distFromHalf = squaredDistanceTransform(halfMask, W, H);
   let hasCore = false;
   for (let i = 0; i < N && !hasCore; i += 1) hasCore = coreMask[i] === 1;
@@ -758,9 +814,9 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     SRGB8_TO_LINEAR[backgroundRgb[2]]!,
   ] as const;
 
-  const outerLumaDiffs: number[] = [];
-  const outerChromaDiffs: number[] = [];
-  const edgeResiduals: number[] = [];
+  const outerLumaDiffs = new SampleBuffer();
+  const outerChromaDiffs = new SampleBuffer();
+  const edgeResiduals = new SampleBuffer();
 
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
@@ -787,12 +843,9 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
       }
     }
   }
-  outerLumaDiffs.sort((a, b) => a - b);
-  outerChromaDiffs.sort((a, b) => a - b);
-  edgeResiduals.sort((a, b) => a - b);
-  const outerHaloP95Luma = outerLumaDiffs.length > 0 ? percentileSorted(outerLumaDiffs, 0.95) : 0;
-  const outerHaloP95Chroma = outerChromaDiffs.length > 0 ? percentileSorted(outerChromaDiffs, 0.95) : 0;
-  const edgeResidualP95 = edgeResiduals.length > 0 ? percentileSorted(edgeResiduals, 0.95) : 0;
+  const outerHaloP95Luma = outerLumaDiffs.length > 0 ? percentileSorted(outerLumaDiffs.sorted(), 0.95) : 0;
+  const outerHaloP95Chroma = outerChromaDiffs.length > 0 ? percentileSorted(outerChromaDiffs.sorted(), 0.95) : 0;
+  const edgeResidualP95 = edgeResiduals.length > 0 ? percentileSorted(edgeResiduals.sorted(), 0.95) : 0;
   const haloPassed = outerHaloP95Luma <= TIER_THRESHOLDS.marketplaceCard.outerHaloP95Luma
     && outerHaloP95Chroma <= TIER_THRESHOLDS.marketplaceCard.outerHaloP95Chroma
     && edgeResidualP95 <= TIER_THRESHOLDS.marketplaceCard.edgeResidualP95;
@@ -805,7 +858,9 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   });
 
   // 6. Whole-product framing and non-cropping.
-  const u8Alpha = Uint8Array.from(canvasAlpha, v => Math.round(Math.max(0, Math.min(1, v)) * 255));
+  // A plain loop: a mapping `Uint8Array.from` costs a callback per pixel.
+  const u8Alpha = new Uint8Array(N);
+  for (let i = 0; i < N; i += 1) u8Alpha[i] = Math.round(Math.max(0, Math.min(1, canvasAlpha[i]!)) * 255);
   const bbox = wholeProductBounds(u8Alpha, { width: W, height: H });
   const fillLongest = bbox ? Math.max(bbox.width / W, bbox.height / H) : 0;
   const centreOffsetMax = bbox

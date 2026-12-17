@@ -359,6 +359,7 @@ uniform vec3 uShadow;
 uniform vec3 uMidtone;
 uniform vec3 uHighlight;
 uniform vec3 uSourceFinish;
+uniform float uFinishLayers;
 uniform float uAmount;
 out vec4 outColor;
 ${colorManagementGLSL}
@@ -366,6 +367,28 @@ void main() {
   vec4 src = texture(uSource, vUv);
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  if (uFinishLayers > 0.5) {
+    // Two layers in linear light: light off a surface is its colour times its shading (diffuse) plus gloss in
+    // the light's own colour. Above the lit tone (uSourceFinish) most extra light is gloss, so only a share of
+    // it is diffuse; the paint scales the diffuse and the gloss stays at its own level, as on a real repaint.
+    // A single gain on both (the ratio branch below) magnifies a black finish's gloss and grain into grit.
+    const vec3 w = vec3(0.2126, 0.7152, 0.0722);
+    float y = max(dot(src.rgb, w), 0.0);
+    float reference = clamp(dot(srgb_to_linear(uSourceFinish), w), 1e-6, 1.0);
+    vec3 mid = srgb_to_linear(uMidtone);
+    float gain = max(dot(mid, w), 1e-6) / reference;
+    float diffuse = y <= reference ? y : reference + 0.15 * (y - reference);
+    // A light finish fills its own creases and a dark one deepens them: shading flattens as paint lightens.
+    float shade = pow(diffuse / reference, pow(gain, -0.05));
+    vec3 lit = mid * shade + (y - diffuse);
+    // Gloss over a light colour rolls off toward white instead of clipping into a flat patch.
+    // The argument is bounded: white paint on a black finish puts a glint near 70 (2000 at the reference floor),
+    // where a driver that evaluates tanh as a ratio of exponentials returns NaN. At 10 the result is already 1.0 in a float.
+    vec3 rolled = 0.8 + 0.2 * tanh(min((lit - 0.8) / 0.2, 10.0));
+    lit = mix(lit, rolled, step(0.8, lit));
+    outColor = vec4(mix(src.rgb, lit, uAmount), src.a);
+    return;
+  }
   if (any(greaterThan(uSourceFinish, vec3(0.0)))) {
     // Replace codec chroma with the measured diffuse finish while retaining the pixel's luma detail.
     const vec3 w = vec3(0.2126, 0.7152, 0.0722);

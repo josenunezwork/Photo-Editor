@@ -1,12 +1,12 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
-export const geometryEditNotReadyMessage = 'The document is not ready for a geometry change.';
-export const geometryEditUnrepresentableMessage = 'This geometry change cannot be represented safely.';
-export const geometryEditResourceLimitMessage = 'This geometry change exceeds the checked resource limit.';
-export const geometryEditRendererUnavailableMessage = 'The raster renderer is unavailable for this geometry change.';
-export const geometryEditDocumentChangedMessage = 'The document changed before the geometry change could start.';
-export const geometryEditBusyMessage = 'The editor is busy. Try the geometry change again.';
+export const geometryEditNotReadyMessage = 'The editor isn’t ready for that change yet. Your photo is unchanged. Try again in a moment.';
+export const geometryEditUnrepresentableMessage = 'This change could not be applied safely. Your photo is unchanged.';
+export const geometryEditResourceLimitMessage = 'This change is too large for this device. Your photo is unchanged.';
+export const geometryEditRendererUnavailableMessage = 'The photo display is unavailable right now. Your photo is unchanged. Try again in a moment.';
+export const geometryEditDocumentChangedMessage = 'The photo changed before this edit could start, so it was not applied. Try again.';
+export const geometryEditBusyMessage = 'The editor is busy. Your photo is unchanged. Try again in a moment.';
 /**
  * Every outcome sentence is derived from `geometryEditHistoryLabel` rather than
  * a second table, so the toast, the History row and the Scale Image / Canvas

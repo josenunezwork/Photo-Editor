@@ -238,3 +238,62 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0229 | [Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim](0229-draft-adr-w6-edgeblend-a-ground-composite-product-locks-its.md) |
 | 0230 | [ADR draft (areaops): Ask may pixelate a marked area on the device](0230-adr-draft-areaops-ask-may-pixelate-a-marked-area-on-the.md) |
 | 0231 | [ADR draft (arealayer): Ask may put a marked area on its own layer](0231-adr-draft-arealayer-ask-may-put-a-marked-area-on-its-own.md) |
+| 0232 | [Draft ADR (markseg-core): on-device promptable object selection for Ask marks](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md) |
+| 0233 | [Draft: catalogue release holds detached islands and reports what it did not read](0233-draft-catalogue-release-holds-detached-islands-and-reports.md) |
+| 0234 | [Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers](0234-draft-method-sets-corner-marks-aside-before-counting.md) |
+| 0235 | [Draft ADR — Energy: light only where Ask is working, in the photo's own colours](0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md) |
+| 0236 | [Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes](0236-draft-adr-energy-second-pass-explicit-state-a-quieter-frame.md) |
+| 0237 | [ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes](0237-adr-draft-a-placed-graphic-may-be-sent-with-its-crop-for-one.md) |
+| 0238 | [Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)](0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md) |
+| 0239 | [ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum](0239-adr-draft-a-turn-may-make-more-than-one-paid-image-call-the.md) |
+| 0240 | [ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum](0240-adr-draft-paid-call-slots-each-extra-call-in-a-turn-has-its.md) |
+| 0241 | [catalogue release: a last on-device outline, and an opt-in paid outline](0241-catalogue-release-a-last-on-device-outline-and-an-opt-in.md) |
+| 0242 | [ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown](0242-adr-draft-a-paid-turn-is-shown-as-one-image-and-its-tries.md) |
+| 0243 | [Draft ADR: TIFF colour profiles and float samples in the decoder, and straight APNG readback](0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md) |
+| 0244 | [Draft ADR: the source mark clean runs in each parallel Prepare slot's child](0244-draft-adr-the-source-mark-clean-runs-in-each-parallel.md) |
+| 0245 | [Draft: the automatic Gemini route gets the Gemini ceiling](0245-draft-the-automatic-gemini-route-gets-the-gemini-ceiling.md) |
+| 0246 | [Draft ADR: the context-loss checkpoint keeps RGBA16F colour as half bits](0246-draft-adr-the-context-loss-checkpoint-keeps-rgba16f-colour.md) |
+| 0247 | [ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry](0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md) |
+| 0248 | [Draft ADR: a kept Ask look is not clipped by a marquee drawn later](0248-draft-adr-a-kept-ask-look-is-not-clipped-by-a-marquee-drawn.md) |
+| 0249 | [ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call](0249-adr-draft-w7-nearmiss-a-near-miss-paid-removal-may-get-one.md) |
+| 0250 | [ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does](0250-adr-draft-the-paid-graphic-print-asks-for-the-graphic-at-its.md) |
+| 0251 | [Draft ADR g-nearmissui: the near-miss second call is on in the product screens](0251-draft-adr-g-nearmissui-the-near-miss-second-call-is-on-in.md) |
+| 0252 | [Draft ADR catnb3: the catalogue clean plate is a Nano Banana 3 hard-mask crop](0252-draft-adr-catnb3-the-catalogue-clean-plate-is-a-nano-banana-3-hard-mask-crop.md) |
+| 0253 | [Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print](0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md) |
+| 0254 | [Draft ADR: the .gimpshop reader opens what the writer saves](0254-draft-adr-the-gimpshop-reader-opens-what-the-writer-saves.md) |
+| 0255 | [Draft ADR: one platform seam for a desktop shell](0255-draft-adr-one-platform-seam-for-a-desktop-shell.md) |
+| 0256 | [Draft ADR: share one IS-Net across Method workers; do not tile the subject stage](0256-draft-adr-share-one-is-net-across-method-workers-do-not-tile.md) |
+| 0257 | [Draft: Ask turn memory for the planner (off by default)](0257-draft-ask-turn-memory-for-the-planner-off-by-default.md) |
+| 0258 | [Draft — 8-bit selection masks in undo history](0258-draft-8-bit-selection-masks-in-undo-history.md) |
+| 0259 | [Draft ADR: the desktop app pairs with the local image engine](0259-draft-adr-the-desktop-app-pairs-with-the-local-image-engine.md) |
+| 0260 | Reserved, not minted (first camera RAW draft; reverted, re-landed as 0262) |
+| 0261 | [Draft: sample trials run in a worker; the page admits the reply](0261-draft-sample-trials-run-in-a-worker-the-page-admits-the.md) |
+| 0262 | [Draft ADR: camera RAW (DNG) through an in-repo Rust/WASM decoder](0262-draft-adr-camera-raw-dng-through-an-in-repo-rust-wasm.md) |
+| 0263 | [Draft ADR: desktop bridge sections for wave 3 (keys, notify, models, files, memory, ai, photos, login)](0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md) |
+| 0264 | [Draft ADR: a standby layer-source container and a 120 s parked window](0264-draft-adr-a-standby-layer-source-container-and-a-120-s.md) |
+| 0265 | [Draft ADR: provider keys on desktop live in the shell, encrypted with the system Keychain](0265-draft-adr-provider-keys-on-desktop-live-in-the-shell.md) |
+| 0266 | [A faster, exact JPEG decoder for the CLI and Method pipelines](0266-a-faster-exact-jpeg-decoder-for-the-cli-and-method-pipelines.md) |
+| 0267 | [Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop](0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md) |
+| 0268 | [Draft: a watched (hot) folder on desktop](0268-draft-a-watched-hot-folder-on-desktop.md) |
+| 0269 | [Draft: desktop project photos linked by folder grant](0269-draft-desktop-project-photos-linked-by-folder-grant.md) |
+| 0270 | [Draft: the engine may start without its sandbox (`sandbox: optional`)](0270-draft-the-engine-may-start-without-its-sandbox-sandbox.md) |
+| 0271 | [ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)](0271-adr-draft-recorded-automations-record-an-edit-once-repeat-it.md) |
+| 0272 | [Draft ADR: bridge channels for accounts, key hint and test, and engine setup](0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md) |
+| 0273 | [Draft ADR: the desktop app ships the image engine](0273-draft-adr-the-desktop-app-ships-the-image-engine.md) |
+| 0274 | [Draft ADR: the desktop shell's accounts section, key hint and $0 key test](0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md) |
+| 0275 | [Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps](0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) |
+| 0276 | [Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)](0276-draft-adr-what-the-bundled-image-engine-is-set-up-with.md) |
+| 0277 | [Draft ADR: the desktop Accounts dialog](0277-draft-adr-the-desktop-accounts-dialog.md) |
+| 0278 | [Draft ADR: Enter applies in Create Shape Selection and Edit Anchor](0278-draft-adr-enter-applies-in-create-shape-selection-and-edit.md) |
+| 0279 | [Draft ADR: a new request starts after Stop without Continue](0279-draft-adr-a-new-request-starts-after-stop-without-continue.md) |
+| 0280 | [Draft — What a background change takes back from the subject matte](0280-draft-what-a-background-change-takes-back-from-the-subject.md) |
+| 0281 | [A newer model or one model's price change no longer stops the engine](0281-a-newer-model-or-one-model-s-price-change-no-longer-stops.md) |
+| 0282 | [Content-Aware Fill and Smooth Fill finish at full size](0282-content-aware-fill-and-smooth-fill-finish-at-full-size.md) |
+| 0283 | [Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3](0283-draft-adr-prepare-image-sizes-and-marketplace-export-use.md) |
+| 0284 | [Draft ADR: noise reduction works on the photo's own pixels](0284-draft-adr-noise-reduction-works-on-the-photo-s-own-pixels.md) |
+| 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |
+| 0286 | [ADR — Draft — Sharpen and Clarity draw no coloured or dark outlines](0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) |
+| 0287 | [What works offline the first time, decided file by file](0287-what-works-offline-the-first-time-decided-file-by-file.md) |
+| 0288 | [Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and can follow a lifted shadow](0288-draft-adr-mb-pasteback-a-paid-removal-s-paste-zone-travels.md) |
+| 0289 | [ADR — Draft — A look asked for on an open crop or turn joins it, keeps to its area through the frame, and adds the white faces the flood missed](0289-adr-draft-a-look-asked-for-on-an-open-crop-or-turn-joins-it.md) |
+| 0290 | [ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) |

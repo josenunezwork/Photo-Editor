@@ -4,7 +4,7 @@ import type { Size } from '@/lib/marketplace/types';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { applyLookChip, LOOK_HISTORY_LIMIT, lookChipView, lookSnapshot, restoreLookSnapshot, type LookChip, type LookChipView,
-  type LookSettingsForm, type LookSnapshot } from './catalogueLookChips';
+  type LookSettingsForm, type LookShadowOff, type LookSnapshot } from './catalogueLookChips';
 import { sameHandSettings } from './useProjectLookAuthoring';
 
 /** Clicks closer together than this become one try; only the last settings are tried. */
@@ -64,10 +64,14 @@ export function useCatalogueLookChips(authoring: LookChipAuthoring): CatalogueLo
   // True from a change until its try takes it: further clicks in that time join the same undo step.
   const waiting = useRef(false);
   const live = useRef(true);
+  // The last shadow other than a soft one the look has shown (its start, the dialog's choice, an Undo Change), so Soft
+  // Shadow off puts it back. Read from every render, so it follows whatever path set it.
+  const shadowOff = useRef<LookShadowOff | undefined>(undefined);
+  if (authoring.settings.shadow !== 'add') shadowOff.current = authoring.settings.shadow;
   // The authoring hook stops its own trial on unmount; this only stops the loop.
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
-  const form = (): LookSettingsForm => ({ settings: authoring.settings, photoSize: authoring.photoDefaults.size,
+  const form = (): LookSettingsForm => ({ settings: authoring.settings, photoSize: authoring.photoDefaults.size, shadowOff: shadowOff.current,
     updateSettings: authoring.updateSettings, usePhotoSize: authoring.usePhotoSize });
   const changed = (before: LookSnapshot | null) => {
     // Clicks that become one try are one undo step: only the first of them keeps the look it started from.

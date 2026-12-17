@@ -15,7 +15,7 @@ import {
   GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY,
   type GeneralImageUpscaleKeep,
 } from '@/lib/automation/generalImage/upscale';
-import { type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
   GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY,
@@ -28,11 +28,14 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
+import { mayDispatchPaidCallThisTurn, nearMissSlotFits, shownTurnExtraSlots, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
+import { paidTurnExtraSlots } from '@/lib/automation/generalImage/paidActionDisclosure';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
+  type GeneralImageDelivery,
   type GeneralImageCanvasPort,
   type GeneralImageRequirement,
   type GeneralImagePixels,
@@ -44,6 +47,7 @@ import {
   type GeneralImageTaskPhase,
   type GeneralImageTaskTerminalReason,
   type GeneralImageTaskView,
+  type GeneralImageModelRequest,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
   generalImageModelCallCap,
@@ -68,9 +72,10 @@ import {
   loadGeneralImageTaskMethods, prepareGeneralImageApprovedTaskReferences, validateGeneralImageTaskInput,
 } from './generalImageTaskAdmission';
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
+import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker } from './imageRouteAvailability';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
 import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
@@ -87,10 +92,16 @@ import { GeneralImageMethods } from './generalImageMethods';
 // Search for "── N." to jump. Readers that parse this file as text: @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx (authorizeWholePhoto single user-click grant scan).
 
 // ── 1. Contracts and pixel helpers ────────────────────────────────────
-/** Hard ceiling on automatic paid image-service retries after the first paid call per turn. */
-export const GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1;
-
 export type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
+
+/**
+ * Engine option, off unless set: `true` (the page's shared memory) or a given memory gives the planner the earlier
+ * Ask turns on the same document (goal plus outcome word, askTurnMemory.ts). That sends earlier text the person typed
+ * to the planner provider again, so a default of on is the owner's decision.
+ */
+export interface GeneralImageAskTurnMemoryOption {
+  readonly askTurnMemory?: AskTurnMemory | boolean;
+}
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 /** Coordinates the bounded, non-publishing LayerProgram flow for one submitted image task. */
@@ -98,7 +109,7 @@ const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting
 export function createGeneralImageTaskController(
   worker: GeneralImageWorkerPort,
   canvas: GeneralImageCanvasPort,
-  options: GeneralImageTaskControllerOptions = {},
+  options: GeneralImageTaskControllerOptions & GeneralImageAskTurnMemoryOption = {},
 ): GeneralImageTaskController {
   const now = options.now ?? Date.now;
   const makeTaskId = options.createTaskId ?? newGeneralImageTaskId;
@@ -114,10 +125,24 @@ export function createGeneralImageTaskController(
   }
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
-  const autoImageRepairsLimit = options.maxAutoImageRepairs === undefined
-    ? 0
-    : Math.min(GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS, Math.max(0, Math.trunc(options.maxAutoImageRepairs)));
-  const singleTurnPaidImageLimit = 1 + autoImageRepairsLimit;
+  // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
+  // call: the graphic print's retry, and only for a turn whose input can reach the print. Set from the turn's own
+  // input just before the spend ledger starts it, and put in the view (`paidStartExtraSlots`) for the paid controls
+  // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
+  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and only
+  // for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
+  // One function with the paid controls (`paidTurnExtraSlots`), so a control and the turn it begins cannot differ.
+  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => paidTurnExtraSlots(turn, options, start);
+  let startTurnExtraSlots = extraSlotsForTurn(null);
+  /**
+   * What the paid controls word a turn of this controller with, at the least: the panel words Start, follow-up and
+   * continuation controls from the same routes (`paidTurnExtraSlots` of the routes, paidActionDisclosure.ts), whatever
+   * the current view holds. The spend ledger's disclosure record of every turn is the longest of the turn's own
+   * slots, the task's (`view.paidStartExtraSlots`) and these, so it is never shorter than what was shown.
+   */
+  const routeShownSlots = paidTurnExtraSlots(null, options, true);
+  const shownForTurn = (declared: readonly PaidTurnSlotKind[], taskSlots: readonly PaidTurnSlotKind[] | null | undefined) =>
+    shownTurnExtraSlots(shownTurnExtraSlots(declared, taskSlots), routeShownSlots);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -152,7 +177,10 @@ export function createGeneralImageTaskController(
     transition: null,
   };
   const listeners = new Set<() => void>();
-  let view: GeneralImageTaskView = initialGeneralImageTaskView();
+  const initialView = (): GeneralImageTaskView => startTurnExtraSlots.length > 0
+    ? { ...initialGeneralImageTaskView(), paidStartExtraSlots: startTurnExtraSlots }
+    : initialGeneralImageTaskView();
+  let view: GeneralImageTaskView = initialView();
   let methods = new GeneralImageMethods(makeTaskId);
   let input: GeneralImageTaskInput | null = null;
   let status: GeneralImageWorkerStatus | null = null;
@@ -177,6 +205,8 @@ export function createGeneralImageTaskController(
   const paidImageCandidateIds = new Set<string>();
   let taskApprovedReferences: readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
   let deadlineDelivery: Readonly<{ taskId: string; candidateId: string }> | null = null;
+  // The last delivery a run started over (begin clears the view's), so a failed follow-up can put it back.
+  let deliveryBeforeRun: Readonly<{ taskId: string; delivery: GeneralImageDelivery }> | null = null;
   let assignmentTasks = 0;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
   let frozenForFollowup = false;
@@ -306,7 +336,46 @@ export function createGeneralImageTaskController(
         turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
       }),
     });
-  const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available';
+  /**
+   * What the allowance still covers for planning extra calls. An allowance shared by several tasks is spent by the
+   * others too, and only the worker's ledger sees that: there the last ledger reading bounds it, and with no
+   * reading yet no extra call is planned.
+   */
+  const allowanceHeadroom = () => Math.min((input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
+    spend.state.assignmentAllowance - spend.state.assignmentReserved,
+    input?.assignmentTotalAllowanceMicros === undefined || !worker.spendLedger ? Infinity
+      : Math.min(spend.state.spendSnapshot?.remainingMicros ?? 0, spend.state.spendSnapshot?.remainingImageMicros ?? Infinity));
+  /**
+   * Plans the turn just started; see `planTurn`. Its first call is held to what the paid control showed: beside a
+   * marked area the regional amount (`regionalImageDisclosedHoldMicros`, the function the panel reads), otherwise
+   * the service's per-call hold.
+   */
+  const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
+    status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
+  /**
+   * Start beside a marked area shows the regional hold. Every later paid control of the task (the whole-photo
+   * re-ask, Send, an answer, the whole-photo go-ahead, Continue) shows the service's per-call hold, so using one
+   * lets the first call hold that. A new Start begins again at what Start shows.
+   */
+  let agreedServiceHold = false;
+  /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
+  let wholePhotoHoldStop: (() => Promise<void>) | null = null;
+  const agreeServiceHold = () => {
+    agreedServiceHold = true;
+    if (status?.imageService) spend.agreeFirstCallHold(status.imageService.maxCostMicrosPerCall);
+  };
+  /**
+   * The check a route passes before a paid call: the service is available and covered, and, inside a turn, a call
+   * of this kind fits a slot the person was shown (`mayDispatchPaidCallThisTurn`). The ledger asks again, with the
+   * exact hold, when it reserves. The first call's shown hold is not asked here: a whole-photo call above it stops
+   * at dispatch to ask the person under the true amount, and the ledger refuses it until they agree.
+   */
+  const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
+    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
+      regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
+  /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
+  const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null
+    && nearMissSlotFits(spend.turnSlots(), regionalImageCallCeilingMicros(status.imageService));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
     const blocker = readImageRouteBlocker({
@@ -327,11 +396,7 @@ export function createGeneralImageTaskController(
       : null;
   };
 
-  const currentPendingPaidTurn = (): NonNullable<GeneralImageTaskView['pendingPaidTurn']> =>
-    Object.freeze({
-      remainingImages: Math.max(0, spend.state.turnPaidImageCallLimit - spend.state.turnPaidImageCalls),
-      pausedProposalImages: null,
-    });
+  const currentPendingPaidTurn = (): NonNullable<GeneralImageTaskView['pendingPaidTurn']> => spend.pendingPaidTurn();
 
   const localAlternativeIsCurrent = (ticket: LocalAlternativeTicket): boolean =>
     !disposed && ticket.epoch === lifecycle.epoch && ticket.taskId === view.taskId
@@ -344,7 +409,7 @@ export function createGeneralImageTaskController(
   let pinnedDuringRound = null as { taskId: string | null; revision: number; candidateId: string } | null;
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) {
-      next = { ...next, terminalReason: null, modelRefusalCause: null };
+      next = { ...next, terminalReason: null, modelRefusalCause: null, engineProblem: null };
     }
     const terminal =
       next.phase !== undefined
@@ -366,7 +431,7 @@ export function createGeneralImageTaskController(
       const { selectedCandidateId: _kept, ...rest } = next;
       next = rest;
     }
-    view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
+    view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null, imageEditDispatch: null } : {}) };
     if (localAlternative && !localAlternativeIsCurrent(localAlternative)) localAlternative = null;
     view = {
       ...view,
@@ -380,13 +445,38 @@ export function createGeneralImageTaskController(
 
   const live = (run: number): boolean => !disposed && run === lifecycle.epoch && lifecycle.abort !== null && !lifecycle.abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
-  const { beginRequest, endRequest, recordTask, journal } = createGeneralImageTaskTrace({
+  const { beginRequest, endRequest, recordTask: traceRecordTask, journal } = createGeneralImageTaskTrace({
     view: () => view,
     set,
     now,
     lifecycle,
     endDeadline: () => endDeadline(),
   });
+  // Ask turn memory (off by default): never written while off, read only for this document and never for this task.
+  const turnMemory = options.askTurnMemory === true ? sharedAskTurnMemory : options.askTurnMemory || null;
+  const turnDocumentId = () => input?.binding?.documentId ?? null;
+  // The goal each task's planner was actually sent. A turn that ended before any planner request was sent (status
+  // down, admission or route refusal, a worker refusal before sending, stop) is never remembered, so text that never left the device never leaves later.
+  let plannerSent = null as { readonly taskId: string; readonly goal: string } | null;
+  const notePlannerSent = (request: GeneralImageModelRequest, taskId: string | null) => {
+    if (turnMemory && taskId && taskId === view.taskId && request.role === 'planner' && plannerSent?.taskId !== taskId) {
+      plannerSent = { taskId, goal: request.goal };
+    }
+  };
+  const recordTask: typeof traceRecordTask = (outcome, keptStep) => {
+    traceRecordTask(outcome, keptStep);
+    const documentId = turnDocumentId();
+    const taskId = view.taskId;
+    if (!turnMemory || !documentId || !taskId || plannerSent?.taskId !== taskId) return;
+    // The trace's own record decides (a Keep is final, a stop is not overwritten by a late result).
+    const recorded = view.tasks.find(task => task.taskId === taskId)?.outcome;
+    const turnOutcome = recorded ? askTurnOutcomeOfPhase(recorded, view.candidates.length > 0) : null;
+    if (turnOutcome) turnMemory.record(documentId, { taskId, goal: plannerSent.goal, outcome: turnOutcome, at: now() });
+  };
+  const priorTurns = () => {
+    const documentId = turnDocumentId();
+    return turnMemory && documentId ? turnMemory.turns(documentId, view.taskId) : [];
+  };
 
   const releaseHeld = () => {
     const waiter = held;
@@ -437,7 +527,7 @@ export function createGeneralImageTaskController(
     if (disposed || lifecycle.epoch !== intentEpoch) return null;
     candidateEffectiveMasks.clear();
     candidateDeliveryTargets.clear();
-    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, notice: null });
+    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, imageEditDispatch: null, notice: null });
     if (disposed || lifecycle.epoch !== intentEpoch) return null;
     return revision;
   };
@@ -625,7 +715,22 @@ export function createGeneralImageTaskController(
     endRequest,
     applyWorkerLedger: spend.applyWorkerLedger,
     fail,
-    propose: (request, signal) => worker.propose(request, signal),
+    // An allowlist: noted only when the planner turn is proven to have reached the provider, that is the call
+    // resolved, or it failed with a model receipt (the worker binds one only once the provider was dispatched).
+    // Every other failure (client validation or packet size, the worker's budget or routing refusal, a
+    // provider-refused raised before dispatch, a transport error, an abort) leaves no trace, so a goal that may
+    // never have left the device never leaves later. Noted before the caller's continuation records the outcome.
+    propose: async (request, signal) => {
+      const taskId = view.taskId;
+      try {
+        const result = await worker.propose(request, signal);
+        notePlannerSent(request, taskId);
+        return result;
+      } catch (error) {
+        if (error instanceof GeneralImageModelTurnError && error.receipt !== null) notePlannerSent(request, taskId);
+        throw error;
+      }
+    },
   });
 
   const candidateRequirements = (met: readonly string[], _candidateId?: string | null): readonly GeneralImageRequirement[] =>
@@ -762,6 +867,7 @@ export function createGeneralImageTaskController(
       return;
     }
     const revision = view.intentRevision;
+    if (view.taskId !== null && view.delivery) deliveryBeforeRun = { taskId: view.taskId, delivery: view.delivery };
     set({ phase: 'planning', question: null, delivery: null });
     if (!live(runEpoch)) return;
     const localCurrent = () => live(runEpoch) && view.intentRevision === revision && pendingDirection === null;
@@ -789,6 +895,12 @@ export function createGeneralImageTaskController(
       }
       if (!live(runEpoch)) return;
       status = checkedStatus;
+      // Extra calls on a shared allowance are planned from a fresh ledger reading (see `allowanceHeadroom`).
+      if (startTurnExtraSlots.length > 0 && input?.assignmentTotalAllowanceMicros !== undefined && worker.spendLedger) {
+        await spend.refresh(view.assignmentId);
+        if (!live(runEpoch)) return;
+      }
+      planPaidTurn();
       methods.setPreparedReferenceCapability(ordinaryGeneralImageReferenceCapability(status, input?.assets ?? []));
       methods.setSupportSetCapability(ordinaryGeneralImageSupportSetCapability(status, input?.assets ?? []));
       const refusal = workerAdmission.check(status);
@@ -796,6 +908,7 @@ export function createGeneralImageTaskController(
         if (localCandidate && refusal.notice !== 'worker-changed') finishLocalUnchecked();
         else {
           if (refusal.notice) set({ notice: { kind: refusal.notice, text: refusal.noticeText ?? refusal.message } });
+          set({ engineProblem: checkedStatus.engineProblem ?? null });
           fail(runEpoch, 'provider-unavailable', refusal.message, refusal.phase);
         }
         return;
@@ -965,7 +1078,10 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
-      spend.startTask(singleTurnPaidImageLimit);
+      // Continue / Start again word this turn with the stopped task's slots (`shownTurnExtraSlots`): the ledger's
+      // give-back follows that wording, though a continuation declares no near-miss slot of its own.
+      startTurnExtraSlots = extraSlotsForTurn(input, false);
+      spend.startTask(startTurnExtraSlots, shownForTurn(startTurnExtraSlots, view.paidStartExtraSlots));
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -981,7 +1097,7 @@ export function createGeneralImageTaskController(
       );
       lifecycle.transition = null;
       view = {
-        ...initialGeneralImageTaskView(),
+        ...initialView(),
         inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT,
         methods: methods.views(),
         taskId: makeTaskId(),
@@ -1022,11 +1138,13 @@ export function createGeneralImageTaskController(
     expire: stopForDeadline,
     signal: () => lifecycle.abort?.signal,
     set,
-    onAuthorized: () => journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption),
+    // The whole-photo go-ahead's control shows the service's per-call hold.
+    onAuthorized: () => { agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
     begin,
   });
 
   const runLayerProgram = createGeneralImageProgramTask(worker, canvas, options, {
+    ...(turnMemory ? { priorTurns } : {}),
     lifecycle,
     spend,
     modelTurns,
@@ -1058,6 +1176,7 @@ export function createGeneralImageTaskController(
     disposed: () => disposed,
     stopping: () => stopTeardown,
     hasPendingDirection: () => pendingDirection !== null,
+    deliveryBeforeRun: () => deliveryBeforeRun,
     consumePendingDirection: run => {
       if (!live(run) || pendingDirection === null) return false;
       const queued = pendingDirection;
@@ -1070,7 +1189,9 @@ export function createGeneralImageTaskController(
     approvedReferences: () => taskApprovedReferences,
     live,
     fail,
+    setWholePhotoHoldStop: end => { wholePhotoHoldStop = end; },
     imageServiceCapacity: regional => imageServiceCapacity(regional),
+    nearMissCapacity,
     imageRouteBlocker: () => imageRouteBlocker(),
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
@@ -1233,6 +1354,8 @@ export function createGeneralImageTaskController(
     },
     async start(nextInput) {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null || ACTIVE_PHASES.has(view.phase) || lifecycle.running) return;
+      agreedServiceHold = false;
+      wholePhotoHoldStop = null;
       frozenForFollowup = false;
       const admission = validateGeneralImageTaskInput(nextInput);
       if ('error' in admission) {
@@ -1300,7 +1423,12 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, singleTurnPaidImageLimit);
+        // Start again words this turn with the longer of its own slots and the previous task's: its disclosure record.
+        const shownBefore = view.paidStartExtraSlots;
+        // A one-call Start (`oneCallStart`, begun where no paid line was shown) declares and records no extra slot.
+        startTurnExtraSlots = extraSlotsForTurn(input, options.oneCallStart !== true);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots,
+          options.oneCallStart === true ? startTurnExtraSlots : shownForTurn(startTurnExtraSlots, shownBefore));
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1312,7 +1440,7 @@ export function createGeneralImageTaskController(
         upscaleUsedWorker = false;
         layerProgramSession = null;
         view = {
-          ...initialGeneralImageTaskView(),
+          ...initialView(),
           inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT,
           methods: methods.views(),
           pace: view.pace,
@@ -1325,7 +1453,7 @@ export function createGeneralImageTaskController(
           ...spend.viewFields(),
           ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}),
           stopSettlement: null,
-          pendingPaidTurn: Object.freeze({ remainingImages: spend.state.turnPaidImageCallLimit, pausedProposalImages: null }),
+          pendingPaidTurn: spend.pendingPaidTurn(),
           modelCostMicros: modelTurns.reserved,
           modelAllowanceMicros: modelTurns.allowance,
           modelReceipts: priorModelReceipts,
@@ -1394,7 +1522,9 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      spend.startTurn(singleTurnPaidImageLimit);
+      // A repair the person asks for is shown as one image, like a correction, so it declares one call. While it runs,
+      // Send and Answer word it with the task's slots (tries), so that is its disclosure record.
+      spend.startTurn(1, shownForTurn([], view.paidStartExtraSlots));
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
       layerProgramSession.pendingForcedRepairDoubt = doubt;
@@ -1414,6 +1544,31 @@ export function createGeneralImageTaskController(
         stopForDeadline(view.taskId!);
         return;
       }
+      if (view.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
+        // The other choice at the whole-photo stop: keep what the marked area alone gave, or leave the photo. It
+        // agrees to no larger hold and sends nothing.
+        if (answer === PIXEL_LOCK_COPY.wholePhotoHoldKeepOption || answer === PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption) {
+          const endAtStop = wholePhotoHoldStop;
+          if (!endAtStop || !view.question.options.includes(answer)) return;
+          wholePhotoHoldStop = null;
+          journal('plan', answer);
+          await endAtStop();
+          return;
+        }
+        // The yes: the same request runs again, now under the hold the option's paid control showed.
+        if (answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
+          wholePhotoHoldStop = null;
+          agreeServiceHold();
+          journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
+          set({ question: null });
+          await begin();
+          return;
+        }
+        // Nothing typed answers this stop: only its own choices do, so no other words agree to the larger hold.
+        return;
+      }
+      // The answer control shows the service's per-call hold.
+      agreeServiceHold();
       const question = view.groundingQuestion;
       const session = layerProgramSession?.taskId === view.taskId ? layerProgramSession : null;
       const pending = session?.pendingGrounding;
@@ -1555,7 +1710,7 @@ export function createGeneralImageTaskController(
         const revision = lifecycle.epoch;
         if (!current || !source || !signal || signal.aborted || lifecycle.running || lifecycle.keeping || lifecycle.transition
           || !['ready', 'partial', 'unsupported'].includes(view.phase) || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
-        const update = await planLocalGeometry({ ...current, goal: correction }, source, signal);
+        const update = await planLocalGeometry({ ...current, goal: correction }, source, signal, { correction: true });
         if (disposed || signal.aborted || lifecycle.epoch !== revision || lifecycle.keeping || lifecycle.transition || taskRetired()) return;
         if (update?.kind === 'perspective-refused') {
           set({ summary: update.summary });
@@ -1599,7 +1754,8 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      spend.startTurn(1);
+      // Shown as one image; while it runs, Send and Answer word it with the task's slots (tries): its disclosure record.
+      spend.startTurn(1, shownForTurn([], view.paidStartExtraSlots));
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
         layerProgramSession.steerEpoch += 1;
@@ -1633,7 +1789,10 @@ export function createGeneralImageTaskController(
       if (!lifecycle.running && view.phase !== 'held') return 'refused';
       if (now() >= deadline) return 'refused';
       const outcome = pendingDirection === null ? 'queued' : 'replaced';
-      return queueDirection(direction) ? outcome : 'refused';
+      if (!queueDirection(direction)) return 'refused';
+      // Send beside a running turn shows the service's per-call hold; only an accepted direction counts as that yes.
+      agreeServiceHold();
+      return outcome;
     },
     withdrawDirection() {
       if (pendingDirection === null) return;
@@ -1652,6 +1811,7 @@ export function createGeneralImageTaskController(
         if (view.holdRequested) set({ holdRequested: false });
         return;
       }
+      agreeServiceHold();
       journal('plan', 'The held task resumed.', undefined, undefined, 'resume');
       releaseHeld();
     },
@@ -1724,6 +1884,7 @@ export function createGeneralImageTaskController(
     keep,
     rejectReplayedProgram,
     async continueAssignment(direction) {
+      agreeServiceHold();
       await runContinuation(direction);
     },
     clearUnconfirmedHold: spend.clearHold,
@@ -1767,6 +1928,7 @@ export function createGeneralImageTaskController(
           phase: 'stopped',
           terminalReason: 'stopped',
           partialPreview: null,
+          imageEditDispatch: null,
           imageHeldMicros: spend.state.imageHeldMicros,
           imageUnconfirmedMicros: spend.state.imageUnconfirmedMicros,
           unconfirmedHolds: spend.state.unconfirmedHolds,

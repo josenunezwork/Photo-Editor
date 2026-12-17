@@ -11,7 +11,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
     const suffix = instruction + (instruction.length + queries.length < limit ? queries : '');
     return `${note.slice(0, Math.max(0, limit - suffix.length - 1))} ${suffix}`.trim();
   },
-  studioShadowBaseUnavailable: 'I couldn’t find a clear product base and a light backdrop for the shadow.',
+  studioShadowBaseUnavailable: 'I couldn’t find a clear product base on a plain backdrop bright enough to show the shadow.',
   planTitle: 'What Ask is doing',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
@@ -75,6 +75,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   backgroundResidue: 'Some of the original background is still visible here.',
   partialDraftDetail: 'Some of the original detail may look different in this draft.',
   partialDraftResidue: 'You may still see a faint outline or an uneven patch where I made the edit.',
+  partialDraftEditEffect: (note: string) => note ? `Part of the change isn’t visible yet: ${note}` : 'Part of the change isn’t visible yet.',
+  partialDraftIntent: (note: string) => note ? `The draft doesn’t fully match the request yet: ${note}` : 'The draft doesn’t fully match the request yet.',
   partialDraftUnconfirmedArea: 'I couldn’t confirm where to make part of the edit.',
   partialDraftUnfinished: 'I couldn’t complete every part of the edit.',
   partialDraftRetained: 'This is the best draft I could make.',
@@ -102,20 +104,65 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   steerAssetRefused: 'The graphic doesn’t fit there. Kept the last placement.',
 });
 
+/** Longest excerpt of a doubt's note quoted in a partial-draft line. */
+const PARTIAL_NOTE_EXCERPT_LIMIT = 120;
+
+/** First sentence of a doubt note as plain text: no markup, one line, at most 120 characters. */
+export function partialDraftNoteExcerpt(note: string): string {
+  const plain = note.replace(/<[^>]*>/gu, ' ').replace(/[`*#]+/gu, '');
+  const first = plain.split(/\r?\n|(?<=[.!?])\s+/u).map(part => part.replace(/\s+/gu, ' ').trim()).find(Boolean) ?? '';
+  if (!first) return '';
+  if (first.length <= PARTIAL_NOTE_EXCERPT_LIMIT) return /[.!?…]$/u.test(first) ? first : `${first}.`;
+  const cut = first.slice(0, PARTIAL_NOTE_EXCERPT_LIMIT - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > PARTIAL_NOTE_EXCERPT_LIMIT / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/u, '')}…`;
+}
+
 export function layerProgramPartialDraftNote(
   doubts: readonly Doubt[],
   stop?: 'cannot-meet' | 'unconfirmed-area',
 ): string {
   const copy = GENERAL_IMAGE_LAYER_PROGRAM_COPY;
   const detail = doubts.some(doubt => doubt.primitive === 'protected-detail');
-  const residue = doubts.some(doubt =>
-    doubt.primitive === 'surface' || doubt.primitive === 'seam' || doubt.primitive === 'edit-effect',
+  const residue = doubts.some(doubt => doubt.primitive === 'surface' || doubt.primitive === 'seam');
+  const effect = doubts.find(doubt => doubt.primitive === 'edit-effect');
+  const intent = doubts.find(doubt =>
+    doubt.primitive === 'intent' || (doubt.primitive === 'composition' && doubt.about === 'intent'),
   );
   const findings = [
     stop === 'unconfirmed-area' ? copy.partialDraftUnconfirmedArea : null,
     detail ? copy.partialDraftDetail : null,
     residue ? copy.partialDraftResidue : null,
+    effect ? copy.partialDraftEditEffect(partialDraftNoteExcerpt(effect.note)) : null,
+    intent ? copy.partialDraftIntent(partialDraftNoteExcerpt(intent.note)) : null,
   ].filter(Boolean);
   if (findings.length) return findings.join(' ');
   return stop === 'cannot-meet' || doubts.length ? copy.partialDraftUnfinished : copy.partialDraftRetained;
+}
+
+/** Model text as one plain line: no markup, collapsed whitespace, no closing punctuation. */
+function declinedPlainText(text: string): string {
+  return text.replace(/<[^>]*>/gu, ' ').replace(/[`*#]+/gu, '').replace(/\s+/gu, ' ').trim().replace(/[\s.!?…;:,]+$/u, '');
+}
+
+/** "Add the badge" reads as "add the badge" mid-sentence; an acronym ("UL mark") or "I" keeps its case. */
+function declinedMidSentence(text: string): string {
+  const plain = declinedPlainText(text);
+  return /^\p{Lu}\p{Ll}/u.test(plain) ? plain[0]!.toLowerCase() + plain.slice(1) : plain;
+}
+
+/** One sentence for a part the planner declined: "I didn't <say>: <reason>." */
+export function layerProgramDeclinedLine(part: Readonly<{ say: string; reason: string }>): string {
+  return `I didn’t ${declinedMidSentence(part.say)}: ${declinedMidSentence(part.reason)}.`;
+}
+
+/** A finished or partial summary followed by one sentence per declined part; with none, the summary unchanged. */
+export function layerProgramSummaryWithDeclined(
+  summary: string,
+  declined: readonly Readonly<{ say: string; reason: string }>[] | undefined,
+): string {
+  if (!declined?.length) return summary;
+  const lead = summary.trim();
+  const closed = !lead || /[.!?…]$/u.test(lead) ? lead : `${lead}.`;
+  return [closed, ...declined.map(layerProgramDeclinedLine)].filter(Boolean).join(' ');
 }

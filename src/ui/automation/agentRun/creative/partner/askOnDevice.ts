@@ -50,6 +50,31 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
     ? result.graph : null;
 }
 
+function samePhoto(a: AskOnDevicePhotoV1, b: AskOnDevicePhotoV1): boolean {
+  if ('source' in a || 'source' in b) {
+    if (!('source' in a) || !('source' in b)) return false;
+    if (a.source === b.source) return true;
+    const keys = Object.keys(a.source) as (keyof CreativeAssignmentSourceV1)[];
+    return keys.length === Object.keys(b.source).length && keys.every(key => Object.is(a.source[key], b.source[key]));
+  }
+  return a.documentId === b.documentId && a.width === b.width && a.height === b.height;
+}
+
+/**
+ * `askOnDeviceGraphV1` remembering its last answer. The reading is a pure function of the words, the photo's
+ * fields and the statistics object, so a render that changes none of them (a pointer move, a hover) reuses the
+ * graph, and its identity, instead of compiling the request again.
+ */
+export function createAskOnDeviceGraphCacheV1() {
+  let last: Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null; graph: CreativeAssignmentGraphV1 | null }> | null = null;
+  return (text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null => {
+    if (last && last.text === text && last.statistics === photoStatistics && samePhoto(last.photo, photo)) return last.graph;
+    const graph = askOnDeviceGraphV1(text, photo, photoStatistics);
+    last = { text, photo, statistics: photoStatistics, graph };
+    return graph;
+  };
+}
+
 /** True when Ask should read the request before offering an engine handoff. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
   const source = sourceOf(photo);
@@ -67,4 +92,51 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
   return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
+}
+
+type IdleScheduler = Readonly<{ request: (run: () => void) => number; cancel: (id: number) => void }>;
+
+// Looked up on each call, not at module load, so a test that stubs requestIdleCallback controls when idle comes.
+const browserIdle: IdleScheduler = {
+  request: run => typeof requestIdleCallback === 'function'
+    ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 50) as unknown as number,
+  cancel: id => { if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id); else clearTimeout(id); },
+};
+
+/**
+ * `createAskOnDeviceGraphCacheV1` for readings nobody typed (the measured "enhance" starter): a new reading is
+ * worked out in idle time after the photo paints instead of inside the render that opens it. Until it arrives
+ * `read` returns null and `onSettled` fires once it is ready, so the caller renders again. `readNow` reads at once,
+ * cancelling a pending idle reading of the same request, for a caller that needs the answer before idle comes.
+ */
+export function createDeferredAskOnDeviceGraphCacheV1(onSettled: () => void, idle: IdleScheduler = browserIdle) {
+  const cache = createAskOnDeviceGraphCacheV1();
+  let settled = null as Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null; graph: CreativeAssignmentGraphV1 | null }> | null;
+  let pending = null as Readonly<{ id: number; text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null }> | null;
+  const matches = (entry: { text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null } | null,
+    text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null) =>
+    entry !== null && entry.text === text && entry.statistics === statistics && samePhoto(entry.photo, photo);
+  const cancel = () => { if (pending) idle.cancel(pending.id); pending = null; };
+  const readNow = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
+    if (matches(settled, text, photo, statistics)) return settled!.graph;
+    cancel();
+    const graph = cache(text, photo, statistics);
+    settled = { text, photo, statistics, graph };
+    return graph;
+  };
+  const read = (text: string, photo: AskOnDevicePhotoV1, statistics: PhotoStatistics | null = null) => {
+    if (matches(settled, text, photo, statistics)) return settled!.graph;
+    if (!matches(pending, text, photo, statistics)) {
+      cancel();
+      const id = idle.request(() => {
+        if (pending?.id !== id) return;
+        pending = null;
+        readNow(text, photo, statistics);
+        onSettled();
+      });
+      pending = { id, text, photo, statistics };
+    }
+    return null;
+  };
+  return { read, readNow, dispose: cancel };
 }

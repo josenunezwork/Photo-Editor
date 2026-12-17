@@ -4,6 +4,7 @@ import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { decodePackBits, decodeTiff, decodeTiffLzw, readTiffDimensions, TiffDecodeError } from './tiffDecoder';
+import { buildTestIccProfile, curvGamma, SRGB_PARA } from './tiffIcc.testing';
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
 const CORPUS = join(import.meta.dirname, '../../../tests/fixtures/compat');
@@ -29,9 +30,8 @@ function windowMean(data: Uint8Array, width: number, height: number, cx: number,
   return sum / count;
 }
 
-const ROUND3_PROFILED = ['tiff-adobergb8.tif', 'tiff-prophoto16.tif'];
-const ROUND3_REFUSED = ['tiff-float32.tif'];
-const ROUND3 = new Set([...ROUND3_PROFILED, ...ROUND3_REFUSED]);
+/** Corpus TIFFs whose embedded profile is applied (tiffIcc.ts). */
+const MANAGED = new Set(['tiff-prophoto16.tif', 'tiff-adobergb8.tif', 'tiff-float32.tif']);
 
 describe('decodeTiff on the compatibility corpus', () => {
   it('covers every TIFF in the manifest', () => {
@@ -42,35 +42,23 @@ describe('decodeTiff on the compatibility corpus', () => {
     ]);
   });
 
-  // Corpus round 2 files that need colour management or float samples: compatibility round 3
-  // (lane compat-r3, stacked on this one) applies the profile and decodes float. Until then this
-  // round's decoder must say what it did, not pass silently: a profiled file opens at its size with
-  // the not-applied warning, and float samples are a typed refusal.
-  it.each(ROUND3_PROFILED.map((file) => [file] as const))('%s opens at its size and says its profile was not applied', (file) => {
-    const entry = corpusTiffs.find((candidate) => candidate.file === file)!;
-    const decoded = decodeTiff(new Uint8Array(readFileSync(join(CORPUS, file))));
-    expect([decoded.width, decoded.height]).toEqual([entry.expected.width, entry.expected.height]);
-    expect(decoded.warnings).toEqual(['The embedded color profile was not applied; the colors were read as sRGB.']);
-  });
-
-  it.each(ROUND3_REFUSED.map((file) => [file] as const))('%s is refused with a typed unsupported error', (file) => {
-    const bytes = new Uint8Array(readFileSync(join(CORPUS, file)));
-    expect(() => decodeTiff(bytes)).toThrow(TiffDecodeError);
-    try { decodeTiff(bytes); } catch (error) { expect((error as TiffDecodeError).code).toBe('unsupported'); }
-  });
-
-  it.each(corpusTiffs.filter((entry) => !ROUND3.has(entry.file)).map((entry) => [entry.file, entry] as const))('%s decodes to the manifest size and sample values', (_name, entry) => {
+  it.each(corpusTiffs.map((entry) => [entry.file, entry] as const))('%s decodes to the manifest size and sample values', (_name, entry) => {
     const bytes = new Uint8Array(readFileSync(join(CORPUS, entry.file)));
     expect(readTiffDimensions(bytes)).toEqual({ width: entry.expected.width, height: entry.expected.height });
     const decoded = decodeTiff(bytes);
     expect([decoded.width, decoded.height]).toEqual([entry.expected.width, entry.expected.height]);
+    expect(decoded.colourProfile, entry.file).toBe(MANAGED.has(entry.file) ? 'applied' : 'none');
+    expect(decoded.warnings).toEqual([]);
+    // 8-bit Adobe RGB samples cannot reach every sRGB level after conversion (independent matrix
+    // math from the raw samples gives the same 37.96 for an expected 40); the bench judges dE2000.
+    const tolerance = MANAGED.has(entry.file) ? 3 : 2;
     for (const sample of entry.expected.samples) {
       const alpha = windowMean(decoded.data, decoded.width, decoded.height, sample.x, sample.y, 3);
       expect(Math.abs(alpha - sample.rgba[3]!), `${entry.file} ${sample.id} alpha`).toBeLessThanOrEqual(3);
       if (sample.rgba[3]! < 64) continue;
       for (let channel = 0; channel < 3; channel += 1) {
         const value = windowMean(decoded.data, decoded.width, decoded.height, sample.x, sample.y, channel);
-        expect(Math.abs(value - sample.rgba[channel]!), `${entry.file} ${sample.id} channel ${channel}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(value - sample.rgba[channel]!), `${entry.file} ${sample.id} channel ${channel}`).toBeLessThanOrEqual(tolerance);
       }
     }
   });
@@ -94,6 +82,10 @@ interface WriteOptions {
   readonly tile?: number;
   readonly rowsPerStrip?: number;
   readonly predictor?: boolean;
+  /** SampleFormat 3: with bits 32 pixel values are floats; with bits 16 they are binary16 bit patterns. */
+  readonly float?: boolean;
+  readonly predictorValue?: number;
+  readonly icc?: Uint8Array;
 }
 
 function packBitsEncode(input: Uint8Array): Uint8Array {
@@ -138,6 +130,7 @@ function packRows(options: WriteOptions, x0: number, y0: number, w: number, h: n
     rowValues.forEach((value, index) => {
       const at = y * rowBytes;
       if (options.bits === 8) out[at + index] = value;
+      else if (options.bits === 32) new DataView(out.buffer).setFloat32(at + index * 4, value, !options.bigEndian);
       else if (options.bits === 16) {
         out[at + index * 2] = options.bigEndian ? value >> 8 : value & 255;
         out[at + index * 2 + 1] = options.bigEndian ? value & 255 : value >> 8;
@@ -176,6 +169,9 @@ function writeTiff(options: WriteOptions): Uint8Array {
   if (options.extraSamples !== undefined) entries.push([338, 3, [options.extraSamples]]);
   if (options.colorMap) entries.push([320, 3, [...options.colorMap]]);
   if (options.predictor) entries.push([317, 3, [2]]);
+  if (options.predictorValue) entries.push([317, 3, [options.predictorValue]]);
+  if (options.float) entries.push([339, 3, new Array<number>(samples).fill(3)]);
+  if (options.icc) entries.push([34675, 7, [...options.icc]]);
   if (options.photometric === 5) entries.push([332, 3, [1]]);
   if (tile) entries.push([322, 4, [tile]], [323, 4, [tile]]);
   else entries.push([278, 4, [chunkH]]);
@@ -187,7 +183,7 @@ function writeTiff(options: WriteOptions): Uint8Array {
   let cursor = 8 + ifdSize;
   const external = new Map<number, number>();
   for (const [tag, type, values] of entries) {
-    const size = (type === 3 ? 2 : 4) * values.length;
+    const size = (type === 7 ? 1 : type === 3 ? 2 : 4) * values.length;
     if (size > 4) { external.set(tag, cursor); cursor += size; }
   }
   const dataStart = cursor;
@@ -209,7 +205,8 @@ function writeTiff(options: WriteOptions): Uint8Array {
     const target = external.get(tag) ?? at + 8;
     if (external.has(tag)) view.setUint32(at + 8, target, little);
     values.forEach((value, valueIndex) => {
-      if (type === 3) view.setUint16(target + valueIndex * 2, value, little);
+      if (type === 7) out[target + valueIndex] = value;
+      else if (type === 3) view.setUint16(target + valueIndex * 2, value, little);
       else view.setUint32(target + valueIndex * 4, value, little);
     });
   });
@@ -370,6 +367,143 @@ describe('decodeTiff on corrupt input', () => {
   });
 });
 
+describe('decodeTiff on floating-point samples', () => {
+  it('32-bit float RGB without a profile is linear sRGB: encoded, clipped, NaN as 0', () => {
+    const pixels = [[0.5, 0, 1], [-0.5, 2, Number.NaN], [0.2158, 0.2158, 0.2158], [1, 1, 1]];
+    const decoded = decodeTiff(writeTiff({ width: 4, height: 1, bits: 32, float: true, photometric: 2, pixels, compression: 8 }));
+    expect(decoded.sourceBitsPerSample).toBe(32);
+    expect(decoded.colourProfile).toBe('none');
+    expect([0, 1, 2, 3].map((x) => rgbaAt(decoded.data, 4, x, 0))).toEqual([
+      [188, 0, 255, 255], [0, 255, 0, 255], [128, 128, 128, 255], [255, 255, 255, 255],
+    ]);
+  });
+
+  it('32-bit float RGBA big-endian, unassociated alpha clipped to 0..1', () => {
+    const pixels = [[0.5, 0.5, 0.5, 0.5], [1, 0, 0, 1.5]];
+    const decoded = decodeTiff(writeTiff({ width: 2, height: 1, bits: 32, float: true, photometric: 2, pixels, extraSamples: 2, bigEndian: true }));
+    expect(rgbaAt(decoded.data, 2, 0, 0)).toEqual([188, 188, 188, 128]);
+    expect(rgbaAt(decoded.data, 2, 1, 0)).toEqual([255, 0, 0, 255]);
+  });
+
+  it('16-bit half-float greyscale', () => {
+    // binary16: 0x3800 = 0.5, 0x3c00 = 1, 0x0000 = 0, 0xbc00 = -1
+    const pixels = [[0x3800], [0x3c00], [0x0000], [0xbc00]];
+    const decoded = decodeTiff(writeTiff({ width: 4, height: 1, bits: 16, float: true, photometric: 1, pixels }));
+    expect([0, 1, 2, 3].map((x) => rgbaAt(decoded.data, 4, x, 0)[0])).toEqual([188, 255, 0, 0]);
+  });
+
+  it('float with a profile goes through it (a gamma-1 grey profile equals the linear default)', () => {
+    const icc = buildTestIccProfile({ space: 'GRAY', curve: curvGamma(1) });
+    const decoded = decodeTiff(writeTiff({ width: 1, height: 1, bits: 32, float: true, photometric: 1, pixels: [[0.5]], icc }));
+    expect(decoded.colourProfile).toBe('applied');
+    expect(rgbaAt(decoded.data, 1, 0, 0)).toEqual([188, 188, 188, 255]);
+  });
+
+  it('the floating-point predictor, signed samples and 64-bit floats are refused, typed', () => {
+    const base = { width: 1, height: 1, photometric: 1, pixels: [[0]] } as const;
+    expect(() => decodeTiff(writeTiff({ ...base, bits: 32, float: true, predictorValue: 3 }))).toThrow(expect.objectContaining({ code: 'unsupported' }));
+    // SampleFormat 2 (signed): patch a written float file.
+    const asSigned = writeTiff({ ...base, bits: 32, float: true });
+    const view = new DataView(asSigned.buffer);
+    for (let index = 0; index < view.getUint16(8, true); index += 1) {
+      const at = 10 + index * 12;
+      if (view.getUint16(at, true) === 339) view.setUint16(at + 8, 2, true);
+    }
+    expect(() => decodeTiff(asSigned)).toThrow(expect.objectContaining({ code: 'unsupported' }));
+  });
+});
+
+describe('decodeTiff with an embedded ICC profile', () => {
+  const adobe = () => new Uint8Array(readFileSync(join(CORPUS, 'tiff-adobergb8.tif')));
+  /** The file's ICC field: its IFD entry position and the profile's offset and length. */
+  function iccField(bytes: Uint8Array): { entry: number; offset: number; length: number } {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const little = bytes[0] === 0x49;
+    const ifd = view.getUint32(4, little);
+    for (let index = 0; index < view.getUint16(ifd, little); index += 1) {
+      const at = ifd + 2 + index * 12;
+      if (view.getUint16(at, little) === 34675) return { entry: at, offset: view.getUint32(at + 8, little), length: view.getUint32(at + 4, little) };
+    }
+    throw new Error('no ICC field');
+  }
+  /** The same file with the ICC field renamed to a private tag: the untagged reading. */
+  function untagged(bytes: Uint8Array): Uint8Array {
+    const copy = bytes.slice();
+    new DataView(copy.buffer).setUint16(iccField(copy).entry, 65000, copy[0] === 0x49);
+    return copy;
+  }
+
+  it('the Adobe RGB corpus file is converted, not read as sRGB', () => {
+    const managed = decodeTiff(adobe());
+    const plain = decodeTiff(untagged(adobe()));
+    expect(managed.colourProfile).toBe('applied');
+    expect(plain.colourProfile).toBe('none');
+    expect(managed.data).not.toEqual(plain.data);
+  });
+
+  it.each([
+    ['clobbered acsp signature', (bytes: Uint8Array) => { bytes[iccField(bytes).offset + 36] = 0; }],
+    ['zeroed profile', (bytes: Uint8Array) => { const f = iccField(bytes); bytes.fill(0, f.offset, f.offset + f.length); }],
+    ['garbage tag table', (bytes: Uint8Array) => { const f = iccField(bytes); bytes.fill(0xff, f.offset + 128, f.offset + 200); }],
+    ['offset beyond the file', (bytes: Uint8Array) => { new DataView(bytes.buffer).setUint32(iccField(bytes).entry + 8, bytes.length + 10, true); }],
+    ['wrong field type', (bytes: Uint8Array) => { new DataView(bytes.buffer).setUint16(iccField(bytes).entry + 2, 3, true); }],
+  ])('a corrupt profile (%s) still opens, as sRGB, with a warning', (_name, corrupt) => {
+    const bytes = adobe();
+    corrupt(bytes);
+    let decoded = null as ReturnType<typeof decodeTiff> | null;
+    expect(() => { decoded = decodeTiff(bytes); }).not.toThrow();
+    expect(decoded!.colourProfile).toBe('ignored');
+    expect(decoded!.warnings).toEqual([expect.stringMatching(/sRGB was assumed/)]);
+    expect(decoded!.data).toEqual(decodeTiff(untagged(adobe())).data);
+  });
+
+  it('random corruption of the profile never throws', () => {
+    let seed = 777;
+    const random = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 2 ** 32; };
+    const field = iccField(adobe());
+    for (let round = 0; round < 200; round += 1) {
+      const bytes = adobe();
+      for (let flip = 0; flip < 1 + Math.floor(random() * 12); flip += 1) {
+        bytes[field.offset + Math.floor(random() * Math.min(field.length, 400))] = Math.floor(random() * 256);
+      }
+      expect(['applied', 'ignored', 'srgb']).toContain(decodeTiff(bytes).colourProfile);
+    }
+  });
+
+  it('the document colour summary follows the decoder: applied profiles are embedded, fallbacks say not applied', async () => {
+    const { extractColorProfileFromBytes } = await import('./colorProfile');
+    const applied = extractColorProfileFromBytes(adobe());
+    expect(decodeTiff(adobe()).colourProfile).toBe('applied');
+    expect(applied.summary).toMatchObject({ source: 'embedded', colorSpace: 'RGB' });
+    expect(applied.summary.name).not.toMatch(/not applied/);
+    expect(applied.data?.byteLength).toBe(iccField(adobe()).length);
+    const broken = adobe();
+    broken[iccField(broken).offset + 36] = 0;
+    expect(decodeTiff(broken).colourProfile).toBe('ignored');
+    expect(extractColorProfileFromBytes(broken)).toMatchObject({ data: null, summary: { name: 'Embedded profile not applied (treated as sRGB)', source: 'unmanaged' } });
+    for (const file of ['tiff-prophoto16.tif', 'tiff-float32.tif']) {
+      expect(extractColorProfileFromBytes(new Uint8Array(readFileSync(join(CORPUS, file)))).summary.source, file).toBe('embedded');
+    }
+    expect(extractColorProfileFromBytes(untagged(adobe())).summary.source).toBe('unmanaged');
+  });
+
+  it('an sRGB-equivalent profile leaves the samples byte-identical to the untagged reading', () => {
+    const pixels = Array.from({ length: W * H }, (_, index) => [index * 17 % 256, index * 31 % 256, index * 53 % 256]);
+    const tagged = decodeTiff(writeTiff({ width: W, height: H, bits: 8, photometric: 2, pixels, icc: buildTestIccProfile({ curve: SRGB_PARA() }) }));
+    expect(tagged.colourProfile).toBe('srgb');
+    expect(tagged.data).toEqual(decodeTiff(writeTiff({ width: W, height: H, bits: 8, photometric: 2, pixels })).data);
+  });
+
+  it('a grey profile on greyscale applies; an RGB profile on greyscale or CMYK is ignored with a warning', () => {
+    const grey = decodeTiff(writeTiff({ width: 1, height: 1, bits: 8, photometric: 1, pixels: [[128]], icc: buildTestIccProfile({ space: 'GRAY', curve: curvGamma(1) }) }));
+    expect(rgbaAt(grey.data, 1, 0, 0)).toEqual([188, 188, 188, 255]);
+    const mismatch = decodeTiff(writeTiff({ width: 1, height: 1, bits: 8, photometric: 1, pixels: [[128]], icc: buildTestIccProfile({ curve: curvGamma(2.2) }) }));
+    expect([mismatch.colourProfile, rgbaAt(mismatch.data, 1, 0, 0)]).toEqual(['ignored', [128, 128, 128, 255]]);
+    const cmyk = decodeTiff(writeTiff({ width: 1, height: 1, bits: 8, photometric: 5, pixels: [[0, 255, 255, 0]], icc: buildTestIccProfile({ curve: curvGamma(2.2) }) }));
+    expect([cmyk.colourProfile, rgbaAt(cmyk.data, 1, 0, 0)]).toEqual(['ignored', [255, 0, 0, 255]]);
+  });
+});
+
 // ── Review round 1 (compat-r1): hostile strip layouts, ICC signal, palette scaling ─────
 
 type RawField = [tag: number, type: 3 | 4 | 7, values: number[] | Uint8Array];
@@ -430,7 +564,7 @@ describe('decodeTiff on hostile strip layouts (review round 1)', () => {
     const bytes = rawTiff(greyStrips(strips, offsets, new Array(strips).fill(bomb.length)), blob);
     const started = performance.now();
     const decoded = decodeTiff(bytes);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(5000); // an unbounded inflate of 100 bombs takes far longer; 600-860 ms quiet, over 1 s at load 25-69
     expect([decoded.width, decoded.height]).toEqual([1, strips]);
     expect(decoded.data.every((value, index) => value === (index % 4 === 3 ? 255 : 0))).toBe(true);
   }, 300_000);
@@ -460,7 +594,8 @@ describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
     expect(plain.warnings).toEqual([]);
     expect(tagged.warnings).toHaveLength(1);
     expect(tagged.warnings[0]).toMatch(/color profile .*not applied/i);
-    expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied in this decoder
+    expect(tagged.colourProfile).toBe('ignored'); // a CMYK profile is a LUT profile: tiffIcc falls back
+    expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied
 
     expect(extractColorProfileFromBytes(plainBytes).summary).toEqual(UNMANAGED_PROFILE);
     const extracted = extractColorProfileFromBytes(taggedBytes);

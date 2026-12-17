@@ -362,7 +362,28 @@ export interface RecordedLayerProgramVerdict {
 export interface RecordedLayerProgramTurnCapture {
   readonly turnIndex: number;
   readonly mode: 'plan' | 'repair' | 'diff' | 'final';
+  /** The program the host applied for this turn (after any repair-ladder rewrite). */
   readonly file: string;
+  /**
+   * Plan turns only: the planner's own parsed reply, before the host rebound the turn to what it applied
+   * (`programs/<turn>.reply.json`). Absent on older captures and when the reply could not be written.
+   */
+  readonly replyFile?: string;
+  /**
+   * Plan turns only: the image-service facts of the request the planner was sent, stamped when the turn was asked.
+   * Absent on older captures (the replay then infers them; see `plannerReplay.ts`).
+   */
+  readonly planRequest?: RecordedPlanRequestStamp;
+}
+
+/** What a plan turn's request said about the image service: what the planner was offered, not what the task spent. */
+export interface RecordedPlanRequestStamp {
+  /** The request's `imageServicesAllowed`. */
+  readonly imageServicesAllowed: boolean;
+  /** Whether the plan scene carried `generativeEditAvailable` (a worker image service was ready). */
+  readonly generativeEditAvailable: boolean;
+  /** The plan context's `refusedRungs` (live refuses `source:generative` when the first plan may not generate). */
+  readonly refusedRungs: readonly string[];
 }
 
 export interface RecordedLayerMatteCapture {

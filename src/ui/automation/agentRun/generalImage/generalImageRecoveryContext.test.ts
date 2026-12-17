@@ -150,7 +150,15 @@ describe('Try Again and starting over', () => {
     expect(generalImageRetryHelps({ ...failed, notice: { kind: 'worker-unavailable', text: '' } })).toBe(false);
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-rate-limited' })).toBe(true);
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-unavailable' })).toBe(true);
-    for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
+    for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-quota'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
+  });
+  it('does not offer Try Again for a used-up quota, and says how to carry on', () => {
+    const quota = { ...failed, modelRefusalCause: 'provider-quota' } as GeneralImageTaskView;
+    expect(generalImageRetryHelps(quota)).toBe(false);
+    expect(generalImageRetryHelps({ ...quota, phase: 'partial' })).toBe(false);
+    expect(generalImageRecoveryGuidance(quota)).toBe(COPY.guidance.modelRefusal['provider-quota']);
+    expect(generalImageRecoveryGuidance(quota)).toMatch(/quota resets/u);
+    expect(generalImageRecoveryGuidance(quota)).not.toContain('Try Again');
   });
   it('reads a partial request with no result as could-not-finish and offers Try Again only for a busy or unreachable service', () => {
     const refused = { ...failed, phase: 'partial', modelRefusalCause: 'provider-rate-limited' } as GeneralImageTaskView;

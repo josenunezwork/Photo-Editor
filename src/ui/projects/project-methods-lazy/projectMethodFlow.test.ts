@@ -630,8 +630,11 @@ it('uses originals to clear thumbnail misses and preserves studio refusals', asy
         expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
         expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
       } else {
+        // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
+        // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
         expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
-        expect(full?.refusalReason, kind).toContain('not-separated');
+        expect(full?.refusalReason, kind).toBeUndefined();
+        expect(full?.confidence, kind).toBeGreaterThan(0);
       }
     }
   } finally { model.mockRestore(); }

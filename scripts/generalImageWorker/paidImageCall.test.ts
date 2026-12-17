@@ -260,6 +260,7 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
       await ledger.checkOrCreateAssignment('asg-gem-neg', 2_000_000);
       const runner = createPaidImageCallRunner(() => ledger, 5_000);
       const gemini = createGeminiImageService({
+        model: 'gemini-nano-banana-2.1',
         apiKey: 'fixture-key',
         maxCostMicrosPerCall: 1_500_000,
         fetcher: vi.fn<typeof fetch>(async url => {

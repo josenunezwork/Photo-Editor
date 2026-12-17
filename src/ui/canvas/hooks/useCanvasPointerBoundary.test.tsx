@@ -79,7 +79,8 @@ describe('canvas pointer ownership', () => {
     const source = readFileSync('src/ui/canvas/CanvasView.tsx', 'utf8');
     expect(source).toContain('onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}');
     expect(source).toContain('if (!canvasPointerBoundary.ownsPointerEvent(event)) return;');
-    expect(source).toMatch(/onPointerMove=\{\(event\) => \{\s+if \(canvasPointerBoundary\.ownsPointerEvent\(event\)\) onPointerMove\(event\);\s+else clearHealEdgeReadout\(\);\s+\}\}/u);
+    // A move the canvas does not own only hides the pointer readouts; it never reaches a tool.
+    expect(source).toMatch(/onPointerMove=\{\(event\) => \{\s+if \(canvasPointerBoundary\.ownsPointerEvent\(event\)\) onPointerMove\(event\);\s+else \{\s+clearHealEdgeReadout\(\);(?:\s+if \(\w+Ref\.current\) \w+Ref\.current\.hidden = true;)+\s+\}\s+\}\}/u);
     for (const prop of ['onPointerUp', 'onPointerCancel']) {
       expect(source).toContain(`${prop}={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}`);
     }

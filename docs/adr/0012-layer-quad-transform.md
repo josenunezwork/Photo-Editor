@@ -178,8 +178,8 @@ saved recipes and the agent-run journal both pin — does not grow.
   must go through `layerTransform.ts` rather than reading `offset`/`size` directly; consumers that
   read the raw box (align/fit) are now doubly approximate.
 - Round-tripping through ORA or PSD loses the perspective as an editable transform.
-- Extreme quads sample the source texture far below Nyquist; bilinear filtering is the ceiling in v1
-  (no mip pyramid, no anisotropic sampling), so a strongly foreshortened edge will alias.
+- A strongly foreshortened edge can still alias: a quad is averaged for its longest edges, and there is no anisotropic
+  sampling. (Amended 2026-12-16; v1 had no averaging at all. See the amendment below.)
 - GLSL is invisible to `tsc`. The projective branch can only be verified in a browser, so it carries
   a mandatory manual verification checklist (quad + mask + layer style + inside a clipping run +
   under an active selection).
@@ -205,3 +205,46 @@ saved recipes and the agent-run journal both pin — does not grow.
 - **Vertex-stage transform (draw a warped quad instead of a fullscreen triangle)** — rejected: it
   would bypass the inverse mapping that masks, styles, and clipping all depend on, and would require
   each of those paths to grow its own transform.
+
+## Amendment (2026-12-16): averaging when pixels are made smaller
+
+Reading the four pixels beside each point skips the rest once a photo is drawn below half its size. Fine lines turned
+into moiré and small lettering broke up.
+
+### Image Size and crops to a set size
+
+Both resize photos and masks with the export's filter: Lanczos over every source pixel, in linear light, with ringing
+held to the range under the pixel. Enlarging still interpolates. `resampleWeights` gives the weights to the export, to
+`resampleSnapshot` (small layers, on the CPU) and to `SeparableResampler` (the GPU, in strips of at most 8 MB), so the
+three agree. A photo's colour counts by its alpha, so a cut-out edge takes nothing from the hidden colour beside it; a
+mask's channels are filtered as they are. Turned crops and the nearest-pixel option are unchanged.
+
+### Layers drawn smaller than their pixels
+
+When a photo layer covers fewer document pixels than it has (by `size`, or by a quad's longest edges), the compositor
+draws from an averaged copy of that size, made with the same filter. The mask is counted in the copy's alpha. A copy
+whose edges fall on whole document pixels is drawn pixel for pixel; a turned or warped one is interpolated. Its colour
+is kept multiplied by its alpha and divided after that, so a cut-out edge stays clean however the layer sits. Styles,
+clipping and the export all draw from the copy, so they agree with the screen. Layers at their own size or larger are
+drawn exactly as before, and nothing is written to the document.
+
+One copy per layer is kept. Together they may hold as many bytes as the open photos do, at least 256 MB, and never more
+than an eighth of the machine's memory or 1 GB; a browser that does not tell its memory counts as a 4 GB machine. Past
+the limit a copy is made again for each composite, which is slower and looks the same. Closing a document drops them.
+
+While a handle is dragged to resize or distort a layer, its copy would need a new size every frame, so the canvas draws
+that one layer straight from its pixels and averages it again on release. Exports and readings made during the drag are
+averaged. Turning and moving keep the copy they have.
+
+A painted region grows by the filter's reach before it is replayed. Masks of groups and adjustment layers are
+document-sized and need no copy.
+
+Documents saved earlier look smoother where a layer is placed small, on screen and when exported. Saved Looks and method
+results keep their pixels. Keep checks that a photo still draws as its saved picture, so
+`readEarlierCompositePixelsSrgb` draws the old way for that check alone.
+
+### The canvas below 100%
+
+Each screen pixel averages the document pixels beneath it, weighted by alpha. The average starts a fifth narrower just
+below 100%, because a full-width one looks softer there. At 100% and above the canvas is unchanged. Previews that sample
+the composite for statistics, thumbnails, and the mask view still read four pixels.

@@ -19,11 +19,13 @@ import {
   createFrozenReplayRecorder,
   layerProgramContractDigest,
   LIVE_TASK_CAPTURE_RUN_KEY,
+  planRequestStamp,
   writeFrozenReplayCapture,
   writeLiveTaskReplayCapture,
   type LiveTaskCaptureRecord,
 } from './frozenCapture';
 import { readImageRgba, type RgbaImage } from './imageIo';
+import { rebuildFirstTurn } from './plannerReplay';
 import { askTierDockerMemoryLimit, rehearseFrozenSolver } from './rehearseFrozenSolver';
 
 const tempDirs: string[] = [];
@@ -214,7 +216,7 @@ it('records model turns through the worker port without changing what the task r
   recorder.observeView({ layerProgram: program });
   const capture = await recorder.write(join(root, 'runs', 'r'), { layerProgram: program });
   // The failed first turn keeps its number, so the plan is turn 2, as in a scored run's planner turns.
-  expect(capture?.programs).toEqual([{ turnIndex: 2, mode: 'plan', file: 'runs/r/programs/2.json' }]);
+  expect(capture?.programs).toEqual([{ turnIndex: 2, mode: 'plan', file: 'runs/r/programs/2.json', replyFile: 'runs/r/programs/2.reply.json' }]);
   expect(capture?.programTurnIndex).toBe(2);
   expect(capture?.mattes.map(matte => matte.layerId)).toEqual(['remove-mark-layer']);
 });
@@ -235,7 +237,7 @@ it('lays a live task out as a capture directory the frozen solver replays with n
     workingWidth: SIZE, workingHeight: SIZE, sourceFile: 'runs/live-task/source.png', resultFile: 'runs/live-task/result.png',
     plannerModel: 'fixture-model', sourceSha256: sourceSha(source), engineRevision: 'a'.repeat(40),
   });
-  expect(record.capturedReplay.programs).toEqual([{ turnIndex: 1, mode: 'plan', file: 'runs/live-task/programs/1.json' }]);
+  expect(record.capturedReplay.programs).toEqual([{ turnIndex: 1, mode: 'plan', file: 'runs/live-task/programs/1.json', replyFile: 'runs/live-task/programs/1.reply.json' }]);
   expect(record.capturedReplay.atlasMetaFile).toBe('runs/live-task/scene/atlas-meta.json');
   // The executed matte comes from the delivered draft's retained frame, not from the last frame retained.
   expect(record.capturedReplay.mattes).toMatchObject([{
@@ -291,11 +293,13 @@ it('captures a task run by the production controller the way the live task wires
   const source = syntheticSource();
   const status = { ...candidateFixtureStatus, imageService: null };
   let repaired = false;
+  let planRequest = null as Parameters<GeneralImageWorkerPort['propose']>[0] | null;
   const fill = (rgb: readonly [number, number, number]) => ({ id: 'patch-fill', kind: 'patch' as const, where: { part: 'whole-photo' }, source: { fill: rgb }, detail: 'none' as const });
   const worker: GeneralImageWorkerPort = {
     async status() { return status; },
     async propose(request) {
       if (request.layerProgram?.mode === 'plan') {
+        planRequest ??= request;
         return generalImageTestTurn(request, {
           kind: 'layer-program-plan', intent: [{ id: 'fill', say: 'Replace the photo with a clean fill.', layerId: 'patch-fill' }],
           queries: [], pre: [fill([180, 180, 180])], reframe: null, post: [], summary: 'Initial flat fill.',
@@ -335,8 +339,26 @@ it('captures a task run by the production controller the way the live task wires
   });
   controller.dispose();
   expect(file, `${view.phase} ${String(view.error)}`).toBe('runs/live-task.json');
-  const { capturedReplay } = JSON.parse(await readFile(join(out, file!), 'utf8')) as LiveTaskCaptureRecord;
+  const liveRecord = JSON.parse(await readFile(join(out, file!), 'utf8')) as LiveTaskCaptureRecord;
+  const { capturedReplay } = liveRecord;
   expect(capturedReplay.programs.map(entry => entry.mode)).toEqual(expect.arrayContaining(['plan', 'repair']));
+  // The plan turn carries the image-service facts of the request the controller really sent, stamped at plan time.
+  expect(planRequest).not.toBeNull();
+  const stamp = {
+    imageServicesAllowed: planRequest!.imageServicesAllowed,
+    generativeEditAvailable: planRequest!.layerProgram!.scene.generativeEditAvailable === true,
+    refusedRungs: [...planRequest!.layerProgram!.refusedRungs],
+  };
+  expect(capturedReplay.programs.find(entry => entry.mode === 'plan')?.planRequest).toEqual(stamp);
+  expect(capturedReplay.programs.filter(entry => entry.mode !== 'plan').every(entry => entry.planRequest === undefined)).toBe(true);
+  expect(liveRecord.imageServicesAllowed).toBe(planRequest!.imageServicesAllowed);
+  // The planner replay rebuilds those facts from the stamp, as sent.
+  const rebuilt = await rebuildFirstTurn(out, 'live-task', new AbortController().signal);
+  if (!rebuilt.ok) throw new Error(`rebuild failed: ${rebuilt.reason}`);
+  expect(rebuilt.turn.imageServices.from).toBe('plan');
+  expect(rebuilt.turn.request.imageServicesAllowed).toBe(planRequest!.imageServicesAllowed);
+  expect(rebuilt.turn.request.layerProgram?.refusedRungs).toEqual(planRequest!.layerProgram!.refusedRungs);
+  expect(rebuilt.turn.request.layerProgram?.scene.generativeEditAvailable === true).toBe(stamp.generativeEditAvailable);
   expect(capturedReplay.mattes.map(matte => matte.layerId)).toEqual(['patch-fill']);
   expect(capturedReplay.atlasMetaFile).toBe('runs/live-task/scene/atlas-meta.json');
   const last = [...capturedReplay.programs].sort((a, b) => a.turnIndex - b.turnIndex).at(-1)!;
@@ -388,4 +410,91 @@ it('stamps a contract digest that moves with the worker toolkit revision', () =>
   expect(layerProgramContractDigest('a')).toMatch(/^[0-9a-f]{64}$/);
   expect(layerProgramContractDigest('a')).toBe(layerProgramContractDigest('a'));
   expect(layerProgramContractDigest('a')).not.toBe(layerProgramContractDigest('b'));
+});
+
+/** The first pre layer's source, when it has one (adjust layers do not). */
+function firstSource(program: LayerProgram | null): unknown {
+  const layer = program?.pre[0];
+  return layer && 'source' in layer ? layer.source : undefined;
+}
+
+it('writes a plan turn\'s own reply beside the program the host applied, inside the run folder', async () => {
+  const root = await makeTempDir();
+  const source = syntheticSource();
+  const reply = plannedProgram(source, 'turn-1');
+  const applied = parseLayerProgram({ ...reply, pre: [{ ...reply.pre[0]!, source: { inpaint: 'donor' } }] })!;
+  const capture = await writeFrozenReplayCapture({
+    runDir: join(root, 'runs', 'case-r'), runKey: 'case-r', workingWidth: SIZE, workingHeight: SIZE,
+    capturedPrograms: new Map([[1, { mode: 'plan' as const, program: applied }], [2, { mode: 'repair' as const, program: applied }]]),
+    // A reply on a non-plan turn is never written: a repair turn's base program is not a planner reply.
+    capturedReplies: new Map([[1, reply], [2, reply]]),
+    capturedRankPicks: [], pendingProgramTurn: null, finalProgram: null, retainedFrame: null,
+    observedWorkingMattes: new Map(), observedWorkingAtlas: null,
+  });
+  expect(capture?.programs).toEqual([
+    { turnIndex: 1, mode: 'plan', file: 'runs/case-r/programs/1.json', replyFile: 'runs/case-r/programs/1.reply.json' },
+    { turnIndex: 2, mode: 'repair', file: 'runs/case-r/programs/2.json' },
+  ]);
+  const read = async (file: string) => firstSource(parseLayerProgram(JSON.parse(await readFile(join(root, file), 'utf8'))));
+  expect(await read('runs/case-r/programs/1.reply.json')).toEqual({ fill: 'match-ring' });
+  expect(await read('runs/case-r/programs/1.json')).toEqual({ inpaint: 'donor' });
+  await expect(access(join(root, 'runs/case-r/programs/2.reply.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  // Held-out refusal is unchanged with replies present.
+  await expect(writeFrozenReplayCapture({
+    runDir: join(root, 'heldout', 'runs', 'case-r'), runKey: 'case-r', workingWidth: SIZE, workingHeight: SIZE,
+    capturedPrograms: new Map([[1, { mode: 'plan' as const, program: applied }]]), capturedReplies: new Map([[1, reply]]),
+    capturedRankPicks: [], pendingProgramTurn: null, finalProgram: null, retainedFrame: null,
+    observedWorkingMattes: new Map(), observedWorkingAtlas: null,
+  })).rejects.toThrow(/DEV paths/);
+  await expect(access(join(root, 'heldout'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('a reply-file fault leaves the applied program and the rest of the capture as they were', async () => {
+  const root = await makeTempDir();
+  const source = syntheticSource();
+  const recorder = createFrozenReplayRecorder({ runKey: 'r', workingWidth: SIZE, workingHeight: SIZE, workingSourceSha256: sourceSha(source) });
+  recorder.observeProposal(recorder.beginTurn(), { role: 'planner' } as unknown as Request, planProposal as unknown as Turn['proposal']);
+  const rewritten = parseLayerProgram({ ...plannedProgram(source), pre: [{ ...planProposal.pre[0], source: { inpaint: 'lama' } }] })!;
+  recorder.observeView({ layerProgram: plannedProgram(source) });
+  recorder.observeView({ layerProgram: rewritten });
+  // A directory where the reply file goes makes its write fail.
+  await mkdir(join(root, 'runs', 'r', 'programs', '1.reply.json'), { recursive: true });
+  const capture = await recorder.write(join(root, 'runs', 'r'), { layerProgram: rewritten });
+  expect(capture?.programs).toEqual([{ turnIndex: 1, mode: 'plan', file: 'runs/r/programs/1.json' }]);
+  expect(firstSource(parseLayerProgram(JSON.parse(await readFile(join(root, 'runs/r/programs/1.json'), 'utf8'))))).toEqual({ inpaint: 'lama' });
+});
+
+it('stamps a plan request\'s image-service facts only on plan-mode requests, and old-style captures keep their bytes', async () => {
+  const scene = { generativeEditAvailable: true } as const;
+  const plan = (imageServicesAllowed: boolean, refusedRungs: readonly string[]) =>
+    ({ imageServicesAllowed, layerProgram: { mode: 'plan', scene, refusedRungs } }) as unknown as Request;
+  // A paid run whose first plan may not generate yet: consent on, worker service ready, generative refused.
+  expect(planRequestStamp(plan(true, ['source:generative']))).toEqual({ imageServicesAllowed: true, generativeEditAvailable: true, refusedRungs: ['source:generative'] });
+  expect(planRequestStamp({ imageServicesAllowed: false, layerProgram: { mode: 'repair', scene, refusedRungs: [] } } as unknown as Request)).toBeNull();
+  expect(planRequestStamp({ role: 'planner' } as unknown as Request)).toBeNull();
+
+  const out = await makeTempDir();
+  const source = syntheticSource();
+  const stamped = createFrozenReplayRecorder({ runKey: LIVE_TASK_CAPTURE_RUN_KEY, workingWidth: SIZE, workingHeight: SIZE, workingSourceSha256: sourceSha(source) });
+  stamped.observeProposal(stamped.beginTurn(), plan(false, ['source:generative']), planProposal as unknown as Turn['proposal']);
+  const program = plannedProgram(source);
+  stamped.observeView({ layerProgram: program });
+  const write = (recorder: typeof stamped, dir: string) => writeLiveTaskReplayCapture({
+    out: dir, recorder, view: { layerProgram: program }, goal: 'g', source, result: null, plannerProvider: null, plannerModel: null,
+    engineRevision: null, contractDigest: 'x', capturedAt: '2026-12-07T00:00:00.000Z',
+  });
+  const record = JSON.parse(await readFile(join(out, (await write(stamped, out))!), 'utf8')) as LiveTaskCaptureRecord;
+  expect(record.imageServicesAllowed).toBe(false);
+  expect(record.capturedReplay.programs).toEqual([{
+    turnIndex: 1, mode: 'plan', file: 'runs/live-task/programs/1.json', replyFile: 'runs/live-task/programs/1.reply.json',
+    planRequest: { imageServicesAllowed: false, generativeEditAvailable: true, refusedRungs: ['source:generative'] },
+  }]);
+  // A request with no plan context (every older recorder call) writes neither field.
+  const oldOut = await makeTempDir();
+  const unstamped = createFrozenReplayRecorder({ runKey: LIVE_TASK_CAPTURE_RUN_KEY, workingWidth: SIZE, workingHeight: SIZE, workingSourceSha256: sourceSha(source) });
+  unstamped.observeProposal(unstamped.beginTurn(), { role: 'planner' } as unknown as Request, planProposal as unknown as Turn['proposal']);
+  unstamped.observeView({ layerProgram: program });
+  const old = JSON.parse(await readFile(join(oldOut, (await write(unstamped, oldOut))!), 'utf8')) as Record<string, unknown>;
+  expect(old).not.toHaveProperty('imageServicesAllowed');
+  expect(JSON.stringify(old)).not.toContain('planRequest');
 });

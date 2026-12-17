@@ -1,5 +1,5 @@
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import type { AskSetReviewSurfaceProps } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -17,9 +17,12 @@ import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, with
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import type { CreativeAssignmentControllerV1, CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentSourceFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument, type Document as EditorDocument } from '@/model/Document';
 import { commandPublishedForWitness, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -29,7 +32,7 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -704,7 +707,7 @@ describe('Ask production workspace host', () => {
     expect(admitSource).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
-    expect(admitSource).toHaveBeenCalledExactlyOnceWith(document);
+    expect(admitSource).toHaveBeenCalledExactlyOnceWith(document, expect.any(Function));
     expect(dispatch).toHaveBeenCalledWith({ type: 'submit', text: 'Warmer overall', context: null });
     expect((composer as HTMLTextAreaElement).value).toBe('');
   });
@@ -1067,6 +1070,53 @@ describe('Ask production workspace host', () => {
     fireEvent.change(screen.getByRole('textbox', { name: ASK_COPY.correctionLabel }), { target: { value: 'warmer' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: 'steer', text: 'warmer', context: view.inputContext });
+  });
+
+  async function keptSessionWithRestore() {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
+    const fixture = sessionFixture();
+    const restorable = { kept: 'snapshot' } as never;
+    const restoreUndoneKeep = vi.fn((_snapshot: unknown) => {
+      publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] } });
+      return true;
+    });
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      peekRestorableKeep: () => restorable,
+      restoreUndoneKeep,
+      keep: vi.fn(async review => {
+        const historyCommand = commitAskTestLayer();
+        publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    return { fixture, restorable, restoreUndoneKeep };
+  }
+
+  it('Cmd+Z or a History click on an Ask Keep brings the kept edit back as the draft, as Ask\'s own Undo does', async () => {
+    const { fixture, restorable, restoreUndoneKeep } = await keptSessionWithRestore();
+    act(() => useEditorStore.getState().undo());
+    await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledExactlyOnceWith(restorable));
+    expect(fixture.admitSource).toHaveBeenCalled();
+    expect((await screen.findAllByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone)).length).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+  });
+
+  it('keeps Undo plain when later work waits in Redo, so keeping again cannot drop it', async () => {
+    const { restoreUndoneKeep } = await keptSessionWithRestore();
+    act(() => useEditorStore.getState().addLayer({ name: 'Moved afterwards' }));
+    act(() => { useEditorStore.getState().undo(); useEditorStore.getState().undo(); });
+    await new Promise(resolve => setTimeout(resolve, 320));
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(2);
+    for (const call of restoreUndoneKeep.mock.calls) expect(call[0]).toBeNull();
   });
 
   it('clicking Undo beside Kept. restores the draft in sheet-review and settles a later Discard cleanly', async () => {
@@ -1439,7 +1489,7 @@ describe('Ask production workspace host', () => {
     await act(async () => { resolveHydration(hydrationSucceeded); });
     if (hydrationSucceeded) {
       await waitFor(() => expect(restoreUndoneKeep).toHaveBeenCalledOnce());
-      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped);
+      expect(fixture.admitSource).toHaveBeenCalledExactlyOnceWith(uncropped, expect.any(Function));
     } else {
       expect(screen.queryByText(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.alreadyKept)).toBeNull();
       expect(screen.getByText(HOST_COPY.undoUnavailable)).toBeTruthy();
@@ -1772,7 +1822,7 @@ describe('Ask production workspace host', () => {
     await host.keep();
     host.fixture.admitSource.mockClear();
     act(() => useEditorStore.getState().undo());
-    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original));
+    await waitFor(() => expect(host.fixture.admitSource).toHaveBeenCalledExactlyOnceWith(original, expect.any(Function)));
     const { document, history } = useEditorStore.getState();
     expect(document).toBe(original);
     expect(history.undoStack).toHaveLength(0);
@@ -1976,7 +2026,8 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
     const dismiss = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel });
-    expect(dismiss.textContent).toBe(ENGINE_CONNECTION_COPY.dismiss);
+    // A Tooltip now, not a native title: the name stays on aria-label.
+    expect(dismiss.getAttribute('title')).toBeNull();
     fireEvent.click(dismiss);
     expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
@@ -2089,7 +2140,9 @@ describe('Ask production workspace host', () => {
     await act(async () => { await Promise.resolve(); });
     // The request is shown as sent with Stop beside its working line; Stop puts the words back in the box.
     expect(composer.value).toBe('');
-    const cancel = within(document.querySelector('[data-ask-working="true"]') as HTMLElement).getByRole('button', { name: ASK_COPY.stop }); cancel.focus(); fireEvent.click(cancel);
+    // The working line shows once the request has run 150 ms.
+    const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
+    const cancel = within(working).getByRole('button', { name: ASK_COPY.stop }); cancel.focus(); fireEvent.click(cancel);
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(screen.getByText(HOST_COPY.pendingRequestCancelledChecking)).toBeTruthy();
@@ -2115,7 +2168,7 @@ describe('Ask production workspace host', () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     // Committed by the Enter itself: the words as a sent request, the working line with Stop, an empty box.
     expect(admitSource).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-ask-working="true"]')?.textContent).toContain(HOST_COPY.firstRequestWorking);
+    await waitFor(() => expect(document.querySelector('[data-ask-working="true"]')?.textContent).toContain(HOST_COPY.firstRequestWorking));
     expect(within(document.querySelector('[data-ask-conversation-scroll="true"]') as HTMLElement).getByText('Make it warmer')).toBeTruthy();
     expect(composer.value).toBe('');
     expect(screen.queryByText(ASK_COPY.noPhoto)).toBeNull();
@@ -2140,7 +2193,8 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Make it warmer' } });
     fireEvent.keyDown(composer, { key: 'Enter' });
-    fireEvent.click(within(document.querySelector('[data-ask-working="true"]') as HTMLElement).getByRole('button', { name: ASK_COPY.stop }));
+    const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
+    fireEvent.click(within(working).getByRole('button', { name: ASK_COPY.stop }));
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(document.querySelector('[data-ask-working="true"]')).toBeNull();
@@ -2151,6 +2205,76 @@ describe('Ask production workspace host', () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     await act(async () => { paint.flush(); await Promise.resolve(); });
     expect(admitSource).toHaveBeenCalledOnce();
+  });
+
+  it('stops a first request on Escape pressed right after Return, before any of its work starts', async () => {
+    paint.held = true;
+    const { dispatch, admitSource } = sessionFixture();
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    expect(composer.value).toBe('');
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(composer.value).toBe('brighten it');
+    expect(document.activeElement).toBe(composer);
+    await act(async () => { paint.flush(); await Promise.resolve(); });
+    expect(admitSource).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refuses the photo', async () => ({ code: 'refused' as const, reason: 'unsupported' as const })],
+    ['fails', async () => { throw new Error('read ended'); }],
+  ])('says nothing about the photo or the words when a stopped first request ends in a check that %s', async (_how, end) => {
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: () => void;
+    admitSource.mockImplementationOnce((() => new Promise<void>(resolve => { finish = resolve; }).then(end)) as never);
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(admitSource).toHaveBeenCalledOnce());
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    await act(async () => { finish(); await Promise.resolve(); });
+    await waitFor(() => expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy());
+    expect(document.body.textContent).not.toContain(ASK_REFUSAL_COPY.unsupported);
+    expect(document.body.textContent).not.toContain(ASK_THREAD_COPY.cannot);
+    expect(document.body.textContent).not.toContain(HOST_COPY.admitFailed);
+    expect(composer.value).toBe('brighten it'); expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stops the run', 'interpreting' as const, ['submit', 'stop']],
+    // A settled draft keeps its review: Stop there would take Keep away.
+    ['leaves a finished run alone', 'idle' as const, ['submit']],
+  ])('%s when Escape lands after a first request was handed over but before the screen shows it', async (_what, execution, sent) => {
+    const live = liveSessionFixture();
+    const first = { ...live.current(), brief: null, source: null, inputContext: null, execution: 'idle' as const };
+    live.publish(first);
+    live.dispatch.mockImplementation(((input: { type: string }) => {
+      if (input.type === 'submit') live.publish({ ...first, viewRevision: first.viewRevision + 1, execution });
+      return { code: 'accepted' as const };
+    }) as never);
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    vi.mocked(live.session.admitSource).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    composer.focus();
+    fireEvent.change(composer, { target: { value: 'brighten it' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(live.session.admitSource).toHaveBeenCalledOnce());
+    await act(async () => {
+      finish({ code: 'admitted' });
+      for (let turn = 0; turn < 10 && live.dispatch.mock.calls.length === 0; turn++) await Promise.resolve();
+      expect(live.dispatch).toHaveBeenCalledOnce();
+      fireEvent.keyDown(composer, { key: 'Escape' });
+    });
+    expect((live.dispatch.mock.calls as unknown as [{ type: string }][]).map(([input]) => input.type)).toEqual(sent);
   });
 
   it('retires initial dispatch on unmount and ignores late admission', async () => {
@@ -2574,6 +2698,26 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   rendered.rerender(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(actions.sampleMergedPixels).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});
+
+it('counts typing after the opening focus as interaction, so a keyboard-only request still prepares', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  fireEvent.input(composer, { target: { value: 'make the mug warmer' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.prepareSource).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
 
@@ -3116,13 +3260,13 @@ describe('Ask entered from a project', () => {
       const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       const header = rendered.container.querySelector('[data-ask-header]')!;
-      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 2)).className).not.toContain('sr-only');
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2)).className).not.toContain('sr-only');
       expect(within(header as HTMLElement).queryByText(ASK_COPY.wholePhoto)).toBeNull();
       act(() => {
         rememberProjectPhotoSelection(project.id, []);
         useAgentWorkspaceStore.getState().openWorkspace();
       });
-      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(project.name, 3))).toBeTruthy();
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.project(project.name, 3))).toBeTruthy();
       act(() => {
         rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
         useAgentWorkspaceStore.getState().openWorkspace();
@@ -3130,6 +3274,10 @@ describe('Ask entered from a project', () => {
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const draft = JSON.parse((await screen.findByTestId('set-draft')).textContent!);
+      // The set runtime (mocked here) has not reported its own scope line yet: the set in scope stands in, so the
+      // header never drops to "No Photo Yet" between the click and the first draft.
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2))).toBeTruthy();
+      expect(within(header as HTMLElement).queryByText(ASK_COPY.noPhoto)).toBeNull();
       expect(draft.engineStepWords).toBeNull();
       if (words.includes('consistent')) expect(draft.toneMatch).toBe('full');
       else expect(draft.backgroundFill.hex).toBe('#ffffff');
@@ -3169,7 +3317,7 @@ it('restores a project photo transcript after remount with a fresh document id, 
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it('says nothing about saving before a conversation, then describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
+it('says nothing about saving in the thread: a non-project photo is called unsaved only beside a Keep, even with a Hub project selected', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   sessionFixture(null, checked);
   useLibraryStore.setState({ projects: [{ id: 'unlinked-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] }], hubProjectId: 'unlinked-project' });
@@ -3179,7 +3327,9 @@ it('says nothing about saving before a conversation, then describes a non-projec
   expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
   fireEvent.change(box, { target: { value: 'make it warmer' } });
   fireEvent.keyDown(box, { key: 'Enter' });
-  expect(await screen.findByText(ASK_PROJECT_COPY.notSaved)).toBeTruthy();
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+  // A draft is not kept yet, so nothing about saving sits in the conversation.
+  expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
   expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
 });
 
@@ -3358,7 +3508,7 @@ it('opens engine review from an inline set before sending even when engine optio
     render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'replace the background with a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitEngine }));
     const review = await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
     const draft = screen.getByTestId('set-draft');
     const intent = JSON.parse(draft.textContent!) as AskSetRequest['intent'];
@@ -3404,7 +3554,7 @@ it('updates Ask’s selection label live when the grid selection shrinks without
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
-  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5))).toBeTruthy();
+  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 5))).toBeTruthy();
   await waitFor(() => expect(rendered.container.querySelector('[data-ask-set-start="true"]')).not.toBeNull());
   expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
 
@@ -3412,7 +3562,7 @@ it('updates Ask’s selection label live when the grid selection shrinks without
     rememberProjectPhotoSelection(project.id, ['shot-3']);
   });
 
-  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeTruthy();
+  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 1))).toBeTruthy();
   expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
   expect(detectAvailableAskSetContext()).toMatchObject({
     availableCount: 1,
@@ -3451,7 +3601,7 @@ it('restores document Ask on an unrelated editor tab when leaving Hub Ask', asyn
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = () => rendered.container.querySelector('[data-ask-header]') as HTMLElement;
-  expect(within(header()).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeTruthy();
+  expect(within(header()).getByText(ASK_SET_HEADER_COPY.project(droppedProject.name, 2))).toBeTruthy();
   expect(admitSource).not.toHaveBeenCalled();
 
   // Back out of the project grid and press Escape to return to the editor tab.
@@ -3460,7 +3610,7 @@ it('restores document Ask on an unrelated editor tab when leaving Hub Ask', asyn
     useEditorStore.setState({ hubOpen: false });
   });
 
-  await waitFor(() => expect(within(header()).queryByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeNull());
+  await waitFor(() => expect(within(header()).queryByText(ASK_SET_HEADER_COPY.project(droppedProject.name, 2))).toBeNull());
   expect(within(header()).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
   expect(actions.createCreativePartnerSession).toHaveBeenCalled();
@@ -3495,7 +3645,7 @@ it('keeps Editor Ask scoped to This Photo even when a project tile left a 1-phot
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
   expect(within(header).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
-  expect(within(header).queryByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeNull();
+  expect(within(header).queryByText(ASK_SET_HEADER_COPY.selection(project.name, 1))).toBeNull();
   expect(rendered.container.querySelector('[data-ask-set-start]')).toBeNull();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
 });
@@ -3633,4 +3783,235 @@ it('undoes only the newer Ask Keep after an Engine Keep', async () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(useEditorStore.getState().document!.layers).toEqual(engineLayers));
   } finally { generalImageSessionSetup.clear(); }
+});
+
+describe('Stop, with the real coordinator behind Ask', () => {
+  let closeTabs = () => undefined as void;
+  afterEach(() => closeTabs());
+  /** Each visit to a photo gets its own coordinator, as in the app; `hold` leaves a photo edit unfinished. */
+  async function stopFixture() {
+    const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
+    const { createEmptyDocumentTab } = await import('@/lib/document/documentTabs');
+    const hold = { render: false, evaluate: false, slow: false }, ended: (() => void)[] = [];
+    const visits: { controller: CreativeAssignmentControllerV1; texts: string[]; keep: { settle: () => void } }[] = [];
+    const base = sessionFixture().session;
+    actions.createCreativePartnerSession.mockImplementation(async () => {
+      const source = creativeAssignmentSourceFixtureV1(), texts: string[] = [];
+      const held = (signal: AbortSignal) => new Promise<{ code: 'refused'; reason: 'cancelled' }>(resolve => {
+        const end = () => resolve({ code: 'refused', reason: 'cancelled' });
+        if (hold.slow) ended.push(end); else signal.addEventListener('abort', end); });
+      const stages: CreativeAssignmentStagePortsV1 = {
+        observe: async request => ({ code: 'observed', source: request.attempt.source }),
+        interpret: async request => { texts.push(request.text); return interpretCreativeAssignmentLocallyV1(request); },
+        propose: async request => {
+          const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `branch-${request.attempt.attemptId}`,
+            parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+          return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+        },
+        render: async (request, signal) => {
+          if (hold.render) return held(signal);
+          const frame = { frameId: `frame-${request.draft.branchId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+            attempt: request.attempt, renderGeneration: 1, quality: 'exact' as const };
+          return { code: 'draft-ready', draft: request.draft, frame, evidence: [{ evidenceId: `proof-${frame.frameId}`,
+            binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest, frameId: frame.frameId, renderGeneration: 1, quality: 'exact', contextManifestDigest: null },
+            clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null }] };
+        },
+        evaluate: async (request, signal) => hold.evaluate ? held(signal)
+          : { code: 'evaluated', evaluation: { disposition: 'present', branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } },
+        dismissPreview: vi.fn(), release: vi.fn(),
+      };
+      const controller = createCreativeAssignmentCoordinatorV1({ sessionId: 'session-1', assignmentId: 'assignment-1', source,
+        graph: { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null }, stages,
+        coverage: { getSnapshot: () => creativeAssignmentViewFixtureV1().allowance, admit: () => ({ code: 'admitted' }), revoke: vi.fn(),
+          continue: () => ({ code: 'covered' }), coversRequest: () => true } as Parameters<typeof createCreativeAssignmentCoordinatorV1>[0]['coverage'] });
+      const { client, host } = controller;
+      const visit = { controller, texts, keep: { settle: () => undefined as void } };
+      const offerKeep = () => {
+        const { displayedFrame: frame, currentDraft: draft, execution, publicationReview, publication } = client.getView();
+        if (!frame || !draft || execution !== 'idle' || publicationReview || publication === 'committing') return;
+        host.notify({ type: 'publication-review-prepared', review: { reviewId: `review-${frame.frameId}`, source, branchId: draft.branchId, graphDigest: draft.graphDigest,
+          finalFrameId: frame.frameId, proofDigests: ['d'.repeat(64)], destination: 'active-document', count: 1 } });
+      };
+      client.subscribe(() => queueMicrotask(offerKeep));
+      visits.push(visit);
+      return { ...base, client, dispose: vi.fn(), keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
+        const outcome = await new Promise<{ code: 'refused'; reason: 'cancelled'; reviewId: string }>(resolve => {
+          visit.keep.settle = () => { resolve({ code: 'refused', reason: 'cancelled', reviewId: review.reviewId }); };
+          host.notify({ type: 'publication-started', reviewId: review.reviewId, branchId: review.branchId });
+        });
+        host.notify({ type: 'publication-settled', outcome });
+        return outcome;
+      }) };
+    });
+    const photos = ['A', 'B'].map(name => createBlankDocument(8, 8, name));
+    useEditorStore.setState({ document: photos[0]! });
+    useDocumentTabsStore.setState({ tabs: photos.map(document => ({ ...createEmptyDocumentTab(document.id), kind: 'document', session: { ...useEditorStore.getState().captureDocumentSession(), document } })) });
+    closeTabs = () => useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    await waitFor(() => expect(visits.length).toBeGreaterThan(0));
+    const latest = () => visits.at(-1)!, view = () => latest().controller.client.getView();
+    const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+    const idle = () => waitFor(() => expect(view().execution).toBe('idle'));
+    return { hold, ended, photos, latest, view, box, idle,
+      ask: async (text: string) => {
+        await act(async () => { fireEvent.change(box(), { target: { value: text } }); });
+        await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }); });
+      },
+      press: async (name: string) => { const [control] = await screen.findAllByRole('button', { name }); await act(async () => { fireEvent.click(control!); }); },
+      /** Leaves for another photo and comes back, which rebuilds this photo's draft from the remembered words. */
+      revisit: async () => {
+        const before = visits.length;
+        await act(async () => { useEditorStore.setState({ document: photos[1]! }); });
+        await waitFor(() => expect(visits.length).toBe(before + 1));
+        await act(async () => { useEditorStore.setState({ document: photos[0]! }); });
+        await waitFor(() => expect(visits.length).toBe(before + 2));
+        await waitFor(() => expect(view().execution).toBe('idle'));
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+        return latest().texts;
+      } };
+  }
+  const kinds = (f: Awaited<ReturnType<typeof stopFixture>>) => f.view().currentDraft?.graph.operations.map(operation => operation.kind).sort();
+
+  it('remembers the earlier draft and the new words for the photo, not the stopped request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('add contrast');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = false;
+    await f.ask('make it warmer'); await f.idle();
+    expect(kinds(f)).toEqual(['exposure', 'temperature']);
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+    expect(kinds(f)).toEqual(['exposure', 'temperature']);
+  });
+
+  it.each([['checking', true], ['rendering', false]])('remembers a request stopped while %s when its draft was on the photo: %s', async (stage, remembered) => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold[stage === 'checking' ? 'evaluate' : 'render'] = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe(stage === 'checking' ? 'evaluating' : 'rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.evaluate = f.hold.render = false;
+    expect(await f.revisit()).toEqual(remembered ? ['brighten it', 'make it warmer'] : ['brighten it']);
+  });
+
+  it('remembers the stopped request again once Continue finishes it', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = false;
+    await f.press(ASK_COPY.resume); await f.idle();
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+  });
+
+  it('withdraws words typed while the stopped request was still ending, and Continue still remembers that request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = f.hold.slow = true;
+    await f.ask('make it warmer');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await f.press(ASK_COPY.stop);
+    expect(f.view().execution).toBe('stopping');
+    await f.ask('add contrast');
+    expect(f.view().successor?.text).toBe('add contrast');
+    await f.press(ASK_COPY.stop);
+    expect(f.box().value).toBe('add contrast');
+    await act(async () => { for (const end of f.ended) end(); });
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    f.hold.render = f.hold.slow = false;
+    await f.press(ASK_COPY.resume); await f.idle();
+    expect(f.latest().texts).toEqual(['brighten it', 'make it warmer', 'make it warmer']);
+    expect(await f.revisit()).toEqual(['brighten it', 'make it warmer']);
+  });
+
+  it('stops rebuilding a photo\'s draft on Stop, and does not start it again by itself', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    await f.ask('make it warmer'); await f.idle();
+    await act(async () => { useEditorStore.setState({ document: f.photos[1]! }); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    f.hold.render = true;
+    await act(async () => { useEditorStore.setState({ document: f.photos[0]! }); });
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    await act(async () => { fireEvent.keyDown(f.box(), { key: 'Escape' }); });
+    await waitFor(() => expect(f.view().execution).toBe('stopped'));
+    expect(f.latest().texts).toEqual(['brighten it']);
+    f.hold.render = false;
+    await f.ask('add contrast'); await f.idle();
+    expect(await f.revisit()).toEqual(['add contrast']);
+  });
+
+  it('sends nothing behind an Undo when Stop is pressed before the photo is ready again', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    let ready!: () => void;
+    actions.createCreativePartnerSession.mockResolvedValue({ ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      refersToKeep: (text: string) => text === 'undo that',
+      keep: vi.fn(async (review: { reviewId: string; branchId: string }) => {
+        const historyCommand = commitAskTestLayer();
+        view = { ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) });
+    useEditorStore.setState({ document: createBlankDocument(12, 8, 'Photo') });
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keep); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    fixture.admitSource.mockClear();
+    fixture.admitSource.mockImplementation(() => new Promise(resolve => { ready = () => resolve({ code: 'admitted' }); }));
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    await act(async () => { fireEvent.change(box, { target: { value: 'undo that and try cooler' } }); });
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledOnce(), { timeout: 2000 });
+    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
+    options.open = true;
+    await act(async () => { fireEvent.click(await within(options).findByRole('button', { name: ASK_COPY.stop })); });
+    await act(async () => { ready(); await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(fixture.dispatch.mock.calls.map(call => ((call as unknown[])[0] as { type: string }).type)).toEqual(['stop']);
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toMatch(/cooler$/);
+  });
+
+  it('puts words that were waiting for a stopped Keep back in the box on the next Stop, and starts none of them', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    await waitFor(() => expect(f.view().actions.keep.enabled).toBe(true));
+    await f.press(ASK_COPY.keep);
+    await waitFor(() => expect(f.view().publication).toBe('committing'));
+    await act(async () => { f.latest().controller.client.dispatch({ type: 'stop' }); });
+    await f.ask('make it warmer');
+    expect(f.view().successor?.text).toBe('make it warmer');
+    await act(async () => { fireEvent.change(f.box(), { target: { value: 'and sharper' } }); });
+    await f.press(ASK_COPY.stop);
+    expect(f.box().value).toBe('make it warmer\nand sharper');
+    expect(screen.queryByText('make it warmer', { selector: '[data-ask-request] *' })).toBeNull();
+    await act(async () => { f.latest().keep.settle(); });
+    await f.idle();
+    expect(f.latest().texts).toEqual(['brighten it']);
+    expect(screen.queryByText(ASK_REFUSAL_COPY.cancelled)).toBeNull();
+    expect(await f.revisit()).toEqual(['brighten it']);
+  });
+
+  it('cancels a part that was still to be marked for the stopped request', async () => {
+    const f = await stopFixture();
+    await f.ask('brighten it'); await f.idle();
+    f.hold.render = true;
+    await f.ask('add contrast');
+    await waitFor(() => expect(f.view().execution).toBe('rendering'));
+    act(() => { beginAskAreaPendingRequest({ key: 'request-9', text: 'add contrast', prompt: 'Mark the part', mode: 'area' } as never); });
+    await f.press(ASK_COPY.stop);
+    expect(getAskAreaRawState().pendingRequest).toBeNull();
+  });
 });

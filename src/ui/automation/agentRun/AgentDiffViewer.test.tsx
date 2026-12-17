@@ -103,7 +103,7 @@ describe('AgentDiffViewer modes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Onion-skin' }));
     expect(screen.queryByRole('slider', { name: 'Wipe divider position' })).toBeNull();
-    expect(screen.getByLabelText('After opacity')).not.toBeNull();
+    expect(screen.getByRole('slider', { name: 'After opacity' })).not.toBeNull();
     expect(screen.getByAltText(AGENT_DIFF_BEFORE_ALT)).not.toBeNull();
     expect(screen.getByAltText(AGENT_DIFF_AFTER_ALT)).not.toBeNull();
 
@@ -254,9 +254,10 @@ describe('AgentDiffViewer onion skin', () => {
     await user.click(screen.getByRole('button', { name: 'Onion-skin' }));
     const after = screen.getByAltText(AGENT_DIFF_AFTER_ALT) as HTMLImageElement;
     expect(after.style.opacity).toBe('0.5');
-    fireEvent.change(screen.getByLabelText('After opacity'), { target: { value: '30' } });
+    const slider = screen.getByRole('slider', { name: 'After opacity' });
+    for (let step = 0; step < 20; step += 1) fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     expect(after.style.opacity).toBe('0.3');
-    fireEvent.change(screen.getByLabelText('After opacity'), { target: { value: '100' } });
+    fireEvent.keyDown(slider, { key: 'End' });
     expect(after.style.opacity).toBe('1');
   });
 });

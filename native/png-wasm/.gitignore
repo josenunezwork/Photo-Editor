@@ -1,0 +1,2 @@
+# Build products. png_encoder.wasm is committed (its sha256 is pinned in scripts/catalogue/pngWasmEncoder.ts).
+/target/

@@ -1,23 +1,42 @@
 import { Brush, MousePointerClick, X } from 'lucide-react';
-import { useEditorStore } from '@/state/editorStore';
+import { useSyncExternalStore } from 'react';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import {
   cancelAskAreaPendingRequest,
+  askAreaClearedBySize,
   clearAskMarkedArea,
   toggleAskAreaToolMode,
   useActiveAskArea,
+  useAskAreaSurfaceFocused,
 } from './askAreaState';
+import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
+import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
+import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+
+/**
+ * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
+ * first click finds both warm.
+ */
+const warmSelector = () => { prepareAskAreaQuickPick(); void prefetchAskAreaSelector(); };
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
   readonly includeTools?: boolean;
 }
 
-/** Ghost tools inside the composer surface; the one that is on takes the accent wash, never coral. */
+/**
+ * Ghost tools inside the composer surface; the one that is on takes the stronger accent wash and an accent edge,
+ * never coral: the area it marks on the photo is drawn in the accent too.
+ */
 function toggleButtonClass(active: boolean): string {
-  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
+  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'bg-accent-surface text-primary'
+      ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
       : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
@@ -27,9 +46,10 @@ function toggleButtonClass(active: boolean): string {
  * tools row so marking an area is one click away without adding idle vertical height.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   if (!openDocument) return null;
+  const unavailableReason = area.finding ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
 
   return (
     <div
@@ -38,34 +58,62 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       data-ask-area-tools="true"
       className="inline-flex shrink-0 items-center gap-0.5"
     >
-      <button
-        type="button"
-        data-ask-area-tool="point"
-        aria-label={ASK_AREA_COPY.pointToolLabel}
-        aria-pressed={area.toolMode === 'point'}
-        title={ASK_AREA_COPY.pointToolTooltip}
-        disabled={disabled || area.finding}
-        className={toggleButtonClass(area.toolMode === 'point')}
-        onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
-      >
-        <MousePointerClick size={14} aria-hidden="true" />
-        <span>{ASK_AREA_COPY.pointToolShort}</span>
-      </button>
-      <button
-        type="button"
-        data-ask-area-tool="brush"
-        aria-label={ASK_AREA_COPY.brushToolLabel}
-        aria-pressed={area.toolMode === 'brush'}
-        title={ASK_AREA_COPY.brushToolTooltip}
-        disabled={disabled || area.finding}
-        className={toggleButtonClass(area.toolMode === 'brush')}
-        onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
-      >
-        <Brush size={14} aria-hidden="true" />
-        <span>{ASK_AREA_COPY.brushToolShort}</span>
-      </button>
+      <AreaToolButton tool="point" active={area.toolMode === 'point'} unavailableReason={unavailableReason} />
+      <AreaToolButton tool="brush" active={area.toolMode === 'brush'} unavailableReason={unavailableReason} />
     </div>
   );
+}
+
+const AREA_TOOLS = {
+  point: { Icon: MousePointerClick, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
+  brush: { Icon: Brush, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
+} as const;
+
+/**
+ * One area tool. While it cannot be used (an object is being found, or an input method is composing) it stays a
+ * focusable button with `aria-disabled`, so its tooltip and accessible name can say why; a native `disabled` button
+ * takes no pointer or focus and Radix would never open the reason. A tool that is on says what to do in the hint below;
+ * its tooltip (the chord, or the reason while the finder runs) stays shut so Esc reaches the marking.
+ */
+function AreaToolButton({ tool, active, unavailableReason }: {
+  readonly tool: 'point' | 'brush';
+  readonly active: boolean;
+  readonly unavailableReason: string | null;
+}) {
+  const { Icon, label, short, tooltip } = AREA_TOOLS[tool];
+  const chord = ASK_AREA_TOOL_CHORDS[tool];
+  const content = unavailableReason ?? askKeyTitle(tooltip, shortcutDisplayLabel(chord));
+  return (
+    <Tooltip content={content} side="top" {...(active ? { open: false } : {})}>
+      <button
+        type="button"
+        data-ask-area-tool={tool}
+        aria-label={unavailableReason === null ? label : `${label}. ${unavailableReason}`}
+        aria-pressed={active}
+        aria-disabled={unavailableReason !== null || undefined}
+        aria-keyshortcuts={areaToolAriaKeys(chord)}
+        className={toggleButtonClass(active)}
+        onPointerEnter={warmSelector}
+        onFocus={warmSelector}
+        onClick={(event) => {
+          if (unavailableReason !== null) return;
+          toggleAskAreaToolMode(tool);
+          if (event.detail === 0) focusAskAreaSurface();
+        }}
+      >
+        <Icon size={14} aria-hidden="true" />
+        <span>{short}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
+ * The native title names the chord (`... (⌘⇧O)`); a focus-opened tooltip layer would take the first Escape,
+ * which must cancel marking. `Cmd+Shift+O` as `aria-keyshortcuts`: the chord takes Cmd on a Mac and Ctrl elsewhere, so both are named. */
+function areaToolAriaKeys(chord: string): string {
+  const key = chord.split('+').pop() ?? '';
+  return `Meta+Shift+${key} Control+Shift+${key}`;
 }
 
 /** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
@@ -81,21 +129,46 @@ export function AskAreaComposerBar({
   disabled = false,
   includeTools = false,
 }: AskAreaComposerBarProps) {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
+  const rawDownload = useAskAreaSelectorDownload();
+  const surfaceFocused = useAskAreaSurfaceFocused();
+  const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
-  const toolHint = area.finding
+  // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
+  const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
+  const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
+  // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
+  // and Brush hints are instructions that a warning about the mark may cover.
+  const liveHint = download
+    ? ASK_AREA_COPY.selectorDownload(percent)
+    : area.finding
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
-      : area.toolMode === 'point'
-        ? ASK_AREA_COPY.pointHint
-        : area.toolMode === 'brush'
-          ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
-          : null;
+      : area.toolMode !== 'idle' && surfaceFocused
+        ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark)
+        : null;
+  const standingHint = liveHint !== null ? null
+    : area.toolMode === 'point'
+      ? ASK_AREA_COPY.pointHint
+      : area.toolMode === 'brush'
+        ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
+        : null;
+  const toolHint = liveHint ?? standingHint;
+  const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
+  // A Point pick that took the background, or found no clear subject, says so here before Send.
+  const pickWarning = area.finding || pickWarningState === null ? null
+    : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
+  const pickLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear
+    : pickWarning === 'needs-connection' ? MODEL_START_COPY.message : null;
+  // Any Ask mark (Point, Brush or the quick pick) that covers most of the photo says so before Send.
+  const coversMost = pickLine === null && liveHint === null && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
+  const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
+  const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
-  if (!includeTools && !area.hasArea && toolHint === null) {
+  if (!includeTools && !area.hasArea && shownHint === null) {
     return null;
   }
 
@@ -126,12 +199,35 @@ export function AskAreaComposerBar({
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
       ) : null}
-      {toolHint ? (
+      {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
-            {toolHint}
+          {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
+          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="text-[11px] leading-4 text-secondary">
+            {shownHint}
           </p>
-          {area.pendingRequest !== null && area.toolMode !== 'idle' ? (
+          {download ? (
+            // The visible progress is the arc round the click on the photo; this one is for assistive technology.
+            <span
+              role="progressbar"
+              data-ask-area-selector-progress="true"
+              aria-label={ASK_AREA_COPY.selectorDownloadLabel}
+              aria-valuemin={0}
+              aria-valuemax={download.total}
+              aria-valuenow={download.loaded}
+              className="sr-only"
+            />
+          ) : null}
+          {download ? (
+            <button
+              type="button"
+              data-ask-area-selector-cancel="true"
+              title={ASK_AREA_COPY.selectorCancelTooltip}
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
+              onClick={() => download.cancel()}
+            >
+              {ASK_AREA_COPY.cancelPendingDrag}
+            </button>
+          ) : area.pendingRequest !== null && area.toolMode !== 'idle' ? (
             <button
               type="button"
               data-ask-area-cancel="true"
@@ -152,7 +248,7 @@ export function AskAreaComposerBar({
  * null when there is none and the composer keeps its ordinary question.
  */
 export function useAskAreaComposerQuestion(enabled: boolean): string | null {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(enabled ? openDocument : null);
   return area.hasArea ? ASK_AREA_COPY.composerQuestion : null;
 }

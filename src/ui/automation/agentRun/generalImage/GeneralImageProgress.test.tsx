@@ -1,14 +1,17 @@
 import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
-import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
+import { resetGeneralImageStepTracks } from './generalImageStageTiming';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy, generalImageSpendCopy } from './generalImageSetupCopy';
 
 const view = (overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'planning', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: { kind: 'planner', startedAt: 1_000 }, startedAt: 1_000, deadlineAt: 61_000, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'Replace', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 2, inspections: 1, modelCalls: 3, imageCostMicros: 100_000, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
@@ -62,37 +65,103 @@ describe('what a request reserved or spent', () => {
 });
 
 describe('GeneralImageProgress', () => {
-  it('keeps Stop beside each stage and updates elapsed time without announcing every tick', () => {
+  it('shows a four-step rail in the canvas pill\'s words, ticks finished steps with their measured time and keeps one Stop', () => {
+    resetGeneralImageStepTracks();
     vi.useFakeTimers();
-    const now = () => Date.now();
     vi.setSystemTime(15_000);
     const onStop = vi.fn();
-    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now, onStop };
-    const rendered = render(<ProgressLine {...props} view={view()} />);
-    const stages = [
-      ['planning', 'capture', COPY.stage.preparing],
-      ['planning', 'region', COPY.stage.findingArea],
-      ['experimenting', 'experiment', COPY.stage.draftingLocally],
-      ['experimenting', 'image-edit', COPY.stage.waitingForService],
-      ['reviewing', 'critic', COPY.stage.checking],
-    ] as const;
+    const onHold = vi.fn();
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now(), onStop, onHold, onCancelHold: vi.fn() };
+    const rendered = render(<ProgressLine {...props} view={view({ activeRequest: { kind: 'capture', startedAt: 14_000 } })} />);
+    const status = (step: string) => rendered.container.querySelector(`[data-general-image-rail-step="${step}"]`)?.getAttribute('data-general-image-rail-status');
+    const words = [...rendered.container.querySelectorAll('[data-general-image-rail-step]')].map(item => item.getAttribute('data-general-image-rail-step'));
+    expect(words).toEqual(['reading', 'planning', 'painting', 'checking']);
+    expect(rendered.container.textContent).toContain(RESULT_COPY.photoStep.reading);
+    expect(status('reading')).toBe('live');
+    expect(status('checking')).toBe('todo');
     const stop = screen.getByRole('button', { name: RESULT_COPY.stop });
     stop.focus();
-    for (const [phase, kind, label] of stages) {
-      rendered.rerender(<ProgressLine {...props} view={view({ phase, activeRequest: kind ? { kind, startedAt: 14_000 } : null })} />);
-      expect(rendered.container.querySelector('[data-general-image-now][role="status"]')?.textContent).toBe(label);
+    const steps = [
+      [20_000, 'planning', 'planner', 'planning'],
+      [32_000, 'experimenting', 'experiment', 'painting'],
+      [40_000, 'reviewing', 'critic', 'checking'],
+    ] as const;
+    for (const [at, phase, kind, live] of steps) {
+      act(() => { vi.setSystemTime(at); });
+      rendered.rerender(<ProgressLine {...props} view={view({ phase, requirements: [{ id: 'r', text: 'Remove the cable', status: 'open', step: null, basis: 'model' }], activeRequest: { kind, startedAt: at } })} />);
+      expect(status(live)).toBe('live');
       expect(screen.getByRole('button', { name: RESULT_COPY.stop })).toBe(stop);
       expect(document.activeElement).toBe(stop);
     }
-    const elapsed = () => screen.getByLabelText(COPY.elapsedLabel);
-    expect(elapsed().textContent).toBe('14 s');
-    expect(elapsed().closest('[role="status"], [aria-live="polite"]')).toBeNull();
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(elapsed().textContent).toBe('15 s');
+    expect(status('reading')).toBe('done');
+    expect(rendered.container.querySelector('[data-general-image-rail-step="planning"]')?.textContent).toContain(COPY.stepDuration(12_000));
+    expect(rendered.container.querySelector('[data-general-image-rail-step="painting"]')?.textContent).toContain('8s');
+    // One clock: the canvas pill's. The rail shows no running seconds and announces nothing on its own.
+    expect(rendered.container.textContent).not.toMatch(/\d+ s\b|so far/);
+    expect(rendered.container.querySelector('[aria-live="polite"], [role="status"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.pauseAfterDraft }));
+    expect(onHold).toHaveBeenCalledOnce();
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
     rendered.rerender(<ProgressLine {...props} view={view({ phase: 'stopped', activeRequest: null })} />);
     expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
+  });
+
+  it('draws the rail as a connected timeline: spine fills to the live step, rings for todo, still under reduced motion', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(15_000);
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+    const live = (kind: 'capture' | 'planner' | 'experiment', at: number) => view({ phase: kind === 'experiment' ? 'experimenting' : 'planning', requirements: [{ id: 'r', text: 'Remove the cable', status: 'open', step: null, basis: 'model' }], activeRequest: { kind, startedAt: at } });
+    const rendered = render(<ProgressLine {...props} view={live('capture', 14_000)} />);
+    const fills = (root: HTMLElement) => [...root.querySelectorAll('[data-general-image-rail-fill]')].map(item => item.getAttribute('data-general-image-rail-fill'));
+    const marks = (root: HTMLElement) => [...root.querySelectorAll('[data-general-image-rail-mark]')].map(item => item.getAttribute('data-general-image-rail-mark'));
+    // Three spine segments join four dots; none is filled while the first step is live.
+    expect(fills(rendered.container)).toEqual(['empty', 'empty', 'empty']);
+    expect(marks(rendered.container)).toEqual(['todo', 'todo', 'todo']);
+    expect(rendered.container.querySelector('[data-general-image-rail-halo]')).toBeTruthy();
+    for (const spine of rendered.container.querySelectorAll('[data-general-image-rail-spine]')) expect(spine.getAttribute('aria-hidden')).toBe('true');
+    for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
+      act(() => { vi.setSystemTime(at); });
+      rendered.rerender(<ProgressLine {...props} view={live(kind, at)} />);
+    }
+    expect(fills(rendered.container)).toEqual(['full', 'full', 'empty']);
+    expect(marks(rendered.container)).toEqual(['done', 'done', 'todo']);
+    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!.style.transition).toContain('height 320ms');
+    expect(rendered.container.querySelector('[data-general-image-rail-duration]')?.className).toContain('animate-fade-in');
+    rendered.unmount();
+    // Reduced motion removes every transition and fade.
+    const calmQuery = vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    vi.stubGlobal('matchMedia', calmQuery);
+    resetGeneralImageStepTracks();
+    const calm = render(<ProgressLine {...props} view={live('capture', 14_000)} />);
+    for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
+      act(() => { vi.setSystemTime(at); });
+      calm.rerender(<ProgressLine {...props} view={live(kind, at)} />);
+    }
+    expect(calm.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')?.style.transition).toBe('none');
+    expect(calm.container.querySelector('[data-general-image-rail-duration]')?.className).not.toContain('animate-fade-in');
+    vi.unstubAllGlobals();
+  });
+
+  it('fades in the newest journal entry under the running step, at most once every 1.5 s', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: 9_000 + sequence, event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+    const rendered = render(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started')] })} />);
+    const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
+    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
+    act(() => { vi.advanceTimersByTime(1_600); });
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked')] })} />);
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
+    rendered.rerender(<ProgressLine {...props} view={view({ journal: [entry(1, 'task-started'), entry(2, 'worker-checked'), entry(3, 'plan')] })} />);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY['worker-checked']);
+    act(() => { vi.advanceTimersByTime(1_100); });
+    expect(latest()).toBe(GENERAL_IMAGE_ACTIVITY_COPY.plan);
   });
 
   it('uses plain nouns for attempt outcomes, draft identifiers, notes and review routes', () => {
@@ -111,7 +180,7 @@ describe('GeneralImageProgress', () => {
     expect(container.textContent).not.toMatch(/\b(?:candidates?|critics?|tasks?)\b/i);
   });
 
-  it('keeps the factual request and time strip visible while usage starts in a closed disclosure', () => { const rendered = render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={500_000} onPaceChange={vi.fn()} now={() => 31_000} />); expect(screen.getByText(COPY.elapsed(30_000))).toBeTruthy(); expect(rendered.container.querySelector('[data-general-image-now]')).toBeTruthy(); expect(screen.getByText(COPY.stage.planning, { exact: true })).toBeTruthy(); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).textContent).toBe('30s'); expect(rendered.container.querySelector('[aria-live="polite"]')).toBeNull(); const summary = screen.getByText(COPY.details); const details = summary.closest('details'); expect(details?.open).toBe(false); fireEvent.click(summary); expect(details?.open).toBe(true); expect(screen.getByText(/3 \/ 24 model calls used/)).toBeTruthy(); expect(screen.getByText(/\$0\.10 reserved or used · \$0\.40 remaining/)).toBeTruthy(); });
+  it('keeps the factual request and time strip visible while usage starts in a closed disclosure', () => { const rendered = render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={500_000} onPaceChange={vi.fn()} now={() => 31_000} />); expect(rendered.container.querySelector('[data-general-image-rail]')).toBeTruthy(); expect(screen.getByText(RESULT_COPY.photoStep.reading, { exact: true })).toBeTruthy(); expect(within(screen.getByRole('region', { name: COPY.progress })).getByLabelText(COPY.timeLeft).textContent).toBe('30s'); expect(rendered.container.querySelector('[aria-live="polite"]')).toBeNull(); const summary = screen.getByText(COPY.details); const details = summary.closest('details'); expect(details?.open).toBe(false); fireEvent.click(summary); expect(details?.open).toBe(true); expect(screen.getByText(/3 \/ 24 model calls used/)).toBeTruthy(); expect(screen.getByText(/\$0\.10 reserved or used · \$0\.40 remaining/)).toBeTruthy(); });
   it('keeps model spending separate from image services and discloses routed receipts on demand', () => {
     const routine = { taskId: 'task-1', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'routine-model', reservedMicros: 21_000, usage: { inputTokens: 1_000, outputTokens: 200, cachedInputTokens: 0, cacheWriteTokens: 1_000, estimatedCostMicros: 425 } };
     const repair = { ...routine, route: 'repair' as const, model: 'repair-model', reservedMicros: 210_000, usage: null };
@@ -130,7 +199,7 @@ describe('GeneralImageProgress', () => {
   });
   it('names a running step in plain words when no request is in flight, and moves the review clock into the details once an outcome is recorded', () => {
     const rendered = render(<GeneralImageProgress view={view({ phase: 'experimenting', activeRequest: null })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
-    expect(rendered.container.querySelector('[data-general-image-now]')?.textContent).toBe(COPY.stage.draftingLocally);
+    expect(rendered.container.querySelector('[data-general-image-rail-status="live"]')?.getAttribute('data-general-image-rail-step')).toBe('painting');
     const recorded = view({ phase: 'ready', activeRequest: null, deadlineAt: 600_000, tasks: [{ taskId: 'task-1', outcome: 'ready' } as GeneralImageTaskView['tasks'][number]] });
     rendered.rerender(<GeneralImageProgress view={recorded} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
     expect(screen.queryByRole('region', { name: COPY.progress })).toBeNull();
@@ -173,7 +242,7 @@ describe('GeneralImageProgress', () => {
     rendered.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('forwards every selected pace and keeps historical verdicts neutral after steering', () => { const onPaceChange = vi.fn(); const accepted = { sequence: 1, at: 1, kind: 'experiment' as const, requirementIds: ['req-1'], outcome: 'candidate' as const, candidateId: 'candidate-1', repeatOf: null, changedPixels: 1, outsideMaskDelta: null, verdict: 'accepted' as const, note: 'Accepted local measurement.' }; const revised = { ...accepted, sequence: 2, requirementIds: ['req-2'], candidateId: 'candidate-2', verdict: 'revise' as const, note: 'Revision requested.' }; const unreviewed = { ...accepted, sequence: 3, requirementIds: ['req-3'], candidateId: 'candidate-3', verdict: 'unreviewed' as const, note: 'No visual evidence shared.' }; render(<GeneralImageProgress view={view({ intentRevision: 1, attempts: [accepted, revised, unreviewed], noProgressStreak: 2 })} worker={null} allowanceMicros={null} onPaceChange={onPaceChange} now={() => 1_000} />); const summary = screen.getByText(COPY.details); expect(summary.closest('details')?.open).toBe(false); fireEvent.click(summary); const select = screen.getByRole('combobox', { name: COPY.pace }); fireEvent.change(select, { target: { value: 'until-accepted' } }); fireEvent.change(select, { target: { value: 'until-complete' } }); fireEvent.change(select, { target: { value: 'each-candidate' } }); expect(onPaceChange).toHaveBeenNthCalledWith(1, 'until-accepted'); expect(onPaceChange).toHaveBeenNthCalledWith(2, 'until-complete'); expect(onPaceChange).toHaveBeenNthCalledWith(3, 'each-candidate'); expect(screen.getByText(COPY.attempts(3))).toBeTruthy(); expect(screen.getByText(COPY.attemptMeaning(3, 2))).toBeTruthy(); expect(screen.getByText(COPY.attemptEntry(2, revised.kind, revised.outcome))).toBeTruthy(); expect(screen.getByText(COPY.attemptRequirements(revised.requirementIds), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(revised.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(unreviewed.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptDraft('1'))).toBeTruthy(); expect(screen.getByText(COPY.attemptNote(accepted.note))).toBeTruthy(); expect(screen.queryByText(/made no progress|requirements complete|current intent/i)).toBeNull(); });
+  it('forwards every selected pace and keeps historical verdicts neutral after steering', () => { const onPaceChange = vi.fn(); const accepted = { sequence: 1, at: 1, kind: 'experiment' as const, requirementIds: ['req-1'], outcome: 'candidate' as const, candidateId: 'candidate-1', repeatOf: null, changedPixels: 1, outsideMaskDelta: null, verdict: 'accepted' as const, note: 'Accepted local measurement.' }; const revised = { ...accepted, sequence: 2, requirementIds: ['req-2'], candidateId: 'candidate-2', verdict: 'revise' as const, note: 'Revision requested.' }; const unreviewed = { ...accepted, sequence: 3, requirementIds: ['req-3'], candidateId: 'candidate-3', verdict: 'unreviewed' as const, note: 'No visual evidence shared.' }; const shown = (pace: 'until-accepted' | 'each-candidate') => <GeneralImageProgress view={view({ intentRevision: 1, attempts: [accepted, revised, unreviewed], noProgressStreak: 2, pace })} worker={null} allowanceMicros={null} onPaceChange={onPaceChange} now={() => 1_000} />; const { rerender } = render(shown('until-accepted')); const summary = screen.getByText(COPY.details); expect(summary.closest('details')?.open).toBe(false); fireEvent.click(summary); const select = screen.getByRole('combobox', { name: COPY.pace }); chooseSelectOption(select, GENERAL_IMAGE_COPY.paceUntilComplete); chooseSelectOption(select, GENERAL_IMAGE_COPY.paceEachCandidate); rerender(shown('each-candidate')); chooseSelectOption(screen.getByRole('combobox', { name: COPY.pace }), GENERAL_IMAGE_COPY.paceUntilAccepted); expect(onPaceChange).toHaveBeenNthCalledWith(1, 'until-complete'); expect(onPaceChange).toHaveBeenNthCalledWith(2, 'each-candidate'); expect(onPaceChange).toHaveBeenNthCalledWith(3, 'until-accepted'); expect(screen.getByText(COPY.attempts(3))).toBeTruthy(); expect(screen.getByText(COPY.attemptMeaning(3, 2))).toBeTruthy(); expect(screen.getByText(COPY.attemptEntry(2, revised.kind, revised.outcome))).toBeTruthy(); expect(screen.getByText(COPY.attemptRequirements(revised.requirementIds), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(revised.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(unreviewed.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptDraft('1'))).toBeTruthy(); expect(screen.getByText(COPY.attemptNote(accepted.note))).toBeTruthy(); expect(screen.queryByText(/made no progress|requirements complete|current intent/i)).toBeNull(); });
 });
 
 
@@ -242,4 +311,16 @@ it('states that reservations can be exceeded beside the detailed spend',()=>{
  const rendered=render(<GeneralImageSpendLine view={view()} imageAllowanceMicros={1000000}/>);
  expect(rendered.container.textContent).toContain('could exceed the image cap');
  expect(rendered.container.textContent).not.toContain('upper bound');
+});
+
+describe('which Stop the panel shows', () => {
+  const phases: readonly GeneralImageTaskView['phase'][] = ['idle', 'planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'expired', 'stopped', 'held', 'failed', 'publishing', 'published'];
+  it.each(phases)('reports the Progress Stop exactly as it renders for %s', phase => {
+    const current = view({ phase, deadlineAt: 10_000_000 });
+    render(<ProgressLine view={current} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} onStop={vi.fn()} />);
+    const rendered = screen.queryAllByRole('button', { name: RESULT_COPY.stop }).length === 1;
+    expect(generalImageProgressStopShown(current)).toBe(rendered);
+    // The action bar's Stop takes over exactly when work is paused (held) or waiting on the person.
+    expect(rendered).toBe(['planning', 'experimenting', 'reviewing', 'publishing'].includes(phase));
+  });
 });

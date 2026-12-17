@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -403,8 +403,7 @@ describe('finding-scoped repair footprint', () => {
     const findLockerFixture = (filename: string): string | null => {
       for (const base of [
         resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-        resolve(process.cwd(), '../..', 'Projects/Photo Editor/tests/fixtures/photos/smb/lockers'),
-        `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+        devPhotosPath('smb/lockers'),
       ]) {
         const candidate = resolve(base, filename);
         if (existsSync(candidate)) return candidate;

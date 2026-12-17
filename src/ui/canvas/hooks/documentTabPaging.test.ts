@@ -266,6 +266,19 @@ it('reuses a bounded composite preview without a full-size readback', async () =
   expect(captureCompositeSample).toHaveBeenCalledOnce();
 });
 
+it('reads the preview through the non-blocking readback and refuses a submission after the document moved on', async () => {
+  const document = createBlankDocument(6000, 4000);
+  const captureCompositeSample = vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array([20, 40, 60, 255, 80, 100, 120, 255]) }));
+  const captureCompositeSampleAsync = vi.fn(async (_document: unknown, _edge: number, _signal: unknown, beforeResolve?: () => boolean) =>
+    (beforeResolve && !beforeResolve() ? null : { width: 2, height: 1, data: new Uint8Array([20, 40, 60, 255, 80, 100, 120, 255]) }));
+  const renderer = { captureCompositeSample, captureCompositeSampleAsync } as unknown as Compositor;
+  await expect(captureDocumentTabPreview(renderer, document, () => false)).rejects.toThrow();
+  const preview = await captureDocumentTabPreview(renderer, document, () => true);
+  expect(preview).toMatch(/^data:image\/png;base64,/);
+  expect(captureCompositeSampleAsync).toHaveBeenLastCalledWith(document, 1024, undefined, expect.any(Function));
+  expect(captureCompositeSample).not.toHaveBeenCalled();
+});
+
 it('releases the outgoing Ask draft before the first source page and never releases another photo’s draft', async () => {
   const fake = renderer();
   const document = createBlankDocument(8, 8);

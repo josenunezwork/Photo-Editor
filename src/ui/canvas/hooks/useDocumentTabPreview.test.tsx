@@ -29,7 +29,7 @@ it('captures at idle after edits and retains the existing document and History',
   const history = useEditorStore.getState().history;
   expect(captureDocumentTabPreview).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
-  expect(captureDocumentTabPreview).toHaveBeenCalledWith(renderer.current, original);
+  expect(captureDocumentTabPreview).toHaveBeenCalledWith(renderer.current, original, expect.any(Function));
   expect(useDocumentTabsStore.getState().tabs[0].preview).toContain('frame');
   expect(useEditorStore.getState().history).toBe(history);
   const edited = { ...original, revision: original.revision + 1 };
@@ -37,7 +37,7 @@ it('captures at idle after edits and retains the existing document and History',
   const editedHistory = useEditorStore.getState().history;
   rerender({ document: edited });
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
-  expect(captureDocumentTabPreview).toHaveBeenLastCalledWith(renderer.current, edited);
+  expect(captureDocumentTabPreview).toHaveBeenLastCalledWith(renderer.current, edited, expect.any(Function));
   expect(useEditorStore.getState().document).toBe(edited);
   expect(useEditorStore.getState().history).toBe(editedHistory);
 });

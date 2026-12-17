@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
-import { AskAreaComposerBar } from './AskAreaComposerBar';
+import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
@@ -16,6 +16,7 @@ import {
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
+  setAskAreaFinding,
   setAskAreaToolMode,
   setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
@@ -190,7 +191,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(second[10 * w + 180]).toBe(0);
   });
 
-  it('shows This area chip for editor selection or Point/Brush gestures, paints --ask wash, and writes zero History', async () => {
+  it('shows This area chip for editor selection or Point/Brush gestures, marks it with light, and writes zero History', async () => {
     const w = 160;
     const h = 120;
     const fixture = makePortraitOrProductBuffer(w, h);
@@ -230,16 +231,18 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       </>,
     );
 
-    // Editor selection surfaces "This area" chip and paints --ask coral wash
+    // Editor selection surfaces "This area" chip and marks it with light: inside keeps its own colour under a faint
+    // lift (no coral paint), outside is dimmed.
     expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
     expect(workspace.querySelector('[data-ask-area-wash="true"]')).not.toBeNull();
     expect(putImageData).toHaveBeenCalled();
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
-    expect(firstPainted.data[paintedInsideIdx]).toBe(255);
-    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(182);
-    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(159);
+    expect([...firstPainted.data.slice(paintedInsideIdx, paintedInsideIdx + 3)]).toEqual([255, 255, 255]);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
+    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5 %
+    const paintedOutsideIdx = (100 * firstPainted.width + 140) * 4;
+    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
 
     // Removing the chip detaches the selection from Ask without writing History
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
@@ -316,17 +319,16 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(workspace.querySelector<HTMLCanvasElement>('[data-ask-area-wash]')!.style.opacity).toBe('1');
   });
 
-  it('keeps a marked area visible as a quiet outline while a draft shows, and the wash returns after', () => {
+  it('draws no mark over a draft (its edge read as a halo on the result), and the wash returns on Discard', () => {
     const w = 40;
     const h = 30;
     const doc = createBlankDocument(w, h, 'Product');
     const mask = new Float32Array(w * h);
     for (let y = 10; y < 20; y += 1) for (let x = 10; x < 30; x += 1) mask[y * w + x] = 1;
-    const putImageData = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
       (() => ({
         createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
-        putImageData,
+        putImageData: vi.fn(),
         clearRect: vi.fn(),
       })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
     );
@@ -335,18 +337,40 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     try {
       act(() => publishCanvasDraftPresence(true));
       render(<AskAreaCanvasOverlay active />);
-      const outline = workspace.querySelector('[data-ask-area-wash]');
-      expect(outline?.getAttribute('data-ask-area-wash')).toBe('outline');
-      const painted = putImageData.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number };
-      const alphaAt = (x: number, y: number) => painted.data[(y * painted.width + x) * 4 + 3]!;
-      expect(alphaAt(20, 15)).toBe(0); // inside: no wash over the draft
-      expect(alphaAt(10, 15)).toBeGreaterThan(0); // the edge is drawn
-      expect(alphaAt(2, 2)).toBe(0);
+      expect(workspace.querySelector('[data-ask-area-wash]')).toBeNull();
       act(() => publishCanvasDraftPresence(false));
       expect(workspace.querySelector('[data-ask-area-wash]')?.getAttribute('data-ask-area-wash')).toBe('true');
     } finally {
       act(() => publishCanvasDraftPresence(false));
     }
+  });
+
+  it('keeps a selection as an outline once an edit is kept under it, so the wash never tints the kept result; a new selection washes again', () => {
+    const w = 40;
+    const h = 30;
+    const box = (x0: number) => {
+      const raw = new Float32Array(w * h);
+      for (let y = 10; y < 20; y += 1) for (let x = x0; x < x0 + 10; x += 1) raw[y * w + x] = 1;
+      return createSelectionFromMask(w, h, raw);
+    };
+    const doc = { ...createBlankDocument(w, h, 'Product'), selection: box(10) };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: vi.fn(),
+        clearRect: vi.fn(),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext,
+    );
+    act(() => useEditorStore.getState().setDocument(doc));
+    render(<AskAreaCanvasOverlay active />);
+    const wash = () => workspace.querySelector('[data-ask-area-wash]')?.getAttribute('data-ask-area-wash');
+    expect(wash()).toBe('true');
+    // A kept “lift this” publishes the next revision with the same selection.
+    const kept = { ...doc, revision: doc.revision + 1, layers: [...doc.layers] };
+    act(() => useEditorStore.getState().setDocument(kept));
+    expect(wash()).toBe('outline');
+    act(() => useEditorStore.getState().setDocument({ ...kept, selection: box(22) }));
+    expect(wash()).toBe('true');
   });
 
   it('marks a box from the keyboard: arrows place and move it, Shift+arrows resize it, Enter marks it', () => {
@@ -458,6 +482,62 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.getAttribute('aria-pressed')).toBe('false');
     expect(document.activeElement).toBe(workspace);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([
+    [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
+    [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
+  ])('%s names its chord and takes the stronger accent when on', async (name, keys) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    render(<AskAreaComposerBar includeTools />);
+    const control = screen.getByRole('button', { name });
+    expect(control.getAttribute('aria-keyshortcuts')).toBe(keys);
+    // The chord is named in the tool's own tooltip (no native title as well, which would show a second one).
+    expect(control.getAttribute('title')).toBeNull();
+    fireEvent.focus(control);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
+    fireEvent.blur(control);
+    expect(control.className).not.toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
+    expect(control.getAttribute('aria-pressed')).toBe('true');
+    expect(control.className).toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
+  });
+
+  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])(
+    '%s says why it is unavailable while typing, by tooltip and by name, and does not toggle',
+    async (label) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      render(<AskAreaComposerTools disabled />);
+      const control = screen.getByRole('button', { name: `${label}. ${ASK_AREA_COPY.toolsWaitForTyping}` });
+      // Focusable and aria-disabled, not native disabled: a native disabled button never opens its tooltip.
+      expect(control.hasAttribute('disabled')).toBe(false);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.focus(control);
+      expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForTyping);
+      fireEvent.click(control);
+      expect(getAskAreaRawState().toolMode).toBe('idle');
+    },
+  );
+
+  it('names the finder as the reason while an object is being found, over typing, and keeps the on tool\'s tooltip shut', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    act(() => { setAskAreaToolMode('point'); setAskAreaFinding(true); });
+    render(<AskAreaComposerTools disabled />);
+    const brush = screen.getByRole('button', { name: `${ASK_AREA_COPY.brushToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
+    expect(brush.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.focus(brush);
+    expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForFinder);
+    fireEvent.click(brush);
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    fireEvent.blur(brush);
+    // Point is on: no tooltip layer may open on it, or it would take the Escape that cancels marking.
+    const point = screen.getByRole('button', { name: `${ASK_AREA_COPY.pointToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.focus(point);
+    fireEvent.pointerEnter(point);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {

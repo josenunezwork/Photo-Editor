@@ -1,0 +1,21 @@
+[package]
+name = "png-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "RGBA8 PNG encoder for the CLI Method save, built to wasm32-unknown-unknown with plain extern \"C\" exports."
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+png = { version = "=0.18.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

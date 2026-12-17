@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -82,8 +82,9 @@ describe('Inspector Add pickers', () => {
     fireEvent.keyDown(search, { key: 'Enter' });
 
     expect(activeLayer().effects.at(-1)?.type).toBe('vibrance');
-    expect(screen.getByRole('button', { name: 'Undo Vibrance' }).getAttribute('aria-disabled')).toBe('false');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo Vibrance' }));
+    // The effect toolbar reports the change; Edit › Undo (no toolbar Undo button) takes it back.
+    expect(screen.queryByRole('button', { name: 'Undo Vibrance' })).toBeNull();
+    act(() => useEditorStore.getState().undo());
     expect(activeLayer().effects).toHaveLength(0);
     expect(screen.queryByRole('textbox', { name: 'Search filters and adjustments' })).toBeNull();
   });

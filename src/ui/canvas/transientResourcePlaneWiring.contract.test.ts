@@ -113,7 +113,7 @@ describe('CanvasView transient-resource plane wiring', () => {
     // The renderer effect owns generation changes and unmount. Proof and lease
     // revocation precede bridge detachment and compositor disposal.
     const effectStart = source.indexOf('useEffect(() => {\n    const canvas = canvasRef.current;', source.indexOf('const onBeforeUnload ='));
-    const effectEndMarker = '}, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);';
+    const effectEndMarker = '}, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef]);';
     const effectEnd = source.indexOf(effectEndMarker, effectStart);
     expect(effectStart).toBeGreaterThan(-1);
     expect(effectEnd).toBeGreaterThan(effectStart);

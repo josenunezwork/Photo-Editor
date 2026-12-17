@@ -6,6 +6,7 @@ import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types
  * https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst
  * https://developers.openai.com/api/docs/pricing
  * https://developers.openai.com/api/docs/guides/image-generation#calculating-costs
+ * https://aistudio.google.com/docs/pricing#gemini-nano-banana-3 (read 2026-12-08)
  * https://aistudio.google.com/docs/pricing#gemini-nano-banana-2.1
  * https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite-image
  * Pre-checks assume no cache or batch discount. Unknown model identities fail closed.
@@ -13,6 +14,8 @@ import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types
 export const IMAGE_PRICE_REVIEW_DATE = '2026-11-16';
 export const GEMINI_IMAGE_MAX_OUTPUT_TOKENS = 4096;
 const GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS = 32_768;
+/** Nano Banana 3 output limit per the live v1beta model record (outputTokenLimit 65,536, read 2026-12-08). */
+const GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT = 65_536;
 export const IMAGE_PRICES = Object.freeze({
   'gpt-image-2.5-sunburst': Object.freeze({ input: 8, textInput: 5, cachedTextInput: 5, cachedImageInput: 8, imageOutput: 30, partialTokens: 100, qualityEdges: Object.freeze({ low: 16, medium: 24, high: 48, xhigh: 64, max: 96 }),
     source: 'https://developers.openai.com/api/docs/guides/image-generation#calculating-costs',
@@ -33,14 +36,36 @@ export const IMAGE_PRICES = Object.freeze({
     reviewedAt: '2026-11-17',
     inputTokenFormula: null,
   }),
+  // Standard tier: $1.50 input, $7.50 text and thinking output, $30 image output per million tokens; one image is 1,120
+  // tokens ($0.0336) at 1K and 1,680 ($0.0504) at 2K (4K $0.113 and 8K $0.3402 are not requested here). inputTokenLimit
+  // 131,072 and outputTokenLimit 65,536 per GET v1beta/models/gemini-nano-banana-3, read 2026-12-08. The model rejects
+  // max_output_tokens ("not supported for this model", live 2026-12-08), so the request cannot cap its output: the
+  // pre-check keeps the same output and thinking allowance as 2.1, and settlement accepts reported usage up to the model's
+  // own output limit, so a reply larger than the allowance is charged at its real cost (an overage) rather than hidden.
+  'gemini-nano-banana-3': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
+    maxSettledOutput: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT, maxSettledThought: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT,
+    // Regional allowances from 13 live crop calls plus 2 smoke removals on 2026-12-08 (paid-receipts/banana3/measure):
+    // thought tokens at minimal 327-1,174 (median 346, removal and clean plate), at medium 669-1,639 (median 1,066, surgical
+    // repair, add, outpaint). Each allowance is more than 3x the observed maximum. Output beyond the image itself was 0 on
+    // all 34 Nano Banana 3 calls, so 1,536 unclassified output tokens are allowed on top of the published image price.
+    regionalOutputAllowance: 1536, regionalThought: Object.freeze({ minimal: 4096, medium: 6144 }),
+    source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' }),
   // inputTokenLimit 65,536 per the live v1/v1beta models list, read 2026-12-06 (131,072 is gemini-3-pro-image's limit).
-  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 65_536, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400 }),
-  'gemini-3.1-flash-lite-image': Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30, maxInput: 65_536, maxThought: 65_536, image1K: 33_600, image2K: null }),
+  'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 65_536, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
+    maxSettledOutput: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, maxSettledThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS,
+    regionalOutputAllowance: 3072, regionalThought: Object.freeze({ minimal: 0, medium: 1536 }) }),
+  'gemini-3.1-flash-lite-image': Object.freeze({ input: 0.25, textOutput: 1.5, imageOutput: 30, maxInput: 65_536, maxThought: 65_536, image1K: 33_600, image2K: null,
+    maxSettledOutput: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, maxSettledThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS,
+    regionalOutputAllowance: 3072, regionalThought: Object.freeze({ minimal: 0, medium: 1536 }) }),
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';
 export type OpenAIImageModel = 'gpt-image-2.5-sunburst' | 'gpt-image-2.6-sunburst';
 /** The current default first; older ids stay priced so a saved configuration still runs. */
 export const OPENAI_IMAGE_MODELS: readonly OpenAIImageModel[] = Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']);
+export type GeminiPricedImageModel = 'gemini-nano-banana-3' | 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+/** The current default first; 2.1 stays priced so a saved configuration still runs; Lite is the opt-in routine model. */
+export const GEMINI_IMAGE_MODELS: readonly GeminiPricedImageModel[] = Object.freeze(['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']);
+function geminiImageModel(model: string): GeminiPricedImageModel | null { return (GEMINI_IMAGE_MODELS as readonly string[]).includes(model) ? model as GeminiPricedImageModel : null; }
 function openAIImageModel(model: string): OpenAIImageModel | null { return (OPENAI_IMAGE_MODELS as readonly string[]).includes(model) ? model as OpenAIImageModel : null; }
 function outputScale(model: OpenAIImageModel, quality: Exclude<ImageQuality, 'auto'>): number {
   const price = IMAGE_PRICES[model];
@@ -139,16 +164,19 @@ export function openAIImageCostBound(request: Readonly<{ model: string; width: n
 
 /** Published price of one generated image at the requested size (micro-dollars), without worst-case input/thought bounds. */
 export function geminiImagePublishedPrice(model: string, size: '1K' | '2K'): number | null {
-  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
-  return size === '1K' ? IMAGE_PRICES[model].image1K : IMAGE_PRICES[model].image2K;
+  const known = geminiImageModel(model);
+  if (known === null) return null;
+  return size === '1K' ? IMAGE_PRICES[known].image1K : IMAGE_PRICES[known].image2K;
 }
 
 /** Interactions can report initial input and thought tokens separately, so both are included at their maximum. */
 export function geminiImageCostBound(model: string, size: '1K' | '2K'): number | null {
-  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
-  const price = IMAGE_PRICES[model], imageCost = size === '1K' ? price.image1K : price.image2K;
+  const known = geminiImageModel(model);
+  if (known === null) return null;
+  const price = IMAGE_PRICES[known], imageCost = size === '1K' ? price.image1K : price.image2K;
   if (imageCost === null) return null;
-  // The request caps output at 4096; charge it all at the image rate as well as a complete output image.
+  // The request caps output at 4096 (Nano Banana 3 takes no cap; the same allowance is its pre-check, see its price row);
+  // charge it all at the image rate as well as a complete output image.
   return Math.ceil(price.maxInput * 2 * price.input + GEMINI_IMAGE_MAX_OUTPUT_TOKENS * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
 
@@ -195,16 +223,19 @@ function geminiRegionalCostBound(
     || width < 1 || height < 1 || textBytes < 0
     || samePhotoReferenceCount < 0 || samePhotoReferenceCount > 1
     || (thinkingLevel !== 'minimal' && thinkingLevel !== 'medium')) return null;
-  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
-  const price = IMAGE_PRICES[model];
+  const known = geminiImageModel(model);
+  if (known === null) return null;
+  const price = IMAGE_PRICES[known];
   // Round up carrier edge tiles and count the reference as one tile before doubling for a second encoding.
   const imageTokens = 2 * Math.ceil(width / 768) * Math.ceil(height / 768) * 258
     + samePhotoReferenceCount * GEMINI_SAME_PHOTO_REFERENCE_IMAGE_TOKENS;
   const inputTokens = 2 * (imageTokens + textBytes + 512);
-  const thoughtTokens = thinkingLevel === 'medium' ? GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE : 0;
+  // 2.1 and Lite: the request's 3,072-token output cap bounds the call. Nano Banana 3 takes no cap, so its row's
+  // measured allowances make this an honest quote for normal calls, not a ceiling (see its price row).
+  const thoughtTokens = price.regionalThought[thinkingLevel];
   const bound = Math.ceil(
     inputTokens * price.input
-    + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput
+    + price.regionalOutputAllowance * price.imageOutput
     + thoughtTokens * price.textOutput
     + imageCost,
   );
@@ -239,7 +270,8 @@ function geminiTokenBreakdown(breakdown: unknown, total: number): { image: numbe
  * are never under-counted. Missing, zero-input, tool-using, over-limit or malformed usage returns null (fail closed).
  */
 export function geminiNoImageActualCost(model: string, value: unknown): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
-  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  const known = geminiImageModel(model);
+  if (known === null) return null;
   if (!isRecord(value)) return null;
   const {
     total_input_tokens: input,
@@ -254,9 +286,9 @@ export function geminiNoImageActualCost(model: string, value: unknown): { charge
     !tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || !tokenCount(cached) || cached > input
     || (initial !== undefined && !tokenCount(initial)) || tool !== 0
   ) return null;
-  const price = IMAGE_PRICES[model];
+  const price = IMAGE_PRICES[known];
   const billedInput = Math.max(input, initial ?? input);
-  if (billedInput < 1 || billedInput > price.maxInput || output > GEMINI_IMAGE_MAX_OUTPUT_TOKENS || thought > GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS) return null;
+  if (billedInput < 1 || billedInput > price.maxInput || output > price.maxSettledOutput || thought > price.maxSettledThought) return null;
   if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
   const inputBreakdown = value.input_tokens_by_modality === undefined
     ? null
@@ -289,15 +321,16 @@ export function geminiNoImageActualCost(model: string, value: unknown): { charge
 
 /** Prices one Interactions edit from its usage at standard, uncached rates. */
 export function geminiImageActualCost(model: string, value: unknown, size: '1K' | '2K'): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
-  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  const known = geminiImageModel(model);
+  if (known === null) return null;
   if (!isRecord(value)) return null;
   const { total_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought = 0,
     total_tokens: total, total_tool_use_tokens: tool = 0, total_cached_tokens: cached = 0, initial_input_tokens: initial } = value;
   if (!tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || !tokenCount(cached) || cached > input
     || (initial !== undefined && !tokenCount(initial)) || tool !== 0) return null;
-  const price = IMAGE_PRICES[model];
+  const price = IMAGE_PRICES[known];
   const billedInput = Math.max(input, initial ?? input);
-  if (billedInput > price.maxInput || output > GEMINI_IMAGE_MAX_OUTPUT_TOKENS || thought > GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS) return null;
+  if (billedInput > price.maxInput || output > price.maxSettledOutput || thought > price.maxSettledThought) return null;
   if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
   const inputBreakdown = geminiTokenBreakdown(value.input_tokens_by_modality, input);
   const outputBreakdown = geminiTokenBreakdown(value.output_tokens_by_modality, output);
@@ -308,4 +341,21 @@ export function geminiImageActualCost(model: string, value: unknown, size: '1K' 
     + (outputBreakdown.text + thought) * price.textOutput);
   return { chargedMicros, usage: { textInputTokens: input - inputBreakdown.image, imageInputTokens: inputBreakdown.image,
     cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: outputBreakdown.image } };
+}
+
+/**
+ * Prices a reply whose usage totals parse but whose modality breakdown does not: all input at the input rate, all output
+ * at the image rate and thought at the thinking rate. Callers settle at the larger of this and the quote, as actual, so
+ * malformed usage is never under-recorded and an overage still blocks. Returns null when no totals parse at all.
+ */
+export function geminiTotalsOnlyCost(model: string, value: unknown): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
+  const known = geminiImageModel(model);
+  if (known === null || !isRecord(value)) return null;
+  const { total_input_tokens: input, total_output_tokens: output, total_thought_tokens: thought = 0, initial_input_tokens: initial } = value;
+  if (!tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || (initial !== undefined && !tokenCount(initial))) return null;
+  const price = IMAGE_PRICES[known];
+  const billedInput = Math.max(input, initial ?? input);
+  const chargedMicros = Math.ceil(billedInput * price.input + output * price.imageOutput + thought * price.textOutput);
+  if (!Number.isSafeInteger(chargedMicros)) return null;
+  return { chargedMicros, usage: { textInputTokens: billedInput, imageInputTokens: 0, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: output } };
 }

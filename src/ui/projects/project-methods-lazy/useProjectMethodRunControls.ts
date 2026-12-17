@@ -6,12 +6,14 @@ import { ProjectMethodSourceError, projectMethodSourceInput } from '@/lib/automa
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
-import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentSnapshotHeaders } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { projectMethodReviewIsLive, projectMethodReviewPaused, projectMethodReviewResumable } from '@/ui/projects/projectMethodReviewModel';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as COPY, type ProjectMethodUnreadableSource } from './projectMethodRunControlCopy';
+
+const CHECK_COUNT_EVERY = 10;
 
 type ControlPending = AutomationJobControlAction | 'checking';
 
@@ -47,12 +49,12 @@ function sameSource(a: LibraryDocumentRef, b: LibraryDocumentRef): boolean {
     : a.source.kind === 'handle' && b.source.kind === 'handle' && a.source.handle === b.source.handle;
 }
 
-async function sourceState(ref: LibraryDocumentRef): Promise<'readable' | ProjectMethodUnreadableSource['state']> {
+/** A handle gets its own permission query; a snapshot is judged by its header from one batched read. */
+async function sourceState(ref: LibraryDocumentRef, headers: ReadonlyMap<string, unknown>): Promise<'readable' | ProjectMethodUnreadableSource['state']> {
   try {
     const source = await projectMethodSourceInput({ documents: [ref] }, ref.id, queryOnlyReadPermission);
     if (source.kind === 'handle') return 'readable';
-    const pixels = await loadProjectDocumentSnapshotResource(source.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
-    return pixels && pixels.width > 0 && pixels.height > 0 && pixels.data.length === pixels.width * pixels.height * 4 ? 'readable' : 'unreadable';
+    return headers.get(source.tileDocumentId) ? 'readable' : 'unreadable';
   } catch (error) {
     return error instanceof ProjectMethodSourceError && error.unreadable || 'unreadable';
   }
@@ -73,6 +75,7 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
   const owner = useRef<{ action: AutomationJobControlAction } | null>(null);
   const [pending, setPending] = useState<ControlPending | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
   const granting = useRef(false);
@@ -85,6 +88,7 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
 
   useLayoutEffect(() => {
     setPending(null);
+    setChecking(null);
     setRefusal(null);
     setNotice(null);
     setAccessLost(false);
@@ -98,6 +102,7 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
       || (action === 'resume' && (!resumable || storeCancelling))) {
       owner.current = null;
       setPending(null);
+      setChecking(null);
     }
   }, [live, paused, resumable, storeCancelling]);
 
@@ -125,6 +130,7 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
       if (owner.current !== intent) return;
       owner.current = null;
       setPending(null);
+      setChecking(null);
       setRefusal(message);
       setAccessLost(lostAccess);
     };
@@ -137,11 +143,20 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
       const ids = checkpoint.scope.targets.slice(checkpoint.nextOrdinal).map(target => target.documentRefId);
       const refs = remainingSources(currentProject(project), ids);
       if (!refs) return refuse(COPY.unavailableSource);
-      for (const ref of refs) {
-        const state = await sourceState(ref);
+      const snapshotIds = refs.flatMap(ref => ref.source.kind === 'snapshot' ? [ref.source.tileDocumentId] : []);
+      let headers = new Map<string, unknown>();
+      if (snapshotIds.length) {
+        headers = await loadProjectDocumentSnapshotHeaders(snapshotIds).catch(() => headers);
+        if (owner.current !== intent) return;
+      }
+      for (const [index, ref] of refs.entries()) {
+        const state = await sourceState(ref, headers);
         if (owner.current !== intent) return;
         if (state !== 'readable') unreadable.push({ title: ref.title, state });
+        // Counting every 10th photo keeps a few hundred checks from re-rendering the screen each time.
+        if ((index + 1) % CHECK_COUNT_EVERY === 0 && index + 1 < refs.length) setChecking({ done: index + 1, total: refs.length });
       }
+      setChecking(null);
       // The run skips a photo it cannot read and reports it, so one lost original must not hold back the rest.
       if (refs.length && unreadable.length === refs.length) {
         return unreadable.every(source => source.state === 'no-access') ? refuse(COPY.lostAccess, true) : refuse(COPY.noneReadable(unreadable));
@@ -189,6 +204,7 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
 
   return {
     pending: storeCancelling ? 'cancel' as const : pending ?? (live && job?.control?.kind === 'pause' ? 'pause' : null),
+    checking,
     refusal,
     notice,
     grantAccess: accessLost && refusal ? grantAccess : null,

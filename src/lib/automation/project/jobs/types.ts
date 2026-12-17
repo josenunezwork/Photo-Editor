@@ -1542,9 +1542,23 @@ function decodeAutomationJobMethodHold(value: unknown): AutomationJobMethodHold 
 }
 
 export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord | null {
+  return decodeAutomationJobRecordWith(value, decodeAutomationJobPlan);
+}
+
+/**
+ * Decodes a job record whose `plan` the caller has already proven to be a decoded plan (`plan` must be the very
+ * object at `value.plan`). Every other field and every record-level invariant is checked as in
+ * `decodeAutomationJobRecord`; only the plan decoder is skipped.
+ */
+export function decodeAutomationJobRecordWithDecodedPlan(value: unknown, plan: AutomationJobPlan): AutomationJobRecord | null {
+  if (!isObject(value) || value.plan !== plan) return null;
+  return decodeAutomationJobRecordWith(value, () => plan);
+}
+
+function decodeAutomationJobRecordWith(value: unknown, decodePlan: (plan: unknown) => AutomationJobPlan | null): AutomationJobRecord | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'methodHold', 'status', 'lease', 'outcome'])) return null;
   if (value.schemaVersion !== 1 || !isNonEmptyString(value.id) || !isNonEmptyString(value.dedupeKey) || !isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt) || typeof value.pinned !== 'boolean' || !isNonEmptyString(value.status, 30) || !STATUS_VALUES.has(value.status as AutomationJobStatus) || !isNonNegativeInteger(value.nextEventSequence) || !isNonNegativeInteger(value.fencingEpoch)) return null;
-  const plan = decodeAutomationJobPlan(value.plan);
+  const plan = decodePlan(value.plan);
   if (!plan || !Array.isArray(value.attempts) || !Array.isArray(value.steps) || !Array.isArray(value.artifacts)) return null;
   const attempts = value.attempts.map(decodeAutomationJobAttempt);
   const steps = value.steps.map(decodeAutomationJobStep);

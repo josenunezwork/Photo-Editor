@@ -27,6 +27,7 @@ import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 }
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
 import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { describeCreativeAssignmentProgramV1, isAdmittedCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentLayerProgramV1 } from './assignmentProgram';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
@@ -96,13 +97,11 @@ export function creativeAssignmentClauseBudgetOverflowV1(value: unknown): readon
 }
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
-const order = Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1);
+const order: readonly string[] = CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1;
 const sortOperations = (graph: Pick<CreativeAssignmentGraphV1, 'regions'>, operations: CreativeAssignmentOperationV1[]): void => {
   const rank = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
 };
-/** Canonical operation order, shared with regional draft relocation. */
-export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 = Object.freeze(order) as readonly OperationKind[];
 
 /**
  * MAGIC1 L1: what the conversation has done so far, as the coordinator records it, carried on the
@@ -298,6 +297,13 @@ function phraseTable(rows: readonly (readonly [string, string])[]): Readonly<Rec
   return Object.freeze(out);
 }
 const verbObj = (verbs: string, objs: string): string => verbs.split('|').flatMap(v => objs.split('|').flatMap(obj => [`${v} the ${obj}`, `${v} ${obj}`])).join('|');
+const GLARE_VERB_PHRASES = verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare');
+/**
+ * The glare wordings Ask drafts on the device as recovered highlights (the phrase table below joins exactly these).
+ * That draft only pulls the highlights down, so `glareHonesty.ts` reads this list to say the glare itself is still
+ * there and to offer the engine's glare repair.
+ */
+export const CREATIVE_ASSIGNMENT_GLARE_PHRASES_V1: readonly string[] = Object.freeze([...GLARE_VERB_PHRASES.split('|'), 'less glare', 'too much glare']);
 /**
  * MAGIC1 L4: every word Ask reads, in one table. A property word names what to change and the
  * direction it implies by itself; nouns ("contrast", "temperature") take "up"/"down" as direction,
@@ -346,7 +352,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   phrases: phraseTable([
     [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
     [`${verbObj('deepen|darken|crush', 'shadows')}|deeper shadows`, 'deepened-shadows'],
-    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
+    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${GLARE_VERB_PHRASES}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
     ['brighter highlights|brighten the whites|whiter whites', 'brighter-highlights'],
     ['more dynamic range|dynamic range', 'hdr'], ['film grain', 'grain'],
     ['gaussian blur', 'blur'], ['unsharp mask', 'sharpen'],
@@ -491,7 +497,7 @@ export function creativeAssignmentFieldChangesV1(before: PlanSnapshot, after: Pl
       }
     }
     if (operation.kind === 'recolor' && (from.amountPermille ?? 0) > 0 && (to.amountPermille ?? 0) > 0 && from.amountPermille === to.amountPermille) {
-      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille', 'sourceFinishRgb24'] as const) {
+      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille', 'sourceFinishRgb24', 'finishLayers'] as const) {
         if ((from[field] ?? 0) !== (to[field] ?? 0)) {
           changes.push(Object.freeze({ scope: operation.scope, kind: 'recolor', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
         }
@@ -519,21 +525,25 @@ function stripClauseEdges(text: string): string {
  * at its neutral values when absent, has the same amounts, and the same shape wherever it does
  * anything. A treatment at zero amount changes nothing whatever its radius. (An explicit zero
  * temperature still clamps HDR input natively; on the editor's 8-bit sources that is no change.)
- * Different region bindings or protection are never alike: Keep records them.
+ * An area counts only while something works in it; a different held protection is never alike.
  */
 export function creativeAssignmentGraphsLookAlikeV1(left: CreativeAssignmentGraphV1, right: CreativeAssignmentGraphV1): boolean {
-  // Region bindings and a held protection are part of what Keep records, even where no pixel moves.
-  const bindings = (graph: CreativeAssignmentGraphV1) => canonicalStableJson({ regions: graph.regions, protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  // "Undo that" leaves an area behind with every look in it at zero: the photo is the same without it.
+  const working = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => op.kind === 'layer-from-area' || !isNeutralOperationValue(op));
+  const bindings = (graph: CreativeAssignmentGraphV1) => {
+    const areas = new Set([graph.protection?.regionId, ...working(graph).map(op => op.scope.kind === 'region' ? op.scope.regionId : undefined)]);
+    return canonicalStableJson({ regions: graph.regions.filter(region => areas.has(region.regionId)), protection: graph.protection }, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
+  };
   if (bindings(left) !== bindings(right)) return false;
   if (left.operationOrder === 'request' || right.operationOrder === 'request') {
-    const active = (graph: CreativeAssignmentGraphV1) => graph.operations.filter(op => !isNeutralOperationValue(op))
-      .map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
+    const active = (graph: CreativeAssignmentGraphV1) => working(graph).map(op => `${scopeKey(op.scope)}:${op.kind}`).join('|');
     if (active(left) !== active(right)) return false;
   }
   for (const operation of [...left.operations, ...right.operations]) {
     if (operation.kind === 'invert' && inversionEnabled(left, operation.scope) !== inversionEnabled(right, operation.scope)) return false;
     const a = valuesOf(findOperation(left, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
     const b = valuesOf(findOperation(right, operation.kind, operation.scope)) ?? NEUTRAL[operation.kind];
+    if (operation.kind === 'layer-from-area' && a.cut !== b.cut) return false;
     const amounts = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind];
     if (amounts.some(field => (a[field] ?? 0) !== (b[field] ?? 0))) return false;
     if (amounts.every(field => (a[field] ?? 0) === 0)) continue;
@@ -748,8 +758,11 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
   const keepColourFocus = kind !== 'undo' && wordings.length === 1
     && rawChanges.some(c => c.kind === 'temperature' || c.kind === 'vibrance')
     && !/\b(?:bright|dark|light|dim|exposure|contrast|flat|pop|punch|vintage|retro|cinematic|filmic|moody|moodier|golden|sunset|winter|pastel|noir|key|soft|softer|natural|matte|fade)\b/iu.test(wordings[0]!);
+  // "A bit less" is the Strength slider in words: on a change with a look it leaves the crop, level and framing alone.
+  const looks = kind !== 'undo' && !target && rawChanges.some(isStrengthChange);
   const changes = rawChanges.filter(change => {
     if (kind === 'undo') return true;
+    if (looks && GEOMETRY_KINDS.has(change.kind)) return false;
     if (change.kind === 'color-fill') return change.field === 'opacityPermille';
     if (change.kind === 'recolor') return change.field === 'amountPermille';
     return !(keepColourFocus && change.kind === 'brightness-contrast' && change.from === 0 && change.to <= 0);
@@ -813,9 +826,9 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     const current = valuesOf(findOperation(request.program, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...(prior ?? current) } };
-    if (change.field === 'sourceFinishRgb24') {
-      if (change.from === 0) delete entry.values.sourceFinishRgb24;
-      else entry.values.sourceFinishRgb24 = change.from;
+    if (change.field === 'sourceFinishRgb24' || change.field === 'finishLayers') {
+      if (change.from === 0) delete entry.values[change.field];
+      else entry.values[change.field] = change.from;
       byOperation.set(key, entry);
       continue;
     }
@@ -2701,11 +2714,17 @@ function applyProgramValues(
   return updateCreativeAssignmentProgramV1(program, operations) ?? refuse('invalid-input');
 }
 
+/** Where the photo's edges fall and how it is turned: exactly what was asked for, or not at all. */
+const GEOMETRY_KINDS: ReadonlySet<OperationKind> = new Set(['crop', 'straighten', 'frame-subject']);
+const isStrengthChange = (change: CreativeAssignmentFieldChangeV1): boolean => change.kind !== 'invert' && !GEOMETRY_KINDS.has(change.kind);
+/** The part of a request that has a strength: its look. A toggle and a change of geometry have none. */
+export const creativeAssignmentStrengthChangesV1 = (before: PlanSnapshot, reference: PlanSnapshot): readonly CreativeAssignmentFieldChangeV1[] =>
+  creativeAssignmentFieldChangesV1(before, reference).filter(isStrengthChange);
 /** MAGIC1 L2: the strength a draft may be set to, as a percentage of what its request asked. */
 export const CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1 = Object.freeze({ min: 0, max: 200, default: 100 });
 /**
- * MAGIC1 L2: the graph a request's change becomes at `percent` of its own values. Every amount field
- * the change moved goes to `before + (reference − before) × percent / 100`, rounded and held inside
+ * MAGIC1 L2: the graph a request's change becomes at `percent` of its own values. Every amount of its
+ * look (`creativeAssignmentStrengthChangesV1`) goes to `before + (reference − before) × percent / 100`, rounded and held inside
  * its native range; the rest of `request.graph` is untouched. Always computed from the 100 % graph,
  * so repeated strength changes never compound. Applied through the same slot semantics as model and
  * template values (`applyCreativeAssignmentOperationValuesV1`), one scope at a time.
@@ -2720,7 +2739,7 @@ export function scaleCreativeAssignmentChangeV1(
   const current = readCreativeAssignmentProgramV1(request.graph);
   if (!current || !before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return refuse('invalid-input');
-  const changes = creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert');
+  const changes = creativeAssignmentStrengthChangesV1(before, reference);
   if (changes.length === 0) return refuse('invalid-input');
   const groups = new Map<string, { scope: CreativeAssignmentScopeV1; operations: Map<OperationKind, Values> }>();
   for (const item of changes) {
@@ -2729,8 +2748,7 @@ export function scaleCreativeAssignmentChangeV1(
     const interpolated = item.from + (item.to - item.from) * percent / 100;
     if (item.field === 'softnessPermille' && item.from && item.to) {
       values[item.field] = Math.max(500, Math.min(2200, Math.round(interpolated)));
-    } else if (item.field !== 'squarePixels' && item.field !== 'softnessPermille'
-      && (item.field !== 'square' || values.squarePixels === undefined)) {
+    } else if (item.field !== 'softnessPermille') {
       values[item.field] = clampField(request.attempt.origin, item.kind, item.field, interpolated);
     }
     group.operations.set(item.kind, values);

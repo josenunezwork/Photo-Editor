@@ -123,6 +123,21 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(host.querySelector('textarea')!.value).toBe('Edit the sign');
   });
 
+  it('opens Send review for a parked goal once the pairing returns without the Reconnect button', async () => {
+    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    render(<GeneralImageTaskEntry {...base} openRequest={{ id: 1, goal: 'Remove this' }} />);
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    expect(screen.getByText(SETUP_COPY.requestQuote('Remove this'))).toBeTruthy();
+    act(() => setConnection({ phase: 'absent', worker: null, needsReconnect: false }));
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    act(() => { generalImageSessionSetup.offer('e'.repeat(64)); setConnection({ phase: 'connected', worker: null, needsReconnect: false }); });
+    const host = await screen.findByTestId('task-host');
+    expect(host.dataset).toMatchObject({ express: 'false', confirm: 'true', reviewBeforeSend: 'true' });
+    expect(host.querySelector('textarea')!.value).toBe('Remove this');
+    expect(connection.connect).not.toHaveBeenCalled();
+    expect(hostMounts.count).toBe(1);
+  });
+
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
     setConnection({ phase: 'absent', worker: null, needsReconnect: true });
     let finish!: () => void;

@@ -1,8 +1,10 @@
+import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
+import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
 
 type DraftTile = Pick<AskSetTileView, 'status' | 'afterUrl' | 'skipped' | 'isReferenceSource' | 'subjectReview'>;
-type CountedTile = DraftTile & Pick<AskSetTileView, 'checked' | 'busyAction' | 'smallerVersionAvailable' | 'matteConfidence' | 'noChange' | 'engineDraft'>;
+type CountedTile = DraftTile & Pick<AskSetTileView, 'checked' | 'busyAction' | 'smallerVersionAvailable' | 'matteConfidence' | 'noChange' | 'engineDraft' | 'engineTaskOpen'>;
 
 export function needsSetProductChoice(tile: Pick<AskSetTileView, 'subjectReview'>): boolean {
   return tile.subjectReview === 'choose-product' || tile.subjectReview === 'scene-photo';
@@ -32,27 +34,37 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
     skipped: tiles.filter(tile => tile.skipped).length,
     kept: tiles.filter(tile => tile.status === 'kept').length,
     unchanged: active.filter(tile => tile.noChange).length,
-    unavailable: tiles.filter(tile => tile.status === 'error').length,
+    unavailable: tiles.filter(tile => tile.status === 'error' && !tile.skipped).length,
+    withEngine: tiles.filter(tile => tile.status === 'needs-engine' && !tile.skipped).length,
   };
 }
 
-export type AskSetReviewCounts = ReturnType<typeof countAskSetOutcomes>;
+/** `withEngine` is optional so callers that build counts by hand (and read no engine part) keep compiling. */
+export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine'> & { readonly withEngine?: number };
 
-/** The header and the conversation read the same outcomes even while preparation is settling. */
-export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning'> & { readonly tiles: readonly CountedTile[] }): string {
+/**
+ * The header and the conversation read the same outcomes even while preparation is settling. `modelDownload` is the
+ * look model's first-use download: before any photo is prepared it is the wait, so the line says so instead of 0 of N.
+ */
+export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keepingAll' | 'keepProgress' | 'engineRunning' | 'engineStarted'> & { readonly tiles: readonly CountedTile[] },
+  modelDownload: ObjectModelDownload | null = null): string {
   if (view.keepingAll && view.keepProgress) return COPY.keepingAll(view.keepProgress.done, view.keepProgress.total);
   const counts = countAskSetOutcomes(view.tiles);
-  if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   const prepared = view.tiles.filter(tile => tile.status !== 'preparing').length;
+  if (view.preparing && modelDownload && prepared === 0) return LOOK_COPY.downloadingModel(modelDownload);
+  if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   if (view.preparing && (prepared < counts.total || !counts.drafts)) return COPY.preparingProgress(prepared, counts.total);
-  if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine')) {
+  if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped)) {
     if (view.engineRunning) return COPY.enginePreparingDrafts;
     if (!counts.kept) return COPY.replyNeedsEngine;
   }
   if (counts.kept > 0 && !counts.drafts && view.tiles.some(tile => tile.engineDraft)) {
     return COPY.replyKeptSet(counts.kept, counts.total);
   }
-  return COPY.outcomeCounts(counts);
+  // The same condition the review surface uses to show Stop: the engine is running, or started with a task still open.
+  const engineBusy = Boolean(view.engineRunning) || Boolean(view.engineStarted)
+    && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
+  return COPY.outcomeCounts(counts, engineBusy);
 }
 
 export function askSetToneSummary(tiles: readonly Pick<AskSetTileView, 'toneOutcome' | 'skipped'>[]): string {

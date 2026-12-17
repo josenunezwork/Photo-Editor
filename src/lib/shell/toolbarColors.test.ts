@@ -27,11 +27,11 @@ describe('toolbar color labels', () => {
 
   it('keeps invalid color labels safe and generic', () => {
     expect(toolbarColorAriaLabel('foreground', 'not-a-color')).toBe('Foreground color');
-    expect(toolbarColorTooltip('background', 'not-a-color')).toBe('Background color - click to edit');
+    expect(toolbarColorTooltip('background', 'not-a-color')).toBe('Background color');
   });
 
   it('includes the normalized color in edit tooltips', () => {
-    expect(toolbarColorTooltip('foreground', '#f2f2f4')).toBe('Foreground #F2F2F4 - click to edit');
+    expect(toolbarColorTooltip('foreground', '#f2f2f4')).toBe('Foreground color #F2F2F4');
   });
 
   it('builds HEX-aware labels for foreground and background target buttons', () => {
@@ -134,7 +134,7 @@ describe('toolbar color labels', () => {
   });
 
   it('summarizes swap and reset shortcuts with current HEX context', () => {
-    expect(toolbarSwapColorsTooltip('#111', '#eeeeee', 'X')).toBe('Swap colors (X): FG #111111 / BG #EEEEEE');
+    expect(toolbarSwapColorsTooltip('#111', '#eeeeee', 'X')).toBe('Swap colors (X). Foreground #111111, background #EEEEEE');
     expect(toolbarResetColorsTooltip('D', '#f2f2f4', '#17171a')).toBe('Reset colors (D): FG #F2F2F4 / BG #17171A');
     expect(toolbarResetColorsTooltip('D', 'not-a-color', '#fff')).toBe('Reset colors (D): FG invalid / BG #FFFFFF');
   });

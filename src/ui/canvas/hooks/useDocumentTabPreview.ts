@@ -33,7 +33,7 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
           if (!cancelled) timer = window.setTimeout(schedule, 350);
           return;
         }
-        const preview = await captureDocumentTabPreview(renderer, document);
+        const preview = await captureDocumentTabPreview(renderer, document, current);
         if (!current()) {
           if (!cancelled) timer = window.setTimeout(schedule, 350);
           return;

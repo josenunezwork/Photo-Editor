@@ -42,7 +42,7 @@ export function exportBatchEncodingLabel(currentIndex: number, total: number): s
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
 export function exportBatchSavedSummary(saved: number, total: number): string {
-  return 'Requested downloads for ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
+  return saved === total ? 'Downloaded ' + countNoun(total, 'file') + '.' : 'Downloaded ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
 }
 
 /**
@@ -69,7 +69,7 @@ export function exportBatchFailureMessage(
   const what = stalled ? 'stopped responding while exporting.' : 'could not be exported.';
   if (total <= 1) return (fileName ?? 'The photo') + ' ' + what + ' Your photo is unchanged. Try again.';
   const others = saved > 0 ? ' The other ' + saved.toString() + ' ' + (saved === 1 ? 'was' : 'were') + ' requested for download.' : '';
-  return failed.toString() + ' of ' + total.toString() + ' photos ' + what + others + ' Your photos are unchanged. Try again.';
+  return failed.toString() + ' of ' + countNoun(total, 'photo') + ' ' + what + others + ' Your photos are unchanged. Try again.';
 }
 
 /** Shared tooltip and accessible name for the footer's exit or Stop control. */

@@ -10,8 +10,8 @@ import {
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
-  undoProjectProductListMatches,
 } from './productListMatch';
+import { useLibraryStore } from '@/state/libraryStore';
 
 function makePhoto(id: string, title: string, handleFileName?: string): LibraryDocumentRef {
   return {
@@ -251,8 +251,8 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
     });
     expect(afterSave?.documents[1]?.product).toBeUndefined();
 
-    const undone = await undoProjectProductListMatches(saved.receipt!);
-    expect(undone.status).toBe('changed');
+    const undone = await useLibraryStore.getState().undoProjectChange(saved.receipt!);
+    expect(undone).toEqual({ status: 'done', restored: 1, changedSince: 0, missing: 0 });
     expect((await loadProject('proj-sync'))?.documents[0]?.product).toBeUndefined();
 
     // Clear Product Details removes saved product metadata on selected photos and restores on Undo.
@@ -267,8 +267,8 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
     expect(afterClear?.documents[0]?.product).toBeUndefined();
     expect(afterClear?.documents[1]?.product).toEqual({ sku: 'BENCH-01', title: 'Locker Bench' });
 
-    const restored = await undoProjectProductListMatches(cleared.receipt!);
-    expect(restored.status).toBe('changed');
+    const restored = await useLibraryStore.getState().undoProjectChange(cleared.receipt!);
+    expect(restored).toEqual({ status: 'done', restored: 1, changedSince: 0, missing: 0 });
     expect((await loadProject('proj-sync'))?.documents[0]?.product).toEqual({
       sku: '61362GY-A',
       title: 'Standard Metal Locker Gray',

@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { preprocessForSalientObject, SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { LOCAL_MODEL_CACHE, LocalObjectModelCorruptError, ObjectSegmentationRuntime, loadSalientObjectModelBytes } from './objectSegmentationRuntime';
 
+// Lets one test treat model-sized bytes as intact without shipping the real 176 MB file; every other test keeps the
+// real hash (their bytes also fail on length).
+const digest = vi.hoisted(() => ({ forceIntact: false }));
+vi.mock('@/lib/automation/core/digest', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/core/digest')>();
+  return { ...actual, sha256Bytes: async (bytes: Uint8Array) => digest.forceIntact ? SALIENT_OBJECT_MODEL.sha256 : actual.sha256Bytes(bytes) };
+});
+
 function fakeCaches(entry?: Uint8Array<ArrayBuffer>) {
   const stored = new Map<string, Response>(entry ? [[SALIENT_OBJECT_MODEL.url, new Response(entry)]] : []);
   const cache = {
@@ -41,6 +49,32 @@ describe('the browser model download', () => {
     await expect(loadSalientObjectModelBytes({ caches, fetch: fetch as unknown as typeof globalThis.fetch })).rejects.toThrow('(503)');
     expect(cache.delete).toHaveBeenCalledWith(SALIENT_OBJECT_MODEL.url);
     expect(stored.size).toBe(0);
+  });
+
+  it('reports downloaded bytes against the model\'s full size while it streams, then that the download is over', async () => {
+    const chunks = [new Uint8Array(1 << 20), new Uint8Array(24)];
+    const body = new ReadableStream<Uint8Array>({ start(controller) { for (const chunk of chunks) controller.enqueue(chunk); controller.close(); } });
+    const fetch = vi.fn(async () => new Response(body));
+    const onProgress = vi.fn();
+    await expect(loadSalientObjectModelBytes({ caches: null, fetch: fetch as unknown as typeof globalThis.fetch, onProgress }))
+      .rejects.toBeInstanceOf(LocalObjectModelCorruptError);
+    const total = SALIENT_OBJECT_MODEL.byteLength;
+    expect(onProgress.mock.calls.map(([progress]) => progress)).toEqual([
+      { loaded: 0, total }, { loaded: 1 << 20, total }, { loaded: (1 << 20) + 24, total }, null,
+    ]);
+  });
+
+  it('says nothing about a download when the model is already on this device', async () => {
+    digest.forceIntact = true;
+    try {
+      const { caches } = fakeCaches(new Uint8Array(SALIENT_OBJECT_MODEL.byteLength));
+      const fetch = vi.fn();
+      const onProgress = vi.fn();
+      const bytes = await loadSalientObjectModelBytes({ caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress });
+      expect(bytes.byteLength).toBe(SALIENT_OBJECT_MODEL.byteLength);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(onProgress).not.toHaveBeenCalled();
+    } finally { digest.forceIntact = false; }
   });
 
   it('still works without Cache Storage', async () => {

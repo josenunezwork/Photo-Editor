@@ -121,7 +121,7 @@ function outlineStrength(mask: Uint8Array, grid: ObjectPartsGrid): number {
   return count > 0 ? sum / count : 0;
 }
 
-/** Floods one colour region from `seed` outside `part`, marking `judged`. Null when it grows to background size. */
+/** Floods one colour region from `seed` outside `part`, marking `judged`. Null when it grows to background size or stays texture-sized. */
 function floodRegion(
   seed: number, part: Uint8Array, near: Uint8Array, ring: Uint8Array, judged: Uint8Array, grid: ObjectPartsGrid, weakBelow: number,
 ): Region | null {
@@ -143,6 +143,8 @@ function floodRegion(
       if (members.length > maxFlood) return null;
     }
   }
+  // Texture-sized floods are never measured; skip the full-grid mask for them (busy scenes have hundreds).
+  if (members.length < MIN_FLOOD_PX) return null;
   const mask = new Uint8Array(n);
   for (const i of members) mask[i] = 1;
   let seam = 0, outlinePx = 0, frame = 0, outerPx = 0, outerSum = 0, weak = 0;
@@ -257,7 +259,7 @@ export function joinObjectParts(part: Uint8Array, grid: ObjectPartsGrid, onDecis
   for (let s = 0; s < n; s += 1) {
     if (!ring[s] || near[s] || judged[s]) continue;
     const region = floodRegion(s, part, near, ring, judged, grid, reference * WEAK_EDGE_RATIO);
-    if (!region || region.pixels < MIN_FLOOD_PX) continue;
+    if (!region) continue;
     const reason = judge(region, partPixels, minOutline);
     const { members: _members, ...measures } = region;
     onDecision?.({ ...measures, reason });

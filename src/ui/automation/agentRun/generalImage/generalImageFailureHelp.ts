@@ -1,9 +1,11 @@
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { generalImageEngineProblemWords, generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 
@@ -31,6 +33,29 @@ export interface GeneralImageFailureHelpOptions {
   readonly lostWorkerConnection?: boolean;
   /** The request ran without an image service, so nothing could draw new lettering, logos or objects. */
   readonly withoutImageService?: boolean;
+  /** Money alone kept a whole-photo call from being offered: the engine's per-image limit, or this request's image limit. */
+  readonly wholePhotoBlocked?: GeneralImageWholePhotoBlock | null;
+}
+
+export interface GeneralImageWholePhotoBlock {
+  readonly kind: 'engine-limit' | 'image-limit';
+  readonly neededMicros: number;
+  readonly limitMicros: number;
+}
+
+/**
+ * Why a whole-photo call could not be offered on money alone, or null: the engine's per-image limit is below what the
+ * service needs for one, or the request's image limit is below the engine's per-image hold.
+ */
+export function generalImageWholePhotoBlock(
+  service: Readonly<{ maxCostMicrosPerCall: number }> | null, wholePhotoMinimumMicros: number | null, imageLimitMicros: number,
+): GeneralImageWholePhotoBlock | null {
+  if (!service || imageLimitMicros <= 0) return null;
+  if (wholePhotoMinimumMicros !== null && service.maxCostMicrosPerCall < wholePhotoMinimumMicros) {
+    return { kind: 'engine-limit', neededMicros: wholePhotoMinimumMicros, limitMicros: service.maxCostMicrosPerCall };
+  }
+  return imageLimitMicros < service.maxCostMicrosPerCall
+    ? { kind: 'image-limit', neededMicros: service.maxCostMicrosPerCall, limitMicros: imageLimitMicros } : null;
 }
 
 export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean {
@@ -48,7 +73,7 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
   }
   if (view.notice?.kind === 'retirement-failed') return RECOVERY_COPY.guidance.retirementFailed;
   if (view.notice?.kind === 'worker-changed') return RECOVERY_COPY.guidance.workerChanged;
-  if (view.notice?.kind === 'worker-unavailable') return RECOVERY_COPY.guidance.workerUnavailable;
+  if (view.notice?.kind === 'worker-unavailable') return generalImageEngineProblemWords(view) ?? RECOVERY_COPY.guidance.workerUnavailable;
   if (view.phase === 'expired') return RESULT_COPY.timeExpired;
   if (view.phase === 'unsupported') return unsupportedSentence(view, false);
   return generalImageFailureCause(view)
@@ -60,7 +85,7 @@ function sceneRefused(view: GeneralImageTaskView): boolean {
   return view.phase === 'unsupported' && view.terminalReason === 'planner-unsupported' && view.summary === SCENE_STAGING_COPY.unsupported;
 }
 
-function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: boolean): string {
+function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: boolean, wholePhotoBlocked: GeneralImageWholePhotoBlock | null = null): string {
   if (sceneRefused(view)) return view.summary;
   if (view.terminalReason === 'planner-unsupported'
     && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable
@@ -68,6 +93,13 @@ function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: bo
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination)) return view.summary;
   if (view.terminalReason === 'glass-pane-limit') return GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes;
+  // The person chose to leave the photo at the whole-photo stop: say what happened, not that the engine failed.
+  if (view.summary === PIXEL_LOCK_COPY.wholePhotoHoldLeftNote) return view.summary;
+  // The image service was on and a whole-photo call could not be offered on money alone: say so, and how to allow it.
+  if (view.terminalReason === 'planner-unsupported' && !withoutImageService && wholePhotoBlocked) {
+    const needed = formatGeneralImageMoney(wholePhotoBlocked.neededMicros), limit = formatGeneralImageMoney(wholePhotoBlocked.limitMicros);
+    return wholePhotoBlocked.kind === 'engine-limit' ? PIXEL_LOCK_COPY.wholePhotoEngineLimit(needed, limit) : PIXEL_LOCK_COPY.wholePhotoImageLimit(needed, limit);
+  }
   // The planner's own reason is model text and stays in Details; the closed fact that no image service ran
   // explains the most common refusal (new lettering, a logo, a new object) and what the person can do next.
   return view.terminalReason === 'planner-unsupported' && withoutImageService ? RESULT_COPY.unsupportedWithoutImageService : RESULT_COPY.unsupported;
@@ -121,7 +153,7 @@ export function generalImageFailureHelp(
     : view.phase === 'expired'
       ? RESULT_COPY.timeExpired
       : view.phase === 'unsupported'
-        ? unsupportedSentence(view, options.withoutImageService === true)
+        ? unsupportedSentence(view, options.withoutImageService === true, options.wholePhotoBlocked ?? null)
         : generalImageFailureCause(view)
           ?? (options.selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
@@ -6,8 +6,9 @@ import { Check, ChevronRight } from 'lucide-react';
 import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
 
 import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
-import { Tooltip, TooltipProvider } from './Tooltip';
+import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 
 export interface DropdownItem {
@@ -32,6 +33,11 @@ export interface DropdownItem {
    * else: no keymap boundary, focus model, or styling hook reads either value.
    */
   standaloneToggle?: boolean;
+  /**
+   * On a `'-'` separator row: a small heading drawn under the rule, naming the group of rows that follows.
+   * Display only; a separator is never a command, so nothing that walks the items sees a new kind of row.
+   */
+  groupLabel?: string;
   commandAliasTitle?: string;
   commandId?: string;
   /** An alternate menu location for a command already registered by another row. */
@@ -40,6 +46,13 @@ export interface DropdownItem {
   humanOnly?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  /**
+   * `'danger'` draws a destructive row: danger-coloured label and a danger-tinted highlight. Omit it
+   * for every ordinary row, which renders exactly as before.
+   */
+  tone?: 'danger';
+  /** Disabled only because the document is already as the command would leave it; see `EditorCommandSource`. */
+  alreadySatisfied?: boolean;
   /** Marks a command that opens a dialog/input surface. Drives the palette's
    * requiresInput flag; the trailing '…' on the label is purely cosmetic. */
   opensDialog?: boolean;
@@ -78,6 +91,17 @@ const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-availa
 // making the explanation of why a command is unavailable the least legible thing
 // in the menu. The label and the chord dim; the explanation does not.
 const MENU_ITEM_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+// The same row with the danger hue. The label uses `--ai-error-raised`, the text-grade danger (4.71:1
+// on the dark raised menu, 6.2:1 on light; plain `--danger` is 3.4:1 on dark), over a
+// `--danger-surface` highlight that keeps 5.12:1 (dark) and 4.74:1 (light).
+const MENU_ITEM_DANGER_CLASS = MENU_ITEM_CLASS
+  .replace('text-secondary', 'text-[var(--ai-error-raised)]')
+  .replace('data-[highlighted]:bg-hover', 'data-[highlighted]:bg-danger-surface')
+  .replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-[var(--ai-error-raised)]');
+
+function dropdownItemClass(item: DropdownItem): string {
+  return item.tone === 'danger' ? MENU_ITEM_DANGER_CLASS : MENU_ITEM_CLASS;
+}
 
 /**
  * The leaf item's ARIA role. `aria-checked` is only meaningful on the two
@@ -107,9 +131,7 @@ function DisabledReasonTip({ item, children }: { item: DropdownItem; children: R
   }
 
   return (
-    <TooltipProvider delayDuration={250}>
-      <Tooltip content={reason} side="right">{children}</Tooltip>
-    </TooltipProvider>
+    <Tooltip content={reason} side="right">{children}</Tooltip>
   );
 }
 
@@ -133,7 +155,7 @@ function DropdownItemContent({ item, previewing = false }: { item: DropdownItem;
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
-        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
+        {item.shortcut ? <span className="numeric text-right text-[11px] text-secondary group-data-[disabled]:opacity-55">{shortcutGlyphLabel(item.shortcut)}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
     </>
@@ -150,7 +172,16 @@ interface DropdownItemsProps {
 function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownItemsProps) {
   return items.map((item, index) => {
     if (item.label === '-') {
-      return <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />;
+      return (
+        <Fragment key={`separator-${index}`}>
+          {index > 0 || !item.groupLabel ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
+          {item.groupLabel ? (
+            <DropdownMenu.Label className="px-2 py-1 text-[10px] uppercase tracking-normal text-secondary">
+              {item.groupLabel}
+            </DropdownMenu.Label>
+          ) : null}
+        </Fragment>
+      );
     }
 
     const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
@@ -161,7 +192,8 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
           <DisabledReasonTip item={item}>
             <DropdownMenu.SubTrigger
               aria-label={disabledMeta.ariaLabel}
-              className={MENU_ITEM_CLASS}
+              className={dropdownItemClass(item)}
+              data-tone={item.tone}
               disabled={item.disabled}
             >
               <DropdownItemContent item={item} />
@@ -236,7 +268,8 @@ function PreviewableDropdownItem({ item, beforeSelect, onManagedFocusSelect }: O
     <DropdownMenu.Item
       aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
       aria-label={dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason).ariaLabel}
-      className={MENU_ITEM_CLASS}
+      className={dropdownItemClass(item)}
+      data-tone={item.tone}
       disabled={item.disabled}
       onBlur={end}
       onFocus={schedule}
@@ -268,17 +301,61 @@ interface DropdownProps {
   triggerTooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
 
+/** The live items of one Dropdown, read by its content only while the menu is open. */
+interface DropdownItemsStore {
+  get: () => Pick<DropdownProps, 'beforeSelect' | 'items'>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function useDropdownItemsStore(items: DropdownItem[], beforeSelect: DropdownProps['beforeSelect']): DropdownItemsStore {
+  const [store] = useState(() => {
+    let current: Pick<DropdownProps, 'beforeSelect' | 'items'> = { beforeSelect, items };
+    const listeners = new Set<() => void>();
+    return {
+      get: () => current,
+      publish: (next: Pick<DropdownProps, 'beforeSelect' | 'items'>) => {
+        if (next.items === current.items && next.beforeSelect === current.beforeSelect) return;
+        current = next;
+        listeners.forEach((listener) => listener());
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    };
+  });
+  // After commit, so an open menu re-renders with the items of the render that
+  // committed, never with ones a discarded render produced.
+  useLayoutEffect(() => { store.publish({ beforeSelect, items }); });
+  return store;
+}
+
+/**
+ * Item lists are usually rebuilt on every render of their owner (the menu bar
+ * rebuilds ~250 leaves on each document change), so the closed Radix tree is
+ * memoised apart from them: it re-renders only when its trigger or placement
+ * changes, and the content, mounted only while open, reads the items itself.
+ * Give `trigger` a stable identity (memoise it) to get the saving.
+ */
 export function Dropdown({
-  trigger,
   items,
   beforeSelect,
+  ...shell
+}: DropdownProps) {
+  const store = useDropdownItemsStore(items, beforeSelect);
+  return <DropdownShell {...shell} store={store} />;
+}
+
+const DropdownShell = memo(function DropdownShell({
+  trigger,
   align = 'start',
   side = 'bottom',
+  store,
   triggerDisabled = false,
   triggerDisabledLabel,
   triggerTooltip,
   triggerTooltipSide = 'bottom',
-}: DropdownProps) {
+}: Omit<DropdownProps, 'items' | 'beforeSelect'> & { store: DropdownItemsStore }) {
   // Armed by a `managesFocusOnClose` item and consumed by the single close that
   // follows it. Radix's submenu content already prevents its own close-auto-focus,
   // so only this root content has to be taught the exception.
@@ -334,17 +411,21 @@ export function Dropdown({
           side={side}
           sideOffset={4}
         >
-          <DropdownItems
-            beforeSelect={beforeSelect}
-            items={items}
+          <DropdownStoreItems
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
             }}
+            store={store}
           />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
+});
+
+function DropdownStoreItems({ onManagedFocusSelect, store }: { onManagedFocusSelect: () => void; store: DropdownItemsStore }) {
+  const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
+  return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
 }
 
 interface SubmenuIndicatorProps {

@@ -53,12 +53,12 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         lab.assert_called_once()
         plates.assert_not_called()
 
-    def run_edit(self, source, *, lama=None, vent_guard=False):
+    def run_edit(self, source, *, lama=None, vent_guard=False, recover=recover_refused_overlay):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
         with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
                             refine_overlay_residue=refine_overlay_residue,
-                            recover_refused_overlay=recover_refused_overlay,
+                            recover_refused_overlay=recover,
                             inpaint_local_region=lama,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
                             _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
@@ -222,7 +222,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         # No trace of the red sticker.
         self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
 
-    def test_mask_above_the_single_pass_limit_is_tiled_and_still_textured(self):
+    def test_mask_above_the_single_pass_limit_is_refused_not_banded(self):
+        # 0917732a31 dropped the banded texture path on purpose: unblended bands read as blocks, so a mask over
+        # the single-pass limit now gets no draft pixels and a real inpainter or another method takes the region.
         rng = np.random.default_rng(11)
         h, w = 420, 520
         source = np.full((h, w, 4), 255, dtype=np.uint8)
@@ -238,18 +240,47 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
                             refine_overlay_residue=refine_overlay_residue,
                             recover_refused_overlay=recover_refused_overlay,
                             inpaint_local_region=None, _MEASURED_REMOVAL_INPAINT_QUALIFIED=False,
-                            _MEASURED_REMOVAL_VENT_GUARD=False):
+                            _MEASURED_REMOVAL_VENT_GUARD=False), patch.object(
+                                removal, "_removal_synthesise_texture_pass",
+                                wraps=removal._removal_synthesise_texture_pass) as single_pass:
             result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
-        self.assertEqual(result["measurements"]["removalMethod"], 4)
-        self.assertGreater(result["measurements"]["textureTiles"], 1)
-        np.testing.assert_array_equal(result["pixels"][~mask], marked[~mask])
-        inside = result["pixels"][mask, :3].astype(float)
-        self.assertGreater(inside.std(axis=0).mean(), 0.6 * source[~mask, :3].astype(float).std(axis=0).mean())
-        self.assertLess(float(np.mean((inside[:, 0] - inside[:, 1]) > 80)), 0.01)
+        self.assertEqual(single_pass.call_count, 0)
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        self.assertNotIn("textureTiles", result["measurements"])
+        np.testing.assert_array_equal(result["pixels"], marked)
 
     def test_texture_synthesis_needs_an_opaque_mark_and_visible_context(self):
         self.source[..., :3] = np.random.default_rng(3).integers(60, 180, size=(184, 220, 1))
         self.assertEqual(self.run_edit(self.source)["measurements"]["removalMethod"], 0)
+
+    def test_thin_strokes_are_removed_only_with_a_corroborated_thin_fit(self):
+        y, x = np.indices(self.mask.shape)
+        stroke = np.zeros(self.mask.shape, dtype=bool)
+        for row in range(40, 140, 12):
+            stroke[row:row + 2, 30:190] = True
+        self.mask = ndimage.binary_dilation(stroke, iterations=4)
+        for name, low in (("two tones", ((y // 24 + x // 24) % 2).astype(bool)), ("one tone", (x * 7 + y * 13) % 10 == 0)):
+            with self.subTest(name):
+                source = np.full((*self.mask.shape, 4), 255, dtype=np.uint8)
+                source[..., :3] = 205
+                source[low, :3] = 120
+                marked = source.copy()
+                marked[stroke, :3] = np.rint(0.6 * np.array([200, 40, 40]) + 0.4 * source[stroke, :3])
+                measurements = self.run_edit(marked)["measurements"]
+                if name == "two tones":
+                    self.assertEqual(measurements["removalMethod"], 2)
+                    self.assertEqual(measurements["measuredThinStrokeFit"], 1)
+                    self.assertAlmostEqual(measurements["overlayAlpha"], 0.6, delta=0.03)
+                    # An established recovery still wins: the thin fit is tried only after it refuses.
+                    established = (marked.copy(), {"overlayAlpha": 0.5, "fitMae": 1.0})
+                    with patch.object(overlay_recovery, "_uot_estimate_overlay_thin") as thin:
+                        result = self.run_edit(marked, recover=lambda *args, **kwargs: established)
+                    thin.assert_not_called()
+                    self.assertEqual(result["measurements"]["overlayAlpha"], 0.5)
+                    self.assertNotIn("measuredThinStrokeFit", result["measurements"])
+                else:
+                    self.assertNotEqual(measurements["removalMethod"], 2)
+                    self.assertNotIn("measuredThinStrokeFit", measurements)
 
     def test_translucent_text_over_a_visible_join_recovers_a_measured_opacity(self):
         self.source[:, :114, :3] = 210

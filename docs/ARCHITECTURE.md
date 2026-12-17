@@ -590,6 +590,7 @@ src/lib/automation/procedure/                  reviewed Procedure V1/V2/V3 contr
 src/lib/automation/project/                    project planning, memory, and durable jobs
 src/lib/automation/provider/                   response protocols and bounded transports
 src/lib/automation/recipe/                     closed catalog, runtime, and execution gate
+src/lib/automation/recorded/                   recorded automations: generalize, compile, replay
 src/lib/automation/spatial/                    local-region review, authority fences, receipts
 src/lib/automation/studio/                     zero-authority Creative Studio grammar
 ```
@@ -1672,6 +1673,14 @@ empty scopes. MenuBar holds one bounded scalar search snapshot through a type-on
 importing ranking or navigation runtime. Explicit Resume re-evaluates current commands and preserves
 normal authority/availability checks; no executable callback or synthetic agent command is retained.
 
+### Test-only page driver
+
+`src/driver/` is a small surface for scripted takes (filming, screenshots, hand checks), installed on `window` only in a
+development server or a build made with `VITE_GIMPSHOP_DRIVER=true`, and never with hosted access. `src/driver/driverApi.ts`
+holds the contract and `src/driver/parts/` one module per capability (idle detection, seeding, navigation, photo geometry,
+anchors, still styling). It drives the visible UI and applies no edit; `npm run app:drive` plays scenarios over it. See
+[driving the app](./agents/driving-the-app.md).
+
 ## Tooling And Interaction
 
 Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer
@@ -1734,10 +1743,13 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
   tracks the widest image the carve ever holds. Bounding the source alone left an enlargement
   unbounded: a 1000x1000 source grown to 4096x1000 sat under a 1000px source cap yet reached ~1e10
   elementary iterations inside one synchronous, uncancellable callback.
-- **PatchMatch inpainting** (`src/lib/patchMatch.ts`) powers Content-Aware Fill: a seeded PRNG, an
-  integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop.
-  `contentAwareFill()` builds a hole mask from the active selection, fills a bounded region, writes
-  only the hole pixels back, and commits a same-dimension resource command (like Cut Pixels).
+- **Selection fills** (`src/lib/fill/`) power Content-Aware Fill (`textureFill.ts`) and Smooth Fill
+  (`smoothFill.ts`). Both finish at full size in a worker of their own. `prepareSelectionFill` crops the
+  layer and marks each pixel known, hole or ignored; `applySelectionFill` blends the answer in by selection
+  strength; `runSelectionFill` commits it as one tile-scoped history step.
+- **PatchMatch inpainting** (`src/lib/patchMatch.ts`) is the earlier fill at a bounded size: a seeded PRNG, an
+  integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop. The engine's
+  image programs and the agent's reviewed-mask fill still use it, so its results must stay as they are.
 
 A larger family of from-scratch algorithms run as whole-layer pixel ops through the shared
 `runWholeLayerPixelOp` helper (readback → pure function → upload → one undoable resource command),

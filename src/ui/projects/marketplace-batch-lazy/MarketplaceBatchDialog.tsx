@@ -1,4 +1,4 @@
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { openDocumentItem, openDocumentResult, type MarketplaceCanvasActions } from './openDocumentSource';
@@ -10,6 +10,11 @@ import { SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPre
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, X, type LucideIcon } from 'lucide-react';
 import { COPY, SHADOW_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
@@ -18,18 +23,29 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
 type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
-const button = 'focus-ring rounded border border-control px-3 py-2 hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
-const verdictBorder = { error: 'border-danger', fail: 'border-danger', warn: 'border-warn', pass: 'border-success' } as const;
+/** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
+const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__'; while (ids.includes(value)) value += '_'; return value; };
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
+const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 py-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
+const quietIcon = 'focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const card = (selected: boolean, unavailable = false) => 'relative flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow] duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+  (selected ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]' : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover') + (unavailable ? ' cursor-not-allowed opacity-40 hover:bg-control-fill' : '');
+const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
+const verdictBorder = { error: 'border-danger', fail: 'border-danger', warn: 'border-warn', pass: 'border-success' } as const;
+// Neutral glyphs per profile: no marketplace logos.
+const PROFILE_GLYPHS: Record<(typeof ids)[number], LucideIcon> = { 'amazon-main': Package, shopify: Store, ebay: Tag, walmart: ShoppingCart };
 // The guide caveat is said once for the list, naming the profiles only when it does not cover all of them.
 const unverified = ids.filter(id => MARKETPLACE_PROFILES[id].sourceStatus === 'third-party-guide-unverified');
 let nextId = 0;
-function fileItem(file: File, origin: 'file' | 'folder', path = file.name): MarketplaceInputItem { return { id: `file-${nextId++}`, name: file.name, path, origin, async load() { return { kind: 'bytes', bytes: new Uint8Array(await file.arrayBuffer()) }; } }; }
+// Picked or dropped files, for thumbnails only. Weak, so a removed item lets its File go.
+const fileBlobs = new WeakMap<MarketplaceInputItem, File>();
+function fileItem(file: File, origin: 'file' | 'folder', path = file.name): MarketplaceInputItem { const item: MarketplaceInputItem = { id: `file-${nextId++}`, name: file.name, path, origin, async load() { return { kind: 'bytes', bytes: new Uint8Array(await file.arrayBuffer()) }; } }; fileBlobs.set(item, file); return item; }
 export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions: providedActions }: { onClose(): void; sourceDocument?: Document | null; canvasActions?: MarketplaceCanvasActions | null }) {
-  const availableActions = useOptionalCanvasActions();
+  const availableActions = useCanvasActionsView();
   const canvasActions = providedActions ?? availableActions;
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get);
   const projects = useLibraryStore(state => state.projects);
+  const promptValue = projectPromptValue(projects.map(project => project.id));
   const readPixels = canvasActions?.readExportPreviewPixels;
   const [items, setItems] = useState<Listed[]>(() => sourceDocument && readPixels ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, readPixels), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
@@ -38,6 +54,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [opening, setOpening] = useState(false);
   const [cutting, setCutting] = useState(false), [cutoutFailed, setCutoutFailed] = useState(false);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
+  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [dragging, setDragging] = useState(false);
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
@@ -55,7 +73,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   useEffect(() => {
     const next = Object.fromEntries(items.filter(entry => entry.preview).map(entry => [entry.item.id, URL.createObjectURL(entry.preview!)]));
     setSourceUrls(next);
-    return () => Object.values(next).forEach(url => URL.revokeObjectURL(url));
+    // Plain thumbnails for picked or dropped files that have no cutout preview yet.
+    const thumbs = Object.fromEntries(items.filter(entry => !entry.preview && fileBlobs.has(entry.item)).map(entry => [entry.item.id, URL.createObjectURL(fileBlobs.get(entry.item)!)]));
+    setThumbUrls(thumbs);
+    return () => [...Object.values(next), ...Object.values(thumbs)].forEach(url => URL.revokeObjectURL(url));
   }, [items]);
   const running = state === 'running';
   const locked = running || pending || opening || cutting;
@@ -116,6 +137,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       try {
         if (signal.aborted) break;
         const prepared = await prepareMarketplaceInput(original, signal);
+        const file = fileBlobs.get(original);
+        if (file && prepared.item !== original) fileBlobs.set(prepared.item, file);
         listed.push({ ...prepared, size: prepared.size ? dimensionText(prepared.size.width, prepared.size.height) : undefined });
       } catch { listed.push({ item: original, route: { route: 'skip', reason: 'unavailable' } }); }
     }
@@ -174,53 +197,91 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     if (!canvasActions || opening) return;
     setOpening(true); setError('');
     try { await openDocumentResult(blob, name, canvasActions); onClose(); }
-    catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : COPY.openFailed); }
+    catch (e) { if (mounted.current) setError(e instanceof Error && e.message === COPY.tabLimit ? COPY.tabLimit : COPY.openFailed); }
     finally { if (mounted.current) setOpening(false); }
   }
   const documentOutputs = result?.report.images.filter(image => image.source.path === documentSourcePath.current).flatMap(image => image.outputs.map(output => ({ output, name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const cards = result ? resultCards(result) : [];
-  return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
-    <p className="min-w-0 flex-1 text-primary" role="status" aria-atomic="true">{running || cutting ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-    {running || cutting ? <button ref={stop} className={button} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <button className={button + ' border-action-border bg-action text-white hover:bg-action-hover'} disabled={!!invalid || opening || cutting || cutoutItems.length === items.length} onClick={() => void run()}>{COPY.run(items.length)}</button>}
+  const dropFiles = (list: FileList | null | undefined) => {
+    const files = Array.from(list ?? []).filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name));
+    if (!locked && files.length) void add(files.map(file => fileItem(file, 'file')));
+  };
+  return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
+    <p className="min-w-0 flex-1 text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+    {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100'} aria-disabled={((opening || cutting) && !invalid && cutoutItems.length < items.length) || undefined} disabled={!!invalid || cutoutItems.length === items.length} onClick={() => { if (!opening && !cutting) void run(); }}>{COPY.run(items.length)}</button>}
   </>}>
-    <div className="space-y-4 p-1 text-primary" data-marketplace-run-state={state}>
-      <section className="space-y-2"><h3 className="font-semibold">{COPY.images}</h3>
-        <div className="flex flex-wrap gap-2"><label className={button + ' focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
-          {supportsDirectoryPicker() && <button className={button} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
-          <label className="min-w-0 max-w-full flex-1 basis-48">{COPY.addProject} <select className="w-full min-w-0 max-w-full rounded border border-control bg-input p-2 [@media(pointer:coarse)]:min-h-[44px]" defaultValue="" disabled={locked} onChange={event => { const project = projects.find(p => p.id === event.target.value); if (project) void add(projectDocumentItems(project)); event.target.value = ''; }}><option value="">{COPY.chooseProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
-        {supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}
-        <ul>{items.map((entry, index) => <li className="flex flex-wrap items-center gap-2 border-b border-border py-2" key={`${entry.item.id}-${index}`}>{sourceUrls[entry.item.id] && <img className="h-24 w-32 rounded border border-border object-contain" style={{ backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '16px 16px' }} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />}<span className="min-w-0 break-all">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span>{entry.failed && <div className="basis-full space-y-2">
-          <div className="flex flex-wrap gap-2"><button className={button} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
-          <button className={button} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
-          {engineSetup && canvasActions?.openSamSelection && <button className={button} disabled={locked} onClick={() => void selectManually(entry, true)}>{COPY.engineSelection}</button>}</div>
-          <p className="text-secondary">{COPY.manualDetails}</p>{!canvasActions && <p>{COPY.editSource}</p>}
-        </div>}<button className={button} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}>{COPY.remove}</button></li>)}</ul>
-        {cutoutItems.length > 0 && <div className="space-y-2 rounded border border-border p-3">
-          <p>{COPY.cutoutNeeded(cutoutItems.length)}</p>
-          <button className={button} disabled={locked} onClick={() => void cutOut()}>{cutoutFailed ? COPY.cutoutRetry : COPY.cutout}</button>
-          <p className="text-secondary">{COPY.cutoutDetails}</p>
-          {cutoutFailed && error && <p role="alert">{error}</p>}
+    <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>
+      <section className="space-y-2"><h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.images}</h3>
+        <div data-marketplace-drop-zone="" className={'flex flex-wrap items-center gap-2 rounded-floating border border-dashed p-3 transition-colors duration-150 ease-pro ' + (dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')}
+          onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={event => { event.preventDefault(); setDragging(false); dropFiles(event.dataTransfer?.files); }}>
+          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><ImagePlus className="h-4 w-4" /></span>
+          <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
+          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
+          {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
+          <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
+        </div>
+        {items.length > 0 && <ul aria-label={COPY.images} className="flex flex-col divide-y divide-hairline rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
+          {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
+            : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
+            : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-warn' : 'text-muted')}>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></div>
+          <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          {entry.failed && <div className="basis-full space-y-2 pl-[60px]">
+            <div className="flex flex-wrap gap-2"><button className={secondary} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
+            <button className={secondary} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
+            {engineSetup && canvasActions?.openSamSelection && <button className={secondary} disabled={locked} onClick={() => void selectManually(entry, true)}>{COPY.engineSelection}</button>}</div>
+            <p className="text-[11px] text-muted">{COPY.manualDetails}</p>{!canvasActions && <p className="text-[11px] text-muted">{COPY.editSource}</p>}
+          </div>}</li>)}</ul>}
+        {cutoutItems.length > 0 && <div className="space-y-2 rounded-floating bg-warn-surface p-3">
+          <div className="flex flex-wrap items-center gap-3"><Scissors aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><p className="mr-auto">{COPY.cutoutNeeded(cutoutItems.length)}</p>
+          <button className={secondary} disabled={locked} onClick={() => void cutOut()}>{cutoutFailed ? COPY.cutoutRetry : COPY.cutout}</button></div>
+          <DialogDetails summary={COPY.howItWorks}><p className="text-[11px] text-muted">{COPY.cutoutDetails}</p></DialogDetails>
+          {cutoutFailed && error && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
         </div>}
       </section>
-      <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className="font-semibold">{COPY.profiles}</legend>{ids.map(id => <label className="block [@media(pointer:coarse)]:min-h-[44px]" key={id}><input type="checkbox" checked={profiles.includes(id)} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} /> {MARKETPLACE_PROFILES[id].label}</label>)}
-        {unverified.length > 0 && <p className="text-secondary" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
-        {profiles.includes('walmart') && <label className="block">{COPY.minSide} <input type="number" min="1" step="1" className="w-28 rounded border border-control bg-input p-2 [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
+      <fieldset disabled={locked} aria-describedby={unverified.length ? 'marketplace-source-status' : undefined} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.profiles}</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{ids.map(id => { const on = profiles.includes(id); const Glyph = PROFILE_GLYPHS[id]; return <label className={card(on)} key={id}><input className="sr-only" type="checkbox" checked={on} onChange={event => setProfiles(old => event.target.checked ? [...old, id] : old.filter(value => value !== id))} />
+          <span aria-hidden="true" className={'flex h-7 w-7 items-center justify-center rounded ' + (on ? 'bg-action text-white' : 'bg-control-fill-hover text-secondary')}><Glyph className="h-4 w-4" /></span>
+          <span className="text-[13px] font-medium leading-tight">{MARKETPLACE_PROFILES[id].label}</span>{on && <CheckBadge />}</label>; })}</div>
+        {unverified.length > 0 && <p className="text-[11px] text-muted" id="marketplace-source-status">{COPY.sourceStatus(unverified.length === ids.length ? null : unverified.map(id => MARKETPLACE_PROFILES[id].label))}</p>}
+        {profiles.includes('walmart') && <label className="flex items-center gap-2 text-[12px] text-secondary">{COPY.minSide} <input type="number" min="1" step="1" className="focus-ring min-h-8 w-28 rounded bg-control-fill px-2 text-right tabular-nums text-primary hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-[44px]" value={walmart} onChange={event => setWalmart(event.target.value)} /></label>}
       </fieldset>
-      <fieldset disabled={locked} className="space-y-1"><legend className="font-semibold">{COPY.shadow}</legend>{Object.values(SHADOW_PRESETS).map(preset => <label className="mr-3 inline-flex items-center [@media(pointer:coarse)]:min-h-[44px]" key={preset.id}><input type="radio" name="shadow" checked={shadow === preset.id} disabled={preset.id !== 'none'} aria-describedby={preset.id !== 'none' ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} /> {SHADOW_LABELS[preset.id]}</label>)}<p id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
-      <p>{COPY.worker}</p>
-      {invalid && <p>{invalid}</p>}{error && !cutoutFailed && <p role="alert">{error}</p>}
-      {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className="focus-ring font-semibold">{COPY.results}</h3>
+      <fieldset disabled={locked} className="space-y-2"><legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shadow}</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{Object.values(SHADOW_PRESETS).map(preset => { const on = shadow === preset.id; const off = preset.id !== 'none'; return <label className={card(on, off)} key={preset.id}><input className="sr-only" type="radio" name="shadow" checked={on} disabled={off} aria-describedby={off ? 'marketplace-shadow-reason' : undefined} onChange={() => setShadow(preset.id)} />
+          <ShadowSample id={preset.id} /><span className="text-[13px] font-medium leading-tight">{SHADOW_LABELS[preset.id]}</span>{on && <CheckBadge />}</label>; })}</div>
+        <p className="text-[11px] text-muted" id="marketplace-shadow-reason">{COPY.shadowRefusal}</p></fieldset>
+      {invalid && <p className="text-[12px] text-secondary">{invalid}</p>}{error && !cutoutFailed && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}
+      <DialogDetails summary={COPY.howItWorks}><div className="space-y-1 text-[11px] text-muted"><p>{COPY.worker}</p>{supportsDirectoryPicker() && <p>{COPY.folderBound(DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES)}</p>}</div></DialogDetails>
+      {result && <section className="space-y-2"><h3 ref={results} tabIndex={-1} className={'focus-ring ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.results}</h3>
         {Object.entries(result.report.set).map(([id, set]) => <p key={id}>{id}: {COPY.set(set.outliers.length, set.presetHashIdentical, set.layoutHashIdentical)}</p>)}
-        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded border p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{COPY.imageFailed}</p>}{card.output && <ul>{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
-        <ul aria-label={COPY.results}>{result.report.images.map(image => {
+        <div role="list" className="grid gap-2 sm:grid-cols-2">{cards.map((card, index) => <article role="listitem" className={'min-w-0 rounded-floating border-l-2 bg-control-fill p-2 ' + verdictBorder[card.verdict]} key={`${card.name}-${index}`}>{card.output && urls[card.output.path] && <img className="h-28 max-w-full rounded object-contain" src={urls[card.output.path]} alt="" />}<p className="break-all">{card.name} {card.output?.profileId}</p><strong>{COPY[card.verdict]}</strong>{card.image.error && <p>{COPY.imageFailed}</p>}{card.output && <ul className="text-[11px] text-secondary">{ruleReasons(card.output.verdict).map(reason => <li key={reason.rule}>{reason.label}: {reason.value} — {reason.limit}</li>)}</ul>}</article>)}</div>
+        <ul aria-label={COPY.results} className="text-[12px] text-secondary">{result.report.images.map(image => {
           const entry = items.find(candidate => candidate.item.path === image.source.path);
           return <li key={image.source.path}>{entry?.item.name ?? image.stem}: {image.error ? COPY.skipped : entry?.item.keepBackground ? COPY.keptBackground : COPY.cutOut}</li>;
         })}</ul>
-        {result.skipped.map(({ item, reason }, index) => <p key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p>{COPY.notChecked}</p>
-        <h3 className="font-semibold">{COPY.export}</h3><label className="inline-flex items-center [@media(pointer:coarse)]:min-h-[44px]"><input type="checkbox" checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /> {COPY.includeWarnings}</label><div className="flex flex-wrap gap-2"><button className={button} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={button} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={button} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={button} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p id="marketplace-tab-limit">{COPY.tabLimit}</p>}
+        {result.skipped.map(({ item, reason }, index) => <p className="text-[12px] text-secondary" key={`${item.id}-${index}`}>{item.name}: {COPY.skipped} — {SKIP_LABELS[reason]}</p>)}<p className="text-[11px] text-muted">{COPY.notChecked}</p>
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.export}</h3><Checkbox label={COPY.includeWarnings} checked={includeWarnings} onChange={event => setIncludeWarnings(event.target.checked)} /><div className="flex flex-wrap gap-2"><button className={secondary} disabled={!downloads.length} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length)}</button><button className={secondary} onClick={() => downloadBlob(new Blob([JSON.stringify(downloadableMarketplaceReport(result), null, 2)], { type: 'application/json' }), 'marketplace-report.json')}>{COPY.report}</button>{keptOutputs.map(({ name, blob }) => <button key={name} className={secondary} onClick={() => downloadBlob(blob!, name)}>{COPY.downloadKept(name)}</button>)}{documentOutputs.map(({ output, name, blob }) => <button key={output.path} className={secondary} disabled={locked || !canvasActions?.canAddDocumentTab} aria-describedby={!canvasActions?.canAddDocumentTab ? 'marketplace-tab-limit' : undefined} onClick={() => void openResult(blob!, name)}>{documentOutputs.length === 1 ? COPY.openResult : COPY.openNamedResult(output.profileId)}</button>)}</div>{documentOutputs.length > 0 && !canvasActions?.canAddDocumentTab && <p className="text-[11px] text-muted" id="marketplace-tab-limit">{COPY.tabLimit}</p>}
       </section>}
     </div>
   </Dialog>;
+}
+
+function CheckBadge() {
+  return <span aria-hidden="true" className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-white"><Check className="h-2.5 w-2.5" strokeWidth={3} /></span>;
+}
+
+/** A synthetic product (a bottle shape) on white, drawn with the preset's kind of shadow. Not a photo. */
+function ShadowSample({ id }: { id: ShadowPresetId }) {
+  const filter = `marketplace-shadow-${id}`;
+  return <svg aria-hidden="true" className="mb-1 h-14 w-full rounded bg-white" viewBox="0 0 80 56" preserveAspectRatio="xMidYMid meet">
+    <defs><filter id={filter} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation={id === 'contact-firm' ? 1 : id === 'drop-soft' ? 3 : 2} /></filter></defs>
+    {id === 'contact-soft' && <ellipse cx="40" cy="47" rx="13" ry="3" fill="#000" opacity="0.28" filter={`url(#${filter})`} />}
+    {id === 'contact-firm' && <ellipse cx="40" cy="47" rx="11" ry="2" fill="#000" opacity="0.5" filter={`url(#${filter})`} />}
+    {id === 'drop-soft' && <g filter={`url(#${filter})`} opacity="0.25"><path d="M35 12h10v6l4 5v25H31V23l4-5z" fill="#000" transform="translate(5 3) skewX(-12)" /><ellipse cx="40" cy="47" rx="12" ry="2.5" fill="#000" /></g>}
+    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#5b7fa6" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#3e5b7c" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e8eef5" />
+  </svg>;
 }

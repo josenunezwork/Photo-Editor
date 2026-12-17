@@ -7,7 +7,6 @@ import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
 import {
   editorHandoffDownloadFilename,
   editorHandoffFallbackMeta,
-  editorHandoffLauncherMeta,
   editorHandoffPayload,
   type EditorHandoffPayloadInput,
 } from './editorHandoff';
@@ -46,17 +45,6 @@ function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHa
 }
 
 describe('editorHandoffPayload', () => {
-  it('labels the top-bar launcher for document and empty-workspace states', () => {
-    expect(editorHandoffLauncherMeta(false)).toEqual({
-      ariaLabel: 'Copy editor handoff pack with current workspace state',
-      tooltip: 'Copy editor handoff pack with current workspace state',
-    });
-    expect(editorHandoffLauncherMeta(true)).toEqual({
-      ariaLabel: 'Copy editor handoff pack',
-      tooltip: 'Copy workspace, document, Navigator, layer, selection, and history context',
-    });
-  });
-
   it('summarizes fallback dialog copy size', () => {
     expect(editorHandoffFallbackMeta('One\nTwo')).toEqual({
       description: 'Clipboard access was blocked. The generated handoff pack is shown below so it can still be selected and copied manually.',

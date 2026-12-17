@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  ASK_REFERENCE_UNUSED_AFTER_MS,
   clearAskReference,
   handoffAskReferenceOnSubmit,
   peekAskReference,
@@ -11,6 +12,7 @@ import {
   resetAskReferenceAttachmentState,
   stageAskReference,
   takeAskReference,
+  useAskReferenceUnused,
   useStagedAskReference,
   type AskReferenceAttachment,
 } from './askReferenceAttachmentState';
@@ -57,7 +59,8 @@ describe('Ask reference attachment state', () => {
     expect(peekAskReference('doc-1', 'Place our logo')).toBeNull();
     expect(takeAskReference('doc-1', 'Place our logo')).toBeNull();
     act(() => handoffAskReferenceOnSubmit('doc-1', 'Place our logo'));
-    expect(staged.result.current).toBeNull();
+    // The pill stays until the engine takes the image.
+    expect(staged.result.current?.name).toBe('logo.png');
     expect(peekAskReference('doc-1', 'Different words')).toBeNull();
     expect(peekAskReference('doc-2', 'Place our logo')).toBeNull();
     expect(peekAskReference('doc-1', '  Place our logo ')?.name).toBe('logo.png');
@@ -65,11 +68,33 @@ describe('Ask reference attachment state', () => {
     expect(takeAskReference('doc-1', 'Place our logo')).toBeNull();
   });
 
-  it('carries nothing on a second submit after the first never reached the engine', () => {
+  it('clears the pill only when taken, flags it unused after the wait otherwise, and a late take still clears it', () => {
+    vi.useFakeTimers();
+    try {
+      const staged = renderHook(() => ({ attached: useStagedAskReference('doc-1'), unused: useAskReferenceUnused('doc-1') }));
+      act(() => stageAskReference('doc-1', attachment('logo.png')));
+      act(() => handoffAskReferenceOnSubmit('doc-1', 'Place our logo'));
+      act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS - 1); });
+      expect(staged.result.current).toMatchObject({ unused: false, attached: { name: 'logo.png' } });
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(staged.result.current).toMatchObject({ unused: true, attached: { name: 'logo.png' } });
+      // A slow engine panel still takes it, and then the pill and the line both go.
+      act(() => { expect(takeAskReference('doc-1', 'Place our logo')?.name).toBe('logo.png'); });
+      expect(staged.result.current).toEqual({ attached: null, unused: false });
+      // A send without an attachment carries nothing.
+      act(() => handoffAskReferenceOnSubmit('doc-1', 'Place our logo'));
+      expect(peekAskReference('doc-1', 'Place our logo')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('take leaves a newer staged image in place', () => {
+    const staged = renderHook(() => useStagedAskReference('doc-1'));
     act(() => stageAskReference('doc-1', attachment('logo.png')));
     act(() => handoffAskReferenceOnSubmit('doc-1', 'Place our logo'));
-    act(() => handoffAskReferenceOnSubmit('doc-1', 'Place our logo'));
+    act(() => stageAskReference('doc-1', attachment('badge.png')));
+    // Staging again replaces the hand-off, so the old words take nothing and the new pill stays.
     expect(takeAskReference('doc-1', 'Place our logo')).toBeNull();
+    expect(staged.result.current?.name).toBe('badge.png');
   });
 
   it('clears both the staged and the submitted reference when the open document changes, and never brings them back', () => {

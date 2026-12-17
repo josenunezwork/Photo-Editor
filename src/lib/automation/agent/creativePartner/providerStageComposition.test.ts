@@ -42,7 +42,7 @@ async function fixture(twoCandidates = false) {
   });
   const evaluate = vi.fn(async (value: Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0]) => ({ code: 'evaluated' as const, evaluation: { disposition: 'present' as const, branchId: value.draft.branchId, clauseIds: ['clause-1'], evidence: value.evidence } }));
   const helper = createCreativePartnerProviderStagesV1({ localStages: local,
-    host: { sourceIsCovered: () => live, attemptIsCurrent: () => live, contextIsCurrent: () => live },
+    host: { sourceIsCovered: () => live, recipientIsCurrent: () => true, attemptIsCurrent: () => live, contextIsCurrent: () => live },
     capture: async (value, role, frame) => { const refusal = captureRefusals.get(role);
       if (refusal) return { code: 'refused' as const, reason: refusal };
       const partId = `part-${++captureId}`; return {

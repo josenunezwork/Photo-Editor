@@ -93,7 +93,7 @@ describe('local group decision storage', () => {
     writer.setGroupDecision(snapshot());
     expect(change).toHaveBeenCalledTimes(1);
     expect(reader.snapshot('job')).not.toBe(initial);
-    const key = localStorage.key(0)!;
+    const key = Object.keys(localStorage).find(name => name.startsWith('gimpshop.projectMethodGroupDecisions:'))!;
     window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }));
     expect(change).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new StorageEvent('storage', { key }));

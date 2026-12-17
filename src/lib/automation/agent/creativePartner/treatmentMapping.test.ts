@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
+import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { parseEffects } from '@/lib/project/gimpshop';
 
 describe('Creative Partner native treatment mapping', () => {
   it('uses EV and temperature units without conflating two different native effects', () => {
@@ -118,5 +120,21 @@ describe('Creative Partner native treatment mapping', () => {
       referenceLumaPermille: 500, amountPermille: 1000, sourceFinishRgb24: 0x383430,
     }, 'b')!;
     expect(blackTarget.params.highlight).toBe('#000000');
+  });
+
+  it('carries the two-layer finish to the saved effect and refuses it without a source finish', () => {
+    const operation = { kind: 'recolor', redByte: 235, greenByte: 235, blueByte: 235,
+      referenceLumaPermille: 220, amountPermille: 1000, sourceFinishRgb24: 0x383838, finishLayers: 1 } as const;
+    const node = mapCreativeAssignmentTreatmentV1(operation, 'w')!;
+    expect(node.params).toMatchObject({ sourceFinish: '#383838', finishLayers: 1, midtone: '#ebebeb' });
+    // Saved and reopened, the effect keeps the flag that selects the shader's two-layer branch.
+    expect(parseEffects(JSON.parse(JSON.stringify([node])))).toEqual([node]);
+    const { sourceFinishRgb24: _finish, ...withoutFinish } = operation;
+    expect(parseCreativeAssignmentOperationValueV1(operation)).not.toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1(withoutFinish)).toBeNull();
+    expect(parseCreativeAssignmentOperationValueV1({ ...operation, finishLayers: 2 })).toBeNull();
+    // Without the flag the node is the ratio recolour it always was.
+    const { finishLayers: _layers, ...ratio } = operation;
+    expect(mapCreativeAssignmentTreatmentV1(ratio, 'w')!.params).not.toHaveProperty('finishLayers');
   });
 });

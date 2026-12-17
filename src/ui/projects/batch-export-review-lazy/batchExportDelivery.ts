@@ -1,11 +1,14 @@
 import { downloadBlob } from '@/lib/export/encode';
-import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
+import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, isValidFolderFileName, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
 import { batchExportBaseName, reserveExportFileName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
   batchExportConflictPolicy,
   type BatchExportConflictPolicy,
+  altTextTemplateNeedsLook,
+  parseAltTextTemplate,
+  renderBatchExportAltText,
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   type BatchExportDestination,
@@ -13,12 +16,14 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { createProjectExportRecordHold, recordDroppedArchiveReceipt, type ProjectBatchExportOutcome, type ProjectExportRecordHold, type ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
 import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
+import { MIN_PRESET_BATCH, mergePresetOutcomes, runPresetSequence, type PresetExportRun } from './exportPresetBatch';
 import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
@@ -114,29 +119,86 @@ export function createDownloadsDeliverer(
   };
 }
 
+/** A planned name `folder/name` from a subfolder pattern, split; a plain name has folder ''. */
+export function splitBatchExportPath(plannedName: string): { readonly folder: string; readonly name: string } {
+  const slash = plannedName.lastIndexOf('/');
+  return slash < 0 ? { folder: '', name: plannedName } : { folder: plannedName.slice(0, slash), name: plannedName.slice(slash + 1) };
+}
+
+interface FolderTarget {
+  readonly directory: FileSystemDirectoryHandle;
+  readonly names: Set<string>;
+  readonly plannedNames: ReadonlySet<string>;
+}
+
+async function existingNames(directory: FileSystemDirectoryHandle): Promise<Set<string>> {
+  const names = new Set<string>();
+  for await (const name of directory.keys()) names.add(nameKey(name));
+  return names;
+}
+
+/**
+ * Writes into the chosen folder. A planned name `folder/name` (a subfolder pattern) goes into that subfolder, made
+ * the first time a photo needs it and reused after; existing names, planned names and the clash choice apply inside
+ * each folder on its own. Manifests stay at the top.
+ */
 export async function createFolderDelivery(
   directory: FileSystemDirectoryHandle,
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
-  const names = new Set<string>();
   const policy = options?.conflictPolicy ?? 'keep-both';
-  const plannedNames = new Set(options?.plannedNames?.map(nameKey));
-  for await (const name of directory.keys()) names.add(nameKey(name));
+  const plannedByFolder = new Map<string, Set<string>>();
+  for (const planned of options?.plannedNames ?? []) {
+    const { folder, name } = splitBatchExportPath(planned);
+    const key = nameKey(folder);
+    const bucket = plannedByFolder.get(key) ?? new Set<string>();
+    bucket.add(nameKey(name));
+    plannedByFolder.set(key, bucket);
+  }
+  const root: FolderTarget = {
+    directory,
+    names: await existingNames(directory),
+    plannedNames: plannedByFolder.get('') ?? new Set(),
+  };
+  const subfolders = new Map<string, Promise<FolderTarget>>();
+  const targetFor = (folder: string): Promise<FolderTarget> => {
+    if (!folder) return Promise.resolve(root);
+    const key = nameKey(folder);
+    let target = subfolders.get(key);
+    if (!target) {
+      target = (async () => {
+        const handle = await directory.getDirectoryHandle(folder, { create: true }).catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === 'TypeMismatchError') throw new Error(COPY.folderSubfolderIsFile(folder));
+          throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, undefined, 'drive') ?? error;
+        });
+        return { directory: handle, names: await existingNames(handle), plannedNames: plannedByFolder.get(key) ?? new Set() };
+      })();
+      subfolders.set(key, target);
+    }
+    return target;
+  };
   const writeToDirectory = async (
     file: File,
-    fileName: string,
+    plannedName: string,
     current: ProjectExportFence,
     notifyWritten: boolean,
   ): Promise<boolean> => {
+    const { folder, name: fileName } = splitBatchExportPath(plannedName);
+    // One level only, and never `..` or `.`: anything else is refused as the whole name before a folder is made.
+    if (folder && !isValidFolderFileName(folder)) throw new Error(COPY.folderInvalidName(plannedName));
+    if (folder && !await current()) return false;
+    const target = await targetFor(folder);
     const write = async () => {
-      const result = await writeFolderFile(directory, file, fileName, { policy, current, names, plannedNames });
+      const result = await writeFolderFile(target.directory, file, fileName, {
+        policy, current, names: target.names, plannedNames: target.plannedNames,
+      });
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
         // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new Error(COPY.skippedExisting(result.name));
+        if (notifyWritten) throw new Error(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
         return true;
       }
-      if (notifyWritten) options?.onFileWritten?.(fileName, result.name, file);
+      if (notifyWritten) options?.onFileWritten?.(plannedName, folder ? `${folder}/${result.name}` : result.name, file);
       return true;
     };
     // The picker has no create-if-absent operation. Serialize the lookup and write across app tabs.
@@ -173,10 +235,14 @@ async function pruneStagedZips(directory: FileSystemDirectoryHandle) {
   }
 }
 
-export async function createZipDelivery(
-  projectName: string,
-  options?: BatchExportDeliveryOptions,
-): Promise<ProjectExportWriter> {
+interface StagedZipArchive {
+  readonly add: (name: string, file: File, current: ProjectExportFence) => Promise<boolean>;
+  /** Closes the archive and hands it to the browser as one download; false when the fence refused. */
+  readonly publish: (current: ProjectExportFence) => Promise<boolean>;
+  readonly dispose: () => Promise<void>;
+}
+
+async function openStagedZipArchive(projectName: string): Promise<StagedZipArchive> {
   if (typeof navigator.storage?.getDirectory !== 'function') throw new Error(COPY.zipStorageUnavailable);
   const root = await navigator.storage.getDirectory().catch((error: unknown) => {
     throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive) ?? new Error(COPY.zipStorageUnavailable);
@@ -201,7 +267,6 @@ export async function createZipDelivery(
   let requested = false;
   let stagedBytes = 0;
   let attemptedBytes = 0;
-  const writtenNames = new Set<string>();
   const zip = createStoredZip({
     write: async bytes => {
       attemptedBytes = stagedBytes + bytes.byteLength;
@@ -214,30 +279,15 @@ export async function createZipDelivery(
       stagedBytes = offset;
     },
   });
-  const add = async (name: string, file: File, current: ProjectExportFence) => {
-    const estimatedBytes = stagedBytes + file.size;
-    try { return await zip.add(name, file, current); }
-    catch (error) {
-      throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
-    }
-  };
   return {
-    async write(file, name, current) {
-      const actualName = reserveUniqueName(name, writtenNames);
-      const ok = await add(actualName, file, current);
-      if (ok) {
-        options?.onFileWritten?.(name, actualName, file);
-      } else {
-        writtenNames.delete(nameKey(actualName));
+    async add(name, file, current) {
+      const estimatedBytes = stagedBytes + file.size;
+      try { return await zip.add(name, file, current); }
+      catch (error) {
+        throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportArchive, Math.max(estimatedBytes, attemptedBytes)) ?? error;
       }
-      return ok;
     },
-    async finish(current) {
-      if (!await current()) return false;
-      for (const manifest of resolveManifests(options)) {
-        const manifestName = reserveUniqueName(manifest.name, writtenNames);
-        if (!await add(manifestName, manifest, current)) return false;
-      }
+    async publish(current) {
       try {
         await zip.finish();
         if (!await current()) return false;
@@ -260,7 +310,49 @@ export async function createZipDelivery(
   };
 }
 
-export async function runConfiguredBatchExport(input: {
+/**
+ * The writer for one part of an archive: photos and manifests go under `folder` (none for an ordinary ZIP), and only
+ * a writer that owns the archive closes and downloads it at finish.
+ */
+function zipSectionWriter(
+  archive: StagedZipArchive,
+  folder: string,
+  options: BatchExportDeliveryOptions | undefined,
+  ownsArchive: boolean,
+): ProjectExportWriter {
+  const prefix = folder ? `${folder}/` : '';
+  const writtenNames = new Set<string>();
+  return {
+    async write(file, name, current) {
+      const actualName = reserveUniqueName(name, writtenNames);
+      const ok = await archive.add(prefix + actualName, file, current);
+      if (ok) {
+        options?.onFileWritten?.(name, actualName, file);
+      } else {
+        writtenNames.delete(nameKey(actualName));
+      }
+      return ok;
+    },
+    async finish(current) {
+      if (!await current()) return false;
+      for (const manifest of resolveManifests(options)) {
+        const manifestName = reserveUniqueName(manifest.name, writtenNames);
+        if (!await archive.add(prefix + manifestName, manifest, current)) return false;
+      }
+      return ownsArchive ? archive.publish(current) : true;
+    },
+    ...(ownsArchive ? { dispose: archive.dispose } : {}),
+  };
+}
+
+export async function createZipDelivery(
+  projectName: string,
+  options?: BatchExportDeliveryOptions,
+): Promise<ProjectExportWriter> {
+  return zipSectionWriter(await openStagedZipArchive(projectName), '', options, true);
+}
+
+export interface ConfiguredBatchExportInput {
   readonly project: LibraryProject;
   readonly scope: string;
   readonly refs: readonly LibraryDocumentRef[];
@@ -268,6 +360,21 @@ export async function runConfiguredBatchExport(input: {
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
   readonly auditContext?: BatchExportAuditContext;
+  /** The Look name of a Look export, which fills `{look}` in the alt text; absent for other exports. */
+  readonly look?: string;
+  /**
+   * Two or more ticked presets: one export per preset, in order, each into its own subfolder (folder) or top folder
+   * (ZIP). `settings` and `names` are then unused. Fewer than two, or a downloads destination, exports as one.
+   */
+  readonly presetRuns?: readonly PresetExportRun[];
+  /** Called once a several-preset export ends, with one line naming each preset's count. */
+  readonly onPresetsSettled?: (summary: string) => void;
+  /**
+   * Called once a one-preset export ends with photos the file-size limit could not bring under it, with the line
+   * naming them. Not called when no limit was set or every written photo met it. A several-preset export adds its
+   * presets' lines to the `onPresetsSettled` summary instead.
+   */
+  readonly onOverFileSizeCap?: (summary: string) => void;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -276,19 +383,170 @@ export async function runConfiguredBatchExport(input: {
     deps: ProjectExportDeps,
     reservation: ProjectExportReservation,
     onProgress?: (done: number) => void,
+    recordHold?: ProjectExportRecordHold,
   ) => Promise<ProjectBatchExportOutcome | null>;
   readonly request: ProjectExportReservation;
   readonly progress?: (done: number) => void;
-}): Promise<ProjectBatchExportOutcome | null> {
+}
+
+export async function runConfiguredBatchExport(input: ConfiguredBatchExportInput): Promise<ProjectBatchExportOutcome | null> {
+  const runs = input.presetRuns;
+  if (runs && runs.length >= MIN_PRESET_BATCH && input.destination.kind !== 'downloads') {
+    return runPresetBatchExport(input, runs);
+  }
+  const single = await runSingleConfiguredBatchExport(input);
+  if (single.overCapSummary) input.onOverFileSizeCap?.(single.overCapSummary);
+  return single.outcome;
+}
+
+/** The photos this export actually handed over: a folder or ZIP lists them; downloads count only a completed run. */
+function writtenPhotoIds(refs: readonly LibraryDocumentRef[], outcome: ProjectBatchExportOutcome): ReadonlySet<string> {
+  if (outcome.delivery) return new Set(outcome.delivery.written);
+  if (outcome.termination !== 'completed' || outcome.unrequested !== 0) return new Set();
+  const failed = new Set(outcome.summary.failed.map(failure => failure.id));
+  return new Set(refs.filter(ref => !failed.has(ref.id)).map(ref => ref.id));
+}
+
+/**
+ * Several presets in one export. Each preset runs the single-preset path unchanged; only where it writes differs: a
+ * subfolder of the chosen folder (made when that preset starts, reused if it exists, the clash choice applying inside
+ * it), or a top folder in one shared ZIP that is downloaded once every preset has finished.
+ */
+async function runPresetBatchExport(
+  input: ConfiguredBatchExportInput,
+  runs: readonly PresetExportRun[],
+): Promise<ProjectBatchExportOutcome | null> {
+  const { destination, project, request } = input;
+  let archive = null as Promise<StagedZipArchive> | null;
+  const sharedArchive = () => archive ??= openStagedZipArchive(project.name);
+  // Each preset has its own limit, so each names its own photos on its own line.
+  const keepOverCap = (presetName: string, single: SingleExportResult) => {
+    if (single.overCapSummary) overCapLines.push(COPY.presets.several.overCap(presetName, single.overCapSummary));
+    return single.outcome;
+  };
+  let zipIssue = null as 'stopped' | 'failed' | null;
+  const overCapLines: string[] = [];
+  // A ZIP delivers nothing until it is saved: each preset's receipt and delivered photos wait for the archive and are
+  // forgotten when it is stopped or fails. A folder writes per file, so each preset records as it ends.
+  const recordHold = destination.kind === 'zip' ? createProjectExportRecordHold() : null;
+  let archiveSaved = false;
+  // How a ZIP dropped before it was saved ended, for its one receipt; null records nothing (it failed to save, wrote
+  // nothing, or the preset that ended it never settled).
+  let droppedOutcome = null as 'stopped' | 'unconfirmed' | null;
+  try {
+    const sequence = await runPresetSequence(runs, async (run, index) => {
+      if (!request.current()) return null;
+      const scope = COPY.presets.several.progress(index + 1, runs.length, run.presetName);
+      const single = { ...input, scope, settings: run.settings, names: run.names };
+      if (destination.kind === 'folder') {
+        const directory = await destination.directory.getDirectoryHandle(run.folderName, { create: true });
+        if (!request.current()) return null;
+        return keepOverCap(run.presetName, await runSingleConfiguredBatchExport({ ...single, destination: { kind: 'folder', directory } }));
+      }
+      return keepOverCap(run.presetName, await runSingleConfiguredBatchExport(single, {
+        openZip: async options => zipSectionWriter(await sharedArchive(), run.folderName, options, false),
+        ...(recordHold ? { recordHold } : {}),
+      }));
+    });
+    const stopped = sequence.results.some(result => result.status !== 'completed');
+    const last = sequence.outcomes.at(-1) ?? null;
+    if (destination.kind === 'zip') {
+      const anyWritten = sequence.outcomes.some(outcome => (outcome?.delivery?.written.length ?? 0) > 0);
+      if (stopped || !archive || !anyWritten) {
+        zipIssue = 'stopped';
+        if (stopped && recordHold) droppedOutcome = endingOutcome(recordHold, sequence.outcomes.length, request);
+      } else {
+        const fence = async () => request.current() && (last?.current() ?? false);
+        try {
+          if (!await (await archive).publish(fence)) {
+            zipIssue = 'stopped';
+            droppedOutcome = 'stopped';
+          } else archiveSaved = true;
+        } catch {
+          zipIssue = 'failed';
+        }
+      }
+    }
+    if (archiveSaved) recordHold?.release();
+    else if (droppedOutcome && recordHold) recordDroppedArchiveReceipt(recordHold, droppedOutcome);
+    const merged = mergePresetOutcomes(sequence.outcomes, {
+      stopped,
+      ...(zipIssue ? { discardDelivered: zipIssue === 'stopped' ? DELIVERY_COPY.zipStopped : DELIVERY_COPY.failed } : {}),
+    });
+    const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
+    // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
+    const shownOverCap = destination.kind === 'zip' && zipIssue !== null ? [] : overCapLines;
+    input.onPresetsSettled?.([summary, ...shownOverCap].join(' '));
+    return merged;
+  } finally {
+    // Anything not released by a saved archive (stopped, failed, thrown) is never recorded.
+    recordHold?.drop();
+    if (archive) await archive.then(opened => opened.dispose(), () => {});
+  }
+}
+
+/**
+ * How a several-preset ZIP ended when a preset did not complete, read from what the preset that ended it recorded:
+ * its export gave no outcome ('unconfirmed', as a one-preset ZIP records), or it was stopped or left ('stopped').
+ * A preset that never reached the export records nothing of its own: 'stopped' only when the request was withdrawn,
+ * otherwise null (it failed before exporting, and the dropped ZIP records nothing, as before).
+ */
+function endingOutcome(recordHold: ProjectExportRecordHold, ran: number, request: ProjectExportReservation): 'stopped' | 'unconfirmed' | null {
+  const held = recordHold.receipts();
+  if (held.length === 0) return null;
+  if (held.length >= ran) return held.at(-1)?.outcome === 'unconfirmed' ? 'unconfirmed' : 'stopped';
+  return request.current() ? null : 'stopped';
+}
+
+interface SingleExportResult {
+  readonly outcome: ProjectBatchExportOutcome | null;
+  /** The end line naming written photos still over the file-size limit; null when there are none. */
+  readonly overCapSummary: string | null;
+}
+
+async function runSingleConfiguredBatchExport(
+  input: ConfiguredBatchExportInput,
+  part?: {
+    readonly openZip?: (options: BatchExportDeliveryOptions | undefined) => Promise<ProjectExportWriter>;
+    /** Several presets in one ZIP: this preset's records wait for the archive. */
+    readonly recordHold?: ProjectExportRecordHold;
+  },
+): Promise<SingleExportResult> {
   const { project, scope, refs, names: plan, settings, destination, resolveDocumentFile, runBatch, request, progress } = input;
   const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedNames = plan.map(entry => entry.fileName);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
-  type ResolvedPhoto = Omit<BatchExportListRow, 'fileName'> & { readonly refId: string };
+  type ResolvedPhoto = Omit<BatchExportListRow, 'fileName' | 'altText'> & {
+    readonly refId: string;
+    readonly title: string;
+    readonly seq: number;
+  };
+  // The alt-text column exists only with the export list and a template that parses and can be filled (a `{look}`
+  // template needs this export's Look; the dialog refuses it otherwise). Without one the CSV is as before, never an
+  // empty render.
+  const look = input.look?.trim() || undefined;
+  const altTextParse = settings.includeExportListCsv && settings.altTextTemplate !== undefined
+    ? parseAltTextTemplate(settings.altTextTemplate) : null;
+  const altTextParts = altTextParse?.ok && !altTextTemplateNeedsLook(altTextParse.parts, look) ? altTextParse.parts : null;
+  const seqDigits = Math.max(3, String(plan.length).length);
+  const seqById = new Map(plan.map((entry, index) => [entry.id, index + 1]));
+  // One render for the list's Alt Text cell and the file's Description, so the two never differ.
+  const renderAltText = (parts: NonNullable<typeof altTextParts>, photo: {
+    readonly title: string; readonly sku: string; readonly seq: number; readonly width: number; readonly height: number;
+  }) => renderBatchExportAltText(parts, {
+    title: photo.title, sku: photo.sku, project: project.name, seq: photo.seq, seqDigits, width: photo.width, height: photo.height,
+    ...(look ? { look } : {}),
+  });
   const resolvedByFile = new WeakMap<File, ResolvedPhoto>();
   const resolvedByPlannedName = new Map<string, ResolvedPhoto>();
   const writtenRows: BatchExportListRow[] = [];
   const written = new Map<string, string>();
+  // Photos exported at their smallest because the file-size limit could not be met, by photo id.
+  const overCapById = new Map<string, { readonly name: string; readonly capKb: number }>();
+  // The name each photo was written under, which a clash rename makes differ from its planned name, by photo id.
+  const refIdByFile = new WeakMap<File, string>();
+  const refIdByPlannedName = new Map<string, string>();
+  const writtenNameById = new Map<string, string>();
   const auditContext = settings.includeExportAuditCsv === true ? input.auditContext : undefined;
   const manifestNames = [
     ...(settings.includeExportListCsv ? [BATCH_EXPORT_LIST_FILE_NAME] : []),
@@ -298,27 +556,44 @@ export async function runConfiguredBatchExport(input: {
     const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
     if (!meta) return;
     const { refId, sku, width, height } = meta;
-    if (settings.includeExportListCsv) writtenRows.push({ fileName: actualName, sku, width, height });
+    if (settings.includeExportListCsv) {
+      writtenRows.push({
+        fileName: actualName, sku, width, height,
+        ...(altTextParts ? { altText: renderAltText(altTextParts, meta) } : {}),
+      });
+    }
     if (auditContext) written.set(refId, actualName);
   };
   const buildManifests = () => {
     const csv = { type: 'text/csv;charset=utf-8' };
     const manifests: File[] = [];
     if (writtenRows.length > 0) {
-      manifests.push(new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, csv));
+      manifests.push(new File([serializeBatchExportListCsv(writtenRows, altTextParts ? { altText: true } : {})], BATCH_EXPORT_LIST_FILE_NAME, csv));
     }
     if (auditContext && written.size > 0) {
       manifests.push(new File([buildExportAuditCsv({ ...auditContext, written })], BATCH_EXPORT_AUDIT_FILE_NAME, csv));
     }
     return manifests;
   };
+  const noteWrittenName = (plannedName: string, actualName: string, file?: File) => {
+    const refId = (file ? refIdByFile.get(file) : undefined) ?? refIdByPlannedName.get(plannedName);
+    if (refId !== undefined) writtenNameById.set(refId, actualName);
+  };
   const deliveryOptions = manifestNames.length > 0
-    ? { onFileWritten: recordWritten, buildManifests, manifestNames }
+    ? {
+      onFileWritten: (plannedName: string, actualName: string, file?: File) => {
+        noteWrittenName(plannedName, actualName, file);
+        recordWritten(plannedName, actualName, file);
+      },
+      buildManifests, manifestNames,
+    }
     : undefined;
+  // Without manifests the writers only report each written name; nothing else they do changes.
+  const writerOptions = deliveryOptions ?? { onFileWritten: noteWrittenName };
   const downloadsDeliverer = destination.kind === 'downloads'
     ? createDownloadsDeliverer(downloadBlob, {
       plannedNames,
-      ...deliveryOptions,
+      ...writerOptions,
     })
     : null;
   const delivery = destination.kind === 'downloads'
@@ -328,9 +603,9 @@ export async function runConfiguredBatchExport(input: {
         kind: destination.kind,
         open: () => destination.kind === 'folder'
           ? createFolderDelivery(destination.directory, {
-            ...deliveryOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
+            ...writerOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
           })
-          : createZipDelivery(project.name, deliveryOptions),
+          : part?.openZip ? part.openZip(writerOptions) : createZipDelivery(project.name, writerOptions),
       },
     };
   // Downloads hand files to the browser one by one, so it gains nothing from preparing ahead.
@@ -345,14 +620,29 @@ export async function runConfiguredBatchExport(input: {
       ...(prepareWindow > 0 ? { prepareWindow } : {}),
       resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
+        const sku = ref.product?.sku ?? ref.product?.handle ?? '';
+        const seq = seqById.get(ref.id) ?? 0;
+        // A JPEG or PNG also carries its alt text as the file's Description; without the column, main's call exactly.
+        const parts = altTextParts;
+        const describe = parts
+          ? ({ width, height }: { readonly width: number; readonly height: number }) => renderAltText(parts, { title: ref.title, sku, seq, width, height })
+          : undefined;
+        // The file carries only its own name; the delivery places it in its subfolder.
         const detailed = await exportConfiguredProjectPhotoDetailed(
-          ref, plannedName, settings, resolveDocumentFile, current,
+          ref, splitBatchExportPath(plannedName).name, settings, resolveDocumentFile, current,
+          ...(describe ? [describe] as const : [] as const),
         );
         if (!detailed) return null;
+        refIdByFile.set(detailed.file, ref.id);
+        refIdByPlannedName.set(plannedName, ref.id);
+        if (detailed.overFileSizeCap) overCapById.set(ref.id, { name: plannedName, capKb: detailed.overFileSizeCap.capKb });
+        else overCapById.delete(ref.id);
         if (deliveryOptions) {
           const meta = {
             refId: ref.id,
-            sku: ref.product?.sku ?? ref.product?.handle ?? '',
+            title: ref.title,
+            seq,
+            sku,
             width: detailed.width,
             height: detailed.height,
           };
@@ -365,17 +655,28 @@ export async function runConfiguredBatchExport(input: {
     },
     request,
     progress,
+    // Passed only when held, so a one-preset or folder export calls the workflow exactly as before.
+    ...(part?.recordHold ? [part.recordHold] as const : [] as const),
   );
+  let overCapSummary = null as string | null;
+  if (outcome && overCapById.size > 0) {
+    const writtenIds = writtenPhotoIds(refs, outcome);
+    const over = refs.flatMap(ref => {
+      const entry = writtenIds.has(ref.id) ? overCapById.get(ref.id) : undefined;
+      return entry ? [{ ...entry, name: writtenNameById.get(ref.id) ?? entry.name }] : [];
+    });
+    if (over.length > 0) overCapSummary = COPY.fileSize.overCapSummary(over.map(entry => entry.name), over[0].capKb);
+  }
   if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
-    return outcome;
+    return { outcome, overCapSummary };
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {
-    return { ...outcome, manifestIssue: 'stopped' };
+    return { outcome: { ...outcome, manifestIssue: 'stopped' }, overCapSummary };
   }
   try {
     downloadsDeliverer.finish();
   } catch {
-    return { ...outcome, manifestIssue: 'failed' };
+    return { outcome: { ...outcome, manifestIssue: 'failed' }, overCapSummary };
   }
-  return outcome;
+  return { outcome, overCapSummary };
 }

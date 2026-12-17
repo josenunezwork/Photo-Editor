@@ -22,6 +22,8 @@ export interface OpenProjectHubOptions {
    * When omitted, the current selection is kept.
    */
   projectId?: string | null;
+  /** Runs once the hub has actually moved: at once, or after the export-departure confirmation. Never runs if the person declines. */
+  onApplied?: () => void;
 }
 
 /**
@@ -47,7 +49,7 @@ export function openProjectHub(options?: OpenProjectHubOptions): void {
 }
 
 function applyOpenProjectHub(options?: OpenProjectHubOptions): void {
-  const { section, projectId } = options ?? {};
+  const { section, projectId, onApplied } = options ?? {};
   useEditorStore.getState().setHubOpen(true);
   const library = useLibraryStore.getState();
   if (section !== undefined) {
@@ -56,6 +58,7 @@ function applyOpenProjectHub(options?: OpenProjectHubOptions): void {
   if (projectId !== undefined) {
     library.selectHubProject(projectId);
   }
+  onApplied?.();
 }
 
 /** Storage notifications leave a project's detail view so the library's storage controls are reachable. */

@@ -3,6 +3,15 @@ import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { CropPair, NormRect, PixelRect, RankCropsFn, Raster, ResolvedMatte, RgbCrop } from './layerProgramTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Rect and matte helpers — Convert pixel rectangles and sample resolved mattes.
+//   2. Change atlas and rim sweep — Tile every changed component and sweep the subject rim for uncovered halos.
+//   3. Verification regions — Choose and pack the crop regions a verification turn inspects.
+//   4. Crop ranker — Rank before/after crops and cover review changes.
+//   5. Collateral facts and coverage feedback — Parse collateral boxes, cache subject masks and word the coverage feedback.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Rect and matte helpers ────────────────────────────────────────────
 const NORM_RECT_GRID = 10_000;
 
 /** Converts an integer pixel rectangle to a clamped `0..10000` `NormRect` (`left < right`, `top < bottom`). */
@@ -41,6 +50,81 @@ export function sampleResolvedMatteBuffer(
   return 0;
 }
 
+/** 1 = ROI-packed, 2 = full-frame, 0 = neither (reads 0): the layout `sampleResolvedMatteBuffer` picks for an in-frame, in-ROI pixel. */
+function resolvedMatteLayout(buffer: Uint8Array, roi: PixelRect, fullWidth: number, fullHeight: number): 0 | 1 | 2 {
+  const roiLen = roi.width * roi.height;
+  if (buffer.length === roiLen && roiLen > 0) return 1;
+  if (buffer.length === fullWidth * fullHeight) return 2;
+  return 0;
+}
+
+export interface ResolvedMatteMasks {
+  readonly insideAnyMatte: Uint8Array; readonly combinedBand: Uint8Array; readonly layerIndexAt: Int16Array;
+  readonly anyBand: boolean; readonly strongAlpha: readonly Uint8Array[];
+}
+
+/**
+ * Combined matte and band masks, per-pixel layer attribution (last matte wins) and each matte's `alpha >= 128` mask over
+ * its frame-clipped ROI. Equal to sampling every clipped-ROI pixel with `sampleResolvedMatteBuffer`; the layout of alpha and
+ * band is chosen once per buffer and rows are walked with hoisted offsets.
+ */
+export function resolveMatteMasks(
+  mattes: readonly { readonly matte: ResolvedMatte }[],
+  width: number,
+  height: number,
+): ResolvedMatteMasks {
+  const N = width * height;
+  const insideAnyMatte = new Uint8Array(N);
+  const combinedBand = new Uint8Array(N);
+  const layerIndexAt = new Int16Array(N).fill(-1);
+  let anyBand = false;
+  const strongAlpha: Uint8Array[] = [];
+  for (let m = 0; m < mattes.length; m += 1) {
+    const { matte } = mattes[m]!;
+    const { roi, alpha, band } = matte;
+    const x0 = Math.max(0, roi.x);
+    const y0 = Math.max(0, roi.y);
+    const x1 = Math.min(width, roi.x + roi.width);
+    const y1 = Math.min(height, roi.y + roi.height);
+    const rw = Math.max(0, x1 - x0);
+    const active = new Uint8Array(rw * Math.max(0, y1 - y0));
+    strongAlpha.push(active);
+    criticKernelReductionStats.matteAlphaPasses++;
+    criticKernelReductionStats.matteDirectPasses++;
+    const alphaLayout = resolvedMatteLayout(alpha, roi, width, height);
+    const bandLayout = resolvedMatteLayout(band, roi, width, height);
+    // Index = rowOffset + (x - colOrigin): ROI-packed uses `(y - roi.y) * roi.width` and `roi.x`, full-frame `y * width` and 0.
+    const alphaCol = alphaLayout === 1 ? roi.x : 0;
+    const bandCol = bandLayout === 1 ? roi.x : 0;
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * width;
+      if (alphaLayout !== 0) {
+        const off = alphaLayout === 1 ? (y - roi.y) * roi.width : row;
+        const activeRow = (y - y0) * rw;
+        for (let x = x0; x < x1; x += 1) {
+          const a = alpha[off + (x - alphaCol)] ?? 0;
+          if (a > 0) {
+            insideAnyMatte[row + x] = 1;
+            layerIndexAt[row + x] = m;
+            if (a >= 128) active[activeRow + (x - x0)] = 1;
+          }
+        }
+      }
+      if (bandLayout !== 0) {
+        const off = bandLayout === 1 ? (y - roi.y) * roi.width : row;
+        for (let x = x0; x < x1; x += 1) {
+          if ((band[off + (x - bandCol)] ?? 0) > 0) {
+            combinedBand[row + x] = 1;
+            anyBand = true;
+          }
+        }
+      }
+    }
+  }
+  return { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha };
+}
+
+// ── 2. Change atlas and rim sweep ────────────────────────────────────────
 /**
  * Critic coverage for generative candidates (pure, CPU only): a change atlas of every changed component outside the views the
  * critic already holds, plus a bounded native sweep of the subject rim, where pre-existing halos sit that a diff cannot show.
@@ -80,7 +164,7 @@ const join = (a: GeneralImageInspectionRect, b: GeneralImageInspectionRect): Gen
   return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 };
 
-/** Binary dilation by a (2r+1)-px square, as two separable running-count passes. */
+/** Binary dilation by a (2r+1)-px square, as two separable running-count passes (the vertical one row-major, a count per column). */
 export function dilateSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
   const rows = new Uint8Array(mask.length), out = new Uint8Array(mask.length);
   for (let y = 0; y < height; y++) {
@@ -92,13 +176,16 @@ export function dilateSquare(mask: Uint8Array, width: number, height: number, ra
       rows[row + x] = count > 0 ? 1 : 0;
     }
   }
-  for (let x = 0; x < width; x++) {
-    let count = 0;
-    for (let y = 0; y < Math.min(height, radius); y++) count += rows[y * width + x]!;
-    for (let y = 0; y < height; y++) {
-      if (y + radius < height && rows[(y + radius) * width + x]) count++;
-      if (y - radius - 1 >= 0 && rows[(y - radius - 1) * width + x]) count--;
-      out[y * width + x] = count > 0 ? 1 : 0;
+  const counts = new Int32Array(width);
+  for (let y = 0; y < Math.min(height, radius); y++) for (let x = 0, row = y * width; x < width; x++) counts[x]! += rows[row + x]!;
+  for (let y = 0; y < height; y++) {
+    const add = y + radius < height ? (y + radius) * width : -1, drop = y - radius - 1 >= 0 ? (y - radius - 1) * width : -1, row = y * width;
+    for (let x = 0; x < width; x++) {
+      let count = counts[x]!;
+      if (add >= 0 && rows[add + x]) count++;
+      if (drop >= 0 && rows[drop + x]) count--;
+      counts[x] = count;
+      out[row + x] = count > 0 ? 1 : 0;
     }
   }
   return out;
@@ -119,41 +206,95 @@ function tileRects(box: GeneralImageInspectionRect, width: number, height: numbe
   return out;
 }
 
+/**
+ * Full-frame reductions the crop ranker shares instead of repeating (one pass each per ranking); tests read them to prove
+ * the sharing. `deltaPasses`: per-pixel before/after delta scans; `peakIntegrals`: summed-area tables built for the
+ * peak-box search; `matteAlphaPasses`: per-matte alpha sampling passes.
+ */
+export const criticKernelReductionStats = { deltaPasses: 0, peakIntegrals: 0, matteAlphaPasses: 0, matteDirectPasses: 0 };
+
 export function generalImageChangeAtlas(input: Pick<GeneralImageCriticCoverageInput, 'source' | 'candidate' | 'width' | 'height' | 'views'>): Readonly<{ tiles: readonly GeneralImageChangeAtlasTile[]; componentsInViews: number }> {
   const { source, candidate, width, height } = input, N = width * height;
   if (width < 1 || height < 1 || source.length !== N * 4 || candidate.length !== N * 4) return { tiles: [], componentsInViews: 0 };
   const delta = new Uint8Array(N), changed = new Uint8Array(N);
+  criticKernelReductionStats.deltaPasses++;
   for (let i = 0; i < N; i++) {
     const o = i * 4, d = Math.max(Math.abs(source[o]! - candidate[o]!), Math.abs(source[o + 1]! - candidate[o + 1]!), Math.abs(source[o + 2]! - candidate[o + 2]!));
     delta[i] = d; if (d > GENERAL_IMAGE_CHANGE_ATLAS_DELTA) changed[i] = 1;
   }
-  const grown = dilateSquare(changed, width, height, DILATE), labels = new Int32Array(N), viewed = rasterize(input.views, width, height);
-  const tiles: GeneralImageChangeAtlasTile[] = []; let componentsInViews = 0, label = 0; const stack: number[] = [];
-  for (let seed = 0; seed < N; seed++) {
-    if (!grown[seed] || labels[seed]) continue;
-    label++; labels[seed] = label; stack.push(seed);
-    let count = 0, sum = 0, left = width, top = height, right = -1, bottom = -1;
-    while (stack.length) {
-      const i = stack.pop()!, x = i % width, y = (i - x) / width;
-      if (changed[i]) { count++; sum += delta[i]!; if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y; }
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-        const next = ny * width + nx;
-        if (grown[next] && !labels[next]) { labels[next] = label; stack.push(next); }
+  return changeAtlasFromDelta(delta, changed, width, height, input.views);
+}
+
+/**
+ * The atlas from a precomputed RGB delta and its `> GENERAL_IMAGE_CHANGE_ATLAS_DELTA` mask. Components of the dilated
+ * mask (8-connected) are labelled by horizontal runs joined with a union-find whose root is the earliest run, so each
+ * component is visited in raster order of its first pixel, exactly the order a seed-scan flood fill finds them.
+ */
+function changeAtlasFromDelta(delta: Uint8Array, changed: Uint8Array, width: number, height: number, views: readonly GeneralImageInspectionRect[]): Readonly<{ tiles: readonly GeneralImageChangeAtlasTile[]; componentsInViews: number }> {
+  const grown = dilateSquare(changed, width, height, DILATE);
+  // Runs of the grown mask, raster order; rowFirst[y] is the first run of row y.
+  const runStart: number[] = [], runEnd: number[] = [], rowFirst = new Int32Array(height + 1);
+  for (let y = 0; y < height; y++) {
+    rowFirst[y] = runStart.length;
+    const row = y * width;
+    for (let x = 0; x < width;) {
+      if (!grown[row + x]) { x++; continue; }
+      const start = x;
+      while (x < width && grown[row + x]) x++;
+      runStart.push(row + start); runEnd.push(row + x);
+    }
+  }
+  rowFirst[height] = runStart.length;
+  const runs = runStart.length, parent = new Int32Array(runs);
+  for (let r = 0; r < runs; r++) parent[r] = r;
+  const find = (r: number): number => { while (parent[r] !== r) { parent[r] = parent[parent[r]!]!; r = parent[r]!; } return r; };
+  for (let y = 1; y < height; y++) {
+    let above = rowFirst[y - 1]!; const aboveEnd = rowFirst[y]!, rowEnd = rowFirst[y + 1]!, shift = width;
+    for (let r = rowFirst[y]!; r < rowEnd; r++) {
+      const s = runStart[r]! - shift, e = runEnd[r]! - shift;
+      while (above < aboveEnd && runEnd[above]! < s) above++;
+      // Runs [s, e) and [s2, e2) on adjacent rows touch (8-connected) when s2 <= e and s <= e2.
+      for (let a = above; a < aboveEnd && runStart[a]! <= e; a++) {
+        const ra = find(a), rr = find(r);
+        if (ra !== rr) { if (ra < rr) parent[rr] = ra; else parent[ra] = rr; }
       }
     }
-    if (count < MIN_COMPONENT) continue;
-    const box = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
-    let inside = 0;
-    for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) inside += viewed[y * width + x]!;
-    if (inside >= INSIDE_VIEW * box.width * box.height) { componentsInViews++; continue; }
+  }
+  const component = new Int32Array(runs).fill(-1), roots: number[] = [];
+  for (let r = 0; r < runs; r++) { const root = find(r); if (component[root] === -1) { component[root] = roots.length; roots.push(root); } component[r] = component[root]!; }
+  const C = roots.length, count = new Float64Array(C), sum = new Float64Array(C);
+  const left = new Int32Array(C).fill(width), top = new Int32Array(C).fill(height), right = new Int32Array(C).fill(-1), bottom = new Int32Array(C).fill(-1);
+  for (let r = 0; r < runs; r++) {
+    const c = component[r]!, end = runEnd[r]!, y = Math.floor(runStart[r]! / width), row = y * width;
+    for (let i = runStart[r]!; i < end; i++) {
+      if (!changed[i]) continue;
+      const x = i - row;
+      count[c]! += 1; sum[c]! += delta[i]!;
+      if (x < left[c]!) left[c] = x; if (x > right[c]!) right[c] = x; if (y < top[c]!) top[c] = y; if (y > bottom[c]!) bottom[c] = y;
+    }
+  }
+  const viewed = views.length ? rasterize(views, width, height) : null;
+  let labels = null as Int32Array | null;
+  const tiles: GeneralImageChangeAtlasTile[] = []; let componentsInViews = 0;
+  for (let c = 0; c < C; c++) {
+    if (count[c]! < MIN_COMPONENT) continue;
+    const box = { x: left[c]!, y: top[c]!, width: right[c]! - left[c]! + 1, height: bottom[c]! - top[c]! + 1 };
+    // With no views nothing is inside one, so the scan cannot change the result.
+    if (viewed) {
+      let inside = 0;
+      for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) inside += viewed[y * width + x]!;
+      if (inside >= INSIDE_VIEW * box.width * box.height) { componentsInViews++; continue; }
+    }
     const parts = tileRects(box, width, height);
     for (const rect of parts) {
-      let partCount = count, partSum = sum;
+      let partCount = count[c]!, partSum = sum[c]!;
       if (parts.length > 1) {
+        if (!labels) {
+          labels = new Int32Array(width * height).fill(-1);
+          for (let r = 0; r < runs; r++) labels.fill(component[r]!, runStart[r]!, runEnd[r]!);
+        }
         partCount = 0; partSum = 0;
-        for (let y = rect.y; y < rect.y + rect.height; y++) for (let x = rect.x; x < rect.x + rect.width; x++) { const i = y * width + x; if (changed[i] && labels[i] === label) { partCount++; partSum += delta[i]!; } }
+        for (let y = rect.y; y < rect.y + rect.height; y++) for (let x = rect.x; x < rect.x + rect.width; x++) { const i = y * width + x; if (changed[i] && labels[i] === c) { partCount++; partSum += delta[i]!; } }
         if (!partCount) continue;
       }
       tiles.push(Object.freeze({ rect: Object.freeze(rect), changedPixels: partCount, summedDelta: partSum }));
@@ -187,6 +328,69 @@ export function generalImageSubjectRim(source: Uint8Array, width: number, height
       return rim;
     }
   }
+  return nullSubjectRim(source, width, height).slice();
+}
+/** Counts for the null-subject rim memo: `computed` Sobel passes, `memoHits` reuses of a verified-equal source. */
+export const subjectRimStats = { computed: 0, memoHits: 0 };
+/** Counts for the control crop's luma edge-energy plane of `before`: `computed` builds, `memoHits` reuses (rule 12). */
+export const controlEnergyStats = { computed: 0, memoHits: 0 };
+type SourceMemoEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array | null; energy: Float32Array | null };
+// The `before` raster of a review is the same working source on every review turn of a task, so planes derived only
+// from it (the null-subject rim, the control crop's edge energy) are kept per source buffer. A hit needs the same
+// width/height and a byte-equal snapshot: a mutated buffer misses and drops every plane of the old bytes.
+const sourceMemo = new WeakMap<Uint8Array, SourceMemoEntry>();
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  const words = a.length >>> 2;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const a32 = new Uint32Array(a.buffer, a.byteOffset, words), b32 = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let i = 0; i < words; i++) if (a32[i] !== b32[i]) return false;
+    for (let i = words * 4; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function sourceMemoEntry(source: Uint8Array, width: number, height: number): SourceMemoEntry {
+  const cached = sourceMemo.get(source);
+  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) return cached;
+  const entry: SourceMemoEntry = { width, height, snapshot: source.slice(), rim: null, energy: null };
+  sourceMemo.set(source, entry);
+  return entry;
+}
+function nullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
+  const entry = sourceMemoEntry(source, width, height);
+  if (entry.rim) { subjectRimStats.memoHits++; return entry.rim; }
+  subjectRimStats.computed++;
+  return (entry.rim = computeNullSubjectRim(source, width, height));
+}
+/**
+ * Per pixel of `before`, the control crop's edge energy `|lum - lum(x+1)| + |lum - lum(y+1)|` (Rec. 601 luma) on
+ * interior pixels and 0 on the frame border, stored as the same Float32 value the control-crop pass used to write.
+ * Memoised per verified source buffer; callers must not write to it.
+ */
+function controlEdgeEnergy(before: Uint8Array, width: number, height: number): Float32Array {
+  const entry = sourceMemoEntry(before, width, height);
+  if (entry.energy) { controlEnergyStats.memoHits++; return entry.energy; }
+  controlEnergyStats.computed++;
+  const energy = new Float32Array(width * height);
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = row + x;
+      const o = i * 4;
+      const ox = (i + 1) * 4;
+      const oy = (i + width) * 4;
+      const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
+      const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
+      const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
+      energy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
+    }
+  }
+  return (entry.energy = energy);
+}
+function computeNullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
+  const N = width * height;
   const lum = new Float32Array(N), magnitude = new Float32Array(N);
   for (let i = 0; i < N; i++) lum[i] = 0.299 * source[i * 4]! + 0.587 * source[i * 4 + 1]! + 0.114 * source[i * 4 + 2]!;
   const histogram = new Uint32Array(1024); let samples = 0;
@@ -255,6 +459,7 @@ export function generalImageCriticCoverage(input: GeneralImageCriticCoverageInpu
   return Object.freeze({ tiles, atlasPairs: Object.freeze(atlasPairs.map(rect => Object.freeze(rect))), sweepPairs: Object.freeze(sweepPairs.map(rect => Object.freeze(rect))), atlasDroppedTiles, componentsInViews, rimCoverageBefore, rimCoverageAfter: coverageOf(rim, covered) });
 }
 
+// ── 3. Verification regions ──────────────────────────────────────────────
 export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE = GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE;
 export const GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS = 10;
 export const GENERAL_IMAGE_VERIFICATION_MAX_REGIONS = 4;
@@ -436,6 +641,7 @@ export function packGeneralImageVerificationRegions(
   ];
 }
 
+// ── 4. Crop ranker ───────────────────────────────────────────────────────
 // --- Unified LayerProgram crop ranker (`rankCrops`) ---
 
 const RANK_MIN_NOISE_DELTA = 4;
@@ -455,6 +661,9 @@ interface RankedCropCandidate {
   /** Priority tier (4 = outside-matte spill / skipped target, 3 = faint ghost, 2 = peak change / seam, 1 = protected detail, 0 = control). */
   readonly tier: number;
   readonly score: number;
+  /** Set only on candidates built from supplied hotspot boxes, with the box clipped to the frame. */
+  readonly hotspot?: true;
+  readonly hotspotBox?: PixelRect;
 }
 
 function clampCropToTile(box: PixelRect, width: number, height: number, pad = MIN_MARGIN): PixelRect {
@@ -506,33 +715,273 @@ export function coverReviewChanges(
  * `coverReviewChanges` plus the changed regions no crop shows at 1:1: when a capped coverage tile dropped changed
  * pixels and crop slots are spare, further windows (strongest summed delta first) are appended after the usual
  * crops; `uncovered` lists what is still only visible in the overviews (bounding box and changed-pixel count per
- * capped tile, empty when nothing was dropped), for the caller to name in the review text.
+ * capped tile, empty when nothing was dropped), for the caller to name in the review text. The re-tile branch (ranked
+ * crops leave no room for full coverage) has no spare slot, so it only reports what its capped tiles dropped.
+ * A difference crop cut narrower than its ranked box (`uncutRoi`) counts as covering that box when tiles are chosen, so
+ * the cut never evicts another ranked crop; the columns it cut off are handled like a capped tile's remainder.
+ * Every supplied hotspot (ranked `hotspot` crops, wherever they rank, and `unshownHotspots`) ends either inside the
+ * returned crops (one crop, or a cut crop and its spare windows together) or as an `uncovered` entry with its crop
+ * box, after the tile entries.
  */
 export function coverReviewChangesWithRemainder(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
 ): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  const chosen = coverSelection(before, after, ranked, limit, layerId);
+  const missed = unshownHotspots(before, after, suppliedHotspots(ranked), chosen.crops, chosen.uncovered);
+  const main = missed.length === 0 ? chosen : { crops: chosen.crops, uncovered: [...chosen.uncovered, ...missed.map(({ roi, changedPixels }) => ({ roi, changedPixels }))] };
+  if (main.uncovered.length === 0) return main;
+  const merged = mergeForRemainder(before, after, ranked, main, layerId);
+  return merged !== main ? merged : splitTallRemainder(before, after, ranked, main, layerId);
+}
+
+/** Calls of the remainder merge (only reached when the slots left changes uncovered), for tests. */
+export const coverageRemainderMergeStats = { calls: 0, covered: 0 };
+
+/**
+ * A non-control crop without a difference panel, hotspot, cut box or unshown-hotspot list: merging it into a union
+ * rect still shows its whole box at 1:1 and keeps its id, reason and score (the earlier crop of a pair wins).
+ */
+const mergeableCrop = (crop: CropPair): boolean => {
+  const pair = crop as ReviewCropPair;
+  return crop.reason !== 'control' && !pair.difference && !pair.hotspot && !pair.uncutRoi && !pair.unshownHotspots;
+};
+
+/**
+ * When the full slots left changed regions uncovered: merge the two mergeable crops whose union rect is
+ * smallest (at most `MAX_TILE` a side, so its review pair stays native 1:1) and spend the freed slot on the densest
+ * native window over the changed pixels still outside every non-control crop; repeat until nothing changed is outside
+ * the crops and every supplied hotspot is inside one, or no merge fits. Anything short of full coverage returns
+ * `main` unchanged (same object), so a request the merge cannot fix is byte-identical.
+ */
+function mergeForRemainder(
+  before: Raster, after: Raster, ranked: readonly CropPair[],
+  main: Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }>, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  coverageRemainderMergeStats.calls++;
+  const { width, height } = after;
+  const hotspots = suppliedHotspots(ranked);
+  const whole: PixelRect = { x: 0, y: 0, width, height };
+  let crops = [...main.crops];
+  let next = crops.reduce((max, crop) => Math.max(max, Number(/^coverage-(\d+)$/.exec(crop.id)?.[1] ?? 0)), 0);
+  for (let round = 0; round < main.crops.length; round++) {
+    let best = null as { i: number; j: number; roi: PixelRect } | null;
+    for (let i = 0; i < crops.length; i++) {
+      if (!mergeableCrop(crops[i]!)) continue;
+      for (let j = i + 1; j < crops.length; j++) {
+        if (!mergeableCrop(crops[j]!)) continue;
+        const a = crops[i]!.roi, b = crops[j]!.roi;
+        const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+        const roi = { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+        if (roi.width > MAX_TILE || roi.height > MAX_TILE) continue;
+        if (!best || roi.width * roi.height < best.roi.width * best.roi.height) best = { i, j, roi };
+      }
+    }
+    if (!best) return main;
+    const { i, j, roi } = best;
+    const merged: CropPair = {
+      ...crops[i]!, roi, normRect: pixelRectToNormRect(roi, width, height),
+      before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+    };
+    crops = crops.flatMap((crop, k) => (k === i ? [merged] : k === j ? [] : [crop]));
+    const extra = spareWindows(before, after, [whole], crops, 1, layerId, next);
+    next += extra.crops.length;
+    crops = [...crops, ...extra.crops];
+    if (extra.uncovered.length === 0 && unshownHotspots(before, after, hotspots, crops, []).length === 0) {
+      coverageRemainderMergeStats.covered++;
+      return { crops, uncovered: [] };
+    }
+  }
+  return main;
+}
+
+/** Calls of the tall-remainder split (only reached when the merge failed and the remainder is over 512 px long), for tests. */
+export const coverageRemainderSplitStats = { calls: 0, covered: 0 };
+
+/** Overlap, in pixels, between the two tiles a tall remainder is split into. */
+const SPLIT_OVERLAP = 32;
+
+/**
+ * When the merge could not cover the remainder because it is longer than `MAX_TILE`: show it as two 1:1 tiles along its
+ * long axis (each at most `MAX_TILE` a side, overlapping by `SPLIT_OVERLAP`), over its bounding box alone (two merges pay
+ * for the tiles) or over its box joined with one mergeable crop the tiles absorb (one merge pays for the second tile).
+ * Merges take the smallest union rect (at most `MAX_TILE` a side) among the other mergeable crops; the control crop is
+ * never taken. The smallest span that leaves nothing changed outside the crops and every supplied hotspot inside one
+ * wins; otherwise `main` is returned unchanged (same object).
+ */
+function splitTallRemainder(
+  before: Raster, after: Raster, ranked: readonly CropPair[],
+  main: Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }>, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
+  const { width, height } = after;
+  const whole: PixelRect = { x: 0, y: 0, width, height };
+  const crops = main.crops;
+  const rest = spareWindows(before, after, [whole], crops, 0, layerId, 0).uncovered[0];
+  if (!rest || Math.max(rest.roi.width, rest.roi.height) <= MAX_TILE) return main;
+  coverageRemainderSplitStats.calls++;
+  const union = (a: PixelRect, b: PixelRect): PixelRect => {
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+  };
+  const fits = (r: PixelRect) => Math.min(r.width, r.height) <= MAX_TILE && Math.max(r.width, r.height) <= 2 * MAX_TILE - SPLIT_OVERLAP;
+  const hotspots = suppliedHotspots(ranked);
+  const mergeable = crops.flatMap((crop, k) => (mergeableCrop(crop) ? [k] : []));
+  const spans = [-1, ...mergeable]
+    .map(absorbed => ({ absorbed, span: absorbed < 0 ? rest.roi : union(rest.roi, crops[absorbed]!.roi) }))
+    .filter(({ span }) => fits(span))
+    .sort((a, b) => a.span.width * a.span.height - b.span.width * b.span.height);
+  const last = crops.reduce((max, crop) => Math.max(max, Number(/^coverage-(\d+)$/.exec(crop.id)?.[1] ?? 0)), 0);
+  for (const { absorbed, span } of spans) {
+    // Merges that free the slots the two tiles need beyond the absorbed crop's, each crop used at most once.
+    const used = new Set(absorbed < 0 ? [] : [absorbed]);
+    const merges: { i: number; j: number; roi: PixelRect }[] = [];
+    for (let n = absorbed < 0 ? 2 : 1; n > 0; n--) {
+      let best = null as { i: number; j: number; roi: PixelRect } | null;
+      for (const i of mergeable) {
+        if (used.has(i)) continue;
+        for (const j of mergeable) {
+          if (j <= i || used.has(j)) continue;
+          const roi = union(crops[i]!.roi, crops[j]!.roi);
+          if (roi.width > MAX_TILE || roi.height > MAX_TILE) continue;
+          if (!best || roi.width * roi.height < best.roi.width * best.roi.height) best = { i, j, roi };
+        }
+      }
+      if (!best) break;
+      used.add(best.i); used.add(best.j); merges.push(best);
+    }
+    if (merges.length !== (absorbed < 0 ? 2 : 1)) continue;
+    // Pad the span by the usual margin when the padded span still splits into two 1:1 tiles.
+    const x0 = Math.max(0, span.x - MIN_MARGIN), y0 = Math.max(0, span.y - MIN_MARGIN);
+    const padded = { x: x0, y: y0, width: Math.min(width, span.x + span.width + MIN_MARGIN) - x0, height: Math.min(height, span.y + span.height + MIN_MARGIN) - y0 };
+    const box = fits(padded) ? padded : span;
+    const tall = box.height >= box.width;
+    const long = tall ? box.height : box.width;
+    const side = Math.ceil((long + SPLIT_OVERLAP) / 2);
+    const tiles: PixelRect[] = tall
+      ? [{ ...box, height: side }, { ...box, y: box.y + box.height - side, height: side }]
+      : [{ ...box, width: side }, { ...box, x: box.x + box.width - side, width: side }];
+    const out: CropPair[] = [];
+    crops.forEach((crop, k) => {
+      const merge = merges.find(m => m.i === k);
+      if (merge) out.push({ ...crop, roi: merge.roi, normRect: pixelRectToNormRect(merge.roi, width, height), before: extractRgbCrop(before, merge.roi), after: extractRgbCrop(after, merge.roi) });
+      else if (!used.has(k)) out.push(crop);
+    });
+    tiles.forEach((roi, t) => {
+      out.push({
+        id: `coverage-${last + t + 1}`, layerId, roi, reason: 'peak-change', score: 0,
+        normRect: pixelRectToNormRect(roi, width, height),
+        before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+      });
+    });
+    if (spareWindows(before, after, [whole], out, 0, layerId, 0).uncovered.length === 0 && unshownHotspots(before, after, hotspots, out, []).length === 0) {
+      coverageRemainderSplitStats.covered++;
+      return { crops: out, uncovered: [] };
+    }
+  }
+  return main;
+}
+
+/** The ranked box of a cut difference crop, which coverage counts as shown (its cut-off columns are reported apart). */
+const uncutView = (crop: CropPair): CropPair => {
+  const uncut = (crop as ReviewCropPair).uncutRoi;
+  return uncut ? { ...crop, roi: uncut } : crop;
+};
+const uncutBoxes = (crops: readonly CropPair[]): PixelRect[] =>
+  crops.flatMap(crop => (crop as ReviewCropPair).uncutRoi ?? []);
+
+function coverSelection(
+  before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
+): Readonly<{ crops: readonly CropPair[]; uncovered: readonly UncoveredChange[] }> {
   if (limit < 1) return { crops: [], uncovered: [] };
   const preferred = ranked.slice(0, limit);
-  const occupied = occupiedChangeTiles(before, after, preferred, limit);
-  if (occupied.length === 0) return { crops: preferred, uncovered: [] };
+  const views = preferred.map(uncutView);
+  const occupied = occupiedChangeTiles(before, after, views, limit);
+  if (occupied.length === 0) {
+    const cut = uncutBoxes(preferred);
+    if (cut.length === 0) return { crops: preferred, uncovered: [] };
+    const extra = spareWindows(before, after, cut, preferred, limit - preferred.length, layerId, 0);
+    return { crops: [...preferred, ...extra.crops], uncovered: extra.uncovered };
+  }
   if (preferred.length + occupied.length <= limit) {
-    const coverage = coverageCrops(before, after, occupied, layerId, preferred);
-    const capped = occupied.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE);
+    const coverage = coverageCrops(before, after, occupied, layerId, views);
+    const capped = [
+      ...occupied.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE),
+      ...uncutBoxes(preferred),
+    ];
     if (capped.length === 0) return { crops: [...preferred, ...coverage], uncovered: [] };
     const extra = spareWindows(before, after, capped, [...preferred, ...coverage], limit - preferred.length - coverage.length, layerId, coverage.length);
     return { crops: [...preferred, ...coverage, ...extra.crops], uncovered: extra.uncovered };
   }
 
   // Ranked crops leave no room for complete coverage: re-tile the whole change instead of dropping overflow or
-  // sending only the strongest changes, but keep the top-priority crop (its 1:1 detail) and the unchanged control
-  // crop (control subtraction needs it) while at least one slot remains for the coverage tiles.
+  // sending only the strongest changes, but keep the top-priority crop (its 1:1 detail), the unchanged control
+  // crop (control subtraction needs it) and further supplied-hotspot crops while at least one slot remains for the
+  // coverage tiles.
   const reserved: CropPair[] = [];
   const top = preferred.find(crop => crop.reason !== 'control');
   if (top && limit - reserved.length > 1) reserved.push(top);
   const control = ranked.find(crop => crop.reason === 'control');
-  if (control && limit - reserved.length > 1) reserved.push(control);
-  const tiles = occupiedChangeTiles(before, after, reserved, limit - reserved.length);
-  return { crops: [...reserved, ...coverageCrops(before, after, tiles, layerId, reserved)], uncovered: [] };
+  const keepControl = Boolean(control) && limit - reserved.length > 1;
+  const hotspots = preferred.filter(crop => crop !== top && (crop as ReviewCropPair).hotspot === true);
+  const keptHotspots = hotspots.slice(0, Math.max(0, limit - reserved.length - Number(keepControl) - 1));
+  reserved.push(...keptHotspots);
+  if (keepControl) reserved.push(control!);
+  const reservedViews = reserved.map(uncutView);
+  const tiles = occupiedChangeTiles(before, after, reservedViews, limit - reserved.length);
+  const retiled = [...reserved, ...coverageCrops(before, after, tiles, layerId, reservedViews)];
+  // A re-tiled box over MAX_TILE was cut to its densest window: report the changed pixels it left out (no spare slots).
+  const capped = [...tiles.map(tileBox(after.width, after.height)).filter(box => box.width > MAX_TILE || box.height > MAX_TILE), ...uncutBoxes(reserved)];
+  if (capped.length === 0) return { crops: retiled, uncovered: [] };
+  return { crops: retiled, uncovered: spareWindows(before, after, capped, retiled, 0, layerId, 0).uncovered };
+}
+
+/** Every supplied hotspot the ranked crops carry (clipped box and padded crop box), first occurrence of each box. */
+function suppliedHotspots(ranked: readonly CropPair[]): Readonly<{ box: PixelRect; roi: PixelRect }>[] {
+  const seen = new Set<string>();
+  const out: Readonly<{ box: PixelRect; roi: PixelRect }>[] = [];
+  const add = (box: PixelRect, roi: PixelRect) => {
+    const key = `${box.x},${box.y},${box.width},${box.height}`;
+    if (!seen.has(key)) { seen.add(key); out.push({ box, roi }); }
+  };
+  for (const crop of ranked) {
+    const pair = crop as ReviewCropPair;
+    if (pair.hotspot === true) add(pair.hotspotBox ?? pair.roi, pair.uncutRoi ?? pair.roi);
+  }
+  for (const crop of ranked) for (const entry of (crop as ReviewCropPair).unshownHotspots ?? []) add(entry.box, entry.roi);
+  return out;
+}
+
+/**
+ * Supplied hotspots with at least one pixel of their box outside every shown non-control crop and `listed` entry
+ * (a box split across a cut crop and its spare window counts as shown): each with its padded crop box and the changed
+ * pixels inside it that no shown crop or listed entry covers (0 for an unchanged defect).
+ */
+function unshownHotspots(
+  before: Raster, after: Raster, hotspots: readonly Readonly<{ box: PixelRect; roi: PixelRect }>[],
+  shown: readonly CropPair[], listed: readonly UncoveredChange[],
+): UnshownHotspot[] {
+  if (hotspots.length === 0) return [];
+  const { width, height } = after;
+  const visible = shown.filter(crop => crop.reason !== 'control');
+  const uncontained = hotspots.filter(({ box }) => !visible.some(view => contains(view.roi, box)) && !listed.some(entry => contains(entry.roi, box)));
+  if (uncontained.length === 0) return [];
+  const covered = rasterize([...visible.map(crop => crop.roi), ...listed.map(entry => entry.roi)], width, height);
+  const missing = uncontained.filter(({ box }) => {
+    if (box.width <= 0 || box.height <= 0 || box.x < 0 || box.y < 0 || box.x + box.width > width || box.y + box.height > height) return true;
+    for (let y = box.y; y < box.y + box.height; y++) if (covered.subarray(y * width + box.x, y * width + box.x + box.width).includes(0)) return true;
+    return false;
+  });
+  if (missing.length === 0) return [];
+  return missing.map(({ box, roi }): UnshownHotspot => {
+    let changedPixels = 0;
+    for (let y = roi.y; y < roi.y + roi.height; y++) {
+      for (let x = roi.x; x < roi.x + roi.width; x++) {
+        const i = y * width + x, o = i * 4;
+        if (!covered[i] && (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+          || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3])) changedPixels++;
+      }
+    }
+    return { box: { ...box }, roi: { ...roi }, changedPixels };
+  });
 }
 
 /** Changed pixels a capped coverage tile left out of every crop. */
@@ -666,11 +1115,11 @@ function uncoveredChangeIntegral(before: Raster, after: Raster, kept: readonly C
  * Caps a coverage box at `MAX_TILE` a side so its review pair stays native 1:1: the `MAX_TILE` window inside `box`
  * holding the most uncovered changed pixels (first in row-major order on ties), tightened to those pixels plus margin.
  */
-function capCoverageBox(box: PixelRect, integral: Int32Array, width: number): PixelRect {
+function capCoverageBox(box: PixelRect, integral: Int32Array, width: number, maxWidth = MAX_TILE, maxHeight = MAX_TILE): PixelRect {
   const stride = width + 1;
   const sum = (x0: number, y0: number, x1: number, y1: number) =>
     integral[y1 * stride + x1]! - integral[y0 * stride + x1]! - integral[y1 * stride + x0]! + integral[y0 * stride + x0]!;
-  const winW = Math.min(MAX_TILE, box.width), winH = Math.min(MAX_TILE, box.height);
+  const winW = Math.min(maxWidth, box.width), winH = Math.min(maxHeight, box.height);
   const starts = (origin: number, extent: number, size: number) => {
     const out: number[] = [];
     for (let v = origin; v < origin + extent - size; v += 8) out.push(v);
@@ -718,15 +1167,17 @@ function coverageCrops(before: Raster, after: Raster, tiles: readonly ChangeTile
   });
 }
 
-function findPeakWeightedBox(
-  weights: Float32Array,
-  width: number,
-  height: number,
-  windowSide: number,
-  excluded?: Uint8Array,
-): Readonly<{ roi: PixelRect; score: number }> | null {
-  const winW = Math.min(width, Math.min(MAX_TILE, windowSide));
-  const winH = Math.min(height, Math.min(MAX_TILE, windowSide));
+/** A weight plane and its summed-area table, built once and searched by every pass of `findPeakWeightedBox`. */
+interface PeakPlane {
+  readonly weights: Float32Array;
+  readonly width: number;
+  readonly height: number;
+  readonly integral: Float64Array;
+  readonly total: number;
+}
+
+function peakPlane(weights: Float32Array, width: number, height: number): PeakPlane {
+  criticKernelReductionStats.peakIntegrals++;
   const stride = width + 1;
   const integral = new Float64Array((width + 1) * (height + 1));
   let total = 0;
@@ -734,13 +1185,55 @@ function findPeakWeightedBox(
     let rowSum = 0;
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      const w = excluded?.[i] ? 0 : weights[i]!;
-      rowSum += w;
+      rowSum += weights[row + x]!;
       integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1]! + rowSum;
     }
     total += rowSum;
   }
+  return { weights, width, height, integral, total };
+}
+
+/**
+ * The best `windowSide` window of `plane` with the weights inside `excluded` (earlier picks) counted as zero.
+ * Excluded weight is subtracted from the one summed-area table by inclusion-exclusion over the excluded boxes instead of
+ * rebuilding the table per pass. That is exact, not approximate, for every plane searched with exclusions: their weights
+ * are integers, quarters (seam), or float32 values of at least 64 (faint blocks, so multiples of 2^-17), and every
+ * partial sum stays far below 2^53 of those units, so each sum is the same double whatever the order of additions.
+ * Without exclusions the arithmetic is the single-pass table's own.
+ */
+function findPeakWeightedBox(
+  plane: PeakPlane,
+  windowSide: number,
+  excluded: readonly PixelRect[] = [],
+): Readonly<{ roi: PixelRect; score: number }> | null {
+  const { weights, width, height, integral } = plane;
+  const winW = Math.min(width, Math.min(MAX_TILE, windowSide));
+  const winH = Math.min(height, Math.min(MAX_TILE, windowSide));
+  const stride = width + 1;
+  const boxSum = (x0: number, y0: number, x1: number, y1: number) =>
+    integral[y1 * stride + x1]! - integral[y0 * stride + x1]! - integral[y1 * stride + x0]! + integral[y0 * stride + x0]!;
+  // Every non-empty intersection of excluded boxes (clipped to the frame) with its inclusion-exclusion sign.
+  const terms: { x0: number; y0: number; x1: number; y1: number; sign: number }[] = [];
+  const clipped = excluded.map(r => ({ x0: Math.max(0, r.x), y0: Math.max(0, r.y), x1: Math.min(width, r.x + r.width), y1: Math.min(height, r.y + r.height) }))
+    .filter(r => r.x1 > r.x0 && r.y1 > r.y0);
+  for (let mask = 1; mask < 1 << clipped.length; mask++) {
+    let x0 = 0, y0 = 0, x1 = width, y1 = height, bits = 0;
+    for (let j = 0; j < clipped.length; j++) {
+      if (!(mask & (1 << j))) continue;
+      const r = clipped[j]!; bits++;
+      x0 = Math.max(x0, r.x0); y0 = Math.max(y0, r.y0); x1 = Math.min(x1, r.x1); y1 = Math.min(y1, r.y1);
+    }
+    if (x1 > x0 && y1 > y0) terms.push({ x0, y0, x1, y1, sign: bits % 2 ? 1 : -1 });
+  }
+  const excludedSum = (x0: number, y0: number, x1: number, y1: number) => {
+    let out = 0;
+    for (const t of terms) {
+      const ax0 = Math.max(x0, t.x0), ay0 = Math.max(y0, t.y0), ax1 = Math.min(x1, t.x1), ay1 = Math.min(y1, t.y1);
+      if (ax1 > ax0 && ay1 > ay0) out += t.sign * boxSum(ax0, ay0, ax1, ay1);
+    }
+    return out;
+  };
+  const total = terms.length ? plane.total - excludedSum(0, 0, width, height) : plane.total;
   if (total <= 0) return null;
 
   const step = Math.max(8, Math.min(SWEEP_STRIDE, Math.floor(Math.min(winW, winH) / 4)));
@@ -757,16 +1250,18 @@ function findPeakWeightedBox(
   let by = 0;
   for (const y of ys) {
     for (const x of xs) {
-      const sum = integral[(y + winH) * stride + x + winW]!
+      let sum = integral[(y + winH) * stride + x + winW]!
         - integral[y * stride + x + winW]!
         - integral[(y + winH) * stride + x]!
         + integral[y * stride + x]!;
+      if (terms.length) sum -= excludedSum(x, y, x + winW, y + winH);
       if (sum > best) { best = sum; bx = x; by = y; }
     }
   }
   if (best <= 0) return null;
 
   // Tighten to the non-zero support inside the winning window, then pad to a readable native crop.
+  const isExcluded = (x: number, y: number) => clipped.some(r => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1);
   let minX = width;
   let minY = height;
   let maxX = -1;
@@ -774,8 +1269,7 @@ function findPeakWeightedBox(
   for (let y = by; y < by + winH; y += 1) {
     const row = y * width;
     for (let x = bx; x < bx + winW; x += 1) {
-      const i = row + x;
-      if (!excluded?.[i] && weights[i]! > 0) {
+      if (weights[row + x]! > 0 && !(clipped.length && isExcluded(x, y))) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -788,8 +1282,13 @@ function findPeakWeightedBox(
   return { roi: clampCropToTile(tight, width, height), score: best };
 }
 
-function findUnchangedTargetComponents(
+/** Counts `findUnchangedTargetComponents` labelling passes (one per supplied matte with a non-empty clipped box). */
+export const unchangedTargetLabelStats = { calls: 0 };
+
+/** Exported for the oracle test only; the ranker is its one caller. */
+export function findUnchangedTargetComponents(
   matte: ResolvedMatte,
+  active: Uint8Array,
   delta: Uint8Array,
   width: number,
   height: number,
@@ -802,66 +1301,87 @@ function findUnchangedTargetComponents(
   const rw = x1 - x0;
   const rh = y1 - y0;
   if (rw < 1 || rh < 1) return [];
+  unchangedTargetLabelStats.calls += 1;
 
-  const active = new Uint8Array(rw * rh);
-  for (let y = 0; y < rh; y += 1) {
-    for (let x = 0; x < rw; x += 1) {
-      if (sampleResolvedMatteBuffer(matte.alpha, matte.roi, x0 + x, y0 + y, width, height) >= 128) {
-        active[y * rw + x] = 1;
+  // `active`: the matte's `alpha >= 128` over this clipped box, from the ranker's matte pass.
+  // 8-connected labelling by row runs + union-find. Unions always keep the smaller run index as root, and runs are
+  // made in raster order, so a component's root is the run holding its first raster pixel: emitting roots in run
+  // order reproduces the flood fill's seed order. Area, changed count and box are order-independent sums.
+  const maxRuns = rh * ((rw + 1) >> 1);
+  const runY = new Int32Array(maxRuns);
+  const runS = new Int32Array(maxRuns);
+  const runE = new Int32Array(maxRuns); // inclusive
+  const parent = new Int32Array(maxRuns);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r]!;
+    while (parent[i] !== r) { const n = parent[i]!; parent[i] = r; i = n; }
+    return r;
+  };
+  let runs = 0;
+  let prevStart = 0;
+  let prevEnd = 0;
+  for (let ly = 0; ly < rh; ly += 1) {
+    const row = ly * rw;
+    const curStart = runs;
+    let p = prevStart;
+    let lx = 0;
+    while (lx < rw) {
+      if (!active[row + lx]) { lx += 1; continue; }
+      const s = lx;
+      while (lx < rw && active[row + lx]) lx += 1;
+      const e = lx - 1;
+      const r = runs++;
+      runY[r] = ly; runS[r] = s; runE[r] = e; parent[r] = r;
+      // Previous-row runs touching [s-1, e+1] (8-connected); skip those ending before s-1.
+      while (p < prevEnd && runE[p]! < s - 1) p += 1;
+      for (let q = p; q < prevEnd && runS[q]! <= e + 1; q += 1) {
+        const a = find(q);
+        const b = find(r);
+        if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
       }
     }
+    prevStart = curStart;
+    prevEnd = runs;
   }
 
-  const visited = new Uint8Array(rw * rh);
-  const stack: number[] = [];
-  const results: RankedCropCandidate[] = [];
+  const area = new Int32Array(runs);
+  const changed = new Int32Array(runs);
+  const minX = new Int32Array(runs).fill(rw);
+  const maxX = new Int32Array(runs).fill(-1);
+  const minY = new Int32Array(runs).fill(rh);
+  const maxY = new Int32Array(runs).fill(-1);
+  for (let r = 0; r < runs; r += 1) {
+    const root = find(r);
+    const s = runS[r]!;
+    const e = runE[r]!;
+    const ly = runY[r]!;
+    area[root] += e - s + 1;
+    const base = (y0 + ly) * width + x0;
+    let c = 0;
+    for (let x = s; x <= e; x += 1) if (delta[base + x]! >= RANK_STRONG_DELTA) c += 1;
+    changed[root] += c;
+    if (s < minX[root]!) minX[root] = s;
+    if (e > maxX[root]!) maxX[root] = e;
+    if (ly < minY[root]!) minY[root] = ly;
+    if (ly > maxY[root]!) maxY[root] = ly;
+  }
 
-  for (let seed = 0; seed < rw * rh; seed += 1) {
-    if (!active[seed] || visited[seed]) continue;
-    visited[seed] = 1;
-    stack.push(seed);
-    let area = 0;
-    let changed = 0;
-    let minX = rw;
-    let minY = rh;
-    let maxX = -1;
-    let maxY = -1;
-    while (stack.length > 0) {
-      const idx = stack.pop()!;
-      const lx = idx % rw;
-      const ly = (idx - lx) / rw;
-      area += 1;
-      if (lx < minX) minX = lx;
-      if (lx > maxX) maxX = lx;
-      if (ly < minY) minY = ly;
-      if (ly > maxY) maxY = ly;
-      const gx = x0 + lx;
-      const gy = y0 + ly;
-      if (delta[gy * width + gx]! >= RANK_STRONG_DELTA) changed += 1;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = lx + dx;
-          const ny = ly + dy;
-          if (nx < 0 || ny < 0 || nx >= rw || ny >= rh) continue;
-          const next = ny * rw + nx;
-          if (active[next] && !visited[next]) {
-            visited[next] = 1;
-            stack.push(next);
-          }
-        }
-      }
-    }
-    if (area < 16) continue;
-    const changedFraction = changed / area;
+  const results: RankedCropCandidate[] = [];
+  for (let r = 0; r < runs; r += 1) {
+    if (parent[r] !== r) continue;
+    const a = area[r]!;
+    if (a < 16) continue;
+    const changedFraction = changed[r]! / a;
     if (changedFraction < RANK_SKIPPED_FRACTION) {
-      const compBox = { x: x0 + minX, y: y0 + minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+      const compBox = { x: x0 + minX[r]!, y: y0 + minY[r]!, width: maxX[r]! - minX[r]! + 1, height: maxY[r]! - minY[r]! + 1 };
       results.push({
         layerId,
         roi: clampCropToTile(compBox, width, height),
         reason: 'unchanged-target',
         tier: 4,
         // Skipped targets get top priority scaled by component area and untouched share.
-        score: area * (1 - changedFraction) * 20,
+        score: a * (1 - changedFraction) * 20,
       });
     }
   }
@@ -881,27 +1401,8 @@ function findControlCrop(
   const winH = Math.min(height, Math.min(RANK_CONTROL_SIZE, Math.max(RANK_MIN_CROP_SIDE, Math.floor(height / 2))));
   if (winW < 16 || winH < 16) return null;
 
-  const N = width * height;
-  const blocked = new Uint8Array(N);
-  const edgeEnergy = new Float32Array(N);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      if (insideAnyMatte[i] || delta[i]! > 2) {
-        blocked[i] = 1;
-      } else if (x > 0 && y > 0 && x < width - 1 && y < height - 1) {
-        const o = i * 4;
-        const ox = (i + 1) * 4;
-        const oy = (i + width) * 4;
-        const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
-        const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
-        const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
-        edgeEnergy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
-      }
-    }
-  }
-
+  // Blocked pixels (inside a matte, or changed) count 0 energy; the rest read the memoised plane of `before`.
+  const edgeEnergy = controlEdgeEnergy(before, width, height);
   const stride = width + 1;
   const blockedInt = new Int32Array((width + 1) * (height + 1));
   const energyInt = new Float64Array((width + 1) * (height + 1));
@@ -911,8 +1412,8 @@ function findControlCrop(
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
-      bRow += blocked[i]!;
-      eRow += edgeEnergy[i]!;
+      if (insideAnyMatte[i] || delta[i]! > 2) bRow += 1;
+      else eRow += edgeEnergy[i]!;
       blockedInt[(y + 1) * stride + x + 1] = blockedInt[y * stride + x + 1]! + bRow;
       energyInt[(y + 1) * stride + x + 1] = energyInt[y * stride + x + 1]! + eRow;
     }
@@ -965,12 +1466,35 @@ export interface RankCropsOptions {
    * its own candidates, so one of those always survives. Ignored for cross-grid drafts. Absent or empty: unchanged.
    */
   readonly hotspots?: readonly RankCropsHotspot[];
-  /** Attach a 4x amplified `difference` view to the first non-control crop (same grid only). Default `false`. */
+  /**
+   * Attach a 4x amplified `difference` view to the first non-control crop (same grid only). That crop is cut to its
+   * densest window at most `GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH` px wide (its three-panel strip then fits the
+   * review edge at 1:1) and renamed `crop-<n>-diff` (the agy JPEG rule keeps it PNG). Default `false`.
+   */
   readonly amplifiedDifference?: boolean;
 }
 
-/** A ranked crop pair, optionally with the amplified before/after difference of the same native region. */
-export type ReviewCropPair = CropPair & Readonly<{ difference?: RgbCrop }>;
+/**
+ * A ranked crop pair, optionally with the amplified before/after difference of the same native region; `hotspot`
+ * marks a crop from a supplied hotspot box (present only when hotspots were supplied), so re-tiling keeps it, and
+ * `hotspotBox` is that box clipped to the frame. A difference crop cut narrower keeps its ranked box in `uncutRoi`, so
+ * coverage counts the cut-off columns as this crop's and names them instead of re-tiling for them. The first crop
+ * carries `unshownHotspots`: supplied hotspots the returned crops together do not show (no slot, or wider than the
+ * difference window), each with its padded crop box; `coverReviewChangesWithRemainder` reads them from every ranked crop, so they
+ * survive a caller's `{ ...crop }` copies. All three are absent when no hotspots or difference view were asked for.
+ */
+export type ReviewCropPair = CropPair & Readonly<{
+  difference?: RgbCrop; hotspot?: true; hotspotBox?: PixelRect; uncutRoi?: PixelRect; unshownHotspots?: readonly UnshownHotspot[];
+}>;
+
+/** A supplied hotspot no returned crop contains: its clipped box, its padded crop box and the changed pixels no crop shows. */
+export type UnshownHotspot = UncoveredChange & Readonly<{ box: PixelRect }>;
+
+/**
+ * Widest crop that carries the difference panel: BEFORE | AFTER | DIFF side by side fit the 1024 px review edge
+ * (`reviewCropPreview`) at native 1:1 only when each panel is at most a third of it.
+ */
+export const GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH = Math.floor(GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE / 3);
 
 /** Gain of the review difference view; the candidate contact sheet's DIFF tile uses the same amplification. */
 export const GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN = 4;
@@ -994,6 +1518,12 @@ export function renderAmplifiedDifference(before: RgbCrop, after: RgbCrop, gain 
   return Object.freeze({ width, height, data, roi: after.roi });
 }
 
+/** Rec. 601 luma of pixel `idx` (the ghost check's per-pixel read, hoisted out of its loop). */
+const lumAt = (buf: Uint8Array, idx: number): number => {
+  const o = idx * 4;
+  return 0.299 * buf[o]! + 0.587 * buf[o + 1]! + 0.114 * buf[o + 2]!;
+};
+
 /** Valid hotspots as tier-5 candidates, strongest first (stable), each a padded native crop inside the frame. */
 function hotspotCandidates(
   hotspots: readonly RankCropsHotspot[] | undefined,
@@ -1011,7 +1541,8 @@ function hotspotCandidates(
     if (x1 <= x0 || y1 <= y0) return;
     const roi = clampCropToTile({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, width, height);
     const score = Number.isFinite(hotspot.score) ? hotspot.score! : 0;
-    out.push({ layerId: hotspot.layerId ?? layerForRoi(roi), roi, reason: hotspot.reason ?? 'peak-change', tier: 5, score, order });
+    const hotspotBox = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    out.push({ layerId: hotspot.layerId ?? layerForRoi(roi), roi, reason: hotspot.reason ?? 'peak-change', tier: 5, score, order, hotspot: true, hotspotBox });
   });
   out.sort((a, b) => (b.score - a.score) || (a.order - b.order));
   return out.map(({ order: _order, ...candidate }) => candidate);
@@ -1053,13 +1584,12 @@ export function rankCropsWithOptions(
     }
     const pickedRects: PixelRect[] = [];
     if (anyRim) {
-      const excluded = new Uint8Array(after.width * after.height);
+      const plane = peakPlane(rimWeights, after.width, after.height);
       const maxDetailCrops = Math.min(limit, 3);
       for (let pass = 0; pass < maxDetailCrops; pass += 1) {
-        const hit = findPeakWeightedBox(rimWeights, after.width, after.height, nativeDetailEdge, excluded);
+        const hit = findPeakWeightedBox(plane, nativeDetailEdge, pickedRects);
         if (!hit) break;
         pickedRects.push(hit.roi);
-        rasterize([hit.roi], after.width, after.height, excluded);
       }
     }
     const crossRects = pickedRects.length > 0
@@ -1095,18 +1625,24 @@ export function rankCropsWithOptions(
 
   const { width, height } = before;
   const N = width * height;
+  // One delta pass feeds the ranker (RGBA) and its change atlas (RGB, step 4).
   const delta = new Uint8Array(N);
+  const atlasDelta = new Uint8Array(N);
+  const atlasChanged = new Uint8Array(N);
   let strongCount = 0;
   let maxDelta = 0;
+  criticKernelReductionStats.deltaPasses++;
   for (let i = 0; i < N; i += 1) {
     const o = i * 4;
-    const d = Math.max(
+    const rgb = Math.max(
       Math.abs(before.data[o]! - after.data[o]!),
       Math.abs(before.data[o + 1]! - after.data[o + 1]!),
       Math.abs(before.data[o + 2]! - after.data[o + 2]!),
-      Math.abs(before.data[o + 3]! - after.data[o + 3]!),
     );
+    const d = Math.max(rgb, Math.abs(before.data[o + 3]! - after.data[o + 3]!));
     delta[i] = d;
+    atlasDelta[i] = rgb;
+    if (rgb > GENERAL_IMAGE_CHANGE_ATLAS_DELTA) atlasChanged[i] = 1;
     if (d > maxDelta) maxDelta = d;
     if (d >= RANK_STRONG_DELTA) strongCount += 1;
   }
@@ -1155,33 +1691,8 @@ export function rankCropsWithOptions(
   }
 
   // Build combined matte and band masks, plus per-pixel layer attribution.
-  const insideAnyMatte = new Uint8Array(N);
-  const combinedBand = new Uint8Array(N);
-  const layerIndexAt = new Int16Array(N).fill(-1);
-  let anyBand = false;
-
-  for (let m = 0; m < mattes.length; m += 1) {
-    const { matte } = mattes[m]!;
-    const x0 = Math.max(0, matte.roi.x);
-    const y0 = Math.max(0, matte.roi.y);
-    const x1 = Math.min(width, matte.roi.x + matte.roi.width);
-    const y1 = Math.min(height, matte.roi.y + matte.roi.height);
-    for (let y = y0; y < y1; y += 1) {
-      const row = y * width;
-      for (let x = x0; x < x1; x += 1) {
-        const a = sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height);
-        const b = sampleResolvedMatteBuffer(matte.band, matte.roi, x, y, width, height);
-        if (a > 0) {
-          insideAnyMatte[row + x] = 1;
-          layerIndexAt[row + x] = m;
-        }
-        if (b > 0) {
-          combinedBand[row + x] = 1;
-          anyBand = true;
-        }
-      }
-    }
-  }
+  // The same pass keeps each matte's `alpha >= 128` mask over its clipped box for the unchanged-target search (step 1).
+  const { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha } = resolveMatteMasks(mattes, width, height);
 
   if (!anyBand) {
     const autoRing = generalImageEditBoundaryRing(
@@ -1216,9 +1727,9 @@ export function rankCropsWithOptions(
   const candidates: RankedCropCandidate[] = [];
 
   // 1. Unchanged-target signal inside supplied mattes (catches skipped targets and skipped sub-marks).
-  for (const { layerId, matte } of mattes) {
-    candidates.push(...findUnchangedTargetComponents(matte, delta, width, height, layerId));
-  }
+  mattes.forEach(({ layerId, matte }, m) => {
+    candidates.push(...findUnchangedTargetComponents(matte, strongAlpha[m]!, delta, width, height, layerId));
+  });
 
   // 2. Outside-matte spill signal (catches 2 px halos/bleed outside matte even when interior change is huge).
   if (mattes.length > 0) {
@@ -1231,9 +1742,9 @@ export function rankCropsWithOptions(
       }
     }
     if (anySpill) {
-      const spillExclude = new Uint8Array(N);
+      const spillPlane = peakPlane(spillWeights, width, height), spillExclude: PixelRect[] = [];
       for (let pass = 0; pass < 2; pass += 1) {
-        const hit = findPeakWeightedBox(spillWeights, width, height, 256, spillExclude);
+        const hit = findPeakWeightedBox(spillPlane, 256, spillExclude);
         if (!hit) break;
         candidates.push({
           layerId: layerForRoi(hit.roi),
@@ -1242,7 +1753,7 @@ export function rankCropsWithOptions(
           tier: 4,
           score: hit.score,
         });
-        rasterize([hit.roi], width, height, spillExclude);
+        spillExclude.push(hit.roi);
       }
     }
   }
@@ -1251,21 +1762,18 @@ export function rankCropsWithOptions(
   if (mattes.length > 0) {
     const ghostWeights = new Float32Array(N);
     let anyGhost = false;
+    const bd = before.data, ad = after.data;
     for (let y = 1; y < height - 1; y += 1) {
       const row = y * width;
       for (let x = 1; x < width - 1; x += 1) {
         const i = row + x;
         if (!insideAnyMatte[i] || delta[i]! < RANK_MIN_NOISE_DELTA) continue;
-        const lumAt = (buf: Uint8Array, idx: number) => {
-          const o = idx * 4;
-          return 0.299 * buf[o]! + 0.587 * buf[o + 1]! + 0.114 * buf[o + 2]!;
-        };
-        const gxb = lumAt(before.data, i + 1) - lumAt(before.data, i - 1);
-        const gyb = lumAt(before.data, i + width) - lumAt(before.data, i - width);
+        const gxb = lumAt(bd, i + 1) - lumAt(bd, i - 1);
+        const gyb = lumAt(bd, i + width) - lumAt(bd, i - width);
         const magB2 = gxb * gxb + gyb * gyb;
         if (magB2 < 400) continue;
-        const gxa = lumAt(after.data, i + 1) - lumAt(after.data, i - 1);
-        const gya = lumAt(after.data, i + width) - lumAt(after.data, i - width);
+        const gxa = lumAt(ad, i + 1) - lumAt(ad, i - 1);
+        const gya = lumAt(ad, i + width) - lumAt(ad, i - width);
         const dot = gxb * gxa + gyb * gya;
         const retention = dot / (magB2 + 1);
         if (retention >= 0.08 && retention <= 0.85) {
@@ -1275,7 +1783,7 @@ export function rankCropsWithOptions(
       }
     }
     if (anyGhost) {
-      const hit = findPeakWeightedBox(ghostWeights, width, height, 256);
+      const hit = findPeakWeightedBox(peakPlane(ghostWeights, width, height), 256);
       if (hit) {
         candidates.push({
           layerId: layerForRoi(hit.roi),
@@ -1289,7 +1797,7 @@ export function rankCropsWithOptions(
   }
 
   // 4. Peak-change regions (orthogonal low-amplitude faint-change patches + strong atlas tiles).
-  const atlas = generalImageChangeAtlas({ source: before.data, candidate: after.data, width, height, views: [] });
+  const atlas = changeAtlasFromDelta(atlasDelta, atlasChanged, width, height, []);
   for (const tile of atlas.tiles.slice(0, 6)) {
     const roi = clampCropToTile(tile.rect, width, height, 0);
     candidates.push({
@@ -1301,9 +1809,9 @@ export function rankCropsWithOptions(
     });
   }
   if (hasCoherentFaintChange) {
-    const faintExclude = new Uint8Array(N);
+    const faintPlane = peakPlane(faintWeights, width, height), faintExclude: PixelRect[] = [];
     for (let pass = 0; pass < 2; pass += 1) {
-      const hit = findPeakWeightedBox(faintWeights, width, height, 256, faintExclude);
+      const hit = findPeakWeightedBox(faintPlane, 256, faintExclude);
       if (!hit) break;
       candidates.push({
         layerId: layerForRoi(hit.roi),
@@ -1312,7 +1820,7 @@ export function rankCropsWithOptions(
         tier: 3,
         score: hit.score,
       });
-      rasterize([hit.roi], width, height, faintExclude);
+      faintExclude.push(hit.roi);
     }
   }
 
@@ -1325,9 +1833,9 @@ export function rankCropsWithOptions(
     anySeam = true;
   }
   if (anySeam) {
-    const seamExclude = new Uint8Array(N);
+    const seamPlane = peakPlane(seamWeights, width, height), seamExclude: PixelRect[] = [];
     for (let pass = 0; pass < 2; pass += 1) {
-      const hit = findPeakWeightedBox(seamWeights, width, height, 320, seamExclude);
+      const hit = findPeakWeightedBox(seamPlane, 320, seamExclude);
       if (!hit) break;
       candidates.push({
         layerId: layerForRoi(hit.roi),
@@ -1336,7 +1844,7 @@ export function rankCropsWithOptions(
         tier: 2,
         score: hit.score,
       });
-      rasterize([hit.roi], width, height, seamExclude);
+      seamExclude.push(hit.roi);
     }
   }
 
@@ -1393,9 +1901,9 @@ export function rankCropsWithOptions(
     }
   }
   if (anyInteriorTransition) {
-    const interiorExclude = new Uint8Array(N);
+    const interiorPlane = peakPlane(interiorWeights, width, height), interiorExclude: PixelRect[] = [];
     for (let pass = 0; pass < 2; pass += 1) {
-      const hit = findPeakWeightedBox(interiorWeights, width, height, 288, interiorExclude);
+      const hit = findPeakWeightedBox(interiorPlane, 288, interiorExclude);
       if (!hit) break;
       candidates.push({
         layerId: layerForRoi(hit.roi),
@@ -1404,7 +1912,7 @@ export function rankCropsWithOptions(
         tier: pass === 0 ? 3 : 2,
         score: hit.score,
       });
-      rasterize([hit.roi], width, height, interiorExclude);
+      interiorExclude.push(hit.roi);
     }
   }
 
@@ -1417,7 +1925,7 @@ export function rankCropsWithOptions(
     }
   }
   if (anyDetail) {
-    const hit = findPeakWeightedBox(detailWeights, width, height, 320);
+    const hit = findPeakWeightedBox(peakPlane(detailWeights, width, height), 320);
     if (hit) {
       candidates.push({
         layerId: layerForRoi(hit.roi),
@@ -1502,21 +2010,66 @@ export function rankCropsWithOptions(
     score: Math.round(entry.score * 100) / 100,
     before: extractRgbCrop(before, entry.roi),
     after: extractRgbCrop(after, entry.roi),
+    ...(entry.hotspot ? { hotspot: true as const, hotspotBox: entry.hotspotBox! } : {}),
   }));
   if (options.amplifiedDifference) {
     const top = pairs.findIndex(pair => pair.reason !== 'control');
     if (top >= 0) {
       const pair = pairs[top]!;
-      pairs[top] = Object.freeze({ ...pair, difference: renderAmplifiedDifference(pair.before, pair.after) });
+      const roi = differenceWindow(before, after, pair.roi, pair.hotspotBox);
+      const cut = roi === pair.roi ? pair : {
+        ...pair, roi, uncutRoi: pair.roi, normRect: pixelRectToNormRect(roi, width, height), before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+      };
+      pairs[top] = Object.freeze({ ...cut, id: `${pair.id}-diff`, difference: renderAmplifiedDifference(cut.before, cut.after) });
     }
   }
+  // Hotspots without a slot (or wider than the difference window) are named on the first crop, never dropped silently.
+  const unshown = unshownHotspots(before, after, hotspots.map(cand => ({ box: cand.hotspotBox!, roi: cand.roi })), pairs, []);
+  if (unshown.length > 0 && pairs.length > 0) pairs[0] = Object.freeze({ ...pairs[0]!, unshownHotspots: Object.freeze(unshown) });
   return Object.freeze(pairs);
+}
+
+/**
+ * `roi` itself when it is at most `GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH` wide; otherwise a window of that width
+ * and `roi`'s height centred on its densest changed pixels (`capCoverageBox`), or centred when nothing changed. With a
+ * `hotspot` box the window is then shifted the least distance that holds the whole box, or its centre when the box is
+ * wider than the window: density alone would show the edit and cut away the defect the caller measured.
+ * The change count reads only `roi` (a summed-area table of the crop, not the frame).
+ */
+export function differenceWindow(before: Raster, after: Raster, roi: PixelRect, hotspot?: PixelRect): PixelRect {
+  const maxWidth = GENERAL_IMAGE_REVIEW_DIFFERENCE_MAX_WIDTH;
+  if (roi.width <= maxWidth) return roi;
+  const integral = new Int32Array((roi.width + 1) * (roi.height + 1));
+  const stride = roi.width + 1;
+  for (let row = 0; row < roi.height; row++) {
+    let rowSum = 0;
+    for (let column = 0, o = ((roi.y + row) * after.width + roi.x) * 4; column < roi.width; column++, o += 4) {
+      if (before.data[o] !== after.data[o] || before.data[o + 1] !== after.data[o + 1]
+        || before.data[o + 2] !== after.data[o + 2] || before.data[o + 3] !== after.data[o + 3]) rowSum++;
+      integral[(row + 1) * stride + column + 1] = integral[row * stride + column + 1]! + rowSum;
+    }
+  }
+  let x: number;
+  if (integral[roi.height * stride + roi.width] === 0) x = roi.x + Math.floor((roi.width - maxWidth) / 2);
+  else {
+    // Keep the full window width and the crop's height for context, centred on the densest window's changed support.
+    const dense = capCoverageBox({ x: 0, y: 0, width: roi.width, height: roi.height }, integral, roi.width, maxWidth, roi.height);
+    x = Math.max(roi.x, Math.min(roi.x + roi.width - maxWidth, Math.round(roi.x + dense.x + dense.width / 2 - maxWidth / 2)));
+  }
+  if (hotspot) {
+    const [low, high] = hotspot.width <= maxWidth
+      ? [hotspot.x + hotspot.width - maxWidth, hotspot.x]
+      : [Math.floor(hotspot.x + hotspot.width / 2) - maxWidth + 1, Math.floor(hotspot.x + hotspot.width / 2)];
+    x = Math.max(roi.x, Math.min(roi.x + roi.width - maxWidth, Math.max(low, Math.min(high, x))));
+  }
+  return { x, y: roi.y, width: maxWidth, height: roi.height };
 }
 
 /** Unified §3 `rankCrops(before, after, mattes, k)` implementation. */
 export const rankCrops: RankCropsFn = (before, after, mattes, k) =>
   rankCropsWithOptions(before, after, mattes, k);
 
+// ── 5. Collateral facts and coverage feedback ────────────────────────────
 export function generalImageCollateralFacts(summary: string): Readonly<{ strong: string; evidence: string }> {
   return { strong: generalImageCollateralSentence(summary, 'strong'), evidence: generalImageCollateralSentence(summary, 'evidence') };
 }

@@ -118,17 +118,38 @@ export function residentHistoryBytes(history: HistoryState): number {
 
 const previews = new WeakMap<Document, string>();
 
-export async function captureDocumentTabPreview(renderer: Compositor, document: Document): Promise<string> {
+/**
+ * Display-only tab thumbnail. It runs after every edit (the idle refresh in
+ * useDocumentTabPreview), so it must stay off the frame budget: the composite is read
+ * through the fenced PBO path and the PNG is encoded by the browser off the main thread.
+ * The synchronous readPixels + JS PNG encoder cost a 50-110 ms frame ~400 ms after each
+ * brush stroke. `stillCurrent` is checked when the GPU work is submitted, so a stroke that
+ * began meanwhile cannot be read into this document's cached thumbnail.
+ */
+export async function captureDocumentTabPreview(renderer: Compositor, document: Document, stillCurrent?: () => boolean): Promise<string> {
   const cached = previews.get(document);
   if (cached) return cached;
-  const sample = renderer.captureCompositeSample(document, 1024);
+  const sample = typeof renderer.captureCompositeSampleAsync === 'function'
+    ? await renderer.captureCompositeSampleAsync(document, 1024, undefined, stillCurrent)
+    : renderer.captureCompositeSample(document, 1024);
+  if (!sample) throw new Error('The tab preview was not read.');
+  const preview = await encodePreviewPng(sample);
+  previews.set(document, preview);
+  return preview;
+}
+
+async function encodePreviewPng(sample: Readonly<{ width: number; height: number; data: Uint8Array }>): Promise<string> {
+  const context = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(sample.width, sample.height).getContext('2d');
+  if (context) {
+    context.putImageData(new ImageData(new Uint8ClampedArray(sample.data.buffer as ArrayBuffer, sample.data.byteOffset, sample.data.byteLength), sample.width, sample.height), 0, 0);
+    const { blobToDataUrl } = await import('../snapshot/snapshotEncode');
+    return blobToDataUrl(await context.canvas.convertToBlob({ type: 'image/png' }));
+  }
   const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
   const bytes = encodeRgba8Png(sample, { level: 1 });
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 16_384) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
   }
-  const preview = `data:image/png;base64,${btoa(binary)}`;
-  previews.set(document, preview);
-  return preview;
+  return `data:image/png;base64,${btoa(binary)}`;
 }

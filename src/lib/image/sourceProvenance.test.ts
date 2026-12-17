@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createRasterSourceProvenance,
@@ -32,9 +32,74 @@ describe('raster source provenance', () => {
       },
     });
 
-    const fingerprint = provenance.original.fingerprint;
+    const fingerprint = provenance.original.fingerprint!;
     expect(fingerprint.value).toMatch(fingerprint.algorithm === 'sha-256' ? /^[a-f0-9]{64}$/ : /^[a-f0-9]{8}$/);
     expect(await createRasterSourceProvenance(file, 'place')).toEqual(provenance);
+  });
+
+  it('takes a caller\'s SHA-256 of the file instead of reading and hashing it again, and ignores a malformed one', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const known = 'ab'.repeat(32);
+
+    const reused = await createRasterSourceProvenance(file, 'open', undefined, known);
+    expect(reused.original.fingerprint).toEqual({ algorithm: 'sha-256', value: known });
+    expect(read).not.toHaveBeenCalled();
+
+    const hashed = await createRasterSourceProvenance(file, 'open', undefined, 'not-a-digest');
+    expect(hashed.original.fingerprint).toEqual({
+      algorithm: 'sha-256', value: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fingerprints a file whose bytes were handed to a worker before a failed digest fell back', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('blocked'));
+    const intact = await createRasterSourceProvenance(file, 'open', await file.arrayBuffer());
+
+    const content = await file.arrayBuffer();
+    const pending = createRasterSourceProvenance(file, 'open', content);
+    structuredClone(content, { transfer: [content] });
+    expect(content.byteLength).toBe(0);
+
+    expect((await pending).original.fingerprint).toEqual(intact.original.fingerprint);
+    expect(intact.original.fingerprint?.algorithm).toBe('fnv1a-32');
+    vi.restoreAllMocks();
+  });
+
+  it('hashes the file, never an empty buffer, when its bytes are handed over right after the hash starts or before', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const expected = { algorithm: 'sha-256', value: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81' };
+
+    // As the open does: the buffer goes to the decode worker in the same task, after the hash started.
+    const after = await file.arrayBuffer();
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const pendingAfter = createRasterSourceProvenance(file, 'open', after);
+    structuredClone(after, { transfer: [after] });
+    expect((await pendingAfter).original.fingerprint).toEqual(expected);
+    // The digest took its copy before the hand-over, so nothing was read again.
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+
+    // Handed over before the hash started: an empty buffer for a non-empty file is read again, not hashed.
+    const before = await file.arrayBuffer();
+    structuredClone(before, { transfer: [before] });
+    expect((await createRasterSourceProvenance(file, 'open', before)).original.fingerprint).toEqual(expected);
+  });
+
+  it('records no fingerprint, rather than failing or hashing nothing, when the file can no longer be read', async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' });
+    const content = await file.arrayBuffer();
+    structuredClone(content, { transfer: [content] });
+    vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new Error('file moved'));
+
+    const provenance = await createRasterSourceProvenance(file, 'open', content);
+
+    expect(provenance.original.fingerprint).toBeNull();
+    expect(parseRasterSourceProvenance(JSON.parse(JSON.stringify(provenance)))).toEqual(provenance);
+    expect(sourceFingerprintLabel(provenance)).toBe('Unavailable');
+    vi.restoreAllMocks();
   });
 
   it('infers a useful media type when the browser did not provide one', async () => {

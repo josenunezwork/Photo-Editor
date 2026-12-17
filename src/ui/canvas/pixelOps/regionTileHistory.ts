@@ -29,7 +29,8 @@ import {
 } from '@/engine/gl/rawTextureTileSnapshot';
 import type { CommandSpillController } from '@/state/history';
 
-import { loadRegionTileCodec, regionTileCodecIfLoaded } from './regionTileCodec';
+import { loadRegionTileCodec, regionTileCodecIfLoaded, type RegionTileCodec } from './regionTileCodec';
+import { rawTileDataIsUniform, rawTilePixelStrideBytes } from './regionTileUniform';
 import {
   createRegionTileSpillId,
   deleteRegionTileSpillRecord,
@@ -173,6 +174,11 @@ export interface RegionTileDiff {
   after: RawTextureTileSnapshot[];
   /** Retained CPU bytes for the pair — what the history command reports. */
   bytes: number;
+  /** Optional pre-packed entries carried from planning so commit does not re-pack. */
+  readonly packed?: {
+    readonly before: readonly RetainedTileEntry[];
+    readonly after: readonly RetainedTileEntry[];
+  };
 }
 
 export interface CompatibleRegionTileTarget {
@@ -197,6 +203,8 @@ export interface CompatibleRegionTileDiffCommandParts {
   undo: () => void;
 }
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 export type RetainedTileEntry =
   | { readonly kind: 'raw'; readonly tile: RawTextureTileSnapshot }
   | {
@@ -208,9 +216,101 @@ export type RetainedTileEntry =
       readonly width: number;
       readonly height: number;
       readonly glY: number;
-      readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'rgba8-deflate' | 'rgba8-raw';
+      readonly encoding: 'mask8-deflate' | 'mask8-raw' | 'solid-mask8' | 'rgba8-deflate' | 'rgba8-raw';
       readonly payload: Uint8Array;
+      /** Set once a deflate attempt did not shrink a raw payload, so no later pass retries it. */
+      readonly incompressible?: true;
     };
+
+/** Longest stretch of synchronous deflate work before compaction yields to the event loop. */
+const COMPACT_SLICE_MS = 8;
+/** Quiet time after commit (or hydrate) before resident mask payloads are deflated in the background. */
+const COMPACT_IDLE_DELAY_MS = 500;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, 0); });
+}
+
+function entryIsCompactable(entry: RetainedTileEntry): boolean {
+  return entry.kind === 'compressed-mask'
+    && entry.incompressible !== true
+    && entry.payload.byteLength > 0
+    && (entry.encoding === 'mask8-raw' || entry.encoding === 'rgba8-raw');
+}
+
+/** Deflates one raw mask payload; the replacement decodes to the same pixels. */
+function compactRetainedEntry(entry: RetainedTileEntry, codec: RegionTileCodec): RetainedTileEntry {
+  if (entry.kind !== 'compressed-mask' || !entryIsCompactable(entry)) {
+    return entry;
+  }
+  const compressed = codec.deflateSync(entry.payload, { level: 1 });
+  if (compressed.byteLength >= entry.payload.byteLength) {
+    return { ...entry, incompressible: true };
+  }
+  const owned = compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength
+    ? compressed
+    : compressed.slice();
+  return {
+    ...entry,
+    encoding: entry.encoding === 'mask8-raw' ? 'mask8-deflate' : 'rgba8-deflate',
+    payload: owned,
+  };
+}
+
+/**
+ * Replaces raw mask payloads in `lists` with deflated ones in place, in slices of at most
+ * {@link COMPACT_SLICE_MS} with an event-loop yield between them, so neither background
+ * compaction nor spill preparation runs one long main-thread task. Every replacement
+ * decodes to identical pixels, so replay at any point in between stays exact.
+ */
+async function compactRetainedEntriesInSlices(
+  lists: readonly RetainedTileEntry[][],
+  codec: RegionTileCodec,
+  shouldStop: () => boolean,
+  onReplace: (deltaBytes: number) => void,
+): Promise<boolean> {
+  let sliceStart = performance.now();
+  for (const list of lists) {
+    for (let index = 0; index < list.length; index += 1) {
+      if (shouldStop()) {
+        return false;
+      }
+      const entry = list[index]!;
+      if (!entryIsCompactable(entry)) {
+        continue;
+      }
+      const next = compactRetainedEntry(entry, codec);
+      list[index] = next;
+      if (entry.kind === 'compressed-mask' && next.kind === 'compressed-mask') {
+        onReplace(next.payload.byteLength - entry.payload.byteLength);
+      }
+      if (performance.now() - sliceStart >= COMPACT_SLICE_MS) {
+        await yieldToEventLoop();
+        sliceStart = performance.now();
+      }
+    }
+  }
+  return !shouldStop();
+}
+
+function makeMaskEntry(
+  tile: RawTextureTileSnapshot,
+  encoding: 'mask8-raw' | 'solid-mask8' | 'rgba8-raw',
+  payload: Uint8Array,
+): RetainedTileEntry {
+  return {
+    kind: 'compressed-mask',
+    role: tile.role,
+    storage: 'rgba8',
+    x: tile.x,
+    y: tile.y,
+    width: tile.width,
+    height: tile.height,
+    glY: tile.glY,
+    encoding,
+    payload,
+  };
+}
 
 function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
   if (
@@ -224,53 +324,79 @@ function packRetainedTile(tile: RawTextureTileSnapshot): RetainedTileEntry {
 
   const src = tile.data;
   const pixelCount = tile.width * tile.height;
-  // Without the codec yet, the tile is kept as plain bytes; a canonical mask still drops to one channel.
-  const codec = regionTileCodecIfLoaded();
-  let canonicalMask = true;
+  if (pixelCount === 0) {
+    return makeMaskEntry(tile, 'mask8-raw', new Uint8Array(0));
+  }
 
-  for (let index = 0; index < src.length; index += 4) {
-    const red = src[index]!;
-    if (src[index + 1] !== red || src[index + 2] !== red || src[index + 3] !== 255) {
-      canonicalMask = false;
-      break;
+  // Pack canonical grayscale masks ([v, v, v, 255]) in one pass as 1-byte
+  // solid-mask8 (uniform tiles) or mask8-raw; deflate is deferred to spill so
+  // edit commit and hot Undo/Redo never run synchronous zlib on the main thread.
+  if (IS_LITTLE_ENDIAN && (src.byteOffset & 3) === 0) {
+    const words = new Uint32Array(src.buffer, src.byteOffset, pixelCount);
+    const firstWord = words[0]!;
+    const firstValue = firstWord & 0xff;
+    if ((firstWord | 0) === (-16777216 | (firstValue * 0x010101))) {
+      let pixel = 1;
+      while (pixel < pixelCount && words[pixel] === firstWord) {
+        pixel += 1;
+      }
+      if (pixel === pixelCount) {
+        return makeMaskEntry(tile, 'solid-mask8', new Uint8Array([firstValue]));
+      }
+      const gray = new Uint8Array(pixelCount);
+      gray.fill(firstValue, 0, pixel);
+      let canonical = true;
+      for (; pixel < pixelCount; pixel += 1) {
+        const word = words[pixel]!;
+        const value = word & 0xff;
+        if ((word | 0) !== (-16777216 | (value * 0x010101))) {
+          canonical = false;
+          break;
+        }
+        gray[pixel] = value;
+      }
+      if (canonical) {
+        return makeMaskEntry(tile, 'mask8-raw', gray);
+      }
+    }
+  } else {
+    const firstValue = src[0]!;
+    if (src[1] === firstValue && src[2] === firstValue && src[3] === 255) {
+      let pixel = 1;
+      while (pixel < pixelCount) {
+        const offset = pixel * 4;
+        if (
+          src[offset] !== firstValue
+          || src[offset + 1] !== firstValue
+          || src[offset + 2] !== firstValue
+          || src[offset + 3] !== 255
+        ) {
+          break;
+        }
+        pixel += 1;
+      }
+      if (pixel === pixelCount) {
+        return makeMaskEntry(tile, 'solid-mask8', new Uint8Array([firstValue]));
+      }
+      const gray = new Uint8Array(pixelCount);
+      gray.fill(firstValue, 0, pixel);
+      let canonical = true;
+      for (; pixel < pixelCount; pixel += 1) {
+        const offset = pixel * 4;
+        const red = src[offset]!;
+        if (src[offset + 1] !== red || src[offset + 2] !== red || src[offset + 3] !== 255) {
+          canonical = false;
+          break;
+        }
+        gray[pixel] = red;
+      }
+      if (canonical) {
+        return makeMaskEntry(tile, 'mask8-raw', gray);
+      }
     }
   }
 
-  if (canonicalMask) {
-    const gray = new Uint8Array(pixelCount);
-    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
-      gray[pixel] = src[pixel * 4]!;
-    }
-    const deflated = codec?.deflateSync(gray, { level: 1 });
-    const useDeflated = deflated !== undefined && deflated.byteLength < gray.byteLength;
-    return {
-      kind: 'compressed-mask',
-      role: tile.role,
-      storage: 'rgba8',
-      x: tile.x,
-      y: tile.y,
-      width: tile.width,
-      height: tile.height,
-      glY: tile.glY,
-      encoding: useDeflated ? 'mask8-deflate' : 'mask8-raw',
-      payload: useDeflated ? deflated.slice() : gray,
-    };
-  }
-
-  const deflated = codec?.deflateSync(src, { level: 1 });
-  const useDeflated = deflated !== undefined && deflated.byteLength < src.byteLength;
-  return {
-    kind: 'compressed-mask',
-    role: tile.role,
-    storage: 'rgba8',
-    x: tile.x,
-    y: tile.y,
-    width: tile.width,
-    height: tile.height,
-    glY: tile.glY,
-    encoding: useDeflated ? 'rgba8-deflate' : 'rgba8-raw',
-    payload: useDeflated ? deflated.slice() : src.slice(),
-  };
+  return makeMaskEntry(tile, 'rgba8-raw', src.slice());
 }
 
 /** A deflated payload exists only because the codec packed or hydrated it, so it is in memory here. */
@@ -287,33 +413,44 @@ function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
     return entry.tile;
   }
 
-  if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
-    const gray = entry.encoding === 'mask8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload;
-    const pixelCount = entry.width * entry.height;
-    const data = new Uint8Array(pixelCount * 4);
-
-    for (let pixel = 0; pixel < pixelCount; pixel += 1) {
-      const value = gray[pixel]!;
-      const offset = pixel * 4;
-      data[offset] = value;
-      data[offset + 1] = value;
-      data[offset + 2] = value;
-      data[offset + 3] = 255;
+  const pixelCount = entry.width * entry.height;
+  let data: Uint8Array;
+  if (entry.encoding === 'solid-mask8') {
+    const value = entry.payload[0]!;
+    data = new Uint8Array(pixelCount * 4);
+    if (IS_LITTLE_ENDIAN) {
+      new Int32Array(data.buffer).fill(-16777216 | (value * 0x010101));
+    } else {
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        const offset = pixel * 4;
+        data[offset] = value;
+        data[offset + 1] = value;
+        data[offset + 2] = value;
+        data[offset + 3] = 255;
+      }
     }
-
-    return {
-      role: entry.role,
-      storage: entry.storage,
-      x: entry.x,
-      y: entry.y,
-      width: entry.width,
-      height: entry.height,
-      glY: entry.glY,
-      data,
-    };
+  } else if (entry.encoding === 'mask8-deflate' || entry.encoding === 'mask8-raw') {
+    const gray = entry.encoding === 'mask8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload;
+    data = new Uint8Array(pixelCount * 4);
+    if (IS_LITTLE_ENDIAN) {
+      const words = new Int32Array(data.buffer);
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        words[pixel] = -16777216 | (gray[pixel]! * 0x010101);
+      }
+    } else {
+      for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+        const value = gray[pixel]!;
+        const offset = pixel * 4;
+        data[offset] = value;
+        data[offset + 1] = value;
+        data[offset + 2] = value;
+        data[offset + 3] = 255;
+      }
+    }
+  } else {
+    data = entry.encoding === 'rgba8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload.slice();
   }
 
-  const data = entry.encoding === 'rgba8-deflate' ? inflateRetainedPayload(entry.payload) : entry.payload.slice();
   return {
     role: entry.role,
     storage: entry.storage,
@@ -326,11 +463,45 @@ function unpackRetainedTile(entry: RetainedTileEntry): RawTextureTileSnapshot {
   };
 }
 
+function adoptRetainedEntries(
+  rawTiles: readonly RawTextureTileSnapshot[],
+  packedEntries: readonly RetainedTileEntry[] | undefined,
+): RetainedTileEntry[] {
+  if (packedEntries && packedEntries.length === rawTiles.length) {
+    return packedEntries.map((entry) => (
+      entry.kind === 'raw' ? { kind: 'raw', tile: { ...entry.tile } } : { ...entry }
+    ));
+  }
+  return rawTiles.map(packRetainedTile);
+}
+
 function retainedTileEntriesByteLength(entries: readonly RetainedTileEntry[]): number {
   return entries.reduce(
     (total, entry) => total + (entry.kind === 'raw' ? entry.tile.data.byteLength : entry.payload.byteLength),
     0,
   );
+}
+
+/**
+ * Half-float and float32 color tiles serialize raw (GUS1 encodingCode 0) unless
+ * uniform, 1-byte solid-mask8 tiles need no deflate, and raw mask payloads
+ * defer deflate to background spill. Kept inline here so
+ * regionTileSpillSerialization stays lazy.
+ */
+function retainedEntriesNeedSpillCodec(
+  before: readonly RetainedTileEntry[],
+  after: readonly RetainedTileEntry[],
+): boolean {
+  const needs = (entry: RetainedTileEntry) => {
+    if (entry.kind === 'raw') {
+      return (
+        (entry.tile.storage !== 'rgba16f-half' && entry.tile.storage !== 'rgba16f-float32')
+        || rawTileDataIsUniform(entry.tile.data, rawTilePixelStrideBytes(entry.tile.storage))
+      );
+    }
+    return entryIsCompactable(entry);
+  };
+  return before.some(needs) || after.some(needs);
 }
 
 /**
@@ -355,10 +526,12 @@ export function createCompatibleRegionTileDiffCommandParts(
     before: RetainedTileEntry[];
     after: RetainedTileEntry[];
   } | null = {
-    before: diff.before.map(packRetainedTile),
-    after: diff.after.map(packRetainedTile),
+    before: adoptRetainedEntries(diff.before, diff.packed?.before),
+    after: adoptRetainedEntries(diff.after, diff.packed?.after),
   };
   const memoryBytes = retainedTileEntriesByteLength(resident.before) + retainedTileEntriesByteLength(resident.after);
+  let residentBytes = memoryBytes;
+  let compactTimer = null as ReturnType<typeof setTimeout> | null;
   let logicalSpilled = false;
   let persistedOnDisk = false;
   let spillId: string | null = null;
@@ -398,9 +571,43 @@ export function createCompatibleRegionTileDiffCommandParts(
     }
   };
 
+  const residentHasCompactable = (target: { before: RetainedTileEntry[]; after: RetainedTileEntry[] }) => (
+    target.before.some(entryIsCompactable) || target.after.some(entryIsCompactable)
+  );
+
+  /** Deflates `target` in slices while it is still the resident pair; replay stays exact throughout. */
+  const compactResident = (
+    target: { before: RetainedTileEntry[]; after: RetainedTileEntry[] },
+    codec: RegionTileCodec,
+  ) => compactRetainedEntriesInSlices(
+    [target.before, target.after],
+    codec,
+    () => disposed || resident !== target,
+    (delta) => { residentBytes += delta; },
+  );
+
+  // Mask payloads stay raw at commit so the edit and an immediate Undo never run zlib; once the
+  // gesture has been quiet for a moment they are deflated in the background, which brings the
+  // resident footprint back to what main-thread deflate at commit used to retain.
+  const scheduleBackgroundCompaction = () => {
+    if (compactTimer !== null || disposed || !resident || !residentHasCompactable(resident)) {
+      return;
+    }
+    compactTimer = setTimeout(() => {
+      compactTimer = null;
+      const target = resident;
+      if (disposed || !target) {
+        return;
+      }
+      void loadRegionTileCodec()
+        .then((codec) => compactResident(target, codec))
+        .catch(() => false);
+    }, COMPACT_IDLE_DELAY_MS);
+  };
+
   const spill: CommandSpillController = {
     canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
-    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : memoryBytes),
+    residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : residentBytes),
     needsHydration: () => !disposed && resident === null && persistedOnDisk,
     beginSpill: () => {
       if (disposed) {
@@ -426,13 +633,21 @@ export function createCompatibleRegionTileDiffCommandParts(
       const snapshot = resident;
       const id = spillId ?? (spillId = createRegionTileSpillId());
 
-      // The first spill of a session waits here for the codec; the command stays resident
-      // and replayable until the record is on disk.
-      spillPromise = Promise.all([loadRegionTileCodec(), import('./regionTileSpillSerialization')]).then(([codec, { serializeRetainedTilePair }]) => (
-        disposed
+      // Half-float and float32 layer tiles serialize raw with GUS1 encodingCode 0;
+      // only load the deflate codec when at least one entry uses zlib.
+      const codecPromise = retainedEntriesNeedSpillCodec(snapshot.before, snapshot.after)
+        ? loadRegionTileCodec()
+        : Promise.resolve(null);
+      // Deflate happens in time slices before serialization, so the serializer itself only copies
+      // already-compressed mask payloads and the spill never holds the main thread in one long task.
+      spillPromise = Promise.all([codecPromise, import('./regionTileSpillSerialization')]).then(async ([codec, { serializeRetainedTilePair }]) => {
+        if (codec && !disposed) {
+          await compactResident(snapshot, codec);
+        }
+        return disposed
           ? 'unavailable' as const
-          : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec))
-      )).then(
+          : writeRegionTileSpillRecord(id, serializeRetainedTilePair(snapshot.before, snapshot.after, codec));
+      }).then(
         (backend) => {
           spillPromise = null;
           if (disposed) {
@@ -478,10 +693,13 @@ export function createCompatibleRegionTileDiffCommandParts(
       }
 
       const id = spillId;
-      hydratePromise = Promise.all([readRegionTileSpillRecord(id), loadRegionTileCodec(), import('./regionTileSpillSerialization')]).then(
-        ([bytes, codec, { deserializeRetainedTilePair }]) => {
-          hydratePromise = null;
+      hydratePromise = Promise.all([readRegionTileSpillRecord(id), import('./regionTileSpillSerialization')]).then(
+        async ([bytes, { deserializeRetainedTilePair, spillBlobNeedsCodec }]) => {
           if (disposed || !bytes) {
+            return false;
+          }
+          const codec = spillBlobNeedsCodec(bytes) ? await loadRegionTileCodec() : null;
+          if (disposed) {
             return false;
           }
           const decoded = deserializeRetainedTilePair(bytes, codec);
@@ -489,8 +707,15 @@ export function createCompatibleRegionTileDiffCommandParts(
             return false;
           }
           resident = decoded;
+          residentBytes = retainedTileEntriesByteLength(decoded.before) + retainedTileEntriesByteLength(decoded.after);
           logicalSpilled = false;
+          scheduleBackgroundCompaction();
           return true;
+        },
+      ).then(
+        (ok) => {
+          hydratePromise = null;
+          return ok;
         },
         () => {
           hydratePromise = null;
@@ -500,6 +725,8 @@ export function createCompatibleRegionTileDiffCommandParts(
       return hydratePromise;
     },
   };
+
+  scheduleBackgroundCompaction();
 
   return {
     redo: () => restoreChecked('redo'),
@@ -513,6 +740,10 @@ export function createCompatibleRegionTileDiffCommandParts(
       disposed = true;
       spillEpoch += 1;
       resident = null;
+      if (compactTimer !== null) {
+        clearTimeout(compactTimer);
+        compactTimer = null;
+      }
       logicalSpilled = false;
       if (spillId) {
         const id = spillId;
@@ -580,18 +811,30 @@ export function planRegionTileHistory(
     : { status: 'unavailable' };
 }
 
-/** Compare full-drawable fallbacks one tile pair at a time without retaining a full CPU copy. */
+/**
+ * Compare full-drawable fallbacks one tile pair at a time without retaining a full CPU copy.
+ * `within` is the caller's promise that no texel outside that rect was written, so only the
+ * grid tiles it touches are read; an edit under a small selection then costs a few readbacks
+ * instead of every unchanged tile above it.
+ */
 export function drawableMatchesBackup(
   ports: RegionTileCapturePorts | null | undefined,
   beforeSourceId: string,
   afterSourceId: string,
   width: number,
   height: number,
+  within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
 ): boolean {
   if (!ports || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return false;
+  const step = RASTER_HISTORY_TILE_SIZE;
+  const x0 = within ? Math.max(0, Math.floor(within.x / step) * step) : 0;
+  const y0 = within ? Math.max(0, Math.floor(within.y / step) * step) : 0;
+  const x1 = within ? Math.min(width, Math.ceil(within.x + within.w)) : width;
+  const y1 = within ? Math.min(height, Math.ceil(within.y + within.h)) : height;
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return false;
   try {
-    for (let y = 0; y < height; y += RASTER_HISTORY_TILE_SIZE) {
-      for (let x = 0; x < width; x += RASTER_HISTORY_TILE_SIZE) {
+    for (let y = y0; y < y1; y += RASTER_HISTORY_TILE_SIZE) {
+      for (let x = x0; x < x1; x += RASTER_HISTORY_TILE_SIZE) {
         const rect = { x, y, width: Math.min(RASTER_HISTORY_TILE_SIZE, width - x), height: Math.min(RASTER_HISTORY_TILE_SIZE, height - y) };
         const pair = ports.captureTilePair?.(beforeSourceId, afterSourceId, [rect]) ?? {
           before: ports.captureTiles(beforeSourceId, [rect]), after: ports.captureTiles(afterSourceId, [rect]),
@@ -650,17 +893,31 @@ export function planRegionTileHistoryFromRects(
       return { status: 'no-op' };
     }
 
-    const packedBytes = pruned.before.some((tile) => tile.role === 'resource-mask' && tile.storage === 'rgba8')
-      ? retainedTileEntriesByteLength(pruned.before.map(packRetainedTile))
-        + retainedTileEntriesByteLength(pruned.after.map(packRetainedTile))
-      : rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after);
+    const hasMaskTiles = pruned.before.some((tile) => tile.role === 'resource-mask' && tile.storage === 'rgba8');
+    if (hasMaskTiles) {
+      const packedBefore = pruned.before.map(packRetainedTile);
+      const packedAfter = pruned.after.map(packRetainedTile);
+      const packedBytes = retainedTileEntriesByteLength(packedBefore) + retainedTileEntriesByteLength(packedAfter);
+      return {
+        status: 'tiles',
+        diff: {
+          before: pruned.before,
+          after: pruned.after,
+          bytes: packedBytes,
+          packed: {
+            before: packedBefore,
+            after: packedAfter,
+          },
+        },
+      };
+    }
 
     return {
       status: 'tiles',
       diff: {
         before: pruned.before,
         after: pruned.after,
-        bytes: packedBytes,
+        bytes: rawTextureTilesByteLength(pruned.before) + rawTextureTilesByteLength(pruned.after),
       },
     };
   } catch {

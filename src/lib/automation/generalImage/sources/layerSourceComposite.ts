@@ -1,6 +1,6 @@
 import type { NativeRoiPatch } from '@/lib/automation/generalImage/nativeRoiExecution';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
-import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidMarkSourceScope, splitPaidFollow } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { memoizedPhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -8,13 +8,14 @@ import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/a
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
-import { clampCropToMatte, SourceUnavailableError } from './types';
+import { clampCropToMatte, describeSourceKind, SourceUnavailableError } from './types';
+import { WORKER_SANDBOX_MEMORY_REFUSAL, workerRefusalBehaviour } from './workerRefusalReasons';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { fillMatchRing } from './fillSource';
 import { runDeviceDonorInpaint } from './inpaintSource';
 import { fillNativeRailExtrusion } from './railExtrusion';
 import { continueSeam } from './seamContinuation';
-import { backgroundLayerParameters } from './opSource';
+import { backgroundLayerParameters, wholeWhereBackdropAlpha } from './opSource';
 import { physicalRecolorSettings, renderPhysicalRecolor } from '@/lib/automation/generalImage/recolorLayer';
 import type { RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -33,10 +34,25 @@ const GROUND_RATIO_CLAMP_SHARE = 0.01;
  * changes alpha or paints content no bounded ratio can carry; Keep then upsamples the working patch as before.
  */
 export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Array): GroundRatioReplay | undefined {
+  return extractRatioReplay(crop, patch, alpha, false);
+}
+
+/**
+ * The working change of an `op:harmonize-appearance` patch as a ratio plus offset that reproduces the working patch
+ * exactly on the working grid: the bounded ratio carries native texture, the offset carries the rest (a dark object
+ * lifted past the ratio bound). An unchanged crop replays as the identity. Without a replay Keep would paste the
+ * upsampled preview over the native photo and blur it.
+ */
+export function extractHarmonizeReplay(crop: Raster, patch: Raster, alpha: Uint8Array): GroundRatioReplay | undefined {
+  return extractRatioReplay(crop, patch, alpha, true);
+}
+
+function extractRatioReplay(crop: Raster, patch: Raster, alpha: Uint8Array, exact: boolean): GroundRatioReplay | undefined {
   const { width, height } = crop;
   const count = width * height;
   if (patch.width !== width || patch.height !== height || patch.data.length !== crop.data.length || alpha.length !== count) return undefined;
   const ratio = new Float32Array(count * 3).fill(1);
+  const offset = exact ? new Float32Array(count * 3) : undefined;
   const valid = new Uint8Array(count);
   let admitted = 0, clamped = 0, changed = false;
   for (let i = 0; i < count; i++) {
@@ -48,13 +64,17 @@ export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Arra
     let outside = false;
     for (let c = 0; c < 3; c++) {
       if (patch.data[p + c] !== crop.data[p + c]) changed = true;
-      const r = (SRGB8_TO_LINEAR[patch.data[p + c]!]! + GROUND_RATIO_EPS) / (SRGB8_TO_LINEAR[crop.data[p + c]!]! + GROUND_RATIO_EPS);
+      const after = SRGB8_TO_LINEAR[patch.data[p + c]!]!, before = SRGB8_TO_LINEAR[crop.data[p + c]!]!;
+      const r = (after + GROUND_RATIO_EPS) / (before + GROUND_RATIO_EPS);
       if (r < GROUND_RATIO_MIN || r > GROUND_RATIO_MAX) outside = true;
-      ratio[i * 3 + c] = Math.min(GROUND_RATIO_MAX, Math.max(GROUND_RATIO_MIN, r));
+      const bounded = Math.min(GROUND_RATIO_MAX, Math.max(GROUND_RATIO_MIN, r));
+      ratio[i * 3 + c] = bounded;
+      if (offset) offset[i * 3 + c] = after - ((before + GROUND_RATIO_EPS) * bounded - GROUND_RATIO_EPS);
     }
     if (outside) clamped++;
   }
-  if (!admitted || !changed || clamped > admitted * GROUND_RATIO_CLAMP_SHARE) return undefined;
+  if (exact && !changed) return { kind: 'ground-ratio', ratio: new Float32Array(count * 3).fill(1), width, height };
+  if (!admitted || !changed || (!exact && clamped > admitted * GROUND_RATIO_CLAMP_SHARE)) return undefined;
   // Extend the zone's ratio two pixels outward so bilinear Keep sampling at the subject contact reads floor values,
   // not the unit ratio of locked pixels (which would leave a light rim along the contact shadow).
   for (let pass = 0; pass < 2; pass++) {
@@ -62,23 +82,33 @@ export function extractGroundRatio(crop: Raster, patch: Raster, alpha: Uint8Arra
     for (let i = 0; i < count; i++) {
       if (valid[i]) continue;
       const x = i % width, y = (i - x) / width;
-      let n = 0, r = 0, g = 0, b = 0;
+      let n = 0, r = 0, g = 0, b = 0, or = 0, og = 0, ob = 0;
       for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1]) {
         if (j < 0 || !valid[j]) continue;
         n++;
         r += ratio[j * 3]!;
         g += ratio[j * 3 + 1]!;
         b += ratio[j * 3 + 2]!;
+        if (offset) {
+          or += offset[j * 3]!;
+          og += offset[j * 3 + 1]!;
+          ob += offset[j * 3 + 2]!;
+        }
       }
       if (!n) continue;
       ratio[i * 3] = r / n;
       ratio[i * 3 + 1] = g / n;
       ratio[i * 3 + 2] = b / n;
+      if (offset) {
+        offset[i * 3] = or / n;
+        offset[i * 3 + 1] = og / n;
+        offset[i * 3 + 2] = ob / n;
+      }
       next[i] = 1;
     }
     valid.set(next);
   }
-  return { kind: 'ground-ratio', ratio, width, height };
+  return offset ? { kind: 'ground-ratio', ratio, offset, width, height } : { kind: 'ground-ratio', ratio, width, height };
 }
 
 /**
@@ -174,12 +204,17 @@ function isRemovalSource(source: Source): boolean {
 }
 
 /**
- * The donor search and the measured mark removal refuse for what the region is (no verified repeat; an opaque mark
- * only LaMa may fill). The original mask is the same region less its fitted rim, so a second solve there repeats the
- * refusal: across 153 saved live timelines, 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each.
+ * A refusal the worker table lists (`region` or `context`) is a property of the request, so it is not sent again on the
+ * original mask or on the edge-less matte: that is the same region less its fitted rim. Across 153 saved live timelines,
+ * 59 such retries (23 donor, 36 mark removal) all refused again, at 2-7 s each. The wider-crop retry for `context` lives
+ * in the worker-sources wrapper. The sandbox's out-of-memory refusal is not a table row but is never retried either: the original-mask request has the same crop size
+ * and runs the sandbox out of memory again. Any other unlisted reason (timeout, transport, sandbox error) is retried once where the path retries.
  */
-function refusesForTheRegion(source: Source): boolean {
-  return ('inpaint' in source && source.inpaint === 'donor') || ('op' in source && source.op === 'remove-mark');
+function retriesAfterRefusal(source: Source, error: unknown): boolean {
+  if (!(error instanceof SourceUnavailableError)) return false;
+  if (error.message === WORKER_SANDBOX_MEMORY_REFUSAL) return false;
+  return !workerRefusalBehaviour(describeSourceKind(source), error.message)
+    && !workerRefusalBehaviour(error.sourceKind, error.message);
 }
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
@@ -271,6 +306,10 @@ export async function renderLayerSource(
   excludeDetailMask?: Uint8Array,
   structuralExclusion?: Uint8Array,
 ): Promise<CompositedLayerSource> {
+  // A whole-photo `where` on a background op takes the backdrop as everything outside the scene's product parts, so
+  // the preview and the retained Keep matte agree. Any other `where` or op leaves `matte` untouched.
+  const wholeBackdrop = stage ? wholeWhereBackdropAlpha(source, matte.alpha, matte.roi, stage.atlas, stage.grid) : null;
+  if (wholeBackdrop) matte = { ...matte, alpha: wholeBackdrop };
   const target = stage?.recolorTarget ?? null;
   const settings = physicalRecolorSettings(source, target, Boolean(matte.edge));
   if (settings) {
@@ -350,24 +389,30 @@ export async function renderLayerSource(
       try {
         patch = await runSource(source, crop, bevelAlpha, bevelRing, stage);
         alpha = bevelAlpha;
-        nativeReplay = matchRing && patch.matchRingReplay
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
             : undefined;
       } catch (error) {
-        if (!(error instanceof SourceUnavailableError)) throw error;
+        if (!retriesAfterRefusal(source, error)) throw error;
         return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
       }
     } else {
       const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
       if (!edge.fitted.some(Boolean)) {
         patch = await runSource(source, crop, alpha, matte.band, stage);
-        nativeReplay = matchRing && patch.matchRingReplay
+        const edgeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch } as const;
+        // Nothing fitted, so the heal writes only the matte; a declined native heal keeps the edge replay.
+        nativeReplay = matchRing && patch.componentLocalReplay
+          ? { kind: 'component-local', ...patch.componentLocalReplay, declined: edgeReplay }
+          : matchRing && patch.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && patch.deviceDonorReplay
             ? { kind: 'device-donor' }
-            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+            : edgeReplay;
       } else {
         const solverAlpha = new Uint8Array(alpha.length);
         const outer = repairing && open ? new Uint8Array(alpha.length) : null;
@@ -397,7 +442,7 @@ export async function renderLayerSource(
         try {
           raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !retriesOriginal || refusesForTheRegion(source)) throw error;
+          if (!retriesOriginal || !retriesAfterRefusal(source, error)) throw error;
           return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
         let fallback = raw;
@@ -414,12 +459,18 @@ export async function renderLayerSource(
         if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
           throw new RangeError('Edge Source returned a patch on a different grid.');
         }
-        nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+        const edgeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+          ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) } as const;
+        // Keep heals the specks natively only inside the matte (`edgeReplay.matte.alpha`). Outer cells the fit grew
+        // publish at full alpha in the preview; there the edge replay refits them on the native grid instead of
+        // overwriting their clean native subpixels, and it is the whole replay when the native heal declines.
+        nativeReplay = matchRing && raw.componentLocalReplay && fallback.componentLocalReplay
+          ? { kind: 'component-local', ...raw.componentLocalReplay, declined: edgeReplay }
+          : matchRing && raw.matchRingReplay && fallback.matchRingReplay
           ? { kind: 'match-ring' }
           : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
             ? { kind: 'device-donor' }
-            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-                ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+            : edgeReplay;
         const output = fallback.data.slice();
         const previewAlpha = alpha.slice();
         for (let i = 0; i < alpha.length; i++) {
@@ -458,7 +509,16 @@ export async function renderLayerSource(
       };
       patch = rail ? fillNativeRailExtrusion(crop, alpha, excluded, stage.raster, scale) : continueSeam(crop, alpha, scale);
     } else {
-      patch = await runSource(source, crop, excluded, matte.band, stage);
+      // What is sent as the mask never carries the shadow-follow allowance. Of that allowance the paste takes only what
+      // the reply says it followed (`grownCoverage`), so a source that ignores it writes the zone and nothing more.
+      const sent = paidScope ? splitPaidFollow(source, excluded) : excluded;
+      patch = await runSource(source, crop, sent, matte.band, stage);
+      if (sent !== excluded) {
+        const { grownCoverage: followed, ...zonePatch } = patch;
+        const taken = excluded.map((value, i) => !sent[i] && value === 255 && followed?.alpha[i] ? 255 : 0);
+        patch = followed ? withGrownPixels(zonePatch, followed.data, taken) : zonePatch;
+        alpha = sent.map((value, i) => value || taken[i]!);
+      }
     }
     if (structural && patch.seamContinuation) {
       nativeReplay = { kind: 'seam', continuation: patch.seamContinuation };
@@ -477,6 +537,9 @@ export async function renderLayerSource(
     if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
       nativeReplay = { kind: 'match-ring' };
     }
+    if ('fill' in source && source.fill === 'match-ring' && patch.componentLocalReplay) {
+      nativeReplay = { kind: 'component-local', ...patch.componentLocalReplay };
+    }
     if ('inpaint' in source && source.inpaint === 'donor' && patch.deviceDonorReplay) {
       nativeReplay = { kind: 'device-donor' };
     }
@@ -490,6 +553,10 @@ export async function renderLayerSource(
       // The working patch carries the shadow and light; native Keep reapplies them to native texture.
       nativeReplay = extractGroundRatio(crop, patch, alpha);
     }
+    if ('op' in source && source.op === 'harmonize-appearance') {
+      // Never undefined for this op: Keep must not upsample its preview over native texture.
+      nativeReplay = extractHarmonizeReplay(crop, patch, alpha);
+    }
   }
 
   const grownAllowed = grownRemovalCoverage(source, patch, matte, stage);
@@ -498,11 +565,13 @@ export async function renderLayerSource(
     const solved = patch.grownCoverage!.data;
     patch = withGrownPixels(patch, solved, grownAllowed);
     alpha = alpha.map((value, i) => grownAllowed[i] ? 255 : value);
-    if (nativeReplay?.kind === 'edge') {
-      const replayAlpha = nativeReplay.matte.alpha.map((value, i) => grownAllowed[i] ? 255 : value);
-      nativeReplay = { ...nativeReplay, matte: { ...nativeReplay.matte, alpha: replayAlpha },
-        patch: withGrownPixels(nativeReplay.patch, solved, grownAllowed),
-        ...(nativeReplay.fallback ? { fallback: withGrownPixels(nativeReplay.fallback, solved, grownAllowed) } : {}) };
+    const grow = (replay: Extract<StandardLayerEdgeReplay, { kind: 'edge' }>): StandardLayerEdgeReplay => ({
+      ...replay, matte: { ...replay.matte, alpha: replay.matte.alpha.map((value, i) => grownAllowed[i] ? 255 : value) },
+      patch: withGrownPixels(replay.patch, solved, grownAllowed),
+      ...(replay.fallback ? { fallback: withGrownPixels(replay.fallback, solved, grownAllowed) } : {}) });
+    if (nativeReplay?.kind === 'edge') nativeReplay = grow(nativeReplay);
+    if (nativeReplay?.kind === 'component-local' && nativeReplay.declined?.kind === 'edge') {
+      nativeReplay = { ...nativeReplay, declined: grow(nativeReplay.declined) };
     }
   }
   // Removal sources composite as full replace inside the matte so no soft inward blend retains the removed rim.

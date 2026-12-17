@@ -7,10 +7,11 @@
  *   npx vite-node scripts/engine-eval/captureBank.ts list --bank <dir> [--head <rev>]
  *
  * `add` copies every capture found in the named receipt directories (a scored run's output root or a live task's
- * `--out`) and appends it to `manifest.json`. `check` only counts what `add` would take and what has no capture.
+ * `--out`), with each turn's recorded planner reply, and appends it to `manifest.json`. A live task's capture is
+ * stamped `imageServicesAllowed` from its receipt when the receipt settles it (see `liveImageServices`). `check` only counts what `add` would take and what has no capture.
  * `list` prints counts by task family, by split and by age in landings. `--bank` falls back to ENGINE_CAPTURE_BANK.
  *
- * Captures are photo-derived, so the bank must sit outside any repository. Every path is refused when it, or what
+ * Captures are photo-derived, so the bank must sit outside any repository, or inside a path that repository git-ignores. Every path is refused when it, or what
  * it resolves to through symlinks, names held-out data. Receipt directories are named by the caller; the tool reads
  * the receipts in each one's own `runs/` folder and never searches for receipts or photos.
  */
@@ -18,7 +19,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from '../generalImageWorker/pythonToolContext';
@@ -59,15 +60,56 @@ const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value
 const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 const RUN_KEY = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
 
-/** A bank directory: development-only, and never inside a repository work tree. */
-async function bankDirectory(bank: string): Promise<string> {
-  const absolute = await assertCaptureDevelopmentPath(bank);
-  for (let at = absolute; ; at = dirname(at)) {
+/** `path` with symlinks resolved in its deepest existing part; the rest (not yet created) is kept as written. */
+async function resolveThroughSymlinks(path: string): Promise<string> {
+  let existing = path;
+  const rest: string[] = [];
+  for (;;) {
+    try { return join(await realpath(existing), ...rest.reverse()); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(existing) === existing) throw error;
+      rest.push(basename(existing));
+      existing = dirname(existing);
+    }
+  }
+}
+
+/** True when the repository at `repo` ignores `file` (git check-ignore; a tracked or unignored path is not ignored). */
+async function repositoryIgnores(repo: string, file: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', repo, 'check-ignore', '-q', '--', relative(repo, file)]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuses `dir` (already resolved through symlinks) when any repository around it (a `.git` dir or file at any
+ * ancestor) would not ignore every one of `files` (names inside `dir`), so none of them can be committed. Throws
+ * `message` on refusal.
+ */
+export async function assertRepositoriesIgnore(dir: string, files: readonly string[], message: string): Promise<void> {
+  for (let at = dir; ; at = dirname(at)) {
     const marker = await lstat(join(at, '.git')).catch(() => null);
-    if (marker) throw new Error('The capture bank holds photo-derived files: keep it outside any repository.');
+    if (marker) {
+      for (const file of files) if (!await repositoryIgnores(at, join(dir, file))) throw new Error(message);
+    }
     if (dirname(at) === at) break;
   }
-  return absolute;
+}
+
+/**
+ * A bank directory: development-only, and never inside a repository work tree unless every repository around it
+ * git-ignores the bank (so nothing in it can be committed). Symlinks are resolved first, so a link into a repository
+ * is judged by where it lands.
+ */
+async function bankDirectory(bank: string): Promise<string> {
+  const absolute = await assertCaptureDevelopmentPath(bank);
+  const real = await resolveThroughSymlinks(absolute);
+  await assertCaptureDevelopmentPath(real);
+  await assertRepositoriesIgnore(real, ['manifest.json'], 'The capture bank holds photo-derived files: keep it outside any repository, or in a path that repository git-ignores.');
+  return real;
 }
 
 /** An ordinary file inside `root`, named by a receipt-relative path; never a symlink, never held-out. */
@@ -144,6 +186,24 @@ export async function readCaptureBankManifest(bank: string): Promise<CaptureBank
 
 const stringOrNull = (value: unknown): string | null => typeof value === 'string' && value.length > 0 ? value : null;
 
+/**
+ * Whether the live task's planner was offered the image service, read from the live task's own `receipt.json` beside
+ * `runs/` (only for a `live-task` capture, one task per receipt directory). The receipt's `imageRouteAvailable` is read
+ * when the task ended, after any spend, so only two readings are certain: open at the end (it was open at the plan
+ * turn), or closed with no image allowance and no image spend (the task never had the service). Anything else is
+ * null: the record stays unstamped and the replay keeps its default.
+ */
+async function liveImageServices(receiptDir: string, record: ReceiptCapture['record']): Promise<boolean | null> {
+  if (record.captureKind !== 'live-task') return null;
+  const path = join(receiptDir, 'receipt.json');
+  await assertCaptureDevelopmentPath(path);
+  const parsed: unknown = await readFile(path, 'utf8').then(text => JSON.parse(text) as unknown, () => null);
+  if (!isRecord(parsed) || !isRecord(parsed.diagnostics)) return null;
+  const open = parsed.diagnostics.imageRouteAvailable;
+  if (open === true) return true;
+  return open === false && parsed.maxImageCostMicros === 0 && parsed.imageCostMicros === 0 ? false : null;
+}
+
 export interface CaptureBankAddResult {
   readonly added: readonly CaptureBankEntry[];
   /** Capture ids already in the bank (the same capture named twice). */
@@ -179,7 +239,7 @@ export async function addCapturesToBank(input: {
       const paths = [
         record.sourceFile as string,
         ...(typeof record.resultFile === 'string' ? [record.resultFile] : []),
-        ...capture.programs.map(entry => entry.file),
+        ...capture.programs.flatMap(entry => [entry.file, ...(typeof entry.replyFile === 'string' ? [entry.replyFile] : [])]),
         ...capture.mattes.flatMap(entry => [entry.file, ...(entry.authoredFile ? [entry.authoredFile] : [])]),
         ...(capture.atlasMetaFile ? [capture.atlasMetaFile] : []),
       ];
@@ -196,7 +256,9 @@ export async function addCapturesToBank(input: {
       const rebased = (id: string): RecordedFrozenReplayCapture => ({
         ...capture,
         ...(capture.atlasMetaFile ? { atlasMetaFile: rebase(capture.atlasMetaFile, id) } : {}),
-        programs: capture.programs.map(entry => ({ ...entry, file: rebase(entry.file, id) })),
+        programs: capture.programs.map(entry => ({
+          ...entry, file: rebase(entry.file, id), ...(typeof entry.replyFile === 'string' ? { replyFile: rebase(entry.replyFile, id) } : {}),
+        })),
         mattes: capture.mattes.map(entry => ({
           ...entry, file: rebase(entry.file, id), ...(entry.authoredFile ? { authoredFile: rebase(entry.authoredFile, id) } : {}),
         })),
@@ -230,8 +292,10 @@ export async function addCapturesToBank(input: {
         mattes: capture.mattes.length,
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),
       };
+      const imageServices = typeof record.imageServicesAllowed === 'boolean' ? null : await liveImageServices(scan.receiptDir, record);
       const banked = {
         ...record,
+        ...(imageServices === null ? {} : { imageServicesAllowed: imageServices }),
         runKey: captureId,
         sourceFile: rebase(record.sourceFile as string, captureId),
         resultFile: typeof record.resultFile === 'string' ? rebase(record.resultFile, captureId) : null,

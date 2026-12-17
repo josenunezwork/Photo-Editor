@@ -1,5 +1,5 @@
 /** Exercise the checked-out host repair ladder on deterministic post-draft inputs. */
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import * as jpeg from 'jpeg-js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -36,6 +36,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import {
   createGeminiFullFrameImageService,
+  GEMINI_IMAGE_DEFAULT_MODEL,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS,
   selectGeminiFullFramePlan,
   type GeminiImageService,
@@ -438,7 +439,7 @@ export function createLiveSpendLedger(
 }
 
 // ── 4. Surgical Context and Dispatch ───────────────────────────────────────────
-export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos`;
+export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = devPhotosPath();
 const CONTEXT_FRAME_TARGET_EDGE = 1000;
 const PYTHON_SRGB_CROP_SCRIPT = [
   'import hashlib, io, sys',
@@ -563,7 +564,7 @@ export function synthesizeHonestSurgicalCarrier(source: Raster, mask: Raster): R
   return { width, height, data: out };
 }
 
-const HONEST_MOCK_MODEL = 'gemini-nano-banana-2.1';
+const HONEST_MOCK_MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 
 export async function createHonestMockGeminiSurgicalContext(
   signal: AbortSignal,
@@ -672,7 +673,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
     request.prompt,
     useContext ? '1K' : 'auto',
     'auto',
-    false,
+    GEMINI_IMAGE_DEFAULT_MODEL,
     frameData,
     useContext,
     request.patchKind,

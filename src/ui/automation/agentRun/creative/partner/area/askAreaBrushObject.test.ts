@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   brushMarkSeed,
   brushObjectHoldsMark,
+  cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
   noteAskAreaBrushStroke,
   resolveAskAreaBrushObject,
@@ -56,5 +57,41 @@ describe('a brush mark resolved to the object it points at', () => {
     const aborted = new AbortController();
     aborted.abort();
     expect(await resolveAskAreaBrushObject(mark, aborted.signal)).toBeNull();
+  });
+});
+
+describe('a newer mark cancels the object still being found for an older one', () => {
+  it('aborts the older stroke and finds its object again only if asked again', async () => {
+    const signals: AbortSignal[] = [];
+    const object = rect(2, 2, 14, 14);
+    let finish = (_: Float32Array | null) => undefined as void;
+    const resolve = vi.fn((_seed: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<Float32Array | null>(done => { finish = done; });
+    });
+    const older = noteAskAreaBrushStroke(rect(4, 4, 9, 9), W, H, resolve);
+    const pending = resolveAskAreaBrushObject(older, new AbortController().signal);
+    await Promise.resolve();
+    noteAskAreaBrushStroke(rect(10, 10, 14, 14), W, H, vi.fn(async () => null));
+    expect(signals[0]!.aborted).toBe(true);
+    finish(object);
+    expect(await pending).toBeNull();
+    // Asked again, the older stroke starts over instead of reusing the cancelled answer.
+    const again = resolveAskAreaBrushObject(older, new AbortController().signal);
+    await Promise.resolve();
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(signals[1]!.aborted).toBe(false);
+    finish(object);
+    expect(await again).toBe(object);
+  });
+
+  it('a Point click cancels it too, and a finished outline is never cancelled', async () => {
+    let signal = null as AbortSignal | null;
+    const mark = noteAskAreaBrushStroke(rect(4, 4, 9, 9), W, H, async (_seed, s) => { signal = s; return rect(2, 2, 14, 14); });
+    const done = await resolveAskAreaBrushObject(mark, new AbortController().signal);
+    expect(done).not.toBeNull();
+    cancelAskAreaBrushObjectResolution();
+    expect(signal!.aborted).toBe(false);
+    expect(await resolveAskAreaBrushObject(mark, new AbortController().signal)).toBe(done);
   });
 });

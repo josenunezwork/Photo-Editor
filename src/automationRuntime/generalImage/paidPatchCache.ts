@@ -16,6 +16,8 @@ export function createPaidPatchCache() {
       surgicalAttempts.add(key);
       return true;
     },
+    /** Whether the surgical call was claimed for this id on this photo; reading it never claims. */
+    hasSurgicalAttempt: (sourceSha256: string, layerId: string) => surgicalAttempts.has(JSON.stringify([sourceSha256, layerId])),
     isAccepted: (source: GenerativeSource) => accepted.has(source),
     accept(source: GenerativeSource) {
       accepted.add(source);

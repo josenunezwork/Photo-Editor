@@ -73,6 +73,7 @@ describe('Need a check look', () => {
     expect(within(steps).queryByRole('button', { name: REVIEW_COPY.previousCheck })).toBeNull();
     fireEvent.click(within(steps).getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }));
     expect(download).toHaveBeenCalledOnce();
+    expect(download.mock.lastCall?.[0]).toBe('catalogue-check-list.csv');
   });
 
   it('downloads every reason group from the step row', () => {
@@ -81,7 +82,7 @@ describe('Need a check look', () => {
     const steps = screen.getByRole('navigation', { name: REVIEW_COPY.stepThroughChecks });
     expect(within(steps).getByRole('button', { name: REVIEW_COPY.nextCheck })).toBeTruthy();
     fireEvent.click(within(steps).getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }));
-    expect(download).toHaveBeenCalledExactlyOnceWith('check-list.csv', expect.stringContaining('Photo a'), 'text/csv;charset=utf-8');
+    expect(download).toHaveBeenCalledExactlyOnceWith('catalogue-check-list.csv', expect.stringContaining('Photo a'), 'text/csv;charset=utf-8');
     expect(download.mock.lastCall?.[1]).toContain('Photo b');
   });
 

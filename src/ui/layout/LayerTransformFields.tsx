@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
+import { Link2, Unlink2 } from 'lucide-react';
 
 import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
@@ -9,7 +10,20 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
+
+/** Shown beside the link toggle between W and H. */
+const KEEP_PROPORTIONS = 'Keep proportions';
+
+/** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
+export function normalizedDegrees(degrees: number): number {
+  if (!Number.isFinite(degrees)) return 0;
+  const turned = ((degrees % 360) + 360) % 360;
+  const value = turned > 180 ? turned - 360 : turned;
+  return Math.abs(value) < 1e-9 ? 0 : value;
+}
 
 /** Both numeric surfaces use exact source geometry and native History actions. */
 export function LayerTransformFields({ layer, inline = false, showPosition = false }: { layer: Layer; inline?: boolean; showPosition?: boolean }) {
@@ -21,15 +35,32 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const position = showPosition ? layerTransformPosition(layer) : layer.offset;
   const original = layerSourceSize(layer);
   const corners = layerDocumentCorners(layer);
-  const disabled = layer.locked || layer.type !== 'raster';
+  const [refusal, setRefusal] = useState('');
+  // The field whose typed value was refused; it carries aria-invalid until the document or a later edit moves on.
+  const [invalidField, setInvalidField] = useState<string | null>(null);
+  const reasonId = useId();
+  useEffect(() => { setRefusal(''); setInvalidField(null); }, [layer]);
+  const refuse = (field: string | null, reason: string) => { setInvalidField(field); setRefusal(reason); };
+  const invalid = (field: string) => invalidField === field && refusal
+    ? { 'aria-invalid': true as const, 'aria-describedby': reasonId } : {};
+  const disabledReason = layer.locked ? copy.lockedReason : layer.type !== 'raster' ? copy.notPixelReason(layer.type) : null;
+  const disabled = disabledReason !== null;
+  // A refused value keeps the old one; the status line says why instead of letting it vanish.
   const guard = (apply: () => void) => {
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
-    if (state.document !== source.current || state.document?.activeLayerId !== layer.id
-      || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
+    if (state.document !== source.current || state.document?.activeLayerId !== layer.id) {
+      refuse(null, copy.layerChanged);
+      return;
+    }
+    if (state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
       || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
-      || actions?.isCanvasEditActive?.()) return;
+      || actions?.isCanvasEditActive?.()) {
+      refuse(null, copy.finishEditFirst);
+      return;
+    }
+    refuse(null, '');
     apply();
   };
   const resize = (axis: 'w' | 'h', value: number) => guard(() => {
@@ -39,8 +70,9 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       h: axis === 'h' ? value : linked ? size.h * ratio : size.h,
     });
   });
+  const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };
-  const common = { disabled, onFocus: focus };
+  const common = { disabled, disabledTooltip: disabledReason ?? undefined, onFocus: focus };
   const cornerFields = (
     <div className="space-y-2">
       {layer.quad && !inline ? <p className="text-[11px] text-secondary">{copy.perspectiveActive}</p> : null}
@@ -54,6 +86,8 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
                 aria-label={copy.corners[index] + ' ' + axis.toUpperCase()}
                 key={axis}
                 label={axis.toUpperCase()}
+                math
+                unit="px"
                 onCommit={(value) => guard(() => useEditorStore.getState().setLayerCorner(layer.id, index, { ...corner, [axis]: value }))}
                 value={corner[axis]}
               />
@@ -65,41 +99,68 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   );
   return (
     <div className={inline ? 'flex shrink-0 items-center gap-2' : 'space-y-2'}>
+      {disabledReason && !inline ? <p className="text-[11px] text-secondary">{disabledReason}</p> : null}
       {showPosition ? <div className="grid grid-cols-3 gap-2">
         {(['x', 'y'] as const).map((axis) => <LayerTransformNumberInput
           {...common}
           aria-label={axis === 'x' ? copy.x : copy.y}
           key={axis}
           label={axis.toUpperCase()}
+          math
+          unit="px"
           onCommit={(value) => guard(() => useEditorStore.getState().setLayerPosition(layer.id, axis, value))}
           value={position[axis]}
         />)}
         <LayerTransformNumberInput
           {...common}
           aria-label={copy.angle}
-          label="°"
-          onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, value * Math.PI / 180))}
-          value={layer.rotation * 180 / Math.PI}
+          label="Rot"
+          math
+          unit="deg"
+          onCommit={(value) => guard(() => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(value) * Math.PI / 180))}
+          value={normalizedDegrees(layer.rotation * 180 / Math.PI)}
         />
       </div> : null}
-      <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1fr_1fr_1fr_24px] items-center gap-1'}>
-        {(['w', 'h'] as const).map((axis) => (
+      <div className={inline ? 'flex w-[320px] items-center gap-2' : 'grid grid-cols-[1.3fr_24px_1.3fr_0.9fr] items-center gap-1'}>
+        {(['w', 'h'] as const).map((axis) => [
+          axis === 'h' ? (
+            <TooltipIconButton
+              active={linked}
+              activeMarkOutside
+              className="h-7 w-6"
+              key="link"
+              label={copy.linked}
+              onClick={() => setLinked((value) => !value)}
+              side="bottom"
+              size="sm"
+              tooltip={KEEP_PROPORTIONS}
+            >
+              {linked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
+            </TooltipIconButton>
+          ) : null,
           <LayerTransformNumberInput
             {...common}
+            {...invalid(axis)}
             aria-label={axis === 'w' ? copy.width : copy.height}
             key={axis}
             label={axis === 'w' ? 'W' : 'H'}
+            math
             min={1}
             onCommit={(value) => resize(axis, value)}
+            onRefuseMin={() => refuse(axis, copy.belowMin(axis === 'w' ? copy.widthName : copy.heightName, 1, 'px'))}
             tooltip={axis === 'w' ? copy.widthPixels : copy.heightPixels}
+            unit="px"
             value={size[axis]}
-          />
-        ))}
+          />,
+        ])}
         <LayerTransformNumberInput
           {...common}
+          {...invalid('scale')}
           aria-label={copy.scalePercent}
           label="%"
-          min={Math.max(1, size.w / size.h) * 100 / original.w}
+          math
+          min={scaleMin}
+          onRefuseMin={() => refuse('scale', copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
           onCommit={(value) => guard(() => {
             const ratio = value * original.w / (100 * size.w);
             useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
@@ -107,19 +168,12 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           tooltip={copy.scalePercentHint}
           value={size.w / original.w * 100}
         />
-        <button
-          aria-label={copy.linked}
-          aria-pressed={linked}
-          className="focus-ring h-7 w-6 shrink-0 rounded border border-border text-[11px] text-secondary hover:bg-hover"
-          onClick={() => setLinked((value) => !value)}
-          title={copy.linked}
-          type="button"
-        >{linked ? '↔' : '↮'}</button>
       </div>
       {layer.quad || mode === 'distort' ? inline ? <Popover.Root>
         <Popover.Trigger className="focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] text-secondary">{copy.cornerDisclosure}</Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content aria-label={copy.cornerDisclosure} className="z-50 w-[270px] rounded border border-border bg-panel p-2 shadow-xl" sideOffset={6}>
+          <Popover.Content aria-label={copy.cornerDisclosure} className="z-50 w-[270px] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in" sideOffset={6}>
+            <div aria-hidden="true" className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{copy.cornerDisclosure}</div>
             {cornerFields}
           </Popover.Content>
         </Popover.Portal>
@@ -127,6 +181,13 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
         <summary className="focus-ring cursor-pointer">{copy.cornerDisclosure}</summary>
         <div className="mt-2">{cornerFields}</div>
       </details> : null}
+      <p
+        aria-atomic="true"
+        aria-live="polite"
+        className={refusal ? 'whitespace-nowrap text-[11px] text-secondary' : 'sr-only'}
+        id={reasonId}
+        role="status"
+      >{refusal}</p>
     </div>
   );
 }

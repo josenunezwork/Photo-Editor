@@ -360,6 +360,7 @@ function canonicalPatch(image: BrandMarkRaster, box: BrandMarkBox): Uint8Array {
 
 function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
   const out = new Uint8Array(dw * dh * 4);
+  const probe = brandMarkResampleProbe;
   if (box.width === dw && box.height === dh) {
     for (let cy = 0; cy < dh; cy++) {
       const sy = box.y + cy;
@@ -374,6 +375,7 @@ function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: num
         out[dp + 3] = 255;
       }
     }
+    probe.work += 3 * dw * dh;
     return out;
   }
   for (let cy = 0; cy < dh; cy++) {
@@ -387,11 +389,175 @@ function resampleImageBoxRgba(image: BrandMarkRaster, box: BrandMarkBox, dw: num
         const p = (y * image.width + x) * 4;
         r += image.rgba[p]!; g += image.rgba[p + 1]!; b += image.rgba[p + 2]!; n++;
       }
+      probe.work += 3 * n;
       const o = (cy * dw + cx) * 4;
       out[o] = Math.round(r / n); out[o + 1] = Math.round(g / n); out[o + 2] = Math.round(b / n); out[o + 3] = 255;
     }
   }
   return out;
+}
+
+/**
+ * Work counters for the scoped resample memo; only the patch-cache test reads them. `work` counts channel samples
+ * read (direct sums, summed-area lookups and table builds alike); `disabled` lets that test run main's direct path.
+ */
+const brandMarkResampleProbe = {
+  work: 0, memoHits: 0, tableCells: 0, tableBuilds: 0, frameHits: 0, disabled: false,
+  /** Whole-frame foreground labellings computed (`frameForegroundParts` misses). */
+  frameLabellings: 0,
+  /** Top-level calls that ran inside a registered photo scope instead of a fresh per-call one. */
+  photoScopeCalls: 0,
+  /** Lets the photo-scope test run main's one-scope-per-call path. */
+  photoDisabled: false,
+  /** When set, every whole-frame labelling is logged with its raster and whether a photo scope kept it. */
+  frameLog: null as { readonly rgba: Uint8Array; readonly key: string; readonly photo: boolean }[] | null,
+};
+
+interface ResampleScope {
+  readonly image: BrandMarkRaster;
+  readonly patches: Map<string, Uint8Array>;
+  readonly frameParts: Map<string, FrameForegroundParts>;
+  /** A full search (findBrandMark) resamples hundreds of boxes, so it builds the table at its first eligible patch. */
+  eagerTable: boolean;
+  /** Direct-path samples spent so far; the summed-area table is built once they exceed its own cost. */
+  directWork: number;
+  table: Float64Array | Uint32Array | null;
+}
+
+let resampleScope = null as ResampleScope | null;
+
+/**
+ * Photo scopes open around several top-level calls on one photo, keyed by its rgba buffer. `resampleScope` is only set
+ * inside one synchronous call, so no await can see it; a call finds a photo scope only through its own buffer (and
+ * the same size), so an interleaved second photo or a cleaned copy never reads another photo's entries.
+ */
+const photoScopes = new Map<Uint8Array, ResampleScope>();
+
+/**
+ * Runs `run` with a resample memo for `image`. The photo's pixels are only read inside one search, so a patch for the
+ * same box and size is the same bytes every time, and box sums can come from a summed-area table of the photo:
+ * integer sums, so every average and its rounding are exactly the direct loop's. Nested calls on the same photo share
+ * the outer memo; a different raster bypasses it. Inside `withBrandMarkPhotoScope` on this raster, the photo's memo is
+ * used instead of a fresh one.
+ */
+function withResampleScope<T>(image: BrandMarkRaster, run: () => T, eagerTable = false): T {
+  if (resampleScope || brandMarkResampleProbe.disabled) return run();
+  const photo = photoScopes.get(image.rgba);
+  if (photo && photo.image.width === image.width && photo.image.height === image.height) {
+    brandMarkResampleProbe.photoScopeCalls++;
+    if (eagerTable) photo.eagerTable = true;
+    resampleScope = photo;
+  } else {
+    resampleScope = { image, patches: new Map(), frameParts: new Map(), eagerTable, directWork: 0, table: null };
+  }
+  try {
+    return run();
+  } finally {
+    resampleScope = null;
+  }
+}
+
+/**
+ * Runs `run` (sync or async) with one resample memo and frame labelling cache shared by every top-level call
+ * (findBrandMark, verifyBrandMarkTemplateOnSource, matchReplacementMarkOnSource) on `photo` until it settles. The
+ * caller promises not to write `photo.rgba` meanwhile. Calls on any other raster get their own per-call scope; a
+ * nested scope on the same buffer reuses the outer one. Dropped in `finally`, also on throw.
+ */
+export async function withBrandMarkPhotoScope<T>(photo: BrandMarkRaster, run: () => Promise<T> | T): Promise<T> {
+  if (brandMarkResampleProbe.disabled || brandMarkResampleProbe.photoDisabled || photoScopes.has(photo.rgba)) return await run();
+  const image = { width: photo.width, height: photo.height, rgba: photo.rgba };
+  photoScopes.set(photo.rgba, { image, patches: new Map(), frameParts: new Map(), eagerTable: false, directWork: 0, table: null });
+  try {
+    return await run();
+  } finally {
+    photoScopes.delete(photo.rgba);
+  }
+}
+
+/** Interleaved RGB summed-area table with a zero first row and column: entry (y, x) sums pixels [0, y) × [0, x). */
+function buildSummedAreaTable(image: BrandMarkRaster, wide = 255 * image.width * image.height > 0xffffffff): Float64Array | Uint32Array {
+  const { width, height, rgba } = image;
+  const stride = (width + 1) * 3;
+  // Uint32 holds every sum when 255 × pixels fits; larger photos keep exact integers in Float64.
+  const table = wide ? new Float64Array(stride * (height + 1)) : new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let r = 0, g = 0, b = 0;
+    const row = (y + 1) * stride, above = y * stride;
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!;
+      const t = row + (x + 1) * 3, u = above + (x + 1) * 3;
+      table[t] = table[u]! + r; table[t + 1] = table[u + 1]! + g; table[t + 2] = table[u + 2]! + b;
+    }
+  }
+  brandMarkResampleProbe.work += 3 * width * height;
+  brandMarkResampleProbe.tableBuilds++;
+  return table;
+}
+
+/** `resampleImageBoxRgba` with the same cell bounds and rounding, summing each cell from the table. */
+function resampleFromTable(image: BrandMarkRaster, table: Float64Array | Uint32Array, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
+  const out = new Uint8Array(dw * dh * 4);
+  const stride = (image.width + 1) * 3;
+  // Column bounds are the same for every row of cells: the direct loop's expressions, evaluated once per column.
+  const xs0 = new Int32Array(dw), xs1 = new Int32Array(dw);
+  for (let cx = 0; cx < dw; cx++) {
+    const ix0 = Math.max(0, Math.floor(box.x + cx * box.width / dw));
+    xs0[cx] = ix0;
+    xs1[cx] = Math.min(image.width, Math.max(ix0 + 1, Math.ceil(box.x + (cx + 1) * box.width / dw)));
+  }
+  for (let cy = 0; cy < dh; cy++) {
+    const iy0 = Math.max(0, Math.floor(box.y + cy * box.height / dh));
+    const iy1 = Math.min(image.height, Math.max(iy0 + 1, Math.ceil(box.y + (cy + 1) * box.height / dh)));
+    const top = iy0 * stride, bottomRow = iy1 * stride;
+    for (let cx = 0; cx < dw; cx++) {
+      const ix0 = xs0[cx]!, ix1 = xs1[cx]!;
+      const o = (cy * dw + cx) * 4;
+      out[o + 3] = 255;
+      // An empty cell divides 0 by 0 in the direct loop; NaN stores as 0, which `out` already holds.
+      if (ix1 <= ix0 || iy1 <= iy0) continue;
+      const n = (ix1 - ix0) * (iy1 - iy0);
+      const a = top + ix0 * 3, b = top + ix1 * 3, c = bottomRow + ix0 * 3, d = bottomRow + ix1 * 3;
+      out[o] = Math.round((table[d]! - table[b]! - table[c]! + table[a]!) / n);
+      out[o + 1] = Math.round((table[d + 1]! - table[b + 1]! - table[c + 1]! + table[a + 1]!) / n);
+      out[o + 2] = Math.round((table[d + 2]! - table[b + 2]! - table[c + 2]! + table[a + 2]!) / n);
+    }
+  }
+  brandMarkResampleProbe.work += 12 * dw * dh;
+  brandMarkResampleProbe.tableCells += dw * dh;
+  return out;
+}
+
+/**
+ * The photo patch for a template comparison. Inside a scope on this photo it is memoised (callers only read it) and,
+ * once the search has spent a table's worth of direct sums, read from the summed-area table.
+ */
+function photoPatch(image: BrandMarkRaster, box: BrandMarkBox, dw: number, dh: number): Uint8Array {
+  const scope = resampleScope;
+  if (!scope || scope.image.rgba !== image.rgba || scope.image.width !== image.width || scope.image.height !== image.height) {
+    return resampleImageBoxRgba(image, box, dw, dh);
+  }
+  const key = `${box.x},${box.y},${box.width},${box.height},${dw},${dh}`;
+  const cached = scope.patches.get(key);
+  if (cached) { brandMarkResampleProbe.memoHits++; return cached; }
+  let patch: Uint8Array;
+  // Both paths give the same bytes; take the table only where its four corner reads per cell beat the direct sum
+  // (about the box plus one overlap row and column per cell), and build it once the search has paid for it.
+  const tableCheaper = 12 * dw * dh < 3 * (box.width + dw) * (box.height + dh);
+  if ((box.width === dw && box.height === dh) || !tableCheaper) {
+    patch = resampleImageBoxRgba(image, box, dw, dh);
+  } else {
+    if (!scope.table && (scope.eagerTable || scope.directWork >= 3 * image.width * image.height)) scope.table = buildSummedAreaTable(image);
+    if (scope.table) {
+      patch = resampleFromTable(image, scope.table, box, dw, dh);
+    } else {
+      const before = brandMarkResampleProbe.work;
+      patch = resampleImageBoxRgba(image, box, dw, dh);
+      scope.directWork += brandMarkResampleProbe.work - before;
+    }
+  }
+  scope.patches.set(key, patch);
+  return patch;
 }
 
 function resamplePatchRgba(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
@@ -429,20 +595,23 @@ function blurPatchRgba(src: Uint8Array, w: number, h: number, sideWeight = 0.18)
 
 function gridAgreement(a: Uint8Array, b: Uint8Array, w: number, h: number): { correlation: number; difference: number } {
   const count = w * h;
+  // Grids are at most a patch (`prepareTemplateForBoxSize` caps them at `PW × PH`); luminances replay as in patchAgreement.
+  const lumA = count <= PW * PH ? agreementLumA : new Float64Array(count), lumB = count <= PW * PH ? agreementLumB : new Float64Array(count);
   let meanA = 0, meanB = 0, difference = 0;
   for (let i = 0; i < count; i++) {
     const p = i * 4;
-    meanA += luminance(a, p);
-    meanB += luminance(b, p);
+    const la = luminance(a, p), lb = luminance(b, p);
+    lumA[i] = la; lumB[i] = lb;
+    meanA += la;
+    meanB += lb;
     difference += (Math.abs(a[p]! - b[p]!) + Math.abs(a[p + 1]! - b[p + 1]!) + Math.abs(a[p + 2]! - b[p + 2]!)) / 3;
   }
   meanA /= count;
   meanB /= count;
   let num = 0, denA = 0, denB = 0;
   for (let i = 0; i < count; i++) {
-    const p = i * 4;
-    const da = luminance(a, p) - meanA;
-    const db = luminance(b, p) - meanB;
+    const da = lumA[i]! - meanA;
+    const db = lumB[i]! - meanB;
     num += da * db;
     denA += da * da;
     denB += db * db;
@@ -489,10 +658,10 @@ function patchAgreementForBox(
   box: BrandMarkBox,
   precomputed?: ScaleResampledTemplate | null,
 ): { correlation: number; difference: number } {
-  let best = patchAgreement(templatePatchRgba, canonicalPatch(image, box), 0, 0);
+  let best = patchAgreement(templatePatchRgba, photoPatch(image, box, PW, PH), 0, 0);
   const scaled = precomputed !== undefined ? precomputed : prepareTemplateForBoxSize(templatePatchRgba, box.width, box.height);
   if (!scaled) return best;
-  const photoAtScale = resampleImageBoxRgba(image, box, scaled.tw, scaled.th);
+  const photoAtScale = photoPatch(image, box, scaled.tw, scaled.th);
   best = pickBetterAgreement(best, gridAgreement(scaled.down, photoAtScale, scaled.tw, scaled.th));
   best = pickBetterAgreement(best, gridAgreement(scaled.blurred, photoAtScale, scaled.tw, scaled.th));
   return best;
@@ -501,21 +670,28 @@ function patchAgreementForBox(
 /** Counts patch comparisons so the assembly scaling test can measure work; production code never reads it. */
 const brandMarkAssemblyProbe = { patchAgreementCalls: 0 };
 
+/** Scratch luminances for `patchAgreement` (never re-entered), sized for a whole patch. */
+const agreementLumA = new Float64Array(PW * PH), agreementLumB = new Float64Array(PW * PH);
+
 /** Luminance correlation and mean colour difference of two patches, with `b` shifted by `(dx, dy)` patch pixels. */
 function patchAgreement(a: Uint8Array, b: Uint8Array, dx = 0, dy = 0): { correlation: number; difference: number } {
   brandMarkAssemblyProbe.patchAgreementCalls++;
   const x0 = Math.max(0, dx), x1 = Math.min(PW, PW + dx), y0 = Math.max(0, dy), y1 = Math.min(PH, PH + dy);
   const count = (x1 - x0) * (y1 - y0);
-  let meanA = 0, meanB = 0, difference = 0;
+  // Each luminance is computed once and replayed in the same order, so both passes see exactly the same values.
+  const lumA = agreementLumA, lumB = agreementLumB;
+  let meanA = 0, meanB = 0, difference = 0, k = 0;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const pa = (y * PW + x) * 4, pb = ((y - dy) * PW + x - dx) * 4;
-    meanA += luminance(a, pa); meanB += luminance(b, pb);
+    const la = luminance(a, pa), lb = luminance(b, pb);
+    lumA[k] = la; lumB[k++] = lb;
+    meanA += la; meanB += lb;
     difference += (Math.abs(a[pa]! - b[pb]!) + Math.abs(a[pa + 1]! - b[pb + 1]!) + Math.abs(a[pa + 2]! - b[pb + 2]!)) / 3;
   }
   meanA /= count; meanB /= count;
   let num = 0, denA = 0, denB = 0;
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const da = luminance(a, (y * PW + x) * 4) - meanA, db = luminance(b, ((y - dy) * PW + x - dx) * 4) - meanB;
+  for (let i = 0; i < k; i++) {
+    const da = lumA[i]! - meanA, db = lumB[i]! - meanB;
     num += da * db; denA += da * da; denB += db * db;
   }
   const denominator = Math.sqrt(denA * denB);
@@ -620,6 +796,8 @@ function rasterDigestKey(image: BrandMarkRaster): string {
 
 export const BRAND_MARK_LEARN_MAX_EDGE = 768;
 
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 /** Downscales a large photo to a bounded working raster for corner brand-mark learning. */
 export function downscaleForBrandMarkLearning(
   image: BrandMarkRaster,
@@ -632,29 +810,82 @@ export function downscaleForBrandMarkLearning(
   const scale = maxEdge / longest;
   const dw = Math.max(1, Math.round(image.width * scale));
   const dh = Math.max(1, Math.round(image.height * scale));
+  const sw = image.width, sh = image.height, src = image.rgba;
+  // Same box per output pixel as the per-pixel loop this replaced ([x0, x1) x [y0, y1); neighbouring boxes may share a
+  // source row or column), walked row by row with the column spans computed once. Sums stay integers, so
+  // `Math.round(sum / count)` sees exactly the values the per-pixel loop saw.
+  const xs0 = new Int32Array(dw), xs1 = new Int32Array(dw);
+  let maxSpan = 0;
+  for (let x = 0; x < dw; x++) {
+    const x0 = Math.floor(x * sw / dw);
+    const x1 = Math.max(x0 + 1, Math.ceil((x + 1) * sw / dw));
+    xs0[x] = x0;
+    xs1[x] = x1;
+    maxSpan = Math.max(maxSpan, x1 - x0);
+  }
+  let maxRows = 0;
+  for (let y = 0; y < dh; y++) {
+    const y0 = Math.floor(y * sh / dh);
+    maxRows = Math.max(maxRows, Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh)) - y0);
+  }
+  // Where the buffer allows it (little-endian, 4-byte aligned) and a box holds at most 256 pixels, one 32-bit load per
+  // pixel carries red+blue and green+alpha in two 16-bit lanes each; 256 x 255 fits a lane, so no lane carries over.
+  const packed = LITTLE_ENDIAN && src.byteOffset % 4 === 0 && maxSpan * maxRows <= 256;
+  const words = packed ? new Uint32Array(src.buffer, src.byteOffset, sw * sh) : null;
+  const acc = new Float64Array(dw * (packed ? 2 : 4));
   const rgba = new Uint8Array(dw * dh * 4);
   for (let y = 0; y < dh; y++) {
-    const y0 = Math.floor(y * image.height / dh);
-    const y1 = Math.max(y0 + 1, Math.ceil((y + 1) * image.height / dh));
-    for (let x = 0; x < dw; x++) {
-      const x0 = Math.floor(x * image.width / dw);
-      const x1 = Math.max(x0 + 1, Math.ceil((x + 1) * image.width / dw));
-      let r = 0, g = 0, b = 0, a = 0;
+    const y0 = Math.floor(y * sh / dh);
+    const y1 = Math.max(y0 + 1, Math.ceil((y + 1) * sh / dh));
+    acc.fill(0);
+    const rows = y1 - y0;
+    if (words) {
       for (let sy = y0; sy < y1; sy++) {
-        for (let sx = x0; sx < x1; sx++) {
-          const p = (sy * image.width + sx) * 4;
-          r += image.rgba[p]!;
-          g += image.rgba[p + 1]!;
-          b += image.rgba[p + 2]!;
-          a += image.rgba[p + 3]!;
+        const rowStart = sy * sw;
+        for (let x = 0; x < dw; x++) {
+          let rb = 0, ga = 0;
+          for (let k = rowStart + xs0[x]!, end = rowStart + xs1[x]!; k < end; k++) {
+            const v = words[k]!;
+            rb += v & 0x00ff00ff;
+            ga += (v >>> 8) & 0x00ff00ff;
+          }
+          acc[2 * x] += rb;
+          acc[2 * x + 1] += ga;
         }
       }
-      const count = (x1 - x0) * (y1 - y0);
+      for (let x = 0; x < dw; x++) {
+        const count = (xs1[x]! - xs0[x]!) * rows;
+        const rb = acc[2 * x]!, ga = acc[2 * x + 1]!;
+        const o = (y * dw + x) * 4;
+        rgba[o] = Math.round((rb & 0xffff) / count);
+        rgba[o + 1] = Math.round((ga & 0xffff) / count);
+        rgba[o + 2] = Math.round((rb >>> 16) / count);
+        rgba[o + 3] = Math.round((ga >>> 16) / count);
+      }
+      continue;
+    }
+    for (let sy = y0; sy < y1; sy++) {
+      const rowStart = sy * sw * 4;
+      for (let x = 0; x < dw; x++) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let k = rowStart + xs0[x]! * 4, end = rowStart + xs1[x]! * 4; k < end; k += 4) {
+          r += src[k]!;
+          g += src[k + 1]!;
+          b += src[k + 2]!;
+          a += src[k + 3]!;
+        }
+        const o = x * 4;
+        acc[o] += r; acc[o + 1] += g; acc[o + 2] += b; acc[o + 3] += a;
+      }
+    }
+    for (let x = 0; x < dw; x++) {
+      const count = (xs1[x]! - xs0[x]!) * rows;
+      const i = x * 4;
       const o = (y * dw + x) * 4;
-      rgba[o] = Math.round(r / count);
-      rgba[o + 1] = Math.round(g / count);
-      rgba[o + 2] = Math.round(b / count);
-      rgba[o + 3] = Math.round(a / count);
+      rgba[o] = Math.round(acc[i]! / count);
+      rgba[o + 1] = Math.round(acc[i + 1]! / count);
+      rgba[o + 2] = Math.round(acc[i + 2]! / count);
+      rgba[o + 3] = Math.round(acc[i + 3]! / count);
     }
   }
   return { width: dw, height: dh, rgba };
@@ -1507,6 +1738,9 @@ function learnDifferenceRulesOut(tableA: Float64Array | null, tableB: Float64Arr
 /** Test-only access to the private helpers the assembly reference test replays; production code never reads it. */
 export const brandMarkAssemblyTestHooks = Object.freeze({
   probe: brandMarkAssemblyProbe,
+  resampleProbe: brandMarkResampleProbe,
+  photoScopeCount: () => photoScopes.size,
+  resampleImageBoxRgba, buildSummedAreaTable, resampleFromTable,
   sameProduct, shiftedAgreement, patchAgreement, patchAgreementForBox, median, compareBytes, channelDistance, learnRepeatedOverlays,
 });
 
@@ -1796,6 +2030,10 @@ export function proposeDetachedCornerMarks(
 
 /** Finds one learned mark on a photo, or null. A transparent photo never carries one. */
 export function findBrandMark(image: BrandMarkRaster, set: BrandMarkSet): BrandMarkFinding | null {
+  return withResampleScope(image, () => findBrandMarkInScope(image, set), true);
+}
+
+function findBrandMarkInScope(image: BrandMarkRaster, set: BrandMarkSet): BrandMarkFinding | null {
   const R = BRAND_MARK_RULES;
   if (!set.templates.length || image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
   let transparent = 0;
@@ -1899,6 +2137,36 @@ export interface VerifiedBrandMarkTemplate {
   readonly hasUnexplainedInk: boolean;
   readonly gapToProduct: number;
   readonly backgroundRgb: readonly [number, number, number];
+}
+
+type FrameForegroundParts = { readonly rawParts: ReturnType<typeof labelComponents>; readonly faintParts: ReturnType<typeof labelComponents> };
+
+/**
+ * The whole frame's foreground (beyond `faintLinkDistance`, and beyond the ink distance) from `backgroundRgb`, labelled.
+ * It depends only on the photo and those two values, so inside a resample scope on this photo neighbouring boxes
+ * that measure the same backdrop share one labelling (callers only read it).
+ */
+function frameForegroundParts(image: BrandMarkRaster, backgroundRgb: readonly [number, number, number], faintLinkDistance: number): FrameForegroundParts {
+  const scope = resampleScope;
+  const scoped = scope && scope.image.rgba === image.rgba && scope.image.width === image.width && scope.image.height === image.height;
+  const key = `${backgroundRgb[0]},${backgroundRgb[1]},${backgroundRgb[2]},${faintLinkDistance}`;
+  const cached = scoped ? scope.frameParts.get(key) : undefined;
+  if (cached) { brandMarkResampleProbe.frameHits++; return cached; }
+  const { width, height, rgba } = image;
+  const rawFg = new Uint8Array(width * height);
+  const faintFg = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    const dist = channelDistance(rgba, i * 4, backgroundRgb);
+    if (dist > faintLinkDistance) {
+      faintFg[i] = 1;
+      if (dist > BRAND_MARK_RULES.inkDistance) rawFg[i] = 1;
+    }
+  }
+  const parts = { rawParts: labelComponents(rawFg, width, height, 8), faintParts: labelComponents(faintFg, width, height, 8) };
+  brandMarkResampleProbe.frameLabellings++;
+  brandMarkResampleProbe.frameLog?.push({ rgba: image.rgba, key, photo: !!scoped && photoScopes.get(image.rgba) === scope });
+  if (scoped) scope.frameParts.set(key, parts);
+  return parts;
 }
 
 /**
@@ -2142,6 +2410,13 @@ export function verifyBrandMarkTemplateOnSource(
     readonly templatePatchInk: Uint8Array;
   },
 ): VerifiedBrandMarkTemplate | { readonly matched: false } {
+  return withResampleScope(image, () => verifyBrandMarkTemplateInScope(image, input));
+}
+
+function verifyBrandMarkTemplateInScope(
+  image: BrandMarkRaster,
+  input: Parameters<typeof verifyBrandMarkTemplateOnSource>[1],
+): VerifiedBrandMarkTemplate | { readonly matched: false } {
   const R = BRAND_MARK_RULES;
   const searchRadius = R.alignmentSearchRadiusPx;
   const { width, height, rgba } = image;
@@ -2251,32 +2526,27 @@ export function verifyBrandMarkTemplateOnSource(
 
   // Label unmasked foreground components across the whole frame BEFORE touching template ink so a cable fitting
   // or product leg connected to the main product can never be severed and erased by a template.
-  const rawFg = new Uint8Array(width * height);
-  const faintFg = new Uint8Array(width * height);
-  for (let i = 0; i < width * height; i++) {
-    const dist = channelDistance(rgba, i * 4, backgroundRgb);
-    if (dist > faintLinkDistance) {
-      faintFg[i] = 1;
-      if (dist > R.inkDistance) rawFg[i] = 1;
-    }
-  }
-  const rawParts = labelComponents(rawFg, width, height, 8);
+  const { rawParts, faintParts } = frameForegroundParts(image, backgroundRgb, faintLinkDistance);
   const extendsInward = (b: BrandMarkBox) =>
     (right(corner) ? b.x < box.x - 3 : b.x + b.width > box.x + box.width + 3)
     || (bottom(corner) ? b.y < box.y - 3 : b.y + b.height > box.y + box.height + 3);
   const productCompIds = new Set(rawParts.components.filter(c => c.pixels >= 12 && extendsInward(c.box)).map(c => c.id));
-  const faintParts = labelComponents(faintFg, width, height, 8);
-  const faintProductCompIds = new Set<number>();
+  // Membership by label as typed flags (label 0, the backdrop, is never a member): the same sets as before, read per
+  // pixel without hashing.
+  const productLabel = new Uint8Array(rawParts.components.length + 1);
+  for (const id of productCompIds) productLabel[id] = 1;
+  const faintProductLabel = new Uint8Array(faintParts.components.length + 1);
+  const rawLabels = rawParts.labels, faintLabels = faintParts.labels;
   for (let i = 0; i < width * height; i++) {
-    if (productCompIds.has(rawParts.labels[i]!)) {
-      const fl = faintParts.labels[i]!;
-      if (fl > 0) faintProductCompIds.add(fl);
+    if (productLabel[rawLabels[i]!]) {
+      const fl = faintLabels[i]!;
+      if (fl > 0) faintProductLabel[fl] = 1;
     }
   }
   const isProductComp = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && productCompIds.has(rawParts.labels[y * width + x]!);
+    x >= 0 && x < width && y >= 0 && y < height && productLabel[rawLabels[y * width + x]!] === 1;
   const isFaintConnectedToProduct = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && faintProductCompIds.has(faintParts.labels[y * width + x]!);
+    x >= 0 && x < width && y >= 0 && y < height && faintProductLabel[faintLabels[y * width + x]!] === 1;
 
   // Explain ink strictly where BOTH the template has derived ink AND the photo pixel matches the template's
   // colour there within tolerance. Any pixel belonging to a product connected component (including via a faint
@@ -3045,6 +3315,10 @@ export function matchReplacementMarkOnSource(
   image: BrandMarkRaster,
   mark: ReplacementMarkMatchInput,
 ): ReplacementMarkMatchResult | null {
+  return withResampleScope(image, () => matchReplacementMarkInScope(image, mark));
+}
+
+function matchReplacementMarkInScope(image: BrandMarkRaster, mark: ReplacementMarkMatchInput): ReplacementMarkMatchResult | null {
   const R = BRAND_MARK_RULES;
   if (image.width < 80 || image.height < 80 || image.rgba.length !== image.width * image.height * 4) return null;
   if (!CORNERS.includes(mark.corner) || mark.width < 4 || mark.height < 4
@@ -3669,7 +3943,8 @@ export interface RenderedDetachedIslandsFinding {
 /**
  * Checks the rendered result (prior to compositing an intentional corner logo layer) for visible ink islands
  * detached from the product's main silhouette and its directly connected contact shadow. Uses max-pooling when
- * downscaling large outputs so thin caption lines remain visible.
+ * downscaling large outputs so thin caption lines remain visible. With `oldBackdrop`, a piece the outline kept also
+ * counts when it would show on the photo's own backdrop: a stray mark is still one where the new colour hides it.
  */
 export function findRenderedDetachedIslands(
   renderedRgba: Uint8Array,
@@ -3678,6 +3953,7 @@ export function findRenderedDetachedIslands(
   height: number,
   background: readonly [number, number, number],
   maxMainPieces = 1,
+  oldBackdrop?: readonly [number, number, number],
 ): RenderedDetachedIslandsFinding | null {
   if (width < 16 || height < 16 || renderedRgba.length !== width * height * 4 || renderedAlpha.length !== width * height) {
     return null;
@@ -3705,6 +3981,10 @@ export function findRenderedDetachedIslands(
             Math.abs(renderedRgba[sp + 2]! - background[2]),
           );
           if (d > maxD) maxD = d;
+          if (oldBackdrop && a > 0) for (let c = 0; c < 3; c++) {
+            const onOld = Math.abs(renderedRgba[sp + c]! - background[c]! + a * (background[c]! - oldBackdrop[c]!));
+            if (onOld > maxD) maxD = onOld;
+          }
         }
       }
       const i = y * w + x;
@@ -4344,12 +4624,23 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
 
   const rgba = scale === 1 && w === sw && h === sh ? srcRgba : (() => {
     const out = new Uint8Array(n * 4);
+    // Nearest sample per working pixel; the source column of each working column is the same on every row.
+    const srcCol = new Int32Array(w);
+    for (let x = 0; x < w; x++) srcCol[x] = Math.min(sw - 1, Math.floor((x + 0.5) / scale));
+    const aligned = LITTLE_ENDIAN && srcRgba.byteOffset % 4 === 0;
+    const srcWords = aligned ? new Uint32Array(srcRgba.buffer, srcRgba.byteOffset, sw * sh) : null;
+    const outWords = aligned ? new Uint32Array(out.buffer) : null;
     for (let y = 0; y < h; y++) {
       const sy = Math.min(sh - 1, Math.floor((y + 0.5) / scale));
+      const srcRow = sy * sw;
+      const outRow = y * w;
+      if (srcWords && outWords) {
+        for (let x = 0; x < w; x++) outWords[outRow + x] = srcWords[srcRow + srcCol[x]!]!;
+        continue;
+      }
       for (let x = 0; x < w; x++) {
-        const sx = Math.min(sw - 1, Math.floor((x + 0.5) / scale));
-        const sp = (sy * sw + sx) * 4;
-        const o = (y * w + x) * 4;
+        const sp = (srcRow + srcCol[x]!) * 4;
+        const o = (outRow + x) * 4;
         out[o] = srcRgba[sp]!;
         out[o + 1] = srcRgba[sp + 1]!;
         out[o + 2] = srcRgba[sp + 2]!;
@@ -4370,33 +4661,69 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
     : null;
 
   const bPix = new Float64Array(3);
-  const bgAtWorking = (x: number, y: number): [number, number, number] => {
-    if (sweep) {
-      const wx = Math.min(sweep.width - 1, Math.floor(((x + 0.5) * sweep.width) / w));
-      const wy = Math.min(sweep.height - 1, Math.floor(((y + 0.5) * sweep.height) / h));
-      sampleStudioSweepAt(sweep, wx, wy, bPix);
-      return [Math.round(bPix[0]!), Math.round(bPix[1]!), Math.round(bPix[2]!)];
-    }
-    return [Math.round(border!.mean[0]!), Math.round(border!.mean[1]!), Math.round(border!.mean[2]!)];
-  };
 
+  // One pass sets all three planes. The backdrop under each working pixel is the sweep's bilinear sample, computed as
+  // `sampleStudioSweepAt` does (horizontal blend of each grid row, then the vertical blend, same operand order, then
+  // the same rounding). A horizontal blend depends only on the grid row and the column, so it is computed once per
+  // grid row and column instead of per pixel. Without a sweep the backdrop is the rounded border mean.
   const ink = new Uint8Array(n);
   const soft = new Uint8Array(n);
   const softSurface = new Uint8Array(n);
-  for (let y = 0; y < h; y++) {
+  const { minAlpha, inkThreshold, softShadowThreshold, softObjectThreshold } = R;
+  const hasUniform = uniformBorderRgb !== null;
+  const ur = uniformBorderRgb?.[0] ?? 0, ug = uniformBorderRgb?.[1] ?? 0, ub = uniformBorderRgb?.[2] ?? 0;
+  const colX0 = new Int32Array(w), colX1 = new Int32Array(w), colFx = new Float64Array(w);
+  if (sweep) {
     for (let x = 0; x < w; x++) {
-      const i = y * w + x;
+      const wx = Math.min(sweep.width - 1, Math.floor(((x + 0.5) * sweep.width) / w));
+      colX0[x] = sweep.x0T[wx]!;
+      colX1[x] = sweep.x1T[wx]!;
+      colFx[x] = sweep.fxT[wx]!;
+    }
+  }
+  const gw = sweep?.gw ?? 0;
+  const gridRows = sweep ? sweep.grid.length / (gw * 3) : 0;
+  const hBlend = sweep ? new Float64Array(gridRows * w * 3) : null;
+  if (sweep && hBlend) {
+    const grid = sweep.grid;
+    for (let gy = 0; gy < gridRows; gy++) {
+      for (let x = 0; x < w; x++) {
+        const fx = colFx[x]!;
+        const i0 = (gy * gw + colX0[x]!) * 3, i1 = (gy * gw + colX1[x]!) * 3, o = (gy * w + x) * 3;
+        hBlend[o] = grid[i0]! * (1 - fx) + grid[i1]! * fx;
+        hBlend[o + 1] = grid[i0 + 1]! * (1 - fx) + grid[i1 + 1]! * fx;
+        hBlend[o + 2] = grid[i0 + 2]! * (1 - fx) + grid[i1 + 2]! * fx;
+      }
+    }
+  }
+  let br = 0, bg = 0, bb = 0;
+  if (!sweep) {
+    br = Math.round(border!.mean[0]!); bg = Math.round(border!.mean[1]!); bb = Math.round(border!.mean[2]!);
+  }
+  for (let y = 0; y < h; y++) {
+    let y0 = 0, y1 = 0, fy = 0;
+    if (sweep) {
+      const wy = Math.min(sweep.height - 1, Math.floor(((y + 0.5) * sweep.height) / h));
+      y0 = sweep.y0T[wy]!; y1 = sweep.y1T[wy]!; fy = sweep.fyT[wy]!;
+    }
+    const rowI = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = rowI + x;
       const p = i * 4;
-      if (rgba[p + 3]! < R.minAlpha) continue;
-      const [br, bg, bb] = bgAtWorking(x, y);
-      const dSweep = Math.max(Math.abs(rgba[p]! - br), Math.abs(rgba[p + 1]! - bg), Math.abs(rgba[p + 2]! - bb));
-      const dUniform = uniformBorderRgb
-        ? Math.max(Math.abs(rgba[p]! - uniformBorderRgb[0]), Math.abs(rgba[p + 1]! - uniformBorderRgb[1]), Math.abs(rgba[p + 2]! - uniformBorderRgb[2]))
-        : 0;
+      if (rgba[p + 3]! < minAlpha) continue;
+      if (hBlend) {
+        const a = (y0 * w + x) * 3, b = (y1 * w + x) * 3;
+        br = Math.round(hBlend[a]! * (1 - fy) + hBlend[b]! * fy);
+        bg = Math.round(hBlend[a + 1]! * (1 - fy) + hBlend[b + 1]! * fy);
+        bb = Math.round(hBlend[a + 2]! * (1 - fy) + hBlend[b + 2]! * fy);
+      }
+      const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+      const dSweep = Math.max(Math.abs(r - br), Math.abs(g - bg), Math.abs(b - bb));
+      const dUniform = hasUniform ? Math.max(Math.abs(r - ur), Math.abs(g - ug), Math.abs(b - ub)) : 0;
       const d = Math.max(dSweep, dUniform);
-      if (dSweep > R.inkThreshold) ink[i] = 1;
-      if (dSweep > R.softShadowThreshold) soft[i] = 1;
-      if (d > R.softObjectThreshold) softSurface[i] = 1;
+      if (dSweep > inkThreshold) ink[i] = 1;
+      if (dSweep > softShadowThreshold) soft[i] = 1;
+      if (d > softObjectThreshold) softSurface[i] = 1;
     }
   }
 
@@ -4405,8 +4732,35 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   if (largest < n * R.minMainProductShare) return rejected('no-main-product');
   const mains = components.filter(c => c.pixels >= largest * R.mainComponentRelativeShare);
   const mainIds = new Set(mains.map(c => c.id));
+
+  const insideMainBox = (c: (typeof components)[number]) =>
+    mains.some(m =>
+      c.box.x >= m.box.x - 2 && c.box.x + c.box.width <= m.box.x + m.box.width + 2
+      && c.box.y >= m.box.y - 2 && c.box.y + c.box.height <= m.box.y + m.box.height + 2);
+
+  const minGlyphH = Math.max(R.minGlyphHeightPx, Math.round(h * R.minGlyphHeightFraction));
+  const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
+  const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
+  const glyphShaped = (c: MaskComponent) =>
+    c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
+    && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
+    && c.box.width <= maxGlyphW
+    && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio;
+
+  // The anchor-line reject below counts glyph-shaped detached components, and "detached" only narrows this set further
+  // (it also drops components touching the product's clearance). When even this wider set is too small, the same
+  // reject follows whatever the clearance is, so the shadow flood fill and both dilations are skipped. Most photos
+  // carry no caption and leave here.
+  let glyphCandidates = 0;
+  for (const c of components) {
+    if (!mainIds.has(c.id) && !c.touchesFrame && glyphShaped(c) && !insideMainBox(c)) glyphCandidates++;
+  }
+  if (glyphCandidates < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
+
+  const isMainId = new Uint8Array(components.length + 1);
+  for (const c of mains) isMainId[c.id] = 1;
   const mainMask = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (mainIds.has(labels[i]!)) mainMask[i] = 1;
+  for (let i = 0; i < n; i++) if (isMainId[labels[i]!]) mainMask[i] = 1;
 
   const mainSeed = dilate(mainMask, w, h, R.mainShadowSeedDilatePx);
   const mainAndShadow = new Uint8Array(n);
@@ -4418,10 +4772,22 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
       queue[tail++] = i;
     }
   }
+  // Reachability only: the filled set does not depend on visiting order. Interior pixels skip the bounds tests.
+  const neighbours = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
   while (head < tail) {
     const cur = queue[head++]!;
     const cx = cur % w;
     const cy = (cur - cx) / w;
+    if (cx > 0 && cx < w - 1 && cy > 0 && cy < h - 1) {
+      for (let k = 0; k < 8; k++) {
+        const ni = cur + neighbours[k]!;
+        if (!mainAndShadow[ni] && soft[ni]) {
+          mainAndShadow[ni] = 1;
+          queue[tail++] = ni;
+        }
+      }
+      continue;
+    }
     for (let dy = -1; dy <= 1; dy++) {
       const ny = cy + dy;
       if (ny < 0 || ny >= h) continue;
@@ -4440,11 +4806,6 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   const minGapWorking = Math.max(R.minGapPx, Math.round(Math.min(w, h) * R.minGapFraction));
   const mainClearance = dilate(mainAndShadow, w, h, minGapWorking);
 
-  const insideMainBox = (c: (typeof components)[number]) =>
-    mains.some(m =>
-      c.box.x >= m.box.x - 2 && c.box.x + c.box.width <= m.box.x + m.box.width + 2
-      && c.box.y >= m.box.y - 2 && c.box.y + c.box.height <= m.box.y + m.box.height + 2);
-
   const touchesMainClearance = (c: (typeof components)[number]) => {
     for (let y = c.box.y; y < c.box.y + c.box.height; y++) {
       for (let x = c.box.x; x < c.box.x + c.box.width; x++) {
@@ -4458,10 +4819,6 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   const detached = components.filter(c =>
     !mainIds.has(c.id) && !c.touchesFrame && !insideMainBox(c) && !touchesMainClearance(c));
 
-  const minGlyphH = Math.max(R.minGlyphHeightPx, Math.round(h * R.minGlyphHeightFraction));
-  const maxGlyphH = Math.round(h * R.maxGlyphHeightFraction);
-  const maxGlyphW = Math.round(w * R.maxGlyphWidthFraction);
-
   const compStrokeRadius = new Map<number, number>();
   const strokeRadiusOf = (c: MaskComponent): number => {
     let r = compStrokeRadius.get(c.id);
@@ -4472,11 +4829,7 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
     return r;
   };
 
-  const coreGlyphs = detached.filter(c =>
-    c.pixels >= R.minGlyphPixels && c.pixels <= n * R.maxGlyphAreaShare
-    && c.box.height >= minGlyphH && c.box.height <= maxGlyphH
-    && c.box.width <= maxGlyphW
-    && c.box.width / Math.max(1, c.box.height) <= R.maxGlyphAspectRatio);
+  const coreGlyphs = detached.filter(glyphShaped);
   if (coreGlyphs.length < R.anchorMinGlyphs) return rejected('no-anchor-text-line');
 
   type TextLine = {
@@ -4934,8 +5287,14 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
 
   const distFromMainSq = squaredDistanceTransform(mainMask, w, h);
   let minGapSqW = Infinity;
-  for (let i = 0; i < n; i++) {
-    if (admittedGlyphIds.has(labels[i]!) && distFromMainSq[i]! < minGapSqW) minGapSqW = distFromMainSq[i]!;
+  // Every pixel carrying an admitted label lies inside that component's box, so visiting the boxes sees the same set.
+  for (const id of admittedGlyphIds) {
+    const box = components[id - 1]!.box;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let i = y * w + box.x, end = i + box.width; i < end; i++) {
+        if (labels[i] === id && distFromMainSq[i]! < minGapSqW) minGapSqW = distFromMainSq[i]!;
+      }
+    }
   }
   const minGapNative = Math.sqrt(minGapSqW) / scale;
 
@@ -5000,7 +5359,12 @@ export function proposeDetachedMarginMarks(image: BrandMarkRaster): DetachedMarg
   });
 
   const workingAdmitted = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (admittedGlyphIds.has(labels[i]!)) workingAdmitted[i] = 1;
+  for (const id of admittedGlyphIds) {
+    const box = components[id - 1]!.box;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let i = y * w + box.x, end = i + box.width; i < end; i++) if (labels[i] === id) workingAdmitted[i] = 1;
+    }
+  }
   const workingHalo = dilate(workingAdmitted, w, h, Math.max(2, Math.ceil(1 / scale) + 1));
   const splitNoticeIds = splitCompIds;
   void splitNoticeIds;

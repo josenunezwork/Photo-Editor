@@ -11,6 +11,10 @@
  *
  * Cross-validation holds out every draft of one source photo at a time, so a margin is never scored on a photo it was
  * fitted on. Paths are read by exact name only; nothing here lists a directory.
+ *
+ * `--embed-rows <file>` adds the background-departure score E (the per-draft rows backgroundDepartureEval.ts writes,
+ * joined to the choice-bank rows by case and route) and reports the witness, E, and witness-OR-E side by side,
+ * leave-one-photo-out, with the witness-vs-E agreement (selectiveAccept.ts). Measurement only.
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,6 +26,7 @@ import {
   measureRemovalDraftDefects, type RemovalDraftDefectKind, type RemovalDraftDefectScores,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { loadDraftChoiceDump } from './draftChoiceEval';
+import { agreement, type Agreement } from './selectiveAccept';
 import { isEntryModule } from '../lib/isEntryModule';
 
 const VISIBLE_RGB_MAE = 5;
@@ -316,12 +321,141 @@ export function formatReport(rows: readonly WitnessRow[], cv: CrossValidation, m
   return text;
 }
 
+/** One per-draft row of backgroundDepartureEval.ts: `score` is -E, `draft` is the candidate id (`<competition>:<route>`). */
+export interface EmbedRow {
+  readonly group: string;
+  readonly score: number;
+  readonly bad: boolean;
+  readonly family: string;
+  readonly case: string;
+  readonly draft: string;
+}
+
+export interface DepartureJoin {
+  readonly rows: ReadonlyArray<{ row: WitnessRow; e: number }>;
+  /** Choice-bank witness rows with no E row. */
+  readonly witnessOnly: readonly string[];
+  /** E rows with no witness row (the witness dump keeps one draft per truth loss). */
+  readonly embedOnly: number;
+  /** Joined rows whose bad label or photo group differs between the two files (excluded). */
+  readonly mismatched: readonly string[];
+}
+
+/** Joins E rows to the choice-bank witness rows by `<case>:<route>` (the witness row id). */
+export function joinDepartureRows(witness: readonly WitnessRow[], embed: readonly EmbedRow[]): DepartureJoin {
+  const byId = new Map<string, EmbedRow>();
+  for (const row of embed) {
+    const id = `${row.case}:${row.draft.slice(row.draft.indexOf(':') + 1)}`;
+    if (byId.has(id)) throw new Error(`Two E rows for ${id}.`);
+    byId.set(id, row);
+  }
+  const rows: Array<{ row: WitnessRow; e: number }> = [];
+  const witnessOnly: string[] = [], mismatched: string[] = [];
+  let used = 0;
+  for (const row of witness) {
+    if (row.source !== 'choicebank') continue;
+    const match = byId.get(row.id);
+    if (!match) { witnessOnly.push(row.id); continue; }
+    used++;
+    if (match.bad !== row.bad || match.group !== row.group) { mismatched.push(row.id); continue; }
+    rows.push({ row, e: -match.score });
+  }
+  return { rows, witnessOnly, embedOnly: embed.length - used, mismatched };
+}
+
+/**
+ * The lowest E threshold whose false-escalation rate on `rows` is at most `rate` (Infinity when every candidate is
+ * over it, so E then flags nothing).
+ */
+export function departureThresholdAtRate(rows: ReadonlyArray<{ row: WitnessRow; e: number }>, rate: number): number {
+  const good = rows.filter(item => !item.row.bad).map(item => item.e);
+  if (!good.length) return Infinity;
+  const candidates = [...new Set(rows.map(item => item.e))].sort((a, b) => a - b);
+  for (const threshold of candidates) {
+    if (good.filter(e => e >= threshold).length / good.length <= rate) return threshold;
+  }
+  return Infinity;
+}
+
+export interface DepartureArm {
+  readonly witness: RuleTally;
+  readonly departure: RuleTally;
+  readonly either: RuleTally;
+  /** Witness verdict (a) vs E verdict (b) on the held-out rows. */
+  readonly agreement: Agreement;
+}
+
+export interface DepartureComparison {
+  readonly rows: number;
+  readonly groups: number;
+  /** E threshold fitted per fold on the other photos at the witness's false-escalation rate there. */
+  readonly matched: DepartureArm & { readonly thresholds: { min: number; max: number } };
+  /** E at one fixed threshold, when given. */
+  readonly frozen?: DepartureArm & { readonly threshold: number };
+}
+
+function departureArm(rows: ReadonlyArray<{ row: WitnessRow; e: number }>, thresholds: readonly number[]): DepartureArm {
+  const ordered = rows.map(item => item.row);
+  const witness = rows.map(item => item.row.kinds.length > 0);
+  const departure = rows.map((item, i) => item.e >= thresholds[i]!);
+  return { witness: tally(ordered, witness), departure: tally(ordered, departure),
+    either: tally(ordered, witness.map((flag, i) => flag || departure[i]!)), agreement: agreement(witness, departure) };
+}
+
+/**
+ * Leave-one-photo-out: each fold fits the E threshold on the other photos (at the witness's false-escalation rate on
+ * those photos) and scores the held-out photo's drafts. The witness has no fitted part, so its tally is the plain one.
+ */
+export function compareWithDeparture(
+  joined: ReadonlyArray<{ row: WitnessRow; e: number }>, frozenThreshold?: number,
+): DepartureComparison {
+  const groups = [...new Set(joined.map(item => item.row.group))];
+  const ordered: Array<{ row: WitnessRow; e: number }> = [];
+  const fitted: number[] = [];
+  for (const group of groups) {
+    const train = joined.filter(item => item.row.group !== group);
+    const negatives = train.filter(item => !item.row.bad);
+    const rate = negatives.length ? negatives.filter(item => item.row.kinds.length > 0).length / negatives.length : 0;
+    const threshold = departureThresholdAtRate(train, rate);
+    for (const item of joined) if (item.row.group === group) { ordered.push(item); fitted.push(threshold); }
+  }
+  const finite = fitted.filter(Number.isFinite);
+  return {
+    rows: ordered.length, groups: groups.length,
+    matched: { ...departureArm(ordered, fitted),
+      thresholds: { min: finite.length ? Math.min(...finite) : Infinity, max: finite.length ? Math.max(...finite) : Infinity } },
+    ...(frozenThreshold === undefined ? {} : {
+      frozen: { ...departureArm(ordered, ordered.map(() => frozenThreshold)), threshold: frozenThreshold },
+    }),
+  };
+}
+
+function formatAgreement(value: Agreement): string {
+  const fixed = (x: number | null) => (x === null ? 'n/a' : x.toFixed(3));
+  const t = value.table;
+  return `witness vs E: AC1 ${fixed(value.ac1)} kappa ${fixed(value.kappa)} raw ${fixed(value.raw)}`
+    + ` | 2x2 both ${t.bothTrue} witness-only ${t.aOnly} E-only ${t.bOnly} neither ${t.bothFalse}\n`;
+}
+
+export function formatDepartureReport(join: DepartureJoin, cv: DepartureComparison): string {
+  let text = `background departure: ${cv.rows} joined drafts, photo groups ${cv.groups}; leave-one-photo-out`
+    + ` (witness rows without E ${join.witnessOnly.length}, E rows without a witness row ${join.embedOnly},`
+    + ` label/photo mismatches ${join.mismatched.length})\n`;
+  const block = (title: string, arm: DepartureArm) => `${title}\n` + formatTally('witness', arm.witness)
+    + formatTally('E', arm.departure) + formatTally('witness|E', arm.either) + formatAgreement(arm.agreement);
+  text += block(`E at the witness's training false-escalation rate (fold thresholds ${cv.matched.thresholds.min.toFixed(4)}`
+    + `..${cv.matched.thresholds.max.toFixed(4)})`, cv.matched);
+  if (cv.frozen) text += block(`E at the fixed threshold ${cv.frozen.threshold}`, cv.frozen);
+  return text;
+}
+
 async function main(args: readonly string[]): Promise<number> {
   const { values } = parseArgs({
     args: [...args],
     options: {
       dump: { type: 'string' }, live: { type: 'string' }, rows: { type: 'string' }, 'from-rows': { type: 'string' },
       rule: { type: 'string', default: 'veto' }, 'write-coefficients': { type: 'string' },
+      'embed-rows': { type: 'string' }, 'e-threshold': { type: 'string' },
     },
   });
   const rule = values.rule as Exclude<WitnessRule, 'hand'>;
@@ -333,6 +467,13 @@ async function main(args: readonly string[]): Promise<number> {
   const cv = crossValidate(rows);
   const model = fitWitnessModel(rows, rule);
   process.stdout.write(formatReport(rows, cv, model, rule));
+  if (values['embed-rows']) {
+    const embed = JSON.parse(await readFile(refuse(values['embed-rows']), 'utf8')) as EmbedRow[];
+    const frozen = values['e-threshold'] === undefined ? undefined : Number(values['e-threshold']);
+    if (frozen !== undefined && !Number.isFinite(frozen)) throw new Error('--e-threshold is a number.');
+    const join = joinDepartureRows(rows, embed);
+    process.stdout.write(formatDepartureReport(join, compareWithDeparture(join.rows, frozen)));
+  }
   if (values['write-coefficients']) {
     await writeFile(refuse(values['write-coefficients']), `${JSON.stringify({
       generatedBy: 'scripts/engine-eval/witnessCalibration.ts', rule, fit: DEFAULT_FIT, model,

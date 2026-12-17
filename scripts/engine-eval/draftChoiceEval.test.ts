@@ -8,8 +8,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
-  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice, hasDraftChoiceCase,
-  loadDraftChoiceDump, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser, signalTournamentSelector,
+  DRAFT_CHOICE_DUMP_MEMORY, compareProductionFinalists, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice,
+  evaluateProductionFinalist, formatDraftChoiceReport, hasDraftChoiceCase,
+  loadDraftChoiceDump, matchRingYieldsToLamaChooser, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser,
+  signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
 } from './draftChoiceEval';
@@ -146,7 +148,53 @@ describe('candidate dump', () => {
       expect(candidate.physical?.continuity).toEqual(physical.drafts[i]!.continuity);
     });
     expect(JSON.stringify([view.physical, view.candidates.map(candidate => candidate.physical)]))
-      .not.toMatch(/loss|truth|digest|mainChoice/);
+      .not.toMatch(/loss|truth|digest|mainChoice|productionChoice|productionTruth/);
+  });
+
+  it('keeps the production finalist of a --finalist-path dump and scores it from its own truth', async () => {
+    const directory = await temporary();
+    // The route chose the clean draft, whose grain finish lands at loss 4 where the dumped (unfinished) draft is 1.
+    await writeDraftChoiceCase(directory, {
+      ...dumpCase('synthetic-01'), productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4),
+      productionPath: 'signal-challenger',
+    });
+    await writeDraftChoiceCase(directory, {
+      ...dumpCase('synthetic-02'), productionChoice: 'remove-planted-mark:ghost', productionTruth: truth(60),
+      productionPath: 'ranker',
+    });
+    await writeDraftChoiceManifest(directory, manifest([{ id: 'synthetic-01', candidates: 3 }, { id: 'synthetic-02', candidates: 3 }]));
+    const { cases } = await loadDraftChoiceDump(directory);
+    expect(cases[0]!.truth).toMatchObject({
+      productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4), productionPath: 'signal-challenger',
+    });
+    const production = evaluateProductionFinalist(cases)!;
+    expect(production).toMatchObject({ cases: 2, ranker: 1, rerunDiffers: 0, signalChallenger: 1, leaderKept: 0 });
+    // Scored from productionTruth (4), not from the dumped clean draft (1): mean of 4 and 60.
+    expect(production.report.all.meanLoss).toBeCloseTo(32);
+    expect(evaluateDraftChoice(cases, item => item.truth.productionChoice ?? null).all.meanLoss).toBeCloseTo(30.5);
+    for (const item of cases) {
+      expect(JSON.stringify(item.view, (key, value) => key === 'data' || key === 'alpha' || key === 'band' ? undefined : value))
+        .not.toMatch(/loss|truth|ink|shadow|digest|mainChoice|productionChoice|productionTruth|productionPath/);
+    }
+
+    // Two dumps of the same bank pair case by case; a different pool is refused.
+    const other = cases.map(item => ({ ...item, truth: { ...item.truth, productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4) } }));
+    expect(compareProductionFinalists(cases, other)).toMatchObject({
+      cases: 2, photos: 1, meanLoss: 32, meanOtherLoss: 4, casesImproved: 1, casesWorse: 0, photosImproved: 1, choiceChanged: 1,
+    });
+    const changedPool = other.map(item => ({ ...item, truth: { ...item.truth, candidates: item.truth.candidates.slice(1) } }));
+    expect(() => compareProductionFinalists(cases, changedPool)).toThrow(/same case and drafts/);
+  });
+
+  it('loads a dump without production fields exactly as before, with no production row', async () => {
+    const directory = await temporary();
+    await writeDraftChoiceCase(directory, dumpCase('synthetic-01'));
+    await writeDraftChoiceManifest(directory, manifest([{ id: 'synthetic-01', candidates: 3 }]));
+    const stored = JSON.parse(await readFile(join(directory, 'synthetic-01', 'case.json'), 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(stored).filter(key => key.startsWith('production'))).toEqual([]);
+    const { cases } = await loadDraftChoiceDump(directory);
+    expect(Object.keys(cases[0]!.truth).sort()).toEqual(['candidates', 'group', 'id', 'mainChoice', 'noDraft', 'sourceSha256']);
+    expect(evaluateProductionFinalist(cases)).toBeNull();
   });
 
   it('writes only to an absolute directory outside the repository that reaches no held-out folder', async () => {
@@ -235,12 +283,68 @@ describe('regret scoring', () => {
     expect(report.selectable.all).toMatchObject({ cases: 1, meanLoss: 4 });
   });
 
+  it('counts a case the recorded choice left clean and the new choice makes visible', () => {
+    const cases = [truthCase('kept', photo(1), [3, 4], 0), truthCase('broken', photo(2), [3, 9], 0), truthCase('was-bad', photo(3), [8, 30], 0)];
+    const report = evaluateDraftChoice(cases, () => 'c1');
+    expect(report.all).toMatchObject({ newlyVisible: 1, casesWorse: 3 });
+    expect(evaluateDraftChoice(cases, recordedMainChooser).all.newlyVisible).toBe(0);
+    expect(formatDraftChoiceReport('one', report)).toContain('newly visible 1.');
+  });
+
   it('scores a refusal as the untouched photo and rejects a choice that is not a draft', () => {
     const cases = [truthCase('a', photo(1), [10, 4], null)];
     expect(evaluateDraftChoice(cases, () => null).all).toMatchObject({ meanLoss: 100, meanMainLoss: 100, meanRegret: 96 });
     expect(evaluateDraftChoice(cases, truthBestChooser).all).toMatchObject({ casesImproved: 1, meanGain: 96 });
     expect(() => evaluateDraftChoice(cases, () => 'c9')).toThrow(/not one of the drafts/);
     expect(() => evaluateDraftChoice(cases, selectorChooser(() => 'c0'))).toThrow(/no rasters/);
+  });
+});
+
+describe('seeded plant variants', () => {
+  const photo = (n: number) => n.toString(16).padStart(64, '0');
+  // 30 photos, each with two registered cases and three variants of each: variant ids follow `<case>-v<k>-s<seed>`.
+  const bank = Array.from({ length: 30 }, (_, p) => ['a', 'b'].flatMap(base => [`p${p}-${base}`,
+    ...[1, 2, 3].map(k => `p${p}-${base}-v${k}-s7`)].map((id, i) =>
+    truthCase(id, photo(p + 1), [20 + i, 4 + (p % 5), 9], p % 2)))).flat();
+
+  it('keeps every variant of a photo on its base photo\'s side of the tune/check split', () => {
+    const report = evaluateDraftChoice(bank, truthBestChooser);
+    const tuneIds = new Set(report.tuneRows.map(row => row.id));
+    for (const item of bank) {
+      const sameSide = bank.filter(other => other.truth.sourceSha256 === item.truth.sourceSha256)
+        .every(other => tuneIds.has(other.truth.id) === tuneIds.has(item.truth.id));
+      expect(sameSide).toBe(true);
+    }
+    expect(report.check.cases).toBeGreaterThan(0);
+    expect(report.tune.cases + report.check.cases).toBe(bank.length);
+    expect(report.tune.photos + report.check.photos).toBe(30);
+  });
+
+  it('reports regret per source photo with its base cases and variant count, tune photos only', () => {
+    const report = evaluateDraftChoice(bank, recordedMainChooser);
+    expect(report.tunePhotoGroups).toHaveLength(report.tune.photos);
+    const group = report.tunePhotoGroups[0]!;
+    expect(group.cases).toBe(8);
+    expect(group.variants).toBe(6);
+    expect(group.baseCases).toHaveLength(2);
+    expect(group.baseCases.every(id => !/-v[0-9]+-s[0-9]+$/.test(id))).toBe(true);
+    // Main chooses c0 (regret 16 + i - p % 5, i = 0..3) or c1 (regret 0) per photo; each photo's mean is its own.
+    for (const entry of report.tunePhotoGroups) expect([0, 17.5, 16.5, 15.5, 14.5, 13.5]).toContain(entry.meanRegret);
+    const perPhoto = report.tunePhotoGroups.reduce((sum, entry) => sum + entry.meanRegret, 0) / report.tunePhotoGroups.length;
+    expect(report.tune.photoMeanRegret).toBeCloseTo(perPhoto, 12);
+    expect(formatDraftChoiceReport('main', report)).toContain(`Tune photo groups (${report.tunePhotoGroups.length})`);
+  });
+
+  it('loads a dump whose manifest records skipped cases, and leaves them out', async () => {
+    const directory = await temporary();
+    await writeDraftChoiceCase(directory, dumpCase('synthetic-01'));
+    await writeDraftChoiceManifest(directory, {
+      ...manifest([{ id: 'synthetic-01', candidates: 3 }]),
+      skipped: [{ id: 'synthetic-02', reason: 'Offline sandbox exited with 137. (memory limit 512m)' }],
+    });
+    const { manifest: read, cases } = await loadDraftChoiceDump(directory);
+    expect(cases.map(item => item.truth.id)).toEqual(['synthetic-01']);
+    expect(read.skipped).toEqual([{ id: 'synthetic-02', reason: 'Offline sandbox exited with 137. (memory limit 512m)' }]);
   });
 });
 
@@ -298,6 +402,48 @@ function importGraph(entry: string): Set<string> {
   }
   return seen;
 }
+
+describe('match-ring route prior', () => {
+  const photo = '1'.padStart(64, '0');
+  const routed = (id: string, main: string | null, drafts: readonly (readonly [string, number, boolean])[]): DraftChoiceCase => ({
+    truth: {
+      id, group: 'g', sourceSha256: photo, mainChoice: main, noDraft: truth(100),
+      candidates: drafts.map(([route, loss, hardChecks]) => ({ id: `remove-planted-mark:${route}`, hardChecks, truth: truth(loss) })),
+    },
+    view: null, frames: 1,
+  });
+
+  it('moves a match-ring choice to a passing lama draft and leaves every other choice alone', () => {
+    const ring = 'remove-planted-mark:match-ring', lama = 'remove-planted-mark:lama', donor = 'remove-planted-mark:donor';
+    expect(matchRingYieldsToLamaChooser(routed('a', ring, [['match-ring', 20, true], ['lama', 6, true]]))).toBe(lama);
+    expect(matchRingYieldsToLamaChooser(routed('b', ring, [['match-ring', 20, true], ['lama', 6, false]]))).toBe(ring);
+    expect(matchRingYieldsToLamaChooser(routed('c', ring, [['match-ring', 20, true], ['donor', 6, true]]))).toBe(ring);
+    expect(matchRingYieldsToLamaChooser(routed('d', donor, [['donor', 20, true], ['lama', 6, true]]))).toBe(donor);
+    expect(matchRingYieldsToLamaChooser(routed('e', null, [['match-ring', 20, true], ['lama', 6, true]]))).toBeNull();
+  });
+
+  it('never reads a truth value', () => {
+    const item = routed('a', 'remove-planted-mark:match-ring', [['match-ring', 20, true], ['lama', 6, true]]);
+    const guarded: DraftChoiceCase = {
+      ...item,
+      truth: {
+        ...item.truth,
+        get noDraft(): never { throw new Error('the route prior read the no-draft truth'); },
+        candidates: item.truth.candidates.map(candidate => ({
+          id: candidate.id, hardChecks: candidate.hardChecks,
+          get truth(): never { throw new Error('the route prior read a draft truth'); },
+        })),
+      },
+    };
+    expect(matchRingYieldsToLamaChooser(guarded)).toBe('remove-planted-mark:lama');
+  });
+
+  it('is scored against the recorded choice like any other row', () => {
+    const report = evaluateDraftChoice([routed('a', 'remove-planted-mark:match-ring', [['match-ring', 20, true], ['lama', 6, true]])],
+      matchRingYieldsToLamaChooser);
+    expect(report.all).toMatchObject({ casesImproved: 1, casesWorse: 0, meanLoss: 6, meanMainLoss: 20, newlyVisible: 0 });
+  });
+});
 
 describe('truth isolation', () => {
   it('keeps the production selector module graph away from the truth loader', () => {

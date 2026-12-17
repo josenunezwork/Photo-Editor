@@ -19,8 +19,14 @@ import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PRIMARY } from './projectMethodsStyles';
 
 const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
+/** The shared Slider is a Radix thumb: step it with arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step = 0.5) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+}
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => connection,
   subscribe: (listener: () => void) => { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
@@ -104,7 +110,7 @@ it('opens mapped controls for an unsupported stale engine look without contactin
   const setup = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.retrySetUp });
   await waitFor(() => expect(setup.disabled).toBe(false));
   fireEvent.click(setup);
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '15');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('15');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
@@ -178,7 +184,8 @@ it.each([0, 499_999])('blocks a send that cannot cover one reservation with a ta
   sessionCap = maxModelCostMicros;
   await openRequest();
   expect(await screen.findAllByText(COPY.engineNoBudget)).toHaveLength(1);
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  // The description stays: Try on Samples reads it on this device.
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
@@ -212,14 +219,14 @@ it('leads with on-device settings and lets the person try without a name when th
   connection = { ...connection, phase: 'absent' };
   await openRequest();
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('placeholder', COPY.requestDefault);
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   // Try on Samples is portaled to the dialog footer, after the engine status.
   expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11.5);
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
   const flush = screen.getByRole('checkbox', { name: COPY.anchorClipped });
@@ -242,7 +249,7 @@ it('keeps the description through a lost connection and sends it only after prev
     connection = { ...connection, phase: 'interrupted' };
     connectionListeners.forEach(listener => listener());
   });
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   const localTry = screen.getByRole('button', { name: COPY.tryOnSamples });
   expect(localTry).toHaveProperty('disabled', false);
@@ -301,6 +308,9 @@ it('keeps the paid receipt and gives a matching method its own message without r
 });
 
 async function reviewAndConfirm() {
+  // The description is a placeholder until the person types one; the engine is sent only typed words.
+  const description = screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+  if (!description.value.trim()) fireEvent.change(description, { target: { value: request } });
   // In the dialog the previews are prepared on this device as the terms show; sharing is the one confirmation.
   await screen.findAllByRole('img');
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
@@ -405,7 +415,8 @@ it('keeps the standalone request step on this device', async () => {
   // The form stays a form: the engine sentence appears only if the person reaches for the feature, which this build lacks.
   expect(screen.queryByText(COPY.engineAbsent)).toBeNull();
   expect(document.querySelector('[data-engine-connection], [data-project-method-engine-choice]')).toBeNull();
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  // The description is read on this device, so it stays without the engine.
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', '');
   expect(screen.getByRole('slider', { name: COPY.margin })).toBeTruthy();
   expect(mocks.discover).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
@@ -580,12 +591,12 @@ it('prefills default settings after authoring and preserves accepted results thr
   expect(screen.getByText(COPY.engineLastRun)).toBeTruthy();
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend });
   await reviewAndConfirm();
   fireEvent.click(await screen.findByRole('button', { name: COPY.engineOnDevice }));
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
@@ -602,18 +613,18 @@ it('keeps edited controls after authoring until the person chooses to use the au
   await openRequest();
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11);
   await reviewAndConfirm();
   expect(await screen.findByRole('heading', { name: COPY.proofTitle })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: COPY.back }));
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '11');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('11');
   expect(screen.getByRole('radio', { name: COPY.white }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.keepShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineUseAuthoredSettings }));
-  expect((screen.getByRole<HTMLInputElement>('slider', { name: COPY.margin })).valueAsNumber).toBeCloseTo(14);
+  expect(Number(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow'))).toBeCloseTo(14);
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
@@ -640,7 +651,10 @@ it('writes the person’s too-small and enlargement choices over the authored Lo
   } finally { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); }
   fireEvent.click(await screen.findByRole('radio', { name: COPY.whenTooSmallKeepSize }));
   fireEvent.click(screen.getByRole('button', { name: COPY.enlargementAdjust }));
-  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.5' } });
+  // The shared Slider is a Radix thumb: step it by 0.05 with the arrow keys up to 1.5.
+  const enlargement = screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  const steps = Math.round((1.5 - Number(enlargement.getAttribute('aria-valuenow'))) / 0.05);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(enlargement, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   await reviewAndConfirm();
   await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledOnce());
   const tried = mocks.trySamples.mock.calls[0]![1] as GeneralImageMethodVersion;
@@ -663,7 +677,10 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   first.unmount();
   await openRequest();
   expect(screen.getByText(COPY.engineChargeUnconfirmed)).toBeTruthy();
-  expect(await screen.findByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', false);
+  // The suggested description is only a placeholder: nothing is shared until the person types one.
+  expect(await screen.findByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: request } });
+  expect(screen.getByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineDismissReceipt }));
   expect(screen.queryByText(COPY.engineChargeUnconfirmed)).toBeNull();
   expect(readLastProjectMethodRun(project.id)).toBeNull();
@@ -740,3 +757,86 @@ it('keeps every OpenAI sentence unchanged', () => {
   expect(copy.refusal).toBe(COPY.engineRefusal);
 });
 
+
+it('has one main button on the request step: the footer runs the engine, and Try on Samples is a plain button', async () => {
+  await openRequest();
+  const description = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+  expect(description.value).toBe('');
+  expect(description.placeholder).toBe(COPY.requestDefault);
+  const footer = () => document.querySelector('[data-project-method-request-footer]')!;
+  await screen.findAllByRole('img');
+  const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
+  expect(footer().contains(confirm)).toBe(true);
+  // Nothing is sent for the placeholder.
+  expect(confirm).toHaveProperty('disabled', true);
+  const primaries = () => [...document.querySelectorAll('button')].filter(button => button.className.startsWith(PRIMARY));
+  expect(primaries()).toEqual([confirm]);
+  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
+  expect(footer().contains(tryButton)).toBe(false);
+  expect(tryButton.closest('details')).not.toBeNull();
+  fireEvent.change(description, { target: { value: request } });
+  expect(confirm).toHaveProperty('disabled', false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.author).toHaveBeenCalledOnce());
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ request, confirmed: true, samples: previews.map(preview => preview.copy) });
+});
+
+it('keeps the single primary in the footer when the engine cannot write, and reads the typed words back before trying', async () => {
+  connection = { ...connection, phase: 'absent' };
+  await openRequest();
+  const footer = document.querySelector('[data-project-method-request-footer]')!;
+  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
+  expect(footer.contains(tryButton)).toBe(true);
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
+  fireEvent.click(tryButton);
+  expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+  // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
+  // Wait for that step, go back, and read the applied settings from the form that returns.
+  await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));
+  await screen.findByText(COPY.acceptRemainingNone);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect((await screen.findByRole('radio', { name: COPY.lightGrey })).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.addShadow }).getAttribute('aria-checked')).toBe('true');
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+const learning = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-engine-learning]');
+const stubReducedMotion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query,
+  addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+
+it('draws the sample fan converging on the method glyph: tints before previews, light while writing, a check when done', async () => {
+  stubReducedMotion(false);
+  let finish = (_: unknown) => {};
+  mocks.author.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { container } = render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  await screen.findByRole('button', { name: COPY.engineReviewShare });
+  expect(learning(container)?.dataset.engineLearning).toBe('idle');
+  expect(container.querySelectorAll('[data-engine-learning-thumb="tint"]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-engine-learning-line]')).toHaveLength(3);
+  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineReviewShare }));
+  await screen.findByRole('button', { name: COPY.engineConfirm });
+  expect(container.querySelectorAll('[data-engine-learning-thumb="preview"]')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('working'));
+  expect(container.querySelectorAll('[data-engine-learning-light]')).toHaveLength(3);
+  expect(container.querySelector('animateMotion')).not.toBeNull();
+  await act(async () => { finish({ status: 'authored', spend: { calls: 1, actualMicros: 1, unsettledMicros: 0 } }); });
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('done'));
+  expect(container.querySelector('[data-engine-learning-check]')).not.toBeNull();
+  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
+});
+
+it('shows a warning glyph with dashed lines when the engine fails, and keeps everything still under reduced motion', async () => {
+  stubReducedMotion(true);
+  mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 } });
+  const { container } = render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('failed'));
+  expect(container.querySelector('[data-engine-learning-warn]')).not.toBeNull();
+  for (const line of container.querySelectorAll('[data-engine-learning-line]')) expect(line.getAttribute('stroke-dasharray')).toBe('2 3');
+  expect(container.querySelector('animateMotion, animateTransform')).toBeNull();
+  expect(learning(container)?.getAttribute('aria-hidden')).toBe('true');
+});

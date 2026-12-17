@@ -1,6 +1,7 @@
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import type { CreativeAssignmentRefusedV1, CreativeAssignmentRegionV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 
 export interface ReviewedRegionCoverageV1 {
   readonly code: 'coverage';
@@ -98,7 +99,7 @@ export function createReviewedRegionInspectionV1(ports: Readonly<{
             }
             return Object.freeze({ code: 'coverage' as const, width: previewWidth, height: previewHeight,
               coordinate: 'top-left' as const, alpha8, coveredPixels, sourcePixels });
-          } catch { return { code: 'refused' as const, reason: 'capacity' as const }; }
+          } catch { return { code: 'refused' as const, reason: recordCreativeAssignmentRefusalV1('region-inspection', 'internal-failure' as const) }; }
         },
         release() { captured = null; binding = null; if (current === inspection) current = null; },
       });

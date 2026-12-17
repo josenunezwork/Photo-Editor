@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, render as baseRender } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -8,6 +9,9 @@ import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualA
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult } from './GeneralImageCanvasResult';
+
+// The app root supplies the one tooltip provider; a test mounts the component under one too.
+const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.remove(); vi.unstubAllGlobals(); });
 

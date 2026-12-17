@@ -10,12 +10,13 @@ interface CacheQueryEvent {
 }
 
 function workerQuery(cached: ReadonlySet<string>) {
-  const handlers = new Map<string, (event: CacheQueryEvent) => void>();
+  // Like a browser, every listener of a type runs: sw.js answers messages in more than one place.
+  const handlers: { type: string; handler: (event: CacheQueryEvent) => void }[] = [];
   const match = vi.fn(async (url: string) => cached.has(url) ? { status: 200 } : undefined);
   const open = vi.fn(async () => ({ match }));
   runInNewContext(readFileSync('public/sw.js', 'utf8'), {
     self: {
-      addEventListener: (type: string, handler: (event: CacheQueryEvent) => void) => handlers.set(type, handler),
+      addEventListener: (type: string, handler: (event: CacheQueryEvent) => void) => handlers.push({ type, handler }),
       location: { origin: 'https://editor.test' },
       registration: { scope: 'https://editor.test/' },
     },
@@ -25,9 +26,11 @@ function workerQuery(cached: ReadonlySet<string>) {
     open, match,
     async query(urls: unknown, type = 'GIMPSHOP_PRELOAD_CACHED') {
       const postMessage = vi.fn();
-      let pending = Promise.resolve();
-      handlers.get('message')?.({ data: { type, urls }, ports: [{ postMessage }], waitUntil: (promise) => { pending = promise; } });
-      await pending;
+      const waiting: Promise<void>[] = [];
+      for (const { type: listened, handler } of handlers) {
+        if (listened === 'message') handler({ data: { type, urls }, ports: [{ postMessage }], waitUntil: (promise) => { waiting.push(promise); } });
+      }
+      await Promise.all(waiting);
       return postMessage;
     },
   };
@@ -158,8 +161,8 @@ describe('worker activation', () => {
     const worker = rewriteServiceWorkerVersion(readFileSync('public/sw.js', 'utf8'), version);
     runInNewContext(worker, {
       self: { addEventListener: (type: string, handler: (event: { waitUntil: (promise: Promise<void>) => void }) => void) => handlers.set(type, handler),
-        registration: { scope }, clients: { claim } },
-      caches: { keys: async () => [...keys], delete: remove },
+        registration: { scope }, clients: { claim, matchAll: async () => [] } },
+      caches: { keys: async () => [...keys], delete: remove, open: async () => ({ put: async () => undefined }) }, Response, URL,
     });
     const activate = handlers.get('activate');
     if (!activate) throw new Error('Expected a worker activation handler');

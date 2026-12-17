@@ -111,7 +111,9 @@ describe('Need a check delivery by ticked photos', () => {
     expect(setGroupDecision).toHaveBeenCalledExactlyOnceWith(whole);
     expect((JSON.parse(localStorage.getItem(STORAGE_KEY)!) as { version: number }).version).toBe(1);
     expect(savedEntries().map(entry => Object.keys(entry).sort())).toEqual(IDS.map(() =>
-      ['decidedAt', 'documentRefId', 'jobId', 'kind', 'ordinal', 'recordedHead']));
+      ['decidedAt', 'documentRefId', 'jobId', 'kind', 'ordinal', 'reason', 'recordedHead']));
+    // The stored reason is Review's group key, the same string the snapshot carried.
+    expect(savedEntries().map(entry => entry.reason)).toEqual(IDS.map(() => group!.groupKey));
   });
 
   it('leaves the unticked photo in its group, undecided, and exports only the ticked originals', async () => {

@@ -4,8 +4,9 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { LAYER_DUPLICATE_REQUEST } from '@/lib/layer/layerDuplicateRequest';
 import { undoableNotificationPolicy } from '@/lib/platform/notifications';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
-import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
+import { expandedLayerTreeIds, isLayerCountHistoryLabel, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { undoNotificationAction } from '@/ui/canvas/documentEditNotifications';
 import { LAYER_DUPLICATE_COPY } from '@/ui/dialogs/layerDuplicateCopy';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import type { Document } from '@/model/Document';
@@ -285,21 +286,13 @@ export function useLayerDuplicateWorkflow() {
     if (!copy || !command || !before.document || !after.document || before.document === after.document
       || before.document.id !== after.document.id || before.documentReplacementEpoch !== after.documentReplacementEpoch
       || before.history.undoStack.includes(command) || before.history.redoStack.includes(command)
-      || command.label !== 'Duplicate layer' || commandPublishedForDocument(after.document) !== command
+      || !isLayerCountHistoryLabel(command.label, 'Duplicate') || commandPublishedForDocument(after.document) !== command
       || !documentsSharePublishedLineage(before.document, after.document)
       || before.document.layers.some((layer) => layer.id === copy.id)) return;
     const document = after.document;
     const epoch = after.documentReplacementEpoch;
-    actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name), 'success', {
-      label: LAYER_DUPLICATE_COPY.undo,
-      run: () => {
-        const live = useEditorStore.getState();
-        if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
-          && live.history.undoStack.at(-1) === command && !live.effectDraft && !live.opacityDraft
-          && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-          && !live.studioPublicationTransitionQuarantine) live.undo();
-      },
-    }, undefined, undoableNotificationPolicy(document.id, command));
+    actions?.showToast(LAYER_DUPLICATE_COPY.created(copy.name), 'success',
+      undoNotificationAction(document, epoch, command, LAYER_DUPLICATE_COPY.undo), undefined, undoableNotificationPolicy(document.id, command));
   }, [actions]);
 
   const confirm = useCallback((visit: object, inspect: LayerDuplicateSettlementInspector) => {

@@ -187,7 +187,7 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
     expect(img.style.width).not.toBe('100%');
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
 
-    const beforeButton = screen.getByRole('button', { name: COPY.before });
+    const beforeButton = screen.getByRole('button', { name: COPY.holdBefore });
     const keepButton = screen.getByRole('button', { name: 'Keep' });
     fireEvent(beforeButton, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
     expect(img.style.clipPath).toBe('inset(0 0 0 100%)');
@@ -256,12 +256,18 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
           sourceCapture={capture}
         />,
       );
-      expect(workspace.querySelector('[data-general-image-photo-sheen="changed"]')).not.toBeNull();
+      // An area request lights the area's own frame, with the track-and-hairline kind that hazes no neighbouring pixel.
+      const edge = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy="area"] [data-energy-live]')!;
+      expect(edge.dataset.energyOn).toBe('area');
+      expect(edge.style.left).not.toBe('');
       const partialImg = screen.getByAltText(COPY.partialAlt);
       expect(partialImg.parentElement!.style.left).not.toBe('');
-      expect(partialImg.style.filter).toBe('');
+      // The first partial is the softest (ADR 0118).
+      expect(partialImg.style.filter).toBe('blur(8px)');
       expect(workspace.querySelectorAll('button')).toHaveLength(0);
       progress.unmount();
+      // A result that arrives long after the last partial left opens with the iris (one that follows it directly continues from it).
+      act(() => { vi.advanceTimersByTime(2_500); });
 
       const view = render(
         <GeneralImageCanvasResult

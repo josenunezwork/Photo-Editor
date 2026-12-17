@@ -5,14 +5,15 @@ import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/li
 import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
 import { repairCompressionArtefacts, repairCompressionOnNativeGrid } from '@/lib/automation/generalImage/compressionRepair';
 import { solveSpecularGlare } from '@/lib/automation/generalImage/glareRepair';
+import { harmonizeAppearance, type HarmonizeMode } from '@/lib/automation/generalImage/harmonizeAppearance';
 import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
-import { executeLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
+import { executeLocalPhotoFrame, LOCAL_FRAME_REFUSALS, type LocalFrameRefusalCode } from '@/lib/automation/generalImage/localFrameRunner';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
-import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteGrid, PartAtlas, PartAtlasPartMeta, PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -250,9 +251,110 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
         const repaired = solveSpecularGlare(rgbCrop);
         return { width, height, roi: { ...roi }, data: repaired.data.slice() };
       }
+      case 'harmonize-appearance':
+        return harmonizeLayerSource(params, rgbCrop, alpha, ctx.fullPhoto);
     }
   },
 });
+
+/** Scene context read around the matte's tight crop, in working pixels: the solver's 16 px ring plus its 2 px rim. */
+export const HARMONIZE_CONTEXT_PX = 24;
+/** Share of edited pixels the CIEDE2000 cap may clamp before the layer counts as a repaint rather than a relight. */
+export const HARMONIZE_MAX_CLAMPED_SHARE = 0.02;
+
+/**
+ * `op:harmonize-appearance`: matches the matte's exposure, contrast and cast to the scene ring around it. The crop is
+ * the matte's tight box, so the ring is read from the stage raster around it when that raster is this crop's grid.
+ * Pixels the matte leaves out but encloses (a protected label or handle) are neither edited nor read as scene.
+ */
+export function harmonizeLayerSource(
+  params: Readonly<Record<string, unknown>>,
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  stage?: Readonly<{ width: number; height: number; data: Uint8Array }>,
+): RgbCrop {
+  const { width, height, roi } = rgbCrop;
+  const mode: HarmonizeMode = params.mode === 'directional-relight' ? 'directional-relight' : 'wb-and-tone';
+  const strength = Math.min(1, Math.max(0.1, readNumber(params, 'strength', 0.75)));
+  // The stage raster is the current working raster on this crop's grid; use it only when it holds these exact crop bytes.
+  let window = { x: 0, y: 0, width, height };
+  let pixels: Uint8Array = rgbCrop.data;
+  if (stage && roi.x >= 0 && roi.y >= 0 && roi.x + width <= stage.width && roi.y + height <= stage.height
+    && stage.data.length === stage.width * stage.height * 4) {
+    let same = true;
+    for (let y = 0; y < height && same; y++) {
+      const row = ((roi.y + y) * stage.width + roi.x) * 4;
+      for (let i = 0; i < width * 4; i++) {
+        if (stage.data[row + i] !== rgbCrop.data[y * width * 4 + i]) { same = false; break; }
+      }
+    }
+    if (same) {
+      const x0 = Math.max(0, roi.x - HARMONIZE_CONTEXT_PX);
+      const y0 = Math.max(0, roi.y - HARMONIZE_CONTEXT_PX);
+      const x1 = Math.min(stage.width, roi.x + width + HARMONIZE_CONTEXT_PX);
+      const y1 = Math.min(stage.height, roi.y + height + HARMONIZE_CONTEXT_PX);
+      window = { x: roi.x - x0, y: roi.y - y0, width: x1 - x0, height: y1 - y0 };
+      pixels = new Uint8Array(window.width * window.height * 4);
+      for (let y = 0; y < window.height; y++) {
+        const start = ((y0 + y) * stage.width + x0) * 4;
+        pixels.set(stage.data.subarray(start, start + window.width * 4), y * window.width * 4);
+      }
+    }
+  }
+  const count = window.width * window.height;
+  const subject = new Uint8Array(count);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (alpha[y * width + x]! >= 128) subject[(window.y + y) * window.width + window.x + x] = 255;
+    }
+  }
+  // Non-subject pixels that cannot reach the window edge are enclosed by the matte: protected parts inside the object.
+  const open = new Uint8Array(count);
+  const stack: number[] = [];
+  for (let p = 0; p < count; p++) {
+    const x = p % window.width;
+    const y = (p - x) / window.width;
+    if ((x === 0 || y === 0 || x === window.width - 1 || y === window.height - 1) && !subject[p]) { open[p] = 1; stack.push(p); }
+  }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % window.width;
+    for (const q of [x > 0 ? p - 1 : -1, x < window.width - 1 ? p + 1 : -1, p - window.width, p + window.width]) {
+      if (q < 0 || q >= count || open[q] || subject[q]) continue;
+      open[q] = 1;
+      stack.push(q);
+    }
+  }
+  let enclosed = false;
+  const protect = new Uint8Array(count);
+  for (let p = 0; p < count; p++) {
+    if (subject[p] || open[p]) continue;
+    protect[p] = 255;
+    subject[p] = 255;
+    enclosed = true;
+  }
+  let result;
+  try {
+    result = harmonizeAppearance({ width: window.width, height: window.height, rgba: pixels, subject,
+      ...(enclosed ? { protect } : {}), mode, strength });
+  } catch (error) {
+    if (error instanceof RangeError) throw new SourceUnavailableError('op:harmonize-appearance', error.message);
+    throw error;
+  }
+  if (!result.ok) throw new SourceUnavailableError('op:harmonize-appearance', `No scene lighting to match: ${result.reason}.`);
+  if (result.measurements.clampedPct > HARMONIZE_MAX_CLAMPED_SHARE) {
+    throw new SourceUnavailableError('op:harmonize-appearance',
+      'Matching the scene would change the object’s own colours too much; adjust its tone directly instead.');
+  }
+  const data = rgbCrop.data.slice();
+  if (!result.params.identity) {
+    for (let y = 0; y < height; y++) {
+      const start = ((window.y + y) * window.width + window.x) * 4;
+      data.set(result.rgba.subarray(start, start + width * 4), y * width * 4);
+    }
+  }
+  return { width, height, roi: { ...roi }, data };
+}
 
 export function backgroundLayerParameters(source: Extract<Source, { op: string }>) {
   const params = readRecord(source.params);
@@ -263,12 +365,136 @@ export function backgroundLayerParameters(source: Extract<Source, { op: string }
   };
 }
 
+/**
+ * A background layer's `where` is the backdrop and the subject is its inverse, so an empty subject means the
+ * planner pointed `where` at the whole area. Say that, so the next program can aim at the backdrop only.
+ */
+const BACKGROUND_EMPTY_SUBJECT_CAUSE = 'the layer\'s where covers the whole area as backdrop, so no subject is left to keep;'
+  + ' aim where at the backdrop only, for example {"not":{"part":"<subject part>"}}.';
+
+function backgroundRefusalMessage(lead: string, refusal: { code: LocalFrameRefusalCode; detail: string } | null): string {
+  if (!refusal) return lead;
+  const cause = refusal.code === 'empty-matte' ? BACKGROUND_EMPTY_SUBJECT_CAUSE : LOCAL_FRAME_REFUSALS[refusal.code];
+  return `${lead.slice(0, -1)}: ${cause}`;
+}
+
+/** Plain trace note for a background layer whose whole-photo `where` was resolved from the scene's product parts. */
+export const WHOLE_WHERE_BACKDROP_NOTE = 'The layer\'s where covered the whole photo, so the backdrop was taken as everything outside the product.';
+/** A product part covering more of the crop than this leaves no backdrop worth replacing: main's refusal stands. */
+export const WHOLE_WHERE_MAX_SUBJECT_SHARE = 0.95;
+/** Margin parts (a corner logo, a caption) are cut out of the subject unless at least this share lies on the product. */
+const WHOLE_WHERE_ON_PRODUCT_SHARE = 0.5;
+const WHOLE_WHERE_MARGIN_KINDS: ReadonlySet<string> = new Set(['mark', 'logo', 'text', 'label']);
+
+/** Rule-12 counter: how many calls reached the scene-product branch (a whole-crop `where` on a background op). */
+export const wholeWhereBackdropReached = { count: 0 };
+
+/**
+ * Scene part kinds that name a surface of the setting, not an object: `floor` and `wall` (Tier-0 plane estimates and
+ * any SAM-grounded floor or wall). `backdrop` is not one: Tier-0 builds it as the complement of its own product, so a
+ * product part lying on it measures disagreement with Tier-0's subject, not a surface.
+ */
+const WHOLE_WHERE_PLANE_KINDS: ReadonlySet<string> = new Set(['floor', 'wall']);
+/** A product part with at least this share of its pixels on admitted plane parts is the plane, not a product. */
+export const WHOLE_WHERE_PLANE_SHARE = 0.6;
+/** Rule-12 counter: whole-where calls where at least one plane-dominated product part was left out of the subject. */
+export const wholeWherePlaneDropped = { count: 0 };
+
+/**
+ * True when every row of the mask is entirely in or entirely out. Tier-0's floor/wall estimate is such a row split of
+ * the whole frame (it covers every pixel, product included), so it says nothing about which pixels are product.
+ */
+function isRowSplit(m: Uint8Array, width: number): boolean {
+  for (let row = 0; row < m.length; row += width) {
+    const first = m[row]! >= 128;
+    for (let x = 1; x < width; x++) if ((m[row + x]! >= 128) !== first) return false;
+  }
+  return true;
+}
+
+/**
+ * Product parts admitted to a whole-where subject. A part with at least `WHOLE_WHERE_PLANE_SHARE` of its pixels on
+ * the union of admitted floor/wall parts is left out, unless that would leave no product (then all are kept, as on
+ * main). Row-split planes are not admitted, so a scene whose only planes are Tier-0's split keeps main's union.
+ */
+function planeAdmittedProducts(products: readonly Uint8Array[], metas: readonly PartAtlasPartMeta[],
+  mask: (id: string) => Uint8Array | null, width: number): readonly Uint8Array[] {
+  let planes = null as Uint8Array | null;
+  for (const meta of metas) {
+    if (!WHOLE_WHERE_PLANE_KINDS.has(meta.kind) || !meta.reliable) continue;
+    const m = mask(meta.id);
+    if (!m || isRowSplit(m, width)) continue;
+    planes ??= new Uint8Array(m.length);
+    for (let i = 0; i < m.length; i++) if (m[i]! >= 128) planes[i] = 255;
+  }
+  if (!planes) return products;
+  const union = planes;
+  const kept = products.filter(m => {
+    let area = 0, onPlane = 0;
+    for (let i = 0; i < m.length; i++) if (m[i]! >= 128) { area++; if (union[i]) onPlane++; }
+    return onPlane < area * WHOLE_WHERE_PLANE_SHARE;
+  });
+  if (!kept.length || kept.length === products.length) return products;
+  wholeWherePlaneDropped.count++;
+  return kept;
+}
+
+/**
+ * A background layer's `where` is the backdrop. When the planner aims it at the whole photo (every crop pixel 255),
+ * main refuses with `empty-matte`. For `cutout-background` and `replace-background` only, take the subject from the
+ * scene instead: the union of the reliable parts grounded as `product`, minus every person part and any margin mark,
+ * logo, caption or label that does not sit on the product. A product part that mostly lies on a grounded floor or
+ * wall is left out (`planeAdmittedProducts`). Returns the backdrop matte (255 outside the subject), or
+ * null to keep main's path: any other op, any `where` that is not whole-crop, no product part, or a subject that is
+ * empty or covers more than 95% of the crop.
+ */
+export function wholeWhereBackdropAlpha(source: Source, alpha: Uint8Array, roi: PixelRect,
+  atlas: PartAtlas | null | undefined, grid: MatteGrid): Uint8Array | null {
+  if (!('op' in source) || (source.op !== 'cutout-background' && source.op !== 'replace-background')) return null;
+  const count = roi.width * roi.height;
+  if (!atlas?.listPartMeta || count === 0 || alpha.length !== count) return null;
+  for (let i = 0; i < count; i++) if (alpha[i] !== 255) return null;
+  wholeWhereBackdropReached.count++;
+  const metas = atlas.listPartMeta();
+  const mask = (id: string) => {
+    const m = atlas.getMask({ part: id }, grid, roi);
+    return m && m.length === count ? m : null;
+  };
+  const productMasks: Uint8Array[] = [];
+  for (const meta of metas) {
+    if (meta.kind !== 'product' || !meta.reliable) continue;
+    const m = mask(meta.id);
+    if (m) productMasks.push(m);
+  }
+  if (!productMasks.length) return null;
+  const admitted = planeAdmittedProducts(productMasks, metas, mask, roi.width);
+  const subject = new Uint8Array(count);
+  for (const m of admitted) for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 255;
+  const product = subject.slice();
+  for (const meta of metas) {
+    const person = meta.kind === 'person';
+    if (!person && !WHOLE_WHERE_MARGIN_KINDS.has(meta.kind)) continue;
+    const m = mask(meta.id);
+    if (!m) continue;
+    let area = 0, onProduct = 0;
+    for (let i = 0; i < count; i++) if (m[i]! >= 128) { area++; if (product[i]) onProduct++; }
+    if (!area || (!person && onProduct >= area * WHOLE_WHERE_ON_PRODUCT_SHARE)) continue;
+    for (let i = 0; i < count; i++) if (m[i]! >= 128) subject[i] = 0;
+  }
+  let kept = 0;
+  for (let i = 0; i < count; i++) if (subject[i]) kept++;
+  if (!kept || kept > count * WHOLE_WHERE_MAX_SUBJECT_SHARE) return null;
+  return Uint8Array.from(subject, v => 255 - v);
+}
+
 /** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
 export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array,
   catalogueRevision?: SourceExecutionContext['catalogueRevision']): RgbCrop {
   const { roi, width, height } = rgbCrop;
   const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
   const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
+  let refusal = null as { code: LocalFrameRefusalCode; detail: string } | null;
+  const onRefusal = (code: LocalFrameRefusalCode, detail: string) => { refusal = { code, detail }; };
   if (source.op === 'replace-background') {
     const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
     const framed = executeLocalPhotoFrame({
@@ -287,9 +513,10 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
       workingAlpha: null,
       sourceAlphaCutout,
       refractiveTrimap: false,
-    }, { sourceGrid: true });
+    }, { sourceGrid: true, onRefusal });
     if (!framed) {
-      throw new SourceUnavailableError('op:replace-background', 'Background replacement could not frame the subject matte.');
+      throw new SourceUnavailableError('op:replace-background',
+        backgroundRefusalMessage('Background replacement could not frame the subject matte.', refusal));
     }
     return { width, height, roi: { ...roi }, data: framed.rgba };
   }
@@ -304,10 +531,11 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
     { width, height },
     op,
     { edgeSoftness },
-    { sourceGrid: true, catalogueRevision },
+    { sourceGrid: true, catalogueRevision, onRefusal },
   );
   if (!cutout) {
-    throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
+    throw new SourceUnavailableError('op:cutout-background',
+      backgroundRefusalMessage('Cutout background could not render the subject matte.', refusal));
   }
   return { width, height, roi: { ...roi }, data: cutout.image.data };
 }

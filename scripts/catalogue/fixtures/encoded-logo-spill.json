@@ -1,7 +1,7 @@
 {
   "baseline": "79c9d5706147df24a7c15e271f998ad7ca2b011e",
   "encoder": {
-    "name": "jpeg-js",
+    "name": "jpeg-encoder-wasm@0.7.1",
     "quality": 95,
     "subsampling": "4:4:4"
   },
@@ -19,10 +19,10 @@
     "height": 88
   },
   "cropRgbaSha256": {
-    "before": "ac9ff2bb3daa3de887d29797718cccdd6bbf2472902feec3b8bfa924a6107bd9",
-    "after": "768d17aa4681210df39587ba38279a5471444360f19763d40109a409949cd62a"
+    "before": "7aff9cafa9ca52a95919e1c84cbdcf8fe3cf1624f2b5142ab9cd0a9fc0730998",
+    "after": "9de8e9fc45fcd861f8e483a9eb0c6fdbade9803b1e88858fc63747db4a2cbdea"
   },
-  "outputSha256": "a721366f8f376dbcb73f9978e4507c4cef204883fc1dfbd4fb4b83adb1526d2c",
+  "outputSha256": "0dcd410d2ba4e7822ff336916900edee9594fb37225b1973adf46cbadbe2edc3",
   "baselineVerdict": "pass",
   "productCheck": {
     "check": "mark-product",

@@ -7,6 +7,7 @@ import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
@@ -24,7 +25,7 @@ const MENU_SEPARATOR = 'my-1 h-px bg-border';
 export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
   enabled: boolean; busy: boolean; photosOnly: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
 }) {
-  return <button aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
+  return <button title={COPY.selectTooltip} aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
     type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
@@ -46,7 +47,19 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
+  const openReasonId = useId();
   const unavailable = busy || total === 0;
+  const busyTitle = busy && total > 0 ? COPY.busyWaiting : undefined;
+  // One refusal per control, shown as its tooltip and read as its description. Busy keeps the
+  // native disabled state and its waiting title; the other refusals stay focusable so they can be read.
+  const selectFirstId = useId();
+  const notReadyId = useId();
+  const selectionRefusal = total === 0 ? COPY.selectFirst : null;
+  const exportRefusal = selectionRefusal ?? (canExport ? null : PROJECT_EDITOR_NOT_READY_REFUSAL);
+  const describedBy = (refusal: string | null) => refusal === COPY.selectFirst ? selectFirstId
+    : refusal === PROJECT_EDITOR_NOT_READY_REFUSAL ? notReadyId : undefined;
+  const refusedProps = (refusal: string | null) => busy ? { disabled: true, title: busyTitle }
+    : { 'aria-disabled': refusal !== null || undefined, 'aria-describedby': describedBy(refusal), title: refusal ?? undefined };
   const needsMorePhotos = total > 0 && total < 3;
   if (!enabled && total === 0 && !inspecting) return null;
   const runInlineAction = (action: () => void) => {
@@ -58,13 +71,15 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     setActionsOpen(false);
     if (actionsTriggerRef.current) action(actionsTriggerRef.current);
   };
-  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_GHOST} data-project-selection-clear="true" disabled={unavailable}
+  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_GHOST + ' aria-disabled:opacity-40'} data-project-selection-clear="true"
+    {...refusedProps(selectionRefusal)}
     onClick={event => {
+      if (busy || selectionRefusal !== null) return;
       if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
         triggerRef.current?.focus({ preventScroll: true });
       }
       onClear();
-    }} title={COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
+    }} title={busy ? busyTitle : selectionRefusal ?? COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
   const active = enabled || total > 0;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
   return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
@@ -72,6 +87,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
       {active ? <>
         {clearButton}
         <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        {busyTitle ? <span className="px-1 text-[12px] text-secondary" data-project-selection-busy="true" role="status">{busyTitle}</span> : null}
         <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
       </> : null}
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
@@ -81,11 +97,13 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onInspect();
         }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
       {active ? <>
-        {onAskSet ? <button className={ASK} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
-        <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
+        {onAskSet ? <button className={ASK + ' aria-disabled:opacity-40'} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
+          onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button">{COPY.ask}</button> : null}
+        <button aria-label={COPY.export} className={SECONDARY_LIFTED + ' aria-disabled:opacity-40'} data-project-selection-export="true" {...refusedProps(exportRefusal)}
+          onClick={() => { if (!busy && exportRefusal === null) onExport(); }} type="button">{COPY.exportShort}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
-            <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} type="button">
+            <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} title={busyTitle} type="button">
               {COPY.more}
               <ChevronDown aria-hidden="true" className="h-3 w-3" />
             </button>
@@ -98,6 +116,9 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                   suppressCloseFocusRef.current = false;
                 }
               }}>
+              {selectionRefusal ? <DropdownMenu.Label className="px-2 py-1.5 text-[12px] text-secondary" data-project-selection-menu-reason="true">
+                {selectionRefusal}
+              </DropdownMenu.Label> : null}
               <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
                 {COPY.selectShown}
               </DropdownMenu.Item>
@@ -118,14 +139,18 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 </span>
               </DropdownMenu.Item> : null}
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
-              <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
-                {PROJECT_SNAPSHOT_OPEN_COPY.launch}
+              <DropdownMenu.Item aria-describedby={total > 0 && !canExport ? openReasonId : undefined} className={MENU_ITEM} data-project-selection-open="true"
+                disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span>{PROJECT_SNAPSHOT_OPEN_COPY.launch}</span>
+                  {total > 0 && !canExport ? <span className="text-[11px] text-secondary" id={openReasonId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span> : null}
+                </span>
               </DropdownMenu.Item>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onCull())}>
                 {COPY.cull}
               </DropdownMenu.Item>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onRename())}>
-                {PROJECT_GRID_COPY.renameMenu}
+                {total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
               <DropdownMenu.Sub>
@@ -186,5 +211,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         </DropdownMenu.Root>
       </> : null}
     </section>
+    {/* Descriptions for the refused buttons; kept outside the bar so its row holds only controls. */}
+    <span hidden id={selectFirstId}>{COPY.selectFirst}</span>
+    <span hidden id={notReadyId}>{PROJECT_EDITOR_NOT_READY_REFUSAL}</span>
   </div>;
 }

@@ -1,6 +1,8 @@
 export interface SelectMetaOption {
   label: string;
   value: string;
+  /** Accessible name when it should differ from `label` (for example an ordinal plus the full name). */
+  ariaLabel?: string;
 }
 
 export interface SelectMetaOptionGroup {
@@ -10,6 +12,16 @@ export interface SelectMetaOptionGroup {
 
 export const DEFAULT_SELECT_PREVIEW_DESCRIPTION =
   'Move through options to preview. Press Enter or Space to apply, or Escape to restore.';
+
+/** The chosen option's label, or undefined when no option has `value` (Radix then shows nothing). */
+export function selectOptionLabel(
+  value: string,
+  options: SelectMetaOption[] = [],
+  groups: SelectMetaOptionGroup[] = [],
+): string | undefined {
+  return (options.find((option) => option.value === value)
+    ?? groups.flatMap((group) => group.options).find((option) => option.value === value))?.label;
+}
 
 export function selectDisplayLabel(
   value: string,

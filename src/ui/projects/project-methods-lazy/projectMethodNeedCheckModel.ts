@@ -16,7 +16,8 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
-import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/library/photoMeasurementCache';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -114,6 +115,11 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
     ]),
     'busy-background': new Set([
       PROJECT_METHOD_SUBJECT_REASONS.busy,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'low-contrast': new Set([
+      PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
@@ -221,13 +227,22 @@ export function formatNeedCheckCsv(
   groups: readonly ProjectMethodNeedCheckGroup[],
   photos: ReadonlyMap<string, LibraryDocumentRef>,
   terminal: boolean,
+  /**
+   * What Review knows beyond the rows: the Look and the project's method photos. Given, the click-the-product step is
+   * named only where Review offers that button; left out (callers that cannot say), today's wording stands.
+   */
+  review?: { readonly lookDefinition: { readonly schema: string } | null | undefined; readonly eligiblePhotoIds: ReadonlySet<string> },
 ): string {
   const lines = ['filename,reason,width,height,suggested next step'];
   for (const group of groups) {
     for (const row of group.rows) {
       const photo = photos.get(row.documentRefId);
       const filename = photo?.originalHandle?.name
+        // A kept folder photo's original is `originalFolder`; its file name is the path's last segment.
+        ?? (photo?.originalFolder ? photo.originalFolder.path.split('/').pop() || undefined : undefined)
         ?? (photo?.source.kind === 'handle' ? photo.source.handle.name : undefined)
+        // A photo still linked live to its folder has its file name only in `source.path`.
+        ?? (photo?.source.kind === 'folder' ? photo.source.path.split('/').pop()?.trim() || undefined : undefined)
         ?? photo?.importedSnapshot?.sourceFilename
         ?? photo?.title
         ?? row.documentRefId;
@@ -236,7 +251,9 @@ export function formatNeedCheckCsv(
       lines.push([
         filename, reason, size && size.width > 0 ? String(size.width) : '',
         size && size.height > 0 ? String(size.height) : '',
-        terminal && canRetryNeedCheckCutout(row) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
+        (review
+          ? canPointCutoutFix(row, needCheckPlainBackground(photo), terminal, review.lookDefinition, review.eligiblePhotoIds.has(row.documentRefId))
+          : terminal && canRetryNeedCheckCutout(row, needCheckPlainBackground(photo))) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
       ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
     }
   }
@@ -297,11 +314,44 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'admitted-matte-required',
 ]);
 
-export function canRetryNeedCheckCutout(row: ProjectMethodResultRow): boolean {
+/**
+ * Whether the person can retry the cutout by clicking the product. A person-or-pet flag is offered only on a plain
+ * backdrop, where a click can pick the product as Ask's "Choose the Product" does; on a busy or unmeasured photo it
+ * stays a lifestyle photo to set aside. `plainBackground` is the photo's saved measurement (`needCheckPlainBackground`).
+ */
+export function canRetryNeedCheckCutout(row: ProjectMethodResultRow, plainBackground = false): boolean {
   const failure = row.failure;
   return row.state === 'needs-check' && !row.missing && !row.peerBusy && failure !== undefined
     && !failure.failedCapability && !failure.capabilityVerdicts?.some(verdict => !verdict.pass)
-    && isMethodPointCutoutFailure(failure.failures);
+    && isMethodPointCutoutFailure(failure.failures)
+    && (!isMethodPersonFlagFailure(failure.failures) || (plainBackground && failure.subjectRoute !== 'busy-scene'));
+}
+
+/**
+ * Whether Review offers the click-the-product button on a photo, and so whether anything else may send a person there:
+ * the cut-out is one a click could retry, the run has ended, the Look is a `general-image-method-v6` Look and the photo
+ * is still one of the project's method photos. Review, the check strip and the need-a-check list all read this.
+ */
+export function canPointCutoutFix(
+  row: ProjectMethodResultRow,
+  plainBackground: boolean,
+  terminal: boolean,
+  lookDefinition: { readonly schema: string } | null | undefined,
+  eligible: boolean,
+): boolean {
+  return terminal && lookDefinition?.schema === 'general-image-method-v6' && eligible
+    && canRetryNeedCheckCutout(row, plainBackground);
+}
+
+/**
+ * Whether the photo's saved measurement found a plain backdrop. Linked files can change outside the editor, so only a
+ * snapshot whose measurement still matches it counts (the rule the Looks screen reads, `cachedProjectLookMeasurements`).
+ */
+export function needCheckPlainBackground(ref: LibraryDocumentRef | undefined): boolean {
+  if (!ref || ref.source.kind !== 'snapshot') return false;
+  const key = photoMeasurementSourceKey(ref);
+  return reusablePhotoMeasurements(ref.photoMeasurements, key, key)
+    && ref.photoMeasurements.evidence.subject?.method === 'plain-background';
 }
 
 const NO_PRODUCT_TOKENS = new Set([
@@ -359,6 +409,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
         return 'logo-check';
       }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';
+      // A quiet studio backdrop the product blends into: its cause is tone, not clutter, so it never joins a busy room.
+      if (token === 'low-contrast') return 'low-contrast';
       if (token === 'not-separated' && subjectRoute === 'busy-scene') return 'busy-background';
       if (OUTLINE_UNCERTAIN_TOKENS.has(token)) return 'outline-uncertain';
       if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence') {

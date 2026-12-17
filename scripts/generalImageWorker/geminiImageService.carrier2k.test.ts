@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
-import { GEMINI_2K_CANVASES, selectGeminiFullFramePlan } from './geminiImageService';
+import { GEMINI_2K_CANVASES, GEMINI_NANO_BANANA_3_2K_CANVASES, selectGeminiFullFramePlan } from './geminiImageService';
 import { decodeGeminiJpeg } from './geminiJpegDecode';
 
 // Gemini 3 image models document 2K as twice each 1K canvas for the ten shared aspect ratios.
@@ -30,6 +30,15 @@ describe('Gemini 2K carriers', () => {
     const plan = selectGeminiFullFramePlan(width, height, mask, 'Reconstruct the panel.', 'auto', 'auto', false, null, true, 'remove');
     expect(plan?.imageSize).toBe('2K');
     expect(plan?.canvas).toMatchObject({ ratio: '1:1', width: 2048, height: 2048 });
+  });
+
+  it('accepts a large regional plan (mug-crumbs style) at 2K on Nano Banana 3, on its own confirmed canvas', () => {
+    const width = 2048, height = 2048, mask = new Uint8Array(width * height * 4);
+    for (let y = 524; y < 1524; y++) for (let x = 524; x < 1524; x++) mask[(y * width + x) * 4 + 3] = 255;
+    const plan = selectGeminiFullFramePlan(width, height, mask, 'Remove the crumbs.', 'auto', 'auto', 'gemini-nano-banana-3', null, true, 'remove');
+    expect(plan?.imageSize).toBe('2K');
+    expect(GEMINI_NANO_BANANA_3_2K_CANVASES).toContainEqual(plan?.canvas);
+    expect(plan?.focus).toBeTruthy();
   });
 
   it('decodes every 2K canvas size', async () => {

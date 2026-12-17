@@ -52,3 +52,30 @@ it('leaves a single product with no corner mark unchanged', () => {
   expect(m.busy).toBe(false);
   expect(m.framing).not.toBeNull();
 });
+
+function turned(degrees: number) {
+  const data = new Uint8Array(W * H * 4).fill(255);
+  const angle = degrees * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let inside = 0;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const ox = x + (i + 0.5) / 3 - W / 2, oy = y + (j + 0.5) / 3 - H / 2;
+      const sx = ox * cos + oy * sin, sy = -ox * sin + oy * cos;
+      if (Math.abs(sx) <= 75 && Math.abs(sy) <= 65) inside++;
+    }
+    const v = Math.round(255 - inside / 9 * 190), p = (y * W + x) * 4;
+    data[p] = v; data[p + 1] = v; data[p + 2] = v;
+  }
+  return { width: W, height: H, data };
+}
+
+it('measures the tilt of a single box on white and leaves a level one near zero', () => {
+  expect(measureCataloguePhoto(turned(2), 1600, 1200).tiltDegrees).toBeCloseTo(2, 0);
+  expect(Math.abs(measureCataloguePhoto(turned(0), 1600, 1200).tiltDegrees ?? 99)).toBeLessThan(0.3);
+});
+
+it('does not measure tilt on a busy scene', () => {
+  const m = measureCataloguePhoto(scene([[30, 60, 110, 110], [180, 60, 110, 110]]), 1600, 1200);
+  expect(m.busy).toBe(true);
+  expect(m.tiltDegrees).toBeNull();
+});

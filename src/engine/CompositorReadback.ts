@@ -3,6 +3,7 @@ import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
+import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
@@ -12,6 +13,17 @@ export interface ReadbackPixels {
   width: number;
   height: number;
   data: Uint8Array;
+}
+
+export interface RegionReadbackRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Optional GPU-downsampled output width (1 <= outputWidth <= w). */
+  outputWidth?: number;
+  /** Optional GPU-downsampled output height (1 <= outputHeight <= h). */
+  outputHeight?: number;
 }
 
 export interface LayerSelectionPixels extends ReadbackPixels {
@@ -85,12 +97,20 @@ uniform vec2 uSourceSize;
 uniform int uMaskOnly;
 uniform vec2 uTargetOrigin;
 uniform int uPackedAlpha;
+uniform int uResample;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
-  ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy - uTargetOrigin);
-  texel.y = int(uSourceSize.y) - 1 - texel.y;
-  vec4 source = texelFetch(uSource, texel, 0);
+  vec4 source;
+  if (uResample == 1) {
+    vec2 srcTopDown = uOrigin + vUv * uRegionSize;
+    vec2 uv = vec2(srcTopDown.x / uSourceSize.x, 1.0 - srcTopDown.y / uSourceSize.y);
+    source = texture(uSource, uv);
+  } else {
+    ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy - uTargetOrigin);
+    texel.y = int(uSourceSize.y) - 1 - texel.y;
+    source = texelFetch(uSource, texel, 0);
+  }
   if (uPackedAlpha == 1) {
     uint bits = floatBitsToUint(source.a);
     outColor = vec4((uvec4(bits) >> uvec4(0u, 8u, 16u, 24u)) & 255u) / 255.0;
@@ -257,7 +277,7 @@ export class CompositorReadback {
     }
     try {
       this.withGlState(() => {
-        if (this.gl.getError() !== this.gl.NO_ERROR) return;
+        if (!glCallClean(this.gl)) return;
         this.gl.disable(this.gl.SCISSOR_TEST);
         this.regionReadbackTarget = Framebuffer.create(this.gl, {
           width: 128, height: 128, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -292,7 +312,7 @@ export class CompositorReadback {
   readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
     const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Readback image'));
     this.withGlState(() => {
-      this.assertNoGlError('before texture readback');
+      this.assertNoGlCallError('before texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       const target = Framebuffer.create(this.gl, {
         width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -388,68 +408,82 @@ export class CompositorReadback {
     texture: Texture,
     sourceWidth: number,
     sourceHeight: number,
-    rect: { x: number; y: number; w: number; h: number },
+    rect: RegionReadbackRect,
     maskOnly = false,
   ): ReadbackPixels | null {
-    const x = Math.floor(rect.x);
-    const y = Math.floor(rect.y);
-    const width = Math.ceil(rect.w);
-    const height = Math.ceil(rect.h);
-    if (!Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
-      || sourceWidth <= 0 || sourceHeight <= 0 || texture.width !== sourceWidth || texture.height !== sourceHeight
-      || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > sourceWidth || y + height > sourceHeight) {
+    const bounds = this.parseRegionReadbackBounds(texture, sourceWidth, sourceHeight, rect);
+    if (!bounds) {
       return null;
     }
-    const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Regional readback image'));
+    const { x, y, width, height, outputWidth, outputHeight, resample } = bounds;
+    const data = new Uint8Array(checkedRgba8BufferByteLength(outputWidth, outputHeight, 'Regional readback image'));
     this.withGlState(() => {
-      this.assertNoGlError('before regional texture readback');
+      this.assertNoGlCallError('before regional texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
-      const canReuse = width <= 1024 && height <= 1024;
-      let target: Framebuffer;
-      if (canReuse) {
-        if (!this.regionReadbackTarget || this.regionReadbackTarget.texture.width < width || this.regionReadbackTarget.texture.height < height) {
-          const allocW = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.width ?? 0, Math.ceil(width / 128) * 128));
-          const allocH = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.height ?? 0, Math.ceil(height / 128) * 128));
-          this.regionReadbackTarget?.destroy();
-          this.regionReadbackTarget = Framebuffer.create(this.gl, {
-            width: allocW, height: allocH, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
-            type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-          });
-        }
-        target = this.regionReadbackTarget;
-      } else {
-        target = Framebuffer.create(this.gl, {
-          width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
-          type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-        });
-      }
+      const { target, reusable } = this.acquireRegionReadbackTarget(outputWidth, outputHeight);
       try {
         target.bind();
-        this.gl.viewport(0, 0, width, height);
-        this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
-        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        this.gl.viewport(0, 0, outputWidth, outputHeight);
+        this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly, 0, 0, false, resample);
+        this.gl.readPixels(0, 0, outputWidth, outputHeight, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during regional texture readback');
       } finally {
-        if (!canReuse) target.destroy();
+        if (!reusable) target.destroy();
       }
     });
-    return { width, height, data };
+    return { width: outputWidth, height: outputHeight, data };
   }
 
   /**
    * Asynchronous PBO + fenceSync sibling of {@link readTextureRegionSrgb}.
    * Submits the regional DMA read into a WebGL2 PIXEL_PACK_BUFFER without
    * stalling the main thread on a synchronous GPU pipeline drain.
+   * When `rect.outputWidth`/`rect.outputHeight` are provided without `regions`,
+   * renders into the reused `regionReadbackTarget` (GPU-downsampling when smaller
+   * than `rect.w × rect.h`) so interactive hover previews avoid per-move FBO churn.
    */
   async readTextureRegionSrgbAsync(
     texture: Texture,
     sourceWidth: number,
     sourceHeight: number,
-    rect: { x: number; y: number; w: number; h: number },
+    rect: RegionReadbackRect,
     maskOnly = false,
     signal?: AbortSignal,
     regions?: readonly { x: number; y: number; w: number; h: number }[],
   ): Promise<ReadbackPixels | null> {
+    if (!regions && (rect.outputWidth !== undefined || rect.outputHeight !== undefined)) {
+      if (this.disposed || signal?.aborted || this.gl.isContextLost()) return null;
+      const bounds = this.parseRegionReadbackBounds(texture, sourceWidth, sourceHeight, rect);
+      if (!bounds) return null;
+      if (typeof this.gl.fenceSync !== 'function' || typeof this.gl.getBufferSubData !== 'function') {
+        return this.readTextureRegionSrgb(texture, sourceWidth, sourceHeight, rect, maskOnly);
+      }
+      const { x, y, width, height, outputWidth, outputHeight, resample } = bounds;
+      checkedRgba8BufferByteLength(outputWidth, outputHeight, 'Regional readback image');
+      let pending = null as PendingPboRead | null;
+      try {
+        this.withGlState(() => {
+          this.assertNoGlCallError('before async regional texture readback');
+          this.gl.disable(this.gl.SCISSOR_TEST);
+          const { target, reusable } = this.acquireRegionReadbackTarget(outputWidth, outputHeight);
+          try {
+            target.bind();
+            this.gl.viewport(0, 0, outputWidth, outputHeight);
+            this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly, 0, 0, false, resample);
+            pending = this.submitBoundFramebufferPboRead(outputWidth, outputHeight);
+            this.assertNoGlError('during async regional texture readback submission');
+          } finally {
+            if (!reusable) target.destroy();
+          }
+        });
+      } catch {
+        return null;
+      }
+      if (!pending) return null;
+      const data = await this.finishPboReadRgba8Async(pending, signal);
+      if (!data || this.disposed || signal?.aborted) return null;
+      return { width: outputWidth, height: outputHeight, data };
+    }
     const readback = await import('./asyncTextureReadback').catch(() => null);
     if (!readback || this.disposed) return null;
     return readback.readTextureRegionSrgbAsync(this.asyncReadbackPorts(), texture, sourceWidth, sourceHeight, rect, maskOnly, signal, regions);
@@ -530,7 +564,7 @@ export class CompositorReadback {
     }
     try {
       return this.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) return false;
+        if (!glCallClean(gl)) return false;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -587,7 +621,7 @@ export class CompositorReadback {
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+          if (gl.isContextLost() || !glBatchClean(gl)) {
             return false;
           }
           for (let i = 0; i < reduced.length; i += 4) {
@@ -629,7 +663,7 @@ export class CompositorReadback {
     }
     try {
       return this.withGlState(() => {
-        if (gl.getError() !== gl.NO_ERROR) return false;
+        if (!glCallClean(gl)) return false;
         gl.disable(gl.SCISSOR_TEST);
         gl.activeTexture(gl.TEXTURE1);
         const prevTex1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
@@ -689,7 +723,7 @@ export class CompositorReadback {
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           gl.readPixels(0, 0, curW, curH, gl.RGBA, gl.UNSIGNED_BYTE, reduced);
-          if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+          if (gl.isContextLost() || !glBatchClean(gl)) {
             return false;
           }
           for (let i = 0; i < reduced.length; i += 4) {
@@ -721,7 +755,7 @@ export class CompositorReadback {
     this.assertPixelCoordinate(texture, x, y);
     const data = new Uint8Array(4);
     this.withGlState(() => {
-      this.assertNoGlError('before pixel readback');
+      this.assertNoGlCallError('before pixel readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       const target = Framebuffer.create(this.gl, {
         width: 1, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
@@ -755,7 +789,7 @@ export class CompositorReadback {
     const bandRows = deepReadbackBandRows(width);
     const scratch = new Float32Array(bandRows * width * 4);
     this.withGlState(() => {
-      this.assertNoGlError('before deep texture readback');
+      this.assertNoGlCallError('before deep texture readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
@@ -791,7 +825,7 @@ export class CompositorReadback {
     const scratch = new Float32Array(4);
     const data = new Uint16Array(4);
     this.withGlState(() => {
-      this.assertNoGlError('before deep pixel readback');
+      this.assertNoGlCallError('before deep pixel readback');
       this.gl.disable(this.gl.SCISSOR_TEST);
       let target: Framebuffer;
       try {
@@ -899,7 +933,7 @@ export class CompositorReadback {
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      if (gl.isContextLost() || !glBatchClean(gl)) {
         return null;
       }
       return data;
@@ -930,6 +964,61 @@ export class CompositorReadback {
     this.quad.drawFullscreen(this.pixelSampleProgram);
   }
 
+  private parseRegionReadbackBounds(
+    texture: Texture,
+    sourceWidth: number,
+    sourceHeight: number,
+    rect: RegionReadbackRect,
+  ): { x: number; y: number; width: number; height: number; outputWidth: number; outputHeight: number; resample: boolean } | null {
+    const x = Math.floor(rect.x);
+    const y = Math.floor(rect.y);
+    const width = Math.ceil(rect.w);
+    const height = Math.ceil(rect.h);
+    const outputWidth = rect.outputWidth !== undefined ? Math.floor(rect.outputWidth) : width;
+    const outputHeight = rect.outputHeight !== undefined ? Math.floor(rect.outputHeight) : height;
+    if (!Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
+      || sourceWidth <= 0 || sourceHeight <= 0 || texture.width !== sourceWidth || texture.height !== sourceHeight
+      || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)
+      || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+      || !Number.isSafeInteger(outputWidth) || !Number.isSafeInteger(outputHeight)
+      || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > sourceWidth || y + height > sourceHeight
+      || outputWidth <= 0 || outputHeight <= 0 || outputWidth > width || outputHeight > height) {
+      return null;
+    }
+    return {
+      x,
+      y,
+      width,
+      height,
+      outputWidth,
+      outputHeight,
+      resample: outputWidth !== width || outputHeight !== height,
+    };
+  }
+
+  private acquireRegionReadbackTarget(width: number, height: number): { target: Framebuffer; reusable: boolean } {
+    const reusable = width <= 1024 && height <= 1024;
+    if (reusable) {
+      if (!this.regionReadbackTarget || this.regionReadbackTarget.texture.width < width || this.regionReadbackTarget.texture.height < height) {
+        const allocW = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.width ?? 0, Math.ceil(width / 128) * 128));
+        const allocH = Math.min(1024, Math.max(this.regionReadbackTarget?.texture.height ?? 0, Math.ceil(height / 128) * 128));
+        this.regionReadbackTarget?.destroy();
+        this.regionReadbackTarget = Framebuffer.create(this.gl, {
+          width: allocW, height: allocH, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+          type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        });
+      }
+      return { target: this.regionReadbackTarget, reusable: true };
+    }
+    return {
+      target: Framebuffer.create(this.gl, {
+        width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+      }),
+      reusable: false,
+    };
+  }
+
   private renderRegionSample(
     texture: Texture,
     x: number,
@@ -941,8 +1030,11 @@ export class CompositorReadback {
     maskOnly: boolean,
     targetX = 0, targetY = 0,
     packedAlpha = false,
+    resample = false,
   ): void {
+    const gl = this.gl;
     this.regionSampleProgram.use();
+    if (resample) texture.setFilter(gl.LINEAR);
     texture.bind(0);
     this.regionSampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.regionSampleProgram.setUniform('uOrigin', [x, y]);
@@ -951,8 +1043,8 @@ export class CompositorReadback {
     this.regionSampleProgram.setUniform('uSourceSize', [sourceWidth, sourceHeight]);
     this.regionSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
     this.regionSampleProgram.setUniform('uPackedAlpha', { kind: 'int', value: packedAlpha ? 1 : 0 });
+    this.regionSampleProgram.setUniform('uResample', { kind: 'int', value: resample ? 1 : 0 });
     // The packed bytes must reach the color attachment without blending or dithering.
-    const gl = this.gl;
     const restoreBlend = packedAlpha && gl.isEnabled(gl.BLEND);
     const restoreDither = packedAlpha && gl.isEnabled(gl.DITHER);
     if (restoreBlend) gl.disable(gl.BLEND);
@@ -962,6 +1054,7 @@ export class CompositorReadback {
     } finally {
       if (restoreDither) gl.enable(gl.DITHER);
       if (restoreBlend) gl.enable(gl.BLEND);
+      if (resample) texture.setFilter(gl.NEAREST);
     }
   }
 
@@ -969,7 +1062,8 @@ export class CompositorReadback {
     return {
       gl: this.gl,
       withGlState: (operation) => this.withGlState(operation),
-      assertNoGlError: (stage) => this.assertNoGlError(stage),
+      // Entry checks ('before …') are per-call; the submission check before the fence await is the batch boundary.
+      assertNoGlError: (stage) => (stage.startsWith('before ') ? this.assertNoGlCallError(stage) : this.assertNoGlError(stage)),
       readTextureSrgb: (...args) => this.readTextureSrgb(...args),
       readTextureRegionSrgb: (...args) => this.readTextureRegionSrgb(...args),
       renderRegionSample: (...args) => this.renderRegionSample(...args),
@@ -986,8 +1080,14 @@ export class CompositorReadback {
     }
   }
 
+  /** Batch boundary: always drains the GL error queue (see glErrorPolicy). */
   private assertNoGlError(stage: string): void {
-    if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error(`WebGL error ${stage}.`);
+    if (!glBatchClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
+  }
+
+  /** Per-call check: dev builds or the debug flag only (see glErrorPolicy). */
+  private assertNoGlCallError(stage: string): void {
+    if (!glCallClean(this.gl)) throw new Error(`WebGL error ${stage}.`);
   }
 
   private withGlState<T>(operation: () => T): T {

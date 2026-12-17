@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -10,7 +10,7 @@ import { serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrand
 import { assembleBrandMarkSetFromSummaries, createBrandMarkLearner, summarizePhotoForBrandMarks, type BrandMarkRaster } from './brandMarks';
 
 async function shopPhotos(): Promise<BrandMarkRaster[]> {
-  const shop = ['tests/fixtures/photos/smb', `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`]
+  const shop = ['tests/fixtures/photos/smb', devPhotosPath('smb')]
     .find(path => existsSync(join(path, 'mailboxes')) && existsSync(join(path, 'lockers')));
   if (!shop) return [];
   const lockers = (await readSmbLockerPhotoNames(shop)).filter(name => /\.jpe?g$/i.test(name));

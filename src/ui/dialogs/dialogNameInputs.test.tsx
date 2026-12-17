@@ -166,7 +166,7 @@ describe('dialog name inputs', () => {
     }
   });
 
-  it('labels and focuses the text-layer name input and names its numeric controls', async () => {
+  it('labels the text-layer name input, opens in the Text box, and names its numeric controls', async () => {
     renderDialog(
       <TextLayerDialog
         align="left"
@@ -195,7 +195,9 @@ describe('dialog name inputs', () => {
       />,
     );
 
-    await expectNamedInputToReceiveFocus('Name');
+    // Focus opens in the Text box (typing there used to rename the layer); Name stays labelled.
+    await expectNamedInputToReceiveFocus('Text');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel })).toBeTruthy();
@@ -333,7 +335,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     for (const label of Object.values(copy.params)) {
       expect(screen.getByRole('slider', { name: label })).toBeTruthy();
     }
-    expect(screen.getByText(`${copy.title} (${copy.params.patchRadius} 1, ${copy.params.searchRadius} 4, ${copy.params.h} 48)`)).toBeTruthy();
+    expect(screen.getByText(`${copy.title} (${copy.params.patchRadius} 1 px, ${copy.params.searchRadius} 4 px, ${copy.params.h} 48)`)).toBeTruthy();
     await expectControlToReceiveFocus(screen.getByRole('slider', { name: copy.params.patchRadius }));
   });
 
@@ -351,7 +353,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     );
 
     // The slider thumb itself, so the arrow keys that drive it work immediately.
-    await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'radius' }));
+    await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'Radius' }));
   });
 });
 
@@ -441,30 +443,21 @@ describe('dialog initial focus for the dialogs that teach the app', () => {
     renderDialog(
       <PreferencesDialog
         appearance={DEFAULT_APPEARANCE}
-        backgroundColor="#ffffff"
         canResetWorkspace
         experienceMode="essentials"
-        foregroundColor="#000000"
         onAccentChange={vi.fn()}
-        onBackgroundChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
-        onForegroundChange={vi.fn()}
         onOpenChange={vi.fn()}
-        onResetColors={vi.fn()}
         onResetWorkspace={vi.fn()}
         onThemeChange={vi.fn()}
-        onTogglePanels={vi.fn()}
         onTogglePixelGrid={vi.fn()}
-        onToggleRulers={vi.fn()}
         open
-        showPanels
         showPixelGrid={false}
-        showRulers
       />,
     );
 
     await expectInitialFocus(
-      screen.getByRole('region', { name: 'Workspace experience' }),
+      screen.getByRole('region', { name: 'Workspace' }),
       'Preferences',
     );
   });

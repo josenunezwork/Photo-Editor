@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { describeLayerProgramRejection, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
+import { spliceLayerProgramRepair } from '@/lib/automation/generalImage/layerProgramRepair';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
 import { regionalAfterFreeTurnAllowed, removalHighPassStd, removalTargetNoun, repairFlattensRemoval, runLayerProgramFlow, surroundTextureStd, writtenAlphaCoverage, type LayerProgramFlowInput, type LayerProgramFlowOutcome } from './layerProgramFlow';
@@ -78,7 +80,7 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   const [call] = dispatches;
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
-  // The brief is built from the target's name, not the critic's sentence, so its words do not change run to run.
+  // This plan has no text find, so the part's label names the target; the critic's sentence and the typed request never do.
   const prompt = ('generative' in call!.source) ? call!.source.generative.prompt : '';
   expect(prompt).not.toContain(FINDING);
   expect(prompt).toBe('the surface continuing unbroken where the cable was');
@@ -106,6 +108,9 @@ it('(b) bytes outside the matte equal the source after the paid patch lands', as
   expect(changedOutside).toBe(0);
   expect(repairedInside, 'the paid patch should have won and landed inside the matte').toBeGreaterThan(0);
 });
+
+/** What a regional call for the fixture's layer says: its part label, whatever prompted the call. */
+const CABLE_BRIEF = { generative: { prompt: 'the surface continuing unbroken where the cable was' } };
 
 it('(c) a planner-authored full-frame generative source is never dispatched in removal repair', async () => {
   // The planner keeps the target id; its generative layer carries no host-registered matte.
@@ -135,10 +140,11 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
     }
     expect(dispatches, JSON.stringify(trace)).toHaveLength(allowed ? 1 : 0);
     if (allowed) expect(trace).toContainEqual(expect.objectContaining({ route: 'planner-repair', admitted: true }));
+    if (allowed) expect(dispatches[0]!.source, 'the planner\'s prompt is not sent').toMatchObject(CABLE_BRIEF);
   }
 });
 
-it('(d) the follow-up words reach one regional dispatch instead of a diff, and stay refused without consent', async () => {
+it('(d) a follow-up starts one regional dispatch without its words instead of a diff, and stay refused without consent', async () => {
   // Local draft first, as the follow-up session holds it.
   const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
   const local = await runLayerProgramFlow(first.input);
@@ -160,6 +166,7 @@ it('(d) the follow-up words reach one regional dispatch instead of a diff, and s
   expect(allowed.proposeModes).not.toContain('diff');
   expect(allowed.run.dispatches).toHaveLength(1);
   expect(allowed.run.dispatches[0]!.scope).toBeDefined();
+  expect(allowed.run.dispatches[0]!.source).toMatchObject(CABLE_BRIEF);
   expect(allowed.run.trace).toContainEqual(expect.objectContaining({ route: 'followup', admitted: true }));
   expect(outcome.status).toBe('completed');
 
@@ -473,4 +480,43 @@ it('a removal target built from several grounded parts names each one, and never
   expect(removalTargetNoun(program, layer({ union: [{ part: 'cable' }, { part: 'plugs' }] }))).toBe('white charging cable and USB plugs');
   expect(removalTargetNoun(program, layer({ minus: [{ part: 'cable' }, { part: 'watch' }] }))).toBe('white charging cable');
   expect(removalTargetNoun(program, layer({ part: 'unknown' }))).toBeNull();
+});
+
+describe('one paid call per removal follows a replaced layer (repair lineage)', () => {
+  /** A local follow-up session whose removal `s1` a planner repair replaced with `s1b` (same part, new id). */
+  async function replacedSession() {
+    const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
+    const local = (await runLayerProgramFlow(first.input)).program!;
+    // The planner's own splice, as a repair turn writes it: `s1` replaced by `s1b` on the same part.
+    const replaced = spliceLayerProgramRepair(local, 's1', [{ ...removal, id: 's1b' }], [], null,
+      { attemptId: 'repair-s1', layerId: 's1', rung: 'model:repair-layer', sourceKind: 'source:inpaint', outcome: 'applied', costMicros: 0, replacementLayerIds: ['s1b'] });
+    expect(parseLayerProgram(replaced), describeLayerProgramRejection(replaced)).not.toBeNull();
+    expect([...replaced.pre.map(layer => layer.id)]).toEqual(['s1b']);
+    return { replaced, sha: first.input.sourceSha256 };
+  }
+  async function tap(existingProgram: LayerProgram, spentPaidRemovals: Set<string>) {
+    const run = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
+    await runLayerProgramFlow({ ...run.input, existingProgram, steerEpoch: 1, spentPaidRemovals,
+      steerDirection: 'Preserve surrounding texture', regionalRepairInstruction: 'Preserve surrounding texture' });
+    return run;
+  }
+
+  it('a replacement of a layer that already spent its call is refused with the spent reason', async () => {
+    const { replaced, sha } = await replacedSession();
+    const spent = new Set([`${sha}\u0000s1`]);
+    const run = await tap(replaced, spent);
+    console.info('paid lineage regional replaced-spent', { paidCalls: run.dispatches.length });
+    expect(run.dispatches).toHaveLength(0);
+    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'followup', layerId: 's1b', admitted: false, gate: 'spent',
+      reason: 'This removal already used its regional image call.' }));
+  });
+
+  it('a replacement whose ancestor never spent, and an unrelated spent removal, leave the one call in place', async () => {
+    const { replaced, sha } = await replacedSession();
+    const fresh = await tap(replaced, new Set());
+    expect(fresh.dispatches, JSON.stringify(fresh.trace)).toHaveLength(1);
+    expect(fresh.trace).toContainEqual(expect.objectContaining({ route: 'followup', layerId: 's1b', admitted: true }));
+    const other = await tap(replaced, new Set([`${sha}\u0000s2`, `${'b'.repeat(64)}\u0000s1`]));
+    expect(other.dispatches).toHaveLength(1);
+  });
 });

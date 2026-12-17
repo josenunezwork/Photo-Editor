@@ -8,30 +8,52 @@ interface FramingSubject {
   readonly castShadow: Uint8Array;
 }
 
+/** Full-frame passes `framingProductMatte` makes over its matte (thresholds plus the final keep pass); tests read it. */
+export const framingMatteWork = { thresholdPasses: 0, keepPasses: 0 };
+
+/** 1 where alpha >= 128. A typed loop: `Uint8Array.from` with a map callback costs ~25 ms per 768x768 frame. */
+function solidCore(alpha: Uint8Array): Uint8Array {
+  framingMatteWork.thresholdPasses++;
+  const solid = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) solid[i] = alpha[i]! >= 128 ? 1 : 0;
+  return solid;
+}
+
 /** Keep connected product parts together. Comparable-size disconnected objects still count toward the frame. */
 export function framingProductMatte(alpha: Uint8Array, source: RgbaImage, opaque: boolean): Uint8Array {
   const { width, height } = source;
-  let solid = Uint8Array.from(alpha, value => Number(value >= 128));
+  let solid = solidCore(alpha);
   let labelled = labelComponents(solid, width, height, 8);
   if (labelled.components.length === 1 && opaque) {
     // A softened studio matte can join nearby ink and the product across paper
     // that is visibly connected to the backdrop. Check that paper before grouping.
     const trimmed = trimStudioWhiteMatteSpill(source, alpha);
     if (trimmed !== alpha) {
-      solid = Uint8Array.from(trimmed, value => Number(value >= 128));
+      solid = solidCore(trimmed);
       labelled = labelComponents(solid, width, height, 8);
     }
   }
   const { components, labels } = labelled;
   if (components.length < 2) return alpha;
   const largest = components.reduce((max, part) => Math.max(max, part.pixels), 0);
-  const included = new Set(components.filter(part => part.pixels >= largest * 0.2).map(part => part.id));
-  if (included.size === components.length) return alpha;
+  // Component ids run 1..n, so a byte per id replaces the Set lookup per pixel.
+  const included = new Uint8Array(components.length + 1);
+  let includedCount = 0;
+  for (const part of components) {
+    if (part.pixels < largest * 0.2) continue;
+    included[part.id] = 1;
+    includedCount++;
+  }
+  if (includedCount === components.length) return alpha;
   const nearest = nearestSiteIndex(solid, width, height, 4);
-  return Uint8Array.from(alpha, (value, i) => {
-    const core = labels[i] || (nearest[i]! >= 0 ? labels[nearest[i]!] : 0);
-    return core && included.has(core) ? value : 0;
-  });
+  framingMatteWork.keepPasses++;
+  const kept = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) {
+    const site = nearest[i]!;
+    const core = labels[i] || (site >= 0 ? labels[site]! : 0);
+    if (core && included[core]) kept[i] = alpha[i]!;
+  }
+  return kept;
 }
 
 function supportedSpan(axis: Uint32Array): readonly [number, number] {

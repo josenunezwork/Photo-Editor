@@ -130,12 +130,16 @@ describe('resolveNeedCheckGroupInReview', () => {
     }
   });
 
-  it('refuses to stage a passing point result against a non-cutout hold', async () => {
+  it.each([
+    ['refuses to stage a passing point result against a non-cutout hold', 'incomplete-pair', 'invalid-transition'],
+    // The person's click on the product overrides the person-or-pet flag, as Ask's "Choose the Product" does.
+    ['stages a passing point result against a person-or-animal hold', 'person-or-animal', 'updated'],
+  ])('%s', async (_name, refusalReason, status) => {
     const s = await methodJobTestSetup();
     const source = s.sources[0]!;
     const pixelDigest = await sha256Bytes(source.rgba);
     s.publication.readSource.mockResolvedValueOnce({ ...source, evidence: {
-      width: source.width, height: source.height, pixelDigest, refusalReason: 'person-or-animal',
+      width: source.width, height: source.height, pixelDigest, refusalReason,
     } });
     await s.coordinator.runNext();
     const initial = (await s.database.listItems('method-job')).items[0]!;
@@ -145,8 +149,8 @@ describe('resolveNeedCheckGroupInReview', () => {
       ...result, receipt: { ...result.receipt, subject: { ...result.receipt.subject, route: 'product-click' } },
     });
     expect(await s.database.stageReviewedMethodCandidate('method-job', initial.methodFailureJson!, candidate))
-      .toMatchObject({ status: 'invalid-transition' });
-    expect((await s.database.listItems('method-job')).items[0]).toEqual(initial);
+      .toMatchObject({ status });
+    if (status === 'invalid-transition') expect((await s.database.listItems('method-job')).items[0]).toEqual(initial);
     expect(s.commands()).toBe(0);
   });
   it('offers reusable scan results only when the stored mark set and every snapshot witness are verified', async () => {

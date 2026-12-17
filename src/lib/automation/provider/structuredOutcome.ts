@@ -164,7 +164,7 @@ export async function requireStructuredOutputV1<TResult>(
   }
 
   const first = classifyReply(await request.ask({ attempt: 1, correction: null }), maxBytes, request.parse);
-  if (first.ok) return Object.freeze({ attempts: 1, correctedWith: null, value: first.value });
+  if (first.ok) return Object.freeze({ attempts: 1 as const, correctedWith: null, value: first.value });
 
   if (request.allowRetry === false) {
     throw new StructuredOutputRefusedError(first.code, first.code, 1);
@@ -172,7 +172,7 @@ export async function requireStructuredOutputV1<TResult>(
 
   const correction = STRUCTURED_OUTPUT_CORRECTIONS_V1[CORRECTION_FOR_REFUSAL[first.code]];
   const second = classifyReply(await request.ask({ attempt: 2, correction }), maxBytes, request.parse);
-  if (second.ok) return Object.freeze({ attempts: 2, correctedWith: correction.code, value: second.value });
+  if (second.ok) return Object.freeze({ attempts: 2 as const, correctedWith: correction.code, value: second.value });
 
   throw new StructuredOutputRefusedError('retry-exhausted', second.code, 2);
 }

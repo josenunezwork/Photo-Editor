@@ -42,18 +42,24 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
+  buildExistingFolderFileKeys,
   buildExistingPhotoCandidateIndex,
   computeCompositeHash,
   computeSourceByteHash,
+  folderFileKey,
   isUntouchedImportSnapshot,
   normalizeExactFileName,
   proveDuplicateStoredCopy,
+  reconcileHandleLayerCount,
+  reconcileSidewaysRecord,
   SOURCE_BYTE_HASH_PATTERN,
   type ExistingPhotoCandidateIndex,
+  type HandleLayerCountFix,
+  type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
   classifyFileName,
@@ -65,6 +71,7 @@ import {
 } from './bulkIngestRead';
 import { classifyError, storageFullSentence, type IngestSummary } from './bulkIngestSummary';
 import { readCurrentProjectDocuments } from './libraryDb';
+import { readLinkedFile } from './linkedSource';
 import { createOrderedReadPool } from './orderedReadPool';
 import {
   discardFreshProjectDocumentSnapshotV1,
@@ -74,7 +81,12 @@ import {
 } from './projectDocuments';
 import { isValidImportedSourceFilename } from './projectPhotoHead';
 import { pixelsToLibraryThumbnail } from './thumbnailSizing';
-import type { LibraryDocumentRef, LibraryImportedSnapshotProvenance } from './types';
+import type {
+  LibraryDocumentFolderSource,
+  LibraryDocumentHandleSource,
+  LibraryDocumentRef,
+  LibraryImportedSnapshotProvenance,
+} from './types';
 
 export { MAX_DUPLICATE_CANDIDATE_READS } from './bulkIngestDuplicates';
 export {
@@ -89,6 +101,12 @@ export interface IngestSource {
   file: File;
   /** Present on Chromium drops/pickers; drives the handle-vs-snapshot strategy. */
   handle?: FileSystemFileHandle;
+  /**
+   * A file in a desktop folder grant. The photo is linked by grant and path and copies no pixels.
+   * `file` then only names the photo (it may hold no bytes): the bytes are read through the
+   * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
+   */
+  folder?: { readonly grantId: string; readonly path: string };
   /** Optional collection metadata preserved when materializing an archive entry. */
   title?: string;
   addedAt?: number;
@@ -116,6 +134,10 @@ export interface IngestDeps {
   createDecodeSession?: () => { decode: ImageWorkerDecoder; dispose: () => void };
   /** How many photos are read at once; defaults to {@link ingestReadConcurrency}. */
   readConcurrency?: number;
+  /** Sets upright a record proven a duplicate but stored sideways; defaults to {@link reconcileSidewaysRecord}. */
+  reconcileSidewaysRecord?: (projectId: string, fix: SidewaysRecordFix, thumbnail: string | null) => Promise<void>;
+  /** Records the real layer count on a linked layered-TIFF row proven a duplicate; defaults to {@link reconcileHandleLayerCount}. */
+  reconcileHandleLayerCount?: (projectId: string, fix: HandleLayerCountFix) => Promise<void>;
 }
 
 /**
@@ -138,8 +160,11 @@ export function ingestReadConcurrency(): number {
 export const INGEST_WRITE_BATCH = 25;
 
 export interface IngestOptions {
-  /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
-  onProgress?: (done: number, total: number) => void;
+  /**
+   * Fired after each file (added or skipped) so the caller can drive a progress bar. `added` is false
+   * when that file (the `done`-th, in input order) was skipped or was already in the project.
+   */
+  onProgress?: (done: number, total: number, added: boolean) => void;
   /** Aborts the batch at the next file boundary, so nothing is left half-written. */
   signal?: AbortSignal;
   /**
@@ -216,9 +241,27 @@ export async function ingestFilesToProject(
   const skipped: { name: string; reason: string }[] = [];
   const pending: PendingRef[] = [];
   const existingIndex = buildExistingPhotoCandidateIndex(opts.existingDocuments);
+  const existingFolderKeys = buildExistingFolderFileKeys(opts.existingDocuments);
   // Stored pixel hashes are listed once for the whole batch, not once per photo.
   const hashScope: ProjectSnapshotHashScope = {};
   const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
+  // A failed correction never changes the outcome: the file is still already in the project.
+  const setUpright = async (fix: SidewaysRecordFix): Promise<void> => {
+    try {
+      const thumbnail = pixelsToLibraryThumbnail(fix.meta.thumbnailSource);
+      await (deps.reconcileSidewaysRecord ?? reconcileSidewaysRecord)(projectId, fix, thumbnail);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  // Likewise: a failed count update leaves the row as it was, and the file is still already in the project.
+  const setLayerCount = async (fix: HandleLayerCountFix): Promise<void> => {
+    try {
+      await (deps.reconcileHandleLayerCount ?? reconcileHandleLayerCount)(projectId, fix);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   let added = 0;
   let alreadyInProject = 0;
   let stopped = false;
@@ -295,12 +338,20 @@ export async function ingestFilesToProject(
   // Photos are read by a small pool of lanes, each with its own single-lane decode session, but are
   // consumed strictly in input order so rows, progress and write batches match the serial path.
   const makeSession = deps.createDecodeSession ?? createImageDecodeSession;
-  const poolSize = Math.max(1, Math.min(Math.floor(deps.readConcurrency ?? ingestReadConcurrency()), total));
+  // Granted folder files are read one at a time, each released before the next is read.
+  const lanes = sources.some((source) => source.folder !== undefined) ? 1 : deps.readConcurrency ?? ingestReadConcurrency();
+  const poolSize = Math.max(1, Math.min(Math.floor(lanes), total));
   const sessions = Array.from({ length: total === 0 ? 0 : poolSize }, () => makeSession());
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope),
+    (index, lane) => {
+      const source = sources[index]!;
+      const decode = sessions[lane]!.decode;
+      return source.folder
+        ? ingestAsFolder(source, source.folder, existingFolderKeys, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount)
+        : ingestOne(source, existingIndex, readCurrentDocuments, decode, hashScope, setUpright, setLayerCount);
+    },
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -320,6 +371,7 @@ export async function ingestFilesToProject(
         break;
       }
 
+      let kept = false;
       if ('error' in settled) {
         const full = await storageFullSentence(settled.error, deps, source.file.size);
         if (full) {
@@ -336,21 +388,23 @@ export async function ingestFilesToProject(
           alreadyInProject += 1;
         } else {
           // A later file can finish reading before an earlier one. Rows are stored in input order, so
-          // a date stamped by this batch never precedes the row before it; a date the source carries
-          // (a project archive's) is kept as it is.
+          // a date stamped by this batch always follows the row before it, even within one millisecond,
+          // and "newest first" is exactly the reverse of input order; a date the source carries (a
+          // project archive's) is kept as it is.
           let ref = outcome.ref;
           if (source.addedAt === undefined) {
-            if (ref.addedAt < lastStampedAt) ref = { ...ref, addedAt: lastStampedAt };
+            if (ref.addedAt <= lastStampedAt) ref = { ...ref, addedAt: lastStampedAt + 1 };
             lastStampedAt = ref.addedAt;
           }
           pending.push({ name: source.file.name, ref, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) });
+          kept = true;
         }
       }
 
       if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
       pool.release(consumed);
       const done = consumed;
-      notifyCaller(() => opts.onProgress?.(done, total));
+      notifyCaller(() => opts.onProgress?.(done, total, kept));
       if (storageFull) break;
     }
   } finally {
@@ -400,6 +454,9 @@ async function ingestOne(
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
   decodeWorker: ImageWorkerDecoder,
   hashScope: ProjectSnapshotHashScope,
+  setUpright: (fix: SidewaysRecordFix) => Promise<void>,
+  setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
+  folderLink?: LibraryDocumentFolderSource,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -414,15 +471,48 @@ async function ingestOne(
     if (candidates && candidates.length > 0) {
       const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
+        if (verdict.sidewaysRecord) await setUpright(verdict.sidewaysRecord);
+        if (verdict.layerCountFix) await setLayerCount(verdict.layerCountFix);
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;
     }
   }
 
+  if (folderLink) return ingestAsLink(source, folderLink, kind, decodeWorker, sourceByteHash, predecodedMeta);
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
     : ingestAsSnapshot(source, kind, hashScope, sourceByteHash, decodeWorker);
+}
+
+/**
+ * Folder-grant path, the twin of {@link ingestAsHandle}: no tile-store writes. A photo of the same
+ * grant and path already linked in the project is not imported again, and is not read. Otherwise its
+ * bytes are read now through the shell, measured like a linked file, and stored as a
+ * `{ kind: 'folder', grantId, path }` ref; the bytes are dropped when this returns.
+ */
+async function ingestAsFolder(
+  source: IngestSource,
+  folder: { readonly grantId: string; readonly path: string },
+  existingFolderKeys: ReadonlySet<string> | null,
+  existingIndex: ExistingPhotoCandidateIndex | null,
+  readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
+  decodeWorker: ImageWorkerDecoder,
+  hashScope: ProjectSnapshotHashScope,
+  setUpright: (fix: SidewaysRecordFix) => Promise<void>,
+  setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
+): Promise<IngestOutcome> {
+  const link = { kind: 'folder' as const, grantId: folder.grantId, path: folder.path };
+  const key = folderFileKey(link);
+  if (existingFolderKeys?.has(key)) {
+    // Still linked now, not only when the import started.
+    const current = await readCurrentDocuments();
+    if (buildExistingFolderFileKeys(current)?.has(key)) return { alreadyInProject: true };
+  }
+  if (!classifyFileName(source.file.name)) return 'unsupported file type';
+  const read = await readLinkedFile(link, { prompt: false });
+  if (!read.ok) return read.reason === 'missing' ? 'no longer in the folder' : 'could not be read';
+  return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, link);
 }
 
 /**
@@ -438,8 +528,20 @@ async function ingestAsHandle(
   sourceByteHash?: string,
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
+  return ingestAsLink(source, { kind: 'handle', handle }, kind, decodeWorker, sourceByteHash, predecodedMeta);
+}
+
+/** The ref of a linked photo, by file handle or by folder grant: metadata and a thumbnail, no pixels. */
+async function ingestAsLink(
+  source: IngestSource,
+  link: LibraryDocumentHandleSource | LibraryDocumentFolderSource,
+  kind: IngestKind,
+  decodeWorker: ImageWorkerDecoder,
+  sourceByteHash?: string,
+  predecodedMeta?: HandleMeta,
+): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker);
+  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -448,7 +550,7 @@ async function ingestAsHandle(
     height: meta.height,
     layerCount: meta.layerCount,
     thumbnail: source.thumbnail ?? pixelsToLibraryThumbnail(meta.thumbnailSource),
-    source: { kind: 'handle', handle },
+    source: link,
     addedAt: source.addedAt ?? Date.now(),
     ...(source.rating !== undefined ? { rating: source.rating } : {}),
     ...(source.flag !== undefined ? { flag: source.flag } : {}),
@@ -473,7 +575,7 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker);
+  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
 
   if (!snap.composite) {
     return 'no composite preview';
@@ -557,7 +659,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
   const sourceByteHash = await computeSourceByteHash(file);
-  const snap = await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind, undefined, sourceByteHash);
   if (!snap.composite) throw new Error('no composite preview');
   const thumbnail = pixelsToLibraryThumbnail(snap.composite);
   const receipt = await saveProjectDocumentSnapshotAtIdV1({
@@ -603,7 +705,7 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
     && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
     // Converted to sRGB from the file's colour profile, as the editor open path does.
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
-    return decodeForeignImageToSrgbPixels(file);
+    return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
   }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;

@@ -86,7 +86,43 @@ export interface NextRepairContext {
   readonly removalCoverage?: (layerId: string, box: NormRect) => number | null;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+  /**
+   * Block-median high-pass std of the photo around a layer's written matte (see `surroundTextureStd` in the flow);
+   * null when the host cannot measure it. A flat `match-ring` competition alternative is skipped over a surround at
+   * or above FLAT_ALTERNATIVE_MAX_SURROUND_STD; unmeasured keeps the alternative (the rung as it was before the gate).
+   */
+  readonly surroundTexture?: (layerId: string) => number | null;
+  /**
+   * 'measured' when `measureRecolorResidueMatte` (residueMatte.ts) found leftover surface colour in the layer's
+   * reviewed draft and the host registered it as part `residueMattePartId(layerId)`. Absent keeps the ladder as before.
+   */
+  readonly recolorResidue?: (layerId: string) => false | 'measured';
+  /**
+   * Pixels of the layer's measured recolour residue (as `recolorResidue` measures and registers it) that fall inside
+   * `box`; null when the host measures no residue. 0 means the residue is real but lies outside the reviewed box, where
+   * a box-scoped touch-up cannot write and a wider matte cannot reach (the residue is already inside the matte).
+   */
+  readonly recolorResidueInBox?: (layerId: string, box: NormRect) => number | null;
+  /** Subject and floor boxes (0-10000 grid) for a contact-shadow ground-composite; null when the host cannot ground both. */
+  readonly contactShadowBoxes?: (layerId: string) => Readonly<{ subject: NormRect; floor: NormRect }> | null;
 }
+
+/** Rung that re-runs a recolour's own Source over only its measured residue (a distinct matte, not a parameter change). */
+export const RESIDUE_MATTE_RUNG = 'host:touch-up-over:residue-matte';
+/** Rung that swaps an invisible studio shadow for the ground-composite contact shadow (a distinct mechanism). */
+export const GROUND_CONTACT_RUNG = 'host:retry-source:ground-contact';
+/** Contact strength of the swapped-in ground-composite: the middle of the 0.4-0.6 contact range. */
+export const GROUND_CONTACT_STRENGTH = 0.5;
+/** Part id under which the host registers a recolour layer's measured residue matte. */
+export const residueMattePartId = (layerId: string): string => `${layerId}_residue`;
+
+/**
+ * Surround texture (block-median high-pass std, 0..255 luma) at which a flat `match-ring` fill stamps a visibly flat
+ * square. Plain studio sweeps and painted walls measure about 0.5-1.5 (sensor and JPEG noise); wood grain, fabric and
+ * cardboard measure about 4 and up (the flow's flat-vs-textured removal test: 0.9 vs 4.4). 3 is twice the flow's
+ * texture floor (1.5), so the gate leaves plain backdrops, where a flat fill is the right answer, untouched.
+ */
+export const FLAT_ALTERNATIVE_MAX_SURROUND_STD = 3;
 
 export type RepairRungCategory =
   | 'touch-up'
@@ -182,6 +218,16 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
     }
   }
   return tried;
+}
+
+/**
+ * True when the layer's own op already ran twice: the first draft plus a non-refused repair attempt in its lineage
+ * that kept the same Source kind (a parameter change of the same op, e.g. studio-shadow 0.4 then 0.8).
+ */
+function sameOpRetried(program: LayerProgram, lineage: ReadonlySet<string>, layer: Layer): boolean {
+  const kind = describeLayerSourceKind(layer);
+  return program.attempts.some(attempt => lineage.has(attempt.layerId) && attempt.sourceKind === kind
+    && attempt.outcome !== 'refused' && attempt.outcome !== 'cannot-meet');
 }
 
 // ── 2. Deterministic and Competition Rungs ─────────────────────────────────────
@@ -408,14 +454,26 @@ function nextCompetitionAlternativeStep(
   layer: Extract<Layer, { kind: 'patch' }>,
   tried: ReadonlySet<string>,
   alternatives: readonly CompetitionAlternative[] | undefined,
+  surroundTexture?: NextRepairContext['surroundTexture'],
 ): HostStep | null {
   if (!alternatives || alternatives.length === 0) return null;
+  // A flat match-ring runner-up over a textured surround stamps a flat square (live w14-mug: solid brown squares on
+  // wood). Measured once per call, and only when such a runner-up is next in line.
+  let textured: boolean | undefined;
+  const flatOverTexture = (alt: CompetitionAlternative) => {
+    if (!('fill' in alt.source) || alt.source.fill !== 'match-ring' || !surroundTexture) return false;
+    if (textured === undefined) {
+      const std = surroundTexture(layer.id);
+      textured = std !== null && std >= FLAT_ALTERNATIVE_MAX_SURROUND_STD;
+    }
+    return textured;
+  };
   // Allow at most one applied competition alternative swap before escalating to targeted model repair,
   // while skipping any refused/unavailable source kinds monotonically.
   for (const alt of alternatives) {
     const rung = `${COMPETITION_ALT_RUNG_PREFIX}${alt.candidateId}`;
     const canonicalKind = alt.sourceKind.startsWith('source:') ? alt.sourceKind : `source:${alt.sourceKind}`;
-    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind)) continue;
+    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind) || flatOverTexture(alt)) continue;
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,
@@ -442,6 +500,117 @@ function hasAppliedCompetitionAlternative(program: LayerProgram, layerId: string
   );
 }
 // ── 3. Repair Selection and Classification ─────────────────────────────────────
+
+/** The residue-matte rung for a recolour layer: re-runs the layer's own recolour over the host-registered residue part. */
+function residueMatteStep(layer: Extract<Layer, { kind: 'patch' }>): HostStep {
+  return Object.freeze({
+    kind: 'host-step' as const,
+    layerId: layer.id,
+    action: 'touch-up-over' as const,
+    patch: Object.freeze({
+      over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
+    }),
+    rung: RESIDUE_MATTE_RUNG,
+  });
+}
+
+/**
+ * Residue-first choice on a base recolour layer. A boxed seam, surface or edit-effect finding (about where or what)
+ * takes the residue-matte rung before the generic ladder when the host measures recolour residue on the layer and
+ * none of it lies inside the finding's box: the box touch-up writes only inside the box and ring-expand only adds
+ * pixels outside the matte, so neither can reach residue that is inside the matte and outside the box (live R06: the
+ * critic's box sat beside the door-seam junctions the residue measure found; both rungs were reviewed and rolled back).
+ * Residue inside the box keeps the ladder as before (live t5: a box touch-up over the residue was kept). The hook is
+ * asked only for such findings, so other layers and finding kinds never pay for the measure.
+ */
+function tryResidueFirstStep(
+  layer: Layer,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  context: NextRepairContext | undefined,
+): HostStep | null {
+  if (layer.kind !== 'patch' || layer.over || !('op' in layer.source) || layer.source.op !== 'recolor-surface') return null;
+  if (doubt.about !== 'where' && doubt.about !== 'what') return null;
+  if (doubt.primitive !== 'seam' && doubt.primitive !== 'surface' && doubt.primitive !== 'edit-effect') return null;
+  if (!doubt.box || tried.has(RESIDUE_MATTE_RUNG) || !context?.recolorResidueInBox) return null;
+  return context.recolorResidueInBox(layer.id, doubt.box) === 0 ? residueMatteStep(layer) : null;
+}
+
+/** Rungs that re-run a layer's Source over a sub-region as an `over` layer (box, fallback, residue matte, whole target). */
+export const isTouchUpRung = (rung: string): boolean => rung.startsWith('host:touch-up-over');
+/** A draft pixel within this max channel delta of the photo still shows the photo there (exact for untouched pixels). */
+const KEPT_DETAIL_TOLERANCE = 2;
+/** Kept detail is read only this many px inside a kept area: a repainted 1-2 px fringe around kept detail is the repair. */
+const KEPT_DETAIL_INSET_PX = 2;
+/** Max channel delta at which a touch-up visibly changes a pixel. */
+const KEPT_DETAIL_CHANGE_DELTA = 8;
+/** More repainted kept-detail pixels than this refuse a touch-up (the residue measure's smallest visible island is 9). */
+export const TOUCH_UP_KEPT_DETAIL_MAX_PIXELS = 8;
+/** Attempt reason when a touch-up is rolled back for repainting kept detail. */
+export const TOUCH_UP_KEPT_DETAIL_REASON = 'The touch-up repainted detail the edit keeps.';
+
+export interface KeptDetailRepaintInput {
+  /** The photo on the working grid (RGBA). */
+  readonly source: Raster;
+  /** The reviewed draft the touch-up was composited over, same grid. */
+  readonly before: Raster;
+  /** The draft with the touch-up, same grid. */
+  readonly after: Raster;
+  /** Protected or excluded parts (nonzero = keep), full grid; null when none. */
+  readonly keep: Uint8Array | null;
+  /** Regions the critic named as protected detail (0-10000 grid). */
+  readonly keepBoxes: readonly NormRect[];
+}
+
+/**
+ * Pixels a touch-up repainted inside detail the draft before it kept: inside a protected or excluded part or a critic
+ * keep region, at least 2 px inside an area where the reviewed draft still shows the photo, and visibly changed by the
+ * touch-up. A touch-up re-runs its Source over a small region, where a recolour's hardware detection loses the context
+ * that kept the fitting on the whole surface (live t5: the box touch-up and the residue matte repainted the handle
+ * plates the base recolour kept). The inset leaves the fringe around kept detail, which is what such a repair is for.
+ * Null when the grids differ or there is nothing to protect.
+ */
+export function measureKeptDetailRepaint(input: KeptDetailRepaintInput): number | null {
+  const { source, before, after, keep, keepBoxes } = input;
+  const { width, height } = source;
+  const total = width * height;
+  if (before.width !== width || before.height !== height || after.width !== width || after.height !== height
+    || before.data.length < total * 4 || after.data.length < total * 4 || (keep && keep.length !== total)) return null;
+  const region = new Uint8Array(total);
+  let any = false;
+  if (keep) for (let i = 0; i < total; i++) if (keep[i]) { region[i] = 1; any = true; }
+  for (const box of keepBoxes) {
+    const rect = normRectToPixelRect(box, width, height);
+    const x1 = Math.min(width, rect.x + rect.width), y1 = Math.min(height, rect.y + rect.height);
+    for (let y = Math.max(0, rect.y); y < y1; y++) for (let x = Math.max(0, rect.x); x < x1; x++) { region[y * width + x] = 1; any = true; }
+  }
+  if (!any) return null;
+  const delta = (a: Raster['data'], b: Raster['data'], o: number) =>
+    Math.max(Math.abs(a[o]! - b[o]!), Math.abs(a[o + 1]! - b[o + 1]!), Math.abs(a[o + 2]! - b[o + 2]!));
+  // Changed pixels inside the region; only their neighbourhoods need the kept test.
+  const changed: number[] = [];
+  for (let i = 0; i < total; i++) if (region[i] && delta(after.data, before.data, i * 4) > KEPT_DETAIL_CHANGE_DELTA) changed.push(i);
+  if (!changed.length) return 0;
+  const kept = new Int8Array(total).fill(-1);
+  const isKept = (p: number) => {
+    if (kept[p] === -1) kept[p] = delta(before.data, source.data, p * 4) <= KEPT_DETAIL_TOLERANCE ? 1 : 0;
+    return kept[p] === 1;
+  };
+  let pixels = 0;
+  for (const p of changed) {
+    const px = p % width, py = (p - px) / width;
+    let inset = true;
+    for (let dy = -KEPT_DETAIL_INSET_PX; inset && dy <= KEPT_DETAIL_INSET_PX; dy++) {
+      const y = py + dy;
+      for (let dx = -KEPT_DETAIL_INSET_PX; dx <= KEPT_DETAIL_INSET_PX; dx++) {
+        const x = px + dx;
+        if (x < 0 || y < 0 || x >= width || y >= height || !isKept(y * width + x)) { inset = false; break; }
+      }
+    }
+    if (inset) pixels++;
+  }
+  return pixels;
+}
 
 /**
  * Monotonic, layer-scoped, host-first repair ladder (§1.8) with optional competition runner-up alternatives.
@@ -498,7 +667,7 @@ export function nextRepairWithContext(
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
       && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
-      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
+      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture)) return null;
     const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
     const protect = layer.protect;
     // An inner protection ring must widen inward to retain the pixels it already excludes.
@@ -596,8 +765,46 @@ export function nextRepairWithContext(
 
   const tryCompetitionAltStep = (): HostStep | null => {
     if (layer.kind !== 'patch' || hasAppliedCompetitionAlternative(program, layer.id)) return null;
-    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives);
+    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture);
   };
+
+  // A distinct mechanism, offered only after the same op failed twice (first draft plus a same-op repair) and the
+  // model repair turn was spent: a parameter change of the same op is not a new attempt at the finding.
+  const tryDistinctMechanismStep = (): HostStep | null => {
+    if (layer.kind !== 'patch' || !('op' in layer.source) || !tried.has('model:repair-layer')
+      || !sameOpRetried(program, lineage, layer)) return null;
+    const { op } = layer.source;
+    // The contract refuses ground-composite under any reframe, so the swap is offered only without one.
+    if (op === 'studio-shadow' && doubt.primitive === 'edit-effect' && program.reframe === null
+      && !tried.has(GROUND_CONTACT_RUNG) && !tried.has('source:op:ground-composite')) {
+      const boxes = context?.contactShadowBoxes?.(layer.id);
+      if (boxes) {
+        const { subject, floor } = boxes;
+        return Object.freeze({
+          kind: 'host-step' as const,
+          layerId: layer.id,
+          action: 'retry-source' as const,
+          patch: Object.freeze({ source: Object.freeze({ op: 'ground-composite' as const, params: Object.freeze({
+            left: subject.left, top: subject.top, right: subject.right, bottom: subject.bottom,
+            floorLeft: floor.left, floorTop: floor.top, floorRight: floor.right, floorBottom: floor.bottom,
+            harmonize: 0, contact: GROUND_CONTACT_STRENGTH,
+          }) }) }),
+          rung: GROUND_CONTACT_RUNG,
+        });
+      }
+    }
+    if (op === 'recolor-surface' && (doubt.primitive === 'seam' || doubt.primitive === 'surface')
+      && !tried.has(RESIDUE_MATTE_RUNG) && context?.recolorResidue?.(layer.id) === 'measured') {
+      return residueMatteStep(layer);
+    }
+    return null;
+  };
+
+  // Recolour residue FIRST when the host measures leftover old colour inside the matte but outside the reviewed box:
+  // re-run the recolour over exactly that residue before a matte widening, box touch-up or model repair turn that
+  // cannot reach it (tryResidueFirstStep). No measured residue, or residue inside the box, keeps the ladder below.
+  const residueFirst = tryResidueFirstStep(layer, doubt, tried, context);
+  if (residueFirst) return residueFirst;
 
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
   //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.
@@ -640,6 +847,8 @@ export function nextRepairWithContext(
         rung: 'model:repair-layer',
       });
     }
+    const distinctWhere = tryDistinctMechanismStep();
+    if (distinctWhere) return distinctWhere;
     return cannotMeet(doubt, 'Matte adjustment and layer-scoped re-grounding did not resolve the boundary fault.');
   }
 
@@ -704,6 +913,9 @@ export function nextRepairWithContext(
       });
     }
 
+    const distinctWhat = tryDistinctMechanismStep();
+    if (distinctWhat) return distinctWhat;
+
     // Paid generative Source escalation (subject to consent and reservation at dispatch time).
     if (generativeStep) return generativeStep;
 
@@ -722,6 +934,8 @@ export function nextRepairWithContext(
       rung: 'model:repair-layer',
     });
   }
+  const distinctIntent = tryDistinctMechanismStep();
+  if (distinctIntent) return distinctIntent;
   return cannotMeet(doubt, 'Layer-scoped repair could not satisfy the stated intent.');
 }
 
@@ -785,19 +999,23 @@ export function applyHostRepairStep(
     const idx = layers.findIndex(l => l.id === step.layerId);
     if (idx < 0) return null;
     const target = layers[idx]!;
-    if (step.action === 'touch-up-over' && doubt.box !== null && target.kind === 'patch') {
+    // A residue-matte touch-up carries its own host-registered matte; every other touch-up grounds `doubt.box`.
+    const ownWhere = step.action === 'touch-up-over' && step.rung === RESIDUE_MATTE_RUNG ? step.patch.where : undefined;
+    if (step.action === 'touch-up-over' && (doubt.box !== null || ownWhere) && target.kind === 'patch') {
       const seq = program.attempts.length + 1;
       const touchQueryId = `${target.id}_touchup_${seq}`;
       const touchLayerId = `${target.id}_over_${seq}`;
-      queries.push(Object.freeze({
-        id: touchQueryId,
-        query: Object.freeze({ kind: 'mark-stroke' as const, near: doubt.box }),
-      }));
+      if (!ownWhere) {
+        queries.push(Object.freeze({
+          id: touchQueryId,
+          query: Object.freeze({ kind: 'mark-stroke' as const, near: doubt.box! }),
+        }));
+      }
       const touchPatch = step.patch as Partial<Extract<Layer, { kind: 'patch' }>>;
       const touchLayer: Layer = Object.freeze({
         id: touchLayerId,
         kind: 'patch' as const,
-        where: Object.freeze({ part: touchQueryId }),
+        where: ownWhere ?? Object.freeze({ part: touchQueryId }),
         ...(target.protect ? { protect: target.protect } : {}),
         over: target.id,
         source: touchPatch.source ?? Object.freeze({ fill: 'match-ring' as const }),
@@ -1154,11 +1372,13 @@ export function describeConcreteFixForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): DoubtSuggestedFix {
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
 
@@ -1308,6 +1528,7 @@ export function resolveRepairActionForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): Readonly<{
   category: RepairRungCategory;
@@ -1317,6 +1538,7 @@ export function resolveRepairActionForDoubt(
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const suggestedFix = describeConcreteFixForDoubt(program, doubt, options);
   return Object.freeze({
@@ -1602,9 +1824,10 @@ export async function repairRemovalFallbackDraft(input: Readonly<{
   const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, wanted);
   if (!ctx) return { outcome: 'not-applicable' };
   const { layer, patch, raster, native, roi, size, shape, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
-  if (!doubt.box) {
-    return { outcome: 'rejected', reason: 'The finding has no localized defect region to repair safely.' };
-  }
+  // An unboxed finding has no region to scope to, so the scoped fallback does not apply: the flow then runs the plain
+  // host step, which re-executes the whole layer and keeps it only if the measured checks and the review prefer it.
+  // Answering 'rejected' here would record a failed source and close the planner's repair turn for the layer.
+  if (!doubt.box) return { outcome: 'not-applicable' };
   const box = normRectToPixelRect(doubt.box, size.width, size.height);
   const bx0 = Math.max(0, box.x - roi.x);
   const by0 = Math.max(0, box.y - roi.y);
@@ -1768,8 +1991,8 @@ export async function stageSurgicalServiceResult(
     const p = y * roi.width + x;
     if (evidence.scope[p] !== 255) continue;
     // Use a returned sample only when its entire native footprint was authorized at dispatch.
-    const wx = Math.floor((roi.x + x + 0.5) * raster.width / paid.sourceSize.width) - expected.x;
-    const wy = Math.floor((roi.y + y + 0.5) * raster.height / paid.sourceSize.height) - expected.y;
+    const wx: number = Math.floor((roi.x + x + 0.5) * raster.width / paid.sourceSize.width) - expected.x;
+    const wy: number = Math.floor((roi.y + y + 0.5) * raster.height / paid.sourceSize.height) - expected.y;
     if (wx < 0 || wx >= expected.width || wy < 0 || wy >= expected.height) continue;
     const sample = wy * expected.width + wx;
     if (dispatch.alpha[sample] !== 255) continue;

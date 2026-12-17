@@ -1,7 +1,8 @@
 import { existsSync, renameSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { smbMailboxPhotoNames } from '../tests/runner/smb-development-photo-files';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
@@ -44,7 +45,7 @@ import {
 } from './capability-author';
 import { decodeSource } from './marketplaceBatch/decode';
 
-const SMB_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`;
+const SMB_ROOT = devPhotosPath('smb');
 const SMB_MAILBOXES_DIR = join(SMB_ROOT, 'mailboxes');
 const SMB_CMYK_LOCKER = join(SMB_ROOT, 'lockers', '59-High_School_3_Tier.jpg');
 const HAS_SMB_FIXTURES = existsSync(SMB_MAILBOXES_DIR);

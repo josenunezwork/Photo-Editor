@@ -1,15 +1,18 @@
+import { tieHistoryRecordingTab, useHistoryRecordingStore } from '@/ui/panels/HistoryPanelRecording';
 import { ChevronLeft, ChevronRight, FilePlus2, Files, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { formatBytes } from '@/lib/document/documentStats';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
@@ -34,8 +37,40 @@ function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+type TabDocumentLog = {
+  documents: Map<string, string>;
+  last: Readonly<{ tabId: string; documentId: string }> | null;
+  // The log before a render where only one of tab id or document moved, and which half moved.
+  pending: Readonly<{ at: number; before: Map<string, string>; moved: 'tab' | 'document' }> | null;
+};
+
+// Both halves of one tab switch land within the same switch; a half older than this was a real
+// in-place change, and a later switch must not undo it and name the wrong file.
+const PENDING_HALF_MS = 1000;
+
+// A tab switch publishes the tab id and the editor document in either order, so one render
+// pairs a tab with the other tab's document. When the next render moves the other half, that
+// half-way pairing is undone; a tab that really changed document keeps its new one. A document
+// lives in one tab, so seeing it in a tab drops it from any other.
+function observeTabDocument(log: TabDocumentLog, tabId: string, documentId: string | null): void {
+  if (!tabId || !documentId) return;
+  const last = log.last;
+  if (last && last.tabId === tabId && last.documentId === documentId) return;
+  const moved = !last ? null : last.tabId === tabId ? 'document' : last.documentId === documentId ? 'tab' : null;
+  const now = performance.now();
+  if (log.pending && now - log.pending.at > PENDING_HALF_MS) log.pending = null;
+  const undo = log.pending !== null && moved !== null && moved !== log.pending.moved;
+  if (undo && log.pending) log.documents = new Map(log.pending.before);
+  log.pending = moved && !undo ? { at: now, before: new Map(log.documents), moved } : null;
+  for (const [otherTab, otherDocument] of log.documents) {
+    if (otherDocument === documentId && otherTab !== tabId) log.documents.delete(otherTab);
+  }
+  log.documents.set(tabId, documentId);
+  log.last = { tabId, documentId };
+}
+
 export function DocumentTabStrip() {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
   const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
@@ -60,6 +95,27 @@ export function DocumentTabStrip() {
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
+  const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
+  const recordingDocumentId = useHistoryRecordingStore((state) => state.documentId);
+  const recordingTabId = useHistoryRecordingStore((state) => state.tabId);
+  // Which document each tab was last seen showing (the active tab with the editor document).
+  // The pill's tab is derived from this each render rather than from a stored tie, so a render
+  // where the tab id lands before the document cannot move the recording to another tab, and a
+  // tab later seen with another document stops being named.
+  const tabDocumentsRef = useRef<TabDocumentLog>({ documents: new Map(), last: null, pending: null });
+  observeTabDocument(tabDocumentsRef.current, activeTabId, activeDocumentId);
+  const showsRecording = (tabId: string | null | undefined) => (
+    !!tabId && !!recordingDocumentId && tabDocumentsRef.current.documents.get(tabId) === recordingDocumentId
+  );
+  const recordingTab = !recordingDocumentId
+    ? undefined
+    : showsRecording(recordingTabId)
+      ? tabs.find((tab) => tab.id === recordingTabId)
+      : tabs.find((tab) => showsRecording(tab.id));
+  const derivedRecordingTabId = recordingTab?.id;
+  useEffect(() => {
+    if (recordingDocumentId && derivedRecordingTabId) tieHistoryRecordingTab(recordingDocumentId, derivedRecordingTabId);
+  }, [derivedRecordingTabId, recordingDocumentId]);
 
   activeTabIdRef.current = activeTabId;
   tabsRef.current = tabs;
@@ -327,7 +383,7 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${(tab.memoryBytes / (1024 * 1024)).toFixed(1)} MB live session` : ''].filter(Boolean).join(' · ')}
+                title={[label, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin), tab.memoryBytes > 0 ? `${formatBytes(tab.memoryBytes)} live session` : ''].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -343,25 +399,50 @@ export function DocumentTabStrip() {
                 <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
+              {recordingTab?.id === tab.id ? (
+                <DocumentRecordingPill
+                  disabled={transitionBusy}
+                  onShow={(origin) => {
+                    if (transitionBusy) return;
+                    const focusHistory = () => useEditorStore.getState().focusPanel('history');
+                    if (!actions || tab.id === activeTabIdRef.current) {
+                      focusHistory();
+                      return;
+                    }
+                    void runStripOperation(async () => {
+                      await recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer));
+                      // A refused switch resolves too (toast and recovery banner); History must not
+                      // collapse the panel being edited and open on the other document. The store,
+                      // not the render-time ref, says where the switch landed.
+                      if (useDocumentTabsStore.getState().activeTabId === tab.id) focusHistory();
+                    }, origin);
+                  }}
+                  tabTitle={tab.title}
+                />
+              ) : null}
+              <Tooltip content={DOCUMENT_TAB_STRIP_COPY.closeTab(tabDirty)} side="bottom">
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
-                className="focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
-                disabled={transitionBusy}
+                aria-disabled={transitionBusy || undefined}
+                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro group-hover:opacity-100 focus:opacity-100 ${transitionBusy ? 'cursor-not-allowed' : 'hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
+                  // aria-disabled, not disabled: a disabled native button opens no tooltip.
+                  if (transitionBusy) return;
                   if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 tabIndex={-1}
-                title={tabDirty ? 'Close tab (confirmation required)' : 'Close tab'}
                 type="button"
               >
                 <X aria-hidden="true" className="h-3 w-3" />
               </button>
+              </Tooltip>
             </div>
           );
             })}
           </div>
         </div>
         {overflow.present && !overflow.atStart ? (
+          <Tooltip content={DOCUMENT_TAB_STRIP_COPY.previous} side="bottom">
           <button
             aria-label={DOCUMENT_TAB_STRIP_COPY.previous}
             className="focus-ring absolute inset-y-0 left-0 z-10 grid w-7 place-items-center border-r border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -370,8 +451,10 @@ export function DocumentTabStrip() {
           >
             <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
+          </Tooltip>
         ) : null}
         {overflow.present && !overflow.atEnd ? (
+          <Tooltip content={DOCUMENT_TAB_STRIP_COPY.next} side="bottom">
           <button
             aria-label={DOCUMENT_TAB_STRIP_COPY.next}
             className="focus-ring absolute inset-y-0 right-0 z-10 grid w-7 place-items-center border-l border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -380,6 +463,7 @@ export function DocumentTabStrip() {
           >
             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
+          </Tooltip>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center border-l border-strong px-1">
@@ -389,19 +473,23 @@ export function DocumentTabStrip() {
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
-        <button
-          aria-label="Create a new blank document tab"
-          className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!actions || transitionBusy || !actions.canAddDocumentTab}
-          onClick={() => {
-            recovery.dismiss();
-            void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' });
-          }}
-          title={actions?.canAddDocumentTab === false ? 'Document tab limit reached' : 'New blank document tab'}
-          type="button"
-        >
-          <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+        {/* A disabled native button takes no focus and opens no tooltip, so an unavailable
+            New button is aria-disabled on the same focusable button (as the view bar's 100%). */}
+        <Tooltip content={actions?.canAddDocumentTab === false ? DOCUMENT_TAB_STRIP_COPY.newTabLimit : DOCUMENT_TAB_STRIP_COPY.newTab} side="bottom">
+          <button
+            aria-disabled={newTabUnavailable || undefined}
+            aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
+            className={`focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover hover:text-primary'}`}
+            onClick={() => {
+              if (newTabUnavailable) return;
+              recovery.dismiss();
+              void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' });
+            }}
+            type="button"
+          >
+            <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
         <span className="sr-only" data-document-tabs-memory>
           {memoryStatus}
         </span>
@@ -428,6 +516,34 @@ export function DocumentTabStrip() {
         onDismiss={(view) => {
           if (recovery.dismiss(view.attempt)) tabRefs.current.get(activeTabIdRef.current)?.focus();
         }} />
+      {recordingDocumentId && !recordingTab ? (
+        <div className="flex shrink-0 items-center px-1">
+          <DocumentRecordingPill onShow={() => useEditorStore.getState().focusPanel('history')} />
+        </div>
+      ) : null}
     </nav>
+  );
+}
+
+/**
+ * While the History panel is recording, a small pill keeps that visible from any panel.
+ * It sits on the recording document's tab, names it, and brings that tab and History forward.
+ */
+function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: boolean; onShow: (origin: HTMLElement) => void; tabTitle?: string }) {
+  const action = tabTitle ? `Recording in ${tabTitle}: show it and History to stop or cancel` : DOCUMENT_TAB_STRIP_COPY.recordingAction;
+  return (
+    <button
+      aria-label={action}
+      className="focus-ring mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-hover"
+      data-recording-pill={tabTitle ? 'tab' : 'strip'}
+      disabled={disabled}
+      onClick={(event) => onShow(event.currentTarget)}
+      tabIndex={0}
+      title={action}
+      type="button"
+    >
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger-action" />
+      {DOCUMENT_TAB_STRIP_COPY.recording}
+    </button>
   );
 }

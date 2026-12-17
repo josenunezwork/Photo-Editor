@@ -84,6 +84,8 @@ export interface CanvasInteractionState {
   readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
   readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
   readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
+  /** True while a press with the active tool would be refused; the overlay then draws no brush ring. */
+  readonly pressBlockedRef: MutableRefObject<boolean>;
   readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
   readonly spacePressedRef: MutableRefObject<boolean>;
   readonly wandPreviewSelection: Selection | null;
@@ -110,6 +112,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const guideDragRef = useRef<GuideDragSession | null>(null);
   const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
+  const pressBlockedRef = useRef(false);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
@@ -125,6 +128,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
 
   return {
     brushCursorRef,
+    pressBlockedRef,
     cloneAlignedOffsetRef,
     healStrokeRef,
     cloneRef,

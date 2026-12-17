@@ -179,26 +179,33 @@ describe('worker scene tools: SAM memo', () => {
   });
 
   it('stays inside its entry and byte bounds, dropping the least recently used answer', async () => {
-    const mask = (fill: number) => Object.freeze([Object.freeze({
-      alpha: new Uint8Array(100).fill(fill), width: 10, height: 10, score: 0.9, scoreKind: 'predicted-iou' as const,
+    // Noise does not compress, so each mask's packed size is close to its raw size and the byte bound bites.
+    const noise = (seed: number, length = 100) => Uint8Array.from({ length }, (_, i) => (i * 131 + seed * 977 + (i * i) % 251) & 255);
+    const mask = (fill: number, length = 100) => Object.freeze([Object.freeze({
+      alpha: noise(fill, length), width: 10, height: length / 10, score: 0.9, scoreKind: 'predicted-iou' as const,
     })]);
-    const memo = new SceneSamMemo(2, 250);
+    const memo = new SceneSamMemo(2, 10_000);
     memo.set('a', mask(1));
     memo.set('b', mask(2));
-    expect(memo.get('a')?.[0]?.alpha[0]).toBe(1); // a is now most recent
+    expect(memo.get('a')?.[0]?.alpha).toEqual(noise(1)); // a is now most recent
     memo.set('c', mask(3));
     expect(memo.size).toBe(2);
     expect(memo.get('b')).toBeUndefined();
-    expect(memo.get('a')?.[0]?.alpha[0]).toBe(1);
-    expect(memo.get('c')?.[0]?.alpha[0]).toBe(3);
-    const big = new SceneSamMemo(8, 150);
+    expect(memo.get('a')?.[0]?.alpha).toEqual(noise(1));
+    expect(memo.get('c')?.[0]?.alpha).toEqual(noise(3));
+    const one = new SceneSamMemo(8, 10_000);
+    one.set('x', mask(1));
+    const packedOne = one.retainedBytes;
+    expect(packedOne).toBeGreaterThan(100);
+    const big = new SceneSamMemo(8, packedOne + 50);
     big.set('x', mask(1));
     big.set('y', mask(2));
     expect(big.size).toBe(1);
-    expect(big.retainedBytes).toBe(100);
+    expect(big.retainedBytes).toBeLessThanOrEqual(packedOne + 50);
     expect(big.get('x')).toBeUndefined();
-    big.set('huge', Object.freeze([{ ...mask(4)[0]!, alpha: new Uint8Array(200) }]));
+    const held = big.retainedBytes;
+    big.set('huge', mask(4, 1000));
     expect(big.get('huge'), 'an answer bigger than the whole budget is not kept').toBeUndefined();
-    expect(big.retainedBytes).toBe(100);
+    expect(big.retainedBytes).toBe(held);
   });
 });

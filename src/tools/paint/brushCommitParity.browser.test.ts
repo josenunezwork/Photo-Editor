@@ -17,6 +17,7 @@ async function qualifyBrushCommitParity(page: Page) {
     const brushMod = await (0, eval)('import("/src/tools/paint/brush.ts")') as typeof import('@/tools/paint/brush');
     const colorMod = await (0, eval)('import("/src/lib/color/color.ts")') as typeof import('@/lib/color/color');
     const historyMod = await (0, eval)('import("/src/ui/canvas/pixelOps/regionTileHistory.ts")') as typeof import('@/ui/canvas/pixelOps/regionTileHistory');
+    const selectionMod = await (0, eval)('import("/src/model/Selection.ts")') as typeof import('@/model/Selection');
 
     const width = 640;
     const height = 480;
@@ -82,7 +83,24 @@ async function qualifyBrushCommitParity(page: Page) {
         { x: 470, y: 265, pressure: 1 },
       ] as const;
 
-      const runBrushCase = (label: string, hardness: number) => {
+      // `clip` paints inside a marquee: the GPU dab pass fetches the selection texel, the
+      // reference stamps per pixel on the CPU. `offset` moves the layer off the document
+      // origin; `pressure` varies the flow so the sequential dab program runs too.
+      const runBrushCase = (
+        label: string,
+        hardness: number,
+        clip?: { feather: number; offset?: { x: number; y: number }; pressure?: boolean },
+      ) => {
+        const offset = clip?.offset ?? { x: 0, y: 0 };
+        const hardMarquee = clip
+          ? selectionMod.rasterizeRectangle({ x: 220, y: 150, w: 190, h: 120 }, { width, height, antialias: false })
+          : null;
+        const selection = hardMarquee && clip && clip.feather > 0
+          ? selectionMod.applyFeatherRadius(hardMarquee, clip.feather, true)
+          : hardMarquee;
+        const strokePoints = clip?.pressure
+          ? points.map((point, index) => ({ ...point, pressure: [0.45, 1, 0.7][index] ?? 1 }))
+          : points;
         const gpuLayer = layers.createRasterLayer({ id: `gpu-${label}`, name: `GPU ${label}`, width, height });
         const refLayer = layers.createRasterLayer({ id: `ref-${label}`, name: `Ref ${label}`, width, height });
         renderer.uploadPixelsToLayer(gpuLayer.id, width, height, base);
@@ -106,27 +124,31 @@ async function qualifyBrushCommitParity(page: Page) {
         const refOpts = { ...gpuOpts, deferCpuRaster: false };
 
         // Step 1: pointer-down opening dab
-        const gpuStroke = brushMod.beginBrushStroke(width, height, { x: 0, y: 0 }, points[0], gpuOpts, null, 0);
-        const refStroke = brushMod.beginBrushStroke(width, height, { x: 0, y: 0 }, points[0], refOpts, null, 0);
+        const gpuStroke = brushMod.beginBrushStroke(width, height, offset, strokePoints[0]!, gpuOpts, selection, 0);
+        const refStroke = brushMod.beginBrushStroke(width, height, offset, strokePoints[0]!, refOpts, selection, 0);
+        const selectionClip = brushMod.strokeSelectionClip([gpuStroke]);
+        if (Boolean(selection) !== Boolean(selectionClip)) throw new Error('selection stroke did not defer to the GPU clip');
 
         const firstRect = brushMod.combinedPendingStrokeDirtyRect([gpuStroke])!;
         const firstDabs = brushMod.consumePendingStrokeDabs([gpuStroke]);
         if (!renderer.applyGpuBrushDabsToDrawable(
           gpuLayer.id, 'layer', backupId, backupId, width, height, firstRect, firstDabs, true, paintColor, opacity,
+          false, 'normal', undefined, selectionClip,
         )) {
           throw new Error('GPU opening dab failed');
         }
         brushMod.clearPendingStrokeBounds([gpuStroke]);
 
         // Step 2: batched multi-segment drag
-        for (let i = 1; i < points.length; i += 1) {
-          brushMod.extendBrushStroke(gpuStroke, points[i]!, gpuOpts, null);
-          brushMod.extendBrushStroke(refStroke, points[i]!, refOpts, null);
+        for (let i = 1; i < strokePoints.length; i += 1) {
+          brushMod.extendBrushStroke(gpuStroke, strokePoints[i]!, gpuOpts, selection);
+          brushMod.extendBrushStroke(refStroke, strokePoints[i]!, refOpts, selection);
         }
         const dragRect = brushMod.combinedPendingStrokeDirtyRect([gpuStroke])!;
         const dragDabs = brushMod.consumePendingStrokeDabs([gpuStroke]);
         if (!renderer.applyGpuBrushDabsToDrawable(
           gpuLayer.id, 'layer', backupId, backupId, width, height, dragRect, dragDabs, false, paintColor, opacity,
+          false, 'normal', undefined, selectionClip,
         )) {
           throw new Error('GPU drag dabs failed');
         }
@@ -181,6 +203,24 @@ async function qualifyBrushCommitParity(page: Page) {
         cmd.dispose();
 
         const parity = compareBytes(committedBytes, refBytes);
+        // Layer texels the selection does not reach (value 0, or off the document) must be untouched.
+        let changedOutsideSelection = 0;
+        let changedInsideSelection = 0;
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            const i = (y * width + x) * 4;
+            const changed = committedBytes[i] !== originalBytes[i]
+              || committedBytes[i + 1] !== originalBytes[i + 1]
+              || committedBytes[i + 2] !== originalBytes[i + 2]
+              || committedBytes[i + 3] !== originalBytes[i + 3];
+            if (!changed) continue;
+            if (selection && selectionMod.selectionValueAt(selection, x + offset.x + 0.5, y + offset.y + 0.5) <= 0) {
+              changedOutsideSelection += 1;
+            } else {
+              changedInsideSelection += 1;
+            }
+          }
+        }
         renderer.disposeLayerResource(gpuLayer.id);
         renderer.disposeLayerResource(refLayer.id);
 
@@ -189,12 +229,21 @@ async function qualifyBrushCommitParity(page: Page) {
           undoEqualsOriginal: bytesEqual(undoneBytes, originalBytes),
           redoEqualsCommitted: bytesEqual(redoneBytes, committedBytes),
           changedFromOriginal: !bytesEqual(committedBytes, originalBytes),
+          changedOutsideSelection,
+          changedInsideSelection,
           ...parity,
         };
       };
 
       const soft = runBrushCase('soft', 35);
       const hard = runBrushCase('hard', 100);
+      const clipped = {
+        hardMarquee: runBrushCase('clip-hard', 35, { feather: 0 }),
+        featheredMarquee: runBrushCase('clip-feather', 35, { feather: 14 }),
+        hardBrushFeathered: runBrushCase('clip-hard-brush', 100, { feather: 14 }),
+        offsetLayer: runBrushCase('clip-offset', 35, { feather: 14, offset: { x: 37, y: -22 } }),
+        varyingFlow: runBrushCase('clip-pressure', 35, { feather: 14, pressure: true }),
+      };
 
       // Check radial monotonicity and absence of banding on a large soft dab over a flat dark layer
       const rampLayer = layers.createRasterLayer({ id: 'ramp-layer', name: 'Ramp', width, height });
@@ -298,6 +347,7 @@ async function qualifyBrushCommitParity(page: Page) {
       return {
         soft,
         hard,
+        clipped,
         ramp: { monotonicViolations, maxAdjacentStep },
         clone: {
           applied: cloneApplied,
@@ -342,6 +392,18 @@ describe('GPU brush and clone commit parity', () => {
         expect(result.hard.redoEqualsCommitted).toBe(true);
         expect(result.hard.maxAbsDiff).toBeLessThanOrEqual(1);
         expect(result.hard.rmsDiff).toBeLessThan(0.25);
+
+        // Selection-clipped strokes stay on the GPU and equal the per-pixel CPU stamper,
+        // hard and feathered, on an offset layer and through the sequential (varying flow) program.
+        for (const [label, clip] of Object.entries(result.clipped)) {
+          expect(clip.changedInsideSelection, label).toBeGreaterThan(1000);
+          expect(clip.changedOutsideSelection, label).toBe(0);
+          expect(clip.previewEqualsCommitted, label).toBe(true);
+          expect(clip.undoEqualsOriginal, label).toBe(true);
+          expect(clip.redoEqualsCommitted, label).toBe(true);
+          expect(clip.maxAbsDiff, label).toBeLessThanOrEqual(2);
+          expect(clip.rmsDiff, label).toBeLessThan(0.35);
+        }
 
         // Monotonic smooth radial ramp without Mach banding
         expect(result.ramp.monotonicViolations).toBe(0);

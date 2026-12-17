@@ -674,13 +674,56 @@ describe('roleProgramMemory', () => {
 
     // Tampered schema or invalid entry fails closed.
     expect(parseProgramMemorySnapshot({ schema: 'wrong', entries: [] })).toBeNull();
-    expect(parseProgramMemorySnapshot({ schema: 'program-memory-v1', entries: [{ bad: true }] })).toBeNull();
+    expect(parseProgramMemorySnapshot({ schema: 'program-memory-v1', entries: {} })).toBeNull();
+    expect(parseProgramMemorySnapshot({ schema: 'program-memory-v1', entries: [{ bad: true }] })?.entries).toEqual([]);
 
     // Goal shape parsing extracts frame dimensions, colours, and tone direction cleanly.
     const shape = extractGoalShapeFromRequest('Warm up the locker, make backdrop #f5f5f5, frame 1600x1200');
     expect(shape.toneDirection).toBe('warm');
     expect(shape.targetRgb).toEqual([245, 245, 245]);
     expect(shape.frameSize).toEqual({ width: 1600, height: 1200, square: false });
+  });
+
+  it('drops an unreadable or repeated entry on load and keeps the rest through the next save', async () => {
+    const backing = new Map<string, string>();
+    const fakeStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: key => backing.get(key) ?? null,
+      setItem: (key, value) => { backing.set(key, value); },
+    };
+    const goal = 'Remove corner badge, white background, 1200x1200 square.';
+    const keep = { program: makeKeptCleanupAndFrameProgram(), scene: makeProductScene(), goal, keptByPerson: true, measuredChecksPassed: true };
+    const seeded = createLocalStorageProgramMemoryStore('test.memory.key', fakeStorage);
+    await seeded.admitKeptProgram({ ...keep, nowMs: 4_000 });
+    const cleanRaw = backing.get('test.memory.key')!;
+    const valid = JSON.parse(cleanRaw).entries[0] as Record<string, unknown>;
+    const broken: Record<string, unknown> = { ...valid, entryId: 'broken-entry' };
+    delete broken.roleProgram;
+
+    // An existing snapshot still loads byte-identically and reports nothing dropped.
+    const cleanDrops: number[] = [];
+    expect(serializeProgramMemorySnapshot(parseProgramMemorySnapshot(JSON.parse(cleanRaw), n => cleanDrops.push(n))!)).toBe(cleanRaw);
+    expect(cleanDrops).toEqual([]);
+
+    // One hand-broken entry no longer empties the store; the caller hears the count.
+    backing.set('test.memory.key', JSON.stringify({ schema: 'program-memory-v1', entries: [broken, valid] }));
+    const drops: number[] = [];
+    const reloaded = createLocalStorageProgramMemoryStore('test.memory.key', fakeStorage, n => drops.push(n));
+    expect(reloaded.list().map(entry => entry.entryId)).toEqual([valid.entryId]);
+    expect(drops).toEqual([1]);
+
+    // The next save keeps the surviving recipe (reinforced, same creation time) rather than writing over it.
+    await reloaded.admitKeptProgram({ ...keep, nowMs: 9_000 });
+    const saved = JSON.parse(backing.get('test.memory.key')!).entries as Record<string, unknown>[];
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ entryId: valid.entryId, createdAt: 4_000, keepCount: 2 });
+
+    // A repeated id keeps the first copy (stored text, so the two entries share no objects).
+    const repeated = JSON.parse(JSON.stringify({ schema: 'program-memory-v1', entries: [valid, { ...valid, keepCount: 7 }] }));
+    const dupDrops: number[] = [];
+    const deduped = parseProgramMemorySnapshot(repeated, n => dupDrops.push(n));
+    expect(deduped?.entries.map(entry => entry.keepCount)).toEqual([valid.keepCount]);
+    expect(dupDrops).toEqual([1]);
+    expect(parseProgramMemorySnapshot({ schema: 'program-memory-v1', entries: [repeated.entries[1]] })?.entries[0]?.keepCount).toBe(7);
   });
 
   it('rejects admission on look/partial/pending verdicts or !sharePreviews, and demotes on 1st failure', async () => {

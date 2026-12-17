@@ -140,6 +140,25 @@ describe('editor automation commands', () => {
     expect(prepareEditorCommandExecution([unavailable], { id: editorCommandDescriptor(unavailable).id }).errors).toEqual(['Select a layer first']);
   });
 
+  it('resolves a satisfied command without running it, and keeps every other gate', async () => {
+    const run = vi.fn();
+    const satisfied = command({ alreadySatisfied: true, disabledReason: 'Already at the top', enabled: false, run });
+    const { id } = editorCommandDescriptor(satisfied);
+    await expect(executePreparedEditorCommand(prepareEditorCommandExecution([satisfied], { id }))).resolves.toEqual({ awaited: false, result: undefined });
+    expect(run).not.toHaveBeenCalled();
+    // The flag steers execution only; the catalog a caller reads is unchanged.
+    expect(editorCommandDescriptor(satisfied)).not.toHaveProperty('alreadySatisfied');
+
+    const meta = (options: Parameters<typeof editorCommandAutomationMeta>[2]) => ({ automation: editorCommandAutomationMeta('Layer', 'Crop', options) });
+    const destructive = { ...satisfied, ...meta({ sideEffect: 'destructive' }) };
+    expect(prepareEditorCommandExecution([destructive], { id: 'editor.layer.crop' }).refusals).toEqual(['confirmation-required']);
+    const dialog = { ...satisfied, ...meta({ requiresInput: true }) };
+    expect(prepareEditorCommandExecution([dialog], { allowUi: true, confirmed: true, id: 'editor.layer.crop' }).refusals).toEqual(['command-disabled']);
+    // A stale flag never suppresses a command that can run.
+    await executePreparedEditorCommand(prepareEditorCommandExecution([{ ...satisfied, enabled: true }], { id }));
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it('awaits command completion and rejects explicit no-op receipts', async () => {
     let finish!: (value: unknown) => void;
     const deferred = new Promise<unknown>((resolve) => {

@@ -1,18 +1,23 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { X, type LucideIcon } from 'lucide-react';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_HEADER_RICH_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
+  DIALOG_RICH_TITLE_CLASS,
+  DIALOG_SCROLL_HINT_STYLE,
+  DIALOG_SUBTITLE_CLASS,
   DIALOG_TITLE_CLASS,
   dialogSurfaceClass,
 } from './dialogLayout';
+import { DialogIconTile, type DialogTone } from './dialogParts';
 import { escapeBelongsToActiveDraft } from './draftInput';
 import { IconButton } from './IconButton';
 import { Tooltip } from './Tooltip';
@@ -22,6 +27,8 @@ interface DialogProps {
   description?: ReactNode;
   descriptionClassName?: string;
   dismissable?: boolean;
+  /** Whether Escape closes the dialog; defaults to `dismissable`. Outside clicks always follow `dismissable`. */
+  escapeDismissable?: boolean;
   /** Fades and shadows the body's clipped edge(s) while more content lies beyond them. */
   scrollHint?: boolean;
   /** Actions pinned below the scrolling body, so the primary action is never scrolled out of view. */
@@ -29,6 +36,12 @@ interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement>;
   /** Called after an outside interaction is blocked for a nondismissable dialog. */
   onBlockedInteractOutside?: () => void;
+  /** Called once per open with the content surface, as soon as it mounts. */
+  onPresent?: (surface: HTMLDivElement) => void;
+  /** Receives the content surface on mount and `null` on unmount, for hosts that need the node itself. */
+  bindContent?: (surface: HTMLDivElement | null) => void;
+  /** Set `false` to leave focus where the host puts it on close instead of returning it to the opener. Defaults to `true`. */
+  restoreFocusToOpener?: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
@@ -47,6 +60,14 @@ interface DialogProps {
   title: string;
   /** A control placed before the title in the title bar, such as a step's Back, so it costs no body row. */
   titleLeading?: ReactNode;
+  /** One line under the title: what, on what ("scene · 1600 × 1067"). Describes the dialog when there is no `description`. */
+  subtitle?: string;
+  /** Hover text for the subtitle, such as the full name when the line is cut short. */
+  subtitleTitle?: string;
+  /** Header tile glyph. With it the title grows to 15 px semibold; without it the header is the plain title row. */
+  icon?: LucideIcon;
+  /** The tile's intent; defaults to `tool`. */
+  tone?: DialogTone;
 }
 
 /** Shared guard for every close gesture Radix exposes on a dialog surface. */
@@ -87,14 +108,18 @@ export function useQuietCloseTooltip(open: boolean) {
   };
 }
 
-export function Dialog({
+function DialogSurface({
   children,
   description,
   descriptionClassName,
   dismissable = true,
+  escapeDismissable = dismissable,
   footer,
   initialFocusRef,
   onBlockedInteractOutside,
+  onPresent,
+  bindContent,
+  restoreFocusToOpener = true,
   onOpenChange,
   open,
   overlayClassName,
@@ -103,17 +128,37 @@ export function Dialog({
   role = 'dialog',
   scrollHint = false,
   showCloseButton = true,
+  subtitle,
+  subtitleTitle,
   surfaceClassName,
   surfaceStyle,
   surfaceWidthClass,
   title,
   titleLeading,
+  icon,
+  tone = 'tool',
 }: DialogProps) {
+  const subtitleText = subtitle?.trim() || null;
+  // The subtitle describes the dialog only when nothing else does.
+  const subtitleDescribes = Boolean(subtitleText) && !description;
+  const richHeader = Boolean(icon) || Boolean(subtitleText);
   const closeMeta = dialogCloseMeta(title);
-  const restoreAfterExit = useDialogFocusRestore(open, returnFocusFallback, returnFocusTarget);
+  const restoreAfterExit = useDialogFocusRestore(open && restoreFocusToOpener, returnFocusFallback, returnFocusTarget);
   const closeFocusSurface = useRef<HTMLDivElement | null>(null);
-  const trackCloseFocusSurface = useCallback((surface: HTMLDivElement | null) => {
-    if (surface) closeFocusSurface.current = surface;
+  const hooksRef = useRef({ bindContent, onPresent, tracksClose: returnFocusTarget !== undefined });
+  useLayoutEffect(() => {
+    hooksRef.current = { bindContent, onPresent, tracksClose: returnFocusTarget !== undefined };
+  });
+  const presentedSurface = useRef<HTMLDivElement | null>(null);
+  const bindSurface = useCallback((surface: HTMLDivElement | null) => {
+    const hooks = hooksRef.current;
+    if (surface && hooks.tracksClose) closeFocusSurface.current = surface;
+    hooks.bindContent?.(surface);
+    // One call per mounted surface, even if StrictMode re-attaches the same node.
+    if (surface && presentedSurface.current !== surface) {
+      presentedSurface.current = surface;
+      hooks.onPresent?.(surface);
+    }
   }, []);
   const closeTooltip = useQuietCloseTooltip(open);
 
@@ -127,7 +172,7 @@ export function Dialog({
           }
         />
         <DialogPrimitive.Content
-          {...(description ? {} : { 'aria-describedby': undefined })}
+          {...(description || subtitleDescribes ? {} : { 'aria-describedby': undefined })}
           className={
             dialogSurfaceClass({
               className: surfaceClassName,
@@ -154,7 +199,7 @@ export function Dialog({
             }
           }}
           onEscapeKeyDown={(event) => {
-            preventDialogDismissal(dismissable, event);
+            preventDialogDismissal(escapeDismissable, event);
             // Radix observes Escape before the composing field can consume it.
             if (event.isComposing || event.keyCode === 229) {
               event.preventDefault();
@@ -182,15 +227,31 @@ export function Dialog({
               }
             }
           }}
-          ref={returnFocusTarget ? trackCloseFocusSurface : undefined}
+          ref={bindSurface}
           role={role}
           style={surfaceStyle}
         >
-          <div className={DIALOG_HEADER_CLASS}>
+          <div className={richHeader ? DIALOG_HEADER_RICH_CLASS : DIALOG_HEADER_CLASS}>
             {titleLeading ? <div className="mr-2 flex shrink-0 items-center">{titleLeading}</div> : null}
-            <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
-              {title}
-            </DialogPrimitive.Title>
+            {richHeader ? (
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <DialogPrimitive.Title className={icon ? DIALOG_RICH_TITLE_CLASS : DIALOG_TITLE_CLASS}>
+                    {title}
+                  </DialogPrimitive.Title>
+                  {subtitleText && subtitleDescribes ? (
+                    <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</DialogPrimitive.Description>
+                  ) : subtitleText ? (
+                    <p className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
+                {title}
+              </DialogPrimitive.Title>
+            )}
             {showCloseButton ? (
               <Tooltip
                 content={closeMeta.tooltip}
@@ -211,6 +272,7 @@ export function Dialog({
           <div
             className={scrollHint ? `${DIALOG_BODY_CLASS} dialog-scroll-hint` : DIALOG_BODY_CLASS}
             data-dialog-scroll-hint={scrollHint ? 'true' : undefined}
+            style={scrollHint ? DIALOG_SCROLL_HINT_STYLE : undefined}
           >
             {description ? (
               <DialogPrimitive.Description
@@ -229,3 +291,12 @@ export function Dialog({
     </DialogPrimitive.Root>
   );
 }
+
+/**
+ * Owners keep their dialogs mounted closed (for Radix's exit animation and
+ * focus return) and rebuild the children on every render of their own, so a
+ * closed dialog re-rendered its Radix tree with each canvas, layer or tool
+ * change. While it stays closed it shows nothing, so it skips those renders;
+ * the render that closes it and every render while open still run.
+ */
+export const Dialog = memo(DialogSurface, (previous, next) => !previous.open && !next.open);

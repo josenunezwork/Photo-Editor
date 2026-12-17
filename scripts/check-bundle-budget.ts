@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 import {
@@ -11,7 +11,8 @@ import {
   type WorkerOutputFileKind,
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
-import { isInstallPrecachedImageDecodeAssetPath } from './sw-build';
+import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
+import { offlineDecisionErrors } from './offline-plan';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -44,7 +45,7 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 // Rather than five tight constant aggregate byte caps that tripped on single-digit
 // kB changes without reflecting user-visible latency, this script guards what a
 // person actually feels on a mid-range laptop (Profile (b): 4x CPU, 20 Mbps down /
-// 5 Mbps up / 40 ms RTT, Node gzipSync with decimal kB = 1,000 B):
+// 5 Mbps up / 40 ms RTT, gzip level 6 with decimal kB = 1,000 B):
 //   • Start-up (`entry` and `boot`): generous hard ceilings derived from sub-second
 //     cold usable Project Hub, paired with per-change growth alarms against the
 //     git merge base unless justified in `scripts/bundle-growth-allowances.json`.
@@ -64,6 +65,30 @@ const MB = 1_000_000;
 export const BUNDLE_BASELINE_PATH = 'scripts/bundle-baseline.json';
 export const BUNDLE_GROWTH_ALLOWANCES_PATH = 'scripts/bundle-growth-allowances.json';
 export const DEFAULT_SOURCE_DIFF_TOP_N = 15;
+// Every gzip figure in this file comes from measureGzipBytes: pako 2.1.0, a
+// pure-JS port of stock zlib, at level 6 (zlib's default), so one dist measures
+// the same bytes on every Node. node:zlib differed by Node build (Node 24 ships
+// Chromium's zlib 1.3.2.1 fork, Node 26 stock zlib 1.2.12: precache 2,500.05 vs
+// 2,502.20 kB on one dist), so a branch could be green on one Node and red on
+// the other. pako matches stock zlib byte for byte; fflate was 2-3% larger on
+// JS text. Baselines record GZIP_MEASURER_ID in runtime.zlib; older pins hold a
+// real zlib version string and still load.
+export const GZIP_MEASURER_ID = 'pako-2.1.0/level-6';
+export const gzipMeasureStats = { calls: 0 };
+// pako comes from ag-psd's exact `"pako": "2.1.0"` dependency, resolved through
+// ag-psd so hoisting cannot swap the version. Declaring it at the root would
+// change package-lock.json, whose hash pins the qualified test runtime.
+const requireFromAgPsd = createRequire(createRequire(import.meta.url).resolve('ag-psd/package.json'));
+const pakoGzip = (requireFromAgPsd('pako') as {
+  readonly gzip: (data: Uint8Array, options: { readonly level: number }) => Uint8Array;
+}).gzip;
+
+/** Gzip byte size of `bytes` at level 6, identical on every Node runtime. */
+export function measureGzipBytes(bytes: Uint8Array): number {
+  gzipMeasureStats.calls += 1;
+  return pakoGzip(bytes, { level: 6 }).byteLength;
+}
+
 // Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`), which perturbs
 // content-hash strings across chunks by ~1-15 B gzip per chunk (~120 B total)
 // after a commit lands even with identical `src/`. Keep 0 B exact matching on
@@ -143,11 +168,12 @@ export const AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 1_150 * KB;
 // 425 kB per-chunk cap from creating multi-megabyte single-click downloads.
 export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_500 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
-// every gate. The current standalone baseline is the only two LiteRT binaries
-// reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
-// These fences leave roughly 2% / 3% routine packaging headroom.
-export const TOTAL_WASM_RAW_BUDGET_BYTES = 19_100 * KB;
-export const TOTAL_WASM_GZIP_BUDGET_BYTES = 5_850 * KB;
+// every gate. The current standalone baseline is the three LiteRT binaries this
+// app can load: 28,147,949 bytes raw / 8,541,329 bytes gzip. A browser downloads
+// one of them. The threaded one (docs/adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) raised the fences
+// by its own size, so the headroom is the same 398 kB / 173 kB as before it.
+export const TOTAL_WASM_RAW_BUDGET_BYTES = 28_546 * KB;
+export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;
 // ADR 0011's qualification candidate is not distribution-cleared. Any emitted
 // decoder artifact under raw-wasm/ therefore fails closed until a separately
 // reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
@@ -162,15 +188,139 @@ export const APPROVED_WASM_ARTIFACTS = {
     '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.wasm':
     '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
+  'litert-wasm/litert_wasm_threaded_internal.wasm':
+    'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
+
+/**
+ * ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules. Each is a compute kernel with a JavaScript
+ * reference path, fetched on the feature's first use, built outside `npm run build` from `native/<feature>-wasm/`
+ * and pinned here by SHA-256 with its own byte budget. Vite emits it once as `<dir>/<stem>-<hash>.wasm` (shared
+ * by the page build and separate worker builds via `sharedLazyWasmPagePlugin` / `sharedLazyWasmWorkerPlugin`), so
+ * the gate matches by digest and refuses duplicate copies. Rebuilding a module means changing its entry in the
+ * same commit.
+ */
+export interface LazyWasmModule {
+  /** Feature name used in gate messages. */
+  readonly feature: string;
+  /** Repo-relative path of the committed binary; its file stem must start the emitted asset's name. */
+  readonly sourcePath: string;
+  readonly sha256: string;
+  readonly rawBudgetBytes: number;
+  readonly gzipBudgetBytes: number;
+  /**
+   * ADR 0011 amendment (2026-12-15): a third-party codec used as published, with no JavaScript reference path, named
+   * in the ADR. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
+   */
+  readonly reviewedCodec?: true;
+}
+/** Ceiling for any single feature module; an entry's own budget may be tighter, never looser. */
+export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
+export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
+/** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
+// Measured after adding lazy MozJPEG high-compression encoder (pf-mozjpeg, 2026-12-16): 891.91 kB raw / 327.13 kB
+// gzip across all seven non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform,
+// MozJPEG encode), headroom ~10%. Each module is emitted once and shared by the page and workers; lazy WASM is
+// fetched only on first use, so this total does not affect startup and entry/boot budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 982 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 360 * KB;
+/** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
+export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
+export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
+  {
+    // Median radius 1 and 2 (r=2 SIMD by pf-median), multi-scale retinex (rewritten by w-retinexfast), export
+    // resize (w-wasmfilters), Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm),
+    // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
+    // (w-sketchblurwasm), SLIC superpixel mosaic and Match Color (w-slicmatchwasm; single-pass f32x4 streaming by
+    // pf-matchcolor), one-pass-per-row anisotropic smooth (w-anisof32), banded export resize (pf-wasmresize),
+    // Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample and detail-transfer compositing (pf-detailxfer),
+    // harmonic SOR and exemplar patch SSD inpainting (pf-inpaint):
+    // 164,180 B raw / 63,911 B gzip, under the 64 kB precache ceiling.
+    feature: 'filters',
+    sourcePath: 'native/filters-wasm/filters.wasm',
+    sha256: '3e2f6dc6ffa651e0361c2150ca81d62347f42b64b6b1d304ce40d8dd5f1c0340',
+    rawBudgetBytes: 168 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+  {
+    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze),
+    // Canny Edges (pf-canny) and photo noise reduction (mb-denoise): 108,682 B raw / 40,553 B gzip, under the precache ceiling.
+    feature: 'filters2',
+    sourcePath: 'native/filters2-wasm/filters2.wasm',
+    sha256: 'bf2a45de2e2720b0c3177a10999ada760d5ce5c348d17eca764266e21c3ff524',
+    rawBudgetBytes: 128 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+  {
+    // Full-quality (q >= 0.90) 4:4:4 JPEG export (w-jpegexportwasm), the same binary the CLI exports use:
+    // jpeg-encoder 0.7.1, 52,889 B raw / ~19.7 kB gzip. Under the precache ceiling, so offline export keeps it.
+    feature: 'jpeg-export',
+    sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm',
+    sha256: 'd78521c684a19c9f0279e43a4c5a79e3309af255eecdcfee5f66fa6d4819c6e5',
+    rawBudgetBytes: 80 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
+  {
+    // Linear-light red-black multigrid healing membrane solver (pf-healwasm):
+    // 30,137 B raw / 11,282 B gzip, under the precache ceiling.
+    feature: 'heal',
+    sourcePath: 'native/heal-wasm/heal.wasm',
+    sha256: 'ded9b09c70f4a1f9d5f91eeb16f50a5a11aae03cb971bf68c8926c54c0fa8dcf',
+    rawBudgetBytes: 64 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
+  {
+    // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
+    // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
+    feature: 'png-export',
+    sourcePath: 'native/png-wasm/png_encoder.wasm',
+    sha256: 'c112456c7f57acb76c1a9fcbe68659028c93eca34688a959963fbc997c152089',
+    rawBudgetBytes: 128 * KB,
+    gzipBudgetBytes: 56 * KB,
+  },
+  {
+    // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when
+    // the first HEIC opens. It was base64 inside a precached JavaScript file, where this gate could not see it.
+    feature: 'heic-decode',
+    sourcePath: 'node_modules/libheif-js/libheif-wasm/libheif.wasm',
+    sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80',
+    rawBudgetBytes: 1_500 * KB,
+    gzipBudgetBytes: 500 * KB,
+    reviewedCodec: true,
+  },
+  {
+    // In-place HEIC ICC colour conversion (pf-iccwasm): moxcms (BSD-3-Clause OR Apache-2.0) without WebP/CMYK/LUT
+    // codecs, built with +simd128 -C opt-level=z: 186,162 B raw / 84,455 B gzip. Emitted once in heic-lazy/ (shared
+    // by page and workers; never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
+    // stand-in PNG + browser decode route.
+    feature: 'icc-transform',
+    sourcePath: 'native/colour-wasm/icc_transform.wasm',
+    sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
+    rawBudgetBytes: 220 * KB,
+    gzipBudgetBytes: 100 * KB,
+  },
+  {
+    // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
+    // BSD-3-Clause / IJG / zlib), unmodified from node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm.
+    // 251,524 B raw / 58,953 B gzip, under the 64 kB precache ceiling; loaded only when high-compression JPEG
+    // export is explicitly chosen, never in boot bytes.
+    feature: 'mozjpeg-encode',
+    sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm',
+    sha256: '24d4177f1c4963e2058b107189249651c61fdef125570e79b1dfb63c8bb49326',
+    rawBudgetBytes: 280 * KB,
+    gzipBudgetBytes: 64 * KB,
+  },
+];
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
 export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
-  'litert-wasm/NOTICE.txt': '204fb1354dabdb1f327868f26d6fb977c69476524de37cf82db41840f0e10ba5',
+  'litert-wasm/NOTICE.txt': '9cdb3b4490c30a791c70123aa85ae6e33ead2d1ad682a458bd027bde07bf5423',
   'litert-wasm/litert_wasm_compat_internal.js': 'e8c5f6cc6e559bcf543053e906b99756d0c025bfeff68c5af933764f571f7a55',
   'litert-wasm/litert_wasm_compat_internal.wasm': '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.js': '4a2f5563316d8ee156605e54aa6e0be842eef3b849a766d8df346c960d7f3c98',
   'litert-wasm/litert_wasm_internal.wasm': '7280cf4471774867e385e6c3cd53e2b45e2975b80fea338fff4ef359b0865614',
+  'litert-wasm/litert_wasm_threaded_internal.js': '231ed1bd2dcac328d9944e43f0f8776dce31ceb3602a0ca336b78661f87c5aba',
+  'litert-wasm/litert_wasm_threaded_internal.wasm': 'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
 // NOT the whole of src/lib/automation: canvas pixel ops and the command
 // manifest legitimately keep `agent/`, `core/`, `spatial/`, and the two small
@@ -510,6 +660,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'radix-lazy',
   'raw-wasm',
   'litert-wasm',
+  'heic-lazy',
   'agent-lazy',
   'lut-lazy',
   'provenance-lazy',
@@ -598,12 +749,15 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'image-codecs-',
   'export-dialog-',
   'wand-select-host-',
+  'desktop-host-',
   'photoshop-',
   'photoshop-vendor-',
   'gpu-paint-',
   'automation-panel-',
+  'automation-jobs-dialog-',
   'clear-history-',
   'project-photo-conflict-',
+  'menu-rare-',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -661,6 +815,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/',
   'export-dialog-lazy/',
   'wand-select-host-lazy/',
+  'desktop-host-lazy/',
   'photoshop-lazy/',
   'photoshop-vendor-lazy/',
   // GPU brush and Clone dab evaluation, fetched when a paint tool is first chosen.
@@ -668,6 +823,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // offline before the first fetch; it is not an install cost.
   'gpu-paint-lazy/',
   'automation-panel-lazy/',
+  'automation-jobs-dialog-lazy/',
   'clear-history-lazy/',
   'project-photo-conflict-lazy/',
   'text-format-lazy/',
@@ -729,6 +885,10 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'project-method-lazy/',
   'canvas-extension-lazy/',
   'agent-provider-lazy/',
+  // The HEIC decoder's loader and `libheif.wasm` (ADR 0011, 2026-12-15).
+  'heic-lazy/',
+  // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback, which no offline path needs.
+  'menu-rare-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
   // of the CPU-kernel Worker migration. Unlike every root above it, this one
   // is not reached by an `await import()` at all: a worker entry is fetched by
@@ -791,10 +951,12 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy',
   'export-dialog-lazy',
   'wand-select-host-lazy',
+  'desktop-host-lazy',
   'photoshop-lazy',
   'photoshop-vendor-lazy',
   'gpu-paint-lazy',
   'automation-panel-lazy',
+  'automation-jobs-dialog-lazy',
   'clear-history-lazy',
   'project-photo-conflict-lazy',
   'text-format-lazy',
@@ -865,6 +1027,8 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'project-method-lazy',
   'canvas-extension-lazy',
   'agent-provider-lazy',
+  'heic-lazy',
+  'menu-rare-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent
   // family because the only planned worker is the whole-layer CPU kernel
@@ -1101,6 +1265,55 @@ export function defaultBundleBudgetForMode(mode: CspBuildMode): BundleBudget {
   };
 }
 
+// ── Desktop renderer table (`--desktop`) ─────────────────────────────────────
+// The desktop app renders the agentic build (desktop/scripts/packagePlan.mjs WEB_ENV) from its own `app://` scheme
+// on local disk, and it registers no service worker (desktop/src/main.ts omits `allowServiceWorkers`; the smoke
+// check `service-worker-rejects` proves `register()` fails). So the two costs ADR 0162's web ceilings price are absent:
+// no wire time (its 40 ms / 100 kB gzip term) and no install precache. What is left is V8 parse/eval, 10.71 ms /
+// 100 kB gzip on Profile (b) (4x CPU throttle), and the size of the app package. The web tables, and the agentic web
+// artifact checked without `--desktop` (nightly `Agentic bundle guard`), are unchanged.
+// Measured on the desktop build of 63d0840bb0 (u-desktopbundle): entry 324.57 kB, boot 752.33 kB, install-precached
+// JS 2,503.23 kB / 8.42 MB raw, largest first-use chunk 784.12 kB (agent-image-task), largest closure 2,137.19 kB
+// (project-methods).
+
+/** Desktop first-use chunk warn: ~64 ms eval on Profile (b); flags a chunk growing toward the hard cap. */
+export const DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES = 600 * KB;
+/** Desktop first-use chunk hard cap: ~129 ms eval on Profile (b), a third of the 400 ms Doherty budget with no wire. */
+export const DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 1_200 * KB;
+/** Desktop first-use closure warn: ~257 ms eval on Profile (b). */
+export const DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 2_400 * KB;
+/** Desktop first-use closure hard cap: ~321 ms eval on Profile (b), inside the 400 ms Doherty budget with no wire. */
+export const DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 3_000 * KB;
+/** Desktop `assets/` JS: no install precache exists, so this only backstops app-package growth (~40% over today). */
+export const DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES = 3_500 * KB;
+/** Desktop precache-manifest URLs, raw: app-package backstop only (~66% over today's 8.42 MB). */
+export const DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES = 14_000 * KB;
+
+/**
+ * The desktop renderer's budget table: the agentic table with the wire- and install-priced ceilings replaced. Entry
+ * and boot keep the web ceilings (start-up eval is paid on desktop too); every structural fence is unchanged.
+ */
+export function desktopBundleBudget(): BundleBudget {
+  return {
+    ...defaultBundleBudgetForMode('agentic'),
+    precachedGzipBytes: DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES,
+    precacheTotalRawBytes: DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES,
+    firstUseChunkWarnGzipBytes: DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES,
+    firstUseChunkHardCeilingGzipBytes: DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
+    firstUseClosureWarnGzipBytes: DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
+    firstUseClosureHardCeilingGzipBytes: DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
+  };
+}
+
+/** The table a run checks: the mode's own, or with `--desktop` the desktop table, which only an agentic dist may use. */
+export function bundleBudgetForRun(mode: CspBuildMode, desktop: boolean): BundleBudget {
+  if (!desktop) return defaultBundleBudgetForMode(mode);
+  if (mode !== 'agentic') {
+    throw new Error(`--desktop checks the desktop renderer, which is the agentic build; this dist is ${mode}.`);
+  }
+  return desktopBundleBudget();
+}
+
 export function formatBundleBudgetLimits(budget: BundleBudget): string {
   return `entry <= ${kb(budget.entryGzipBytes)}, boot <= ${kb(budget.bootGzipBytes)}, precache JS <= ${kb(budget.precachedGzipBytes)} (storage <= ${mb(budget.precacheTotalRawBytes)} raw), first-use chunk warn > ${kb(budget.firstUseChunkWarnGzipBytes)} / fail > ${kb(budget.firstUseChunkHardCeilingGzipBytes)}, first-use closure warn > ${kb(budget.firstUseClosureWarnGzipBytes)} / fail > ${kb(budget.firstUseClosureHardCeilingGzipBytes)} gzip`;
 }
@@ -1146,6 +1359,12 @@ export interface WasmBudget {
   rawDecoderRawBytes: number;
   rawDecoderGzipBytes: number;
   approvedArtifacts: Readonly<Record<string, string>>;
+  /**
+   * Feature modules checked by {@link evaluateLazyWasmModules}. When set, every hashed `<stem>-<hash>.wasm` asset is
+   * left out of the LiteRT allowlist and totals here (that evaluator accepts or rejects it), so feature modules cannot
+   * spend LiteRT's headroom. Absent = the pre-amendment rule (every file must be on the allowlist).
+   */
+  lazyModules?: readonly LazyWasmModule[];
 }
 
 /** SHA-256 values keyed by paths relative to dist/. */
@@ -1186,10 +1405,14 @@ export function isRawDecoderWasmPath(path: string): boolean {
 
 /** Pure WASM budget evaluation, independent from the JavaScript chunk graph. */
 export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): string[] {
-  const entries = Object.entries(report.files);
-  if (entries.length === 0) {
+  const allEntries = Object.entries(report.files);
+  if (allEntries.length === 0) {
     return ['No WebAssembly artifacts were found in dist — did the complete production build run?'];
   }
+  // With feature modules declared, every hashed asset is judged (once) by evaluateLazyWasmModules instead.
+  const entries = budget.lazyModules === undefined
+    ? allEntries
+    : allEntries.filter(([path]) => lazyWasmAssetStem(path) === null);
 
   const totalRaw = entries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
   const totalGzip = entries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
@@ -1245,6 +1468,116 @@ export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): stri
     );
   }
 
+  return errors;
+}
+
+/**
+ * Stem of a hashed, lazily fetched WASM asset: `<dir>/<stem>-<8-char hash>.wasm`, as Vite emits it under `assets/`
+ * (main thread) or the worker asset root (`workerOutputFileName('asset')`). The fixed-name `litert-wasm/` and
+ * `raw-wasm/` roots are never feature modules; they stay with {@link evaluateWasmBudget}.
+ */
+export function lazyWasmAssetStem(path: string): string | null {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (isRawDecoderWasmPath(normalized) || normalized.startsWith('litert-wasm/')) return null;
+  const match = /(?:^|\/)([^/]+?)-[A-Za-z0-9_-]{8}\.wasm$/u.exec(normalized);
+  return match ? match[1]! : null;
+}
+
+const sourceStem = (sourcePath: string): string => basename(sourcePath).replace(/\.wasm$/u, '');
+
+/** Emitted hashed `.wasm` files whose digest and stem match a listed feature module. */
+export function matchLazyWasmModules(
+  report: WasmReport,
+  modules: readonly LazyWasmModule[],
+): { matched: Record<string, LazyWasmModule> } {
+  const matched: Record<string, LazyWasmModule> = {};
+  for (const [path, size] of Object.entries(report.files)) {
+    const stem = lazyWasmAssetStem(path);
+    if (stem === null) continue;
+    const module = modules.find((candidate) => candidate.sha256 === size.sha256);
+    if (module && stem === sourceStem(module.sourcePath)) matched[path] = module;
+  }
+  return { matched };
+}
+
+export interface LazyWasmContext {
+  /** Text of every entry/boot chunk (and index.html), keyed by dist-relative path; a module named in one fails. */
+  readonly bootTexts: Readonly<Record<string, string>>;
+  /** Install-precache URLs, or null for a build with no install precache (hosted kill switch). */
+  readonly precacheUrls: readonly string[] | null;
+}
+
+/**
+ * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem),
+ * emitted at most once (shared by the page and workers), within its own budget and the per-module ceiling, the
+ * modules together within the shared caps (a `reviewedCodec` answers to its own budget alone), never named by a boot
+ * chunk or index.html, and out of the install precache above {@link LAZY_WASM_PRECACHE_MAX_GZIP_BYTES}. Every listed
+ * module must be emitted. The fixed-name LiteRT and raw-wasm roots are left to {@link evaluateWasmBudget}.
+ */
+export function evaluateLazyWasmModules(
+  report: WasmReport,
+  modules: readonly LazyWasmModule[],
+  context: LazyWasmContext,
+): string[] {
+  const errors: string[] = [];
+  const { matched } = matchLazyWasmModules(report, modules);
+  for (const [path, size] of Object.entries(report.files)) {
+    const stem = lazyWasmAssetStem(path);
+    if (stem === null || matched[path] !== undefined) continue;
+    const sameStem = modules.find((module) => sourceStem(module.sourcePath) === stem);
+    errors.push(
+      sameStem
+        ? `Lazy WebAssembly module ${path} (${sameStem.feature}) has SHA-256 ${size.sha256}, expected ${sameStem.sha256}; ${sameStem.reviewedCodec ? 'review the new package version under ADR 0011' : `rebuild with ${dirname(sameStem.sourcePath)}/build.sh`} and update LAZY_WASM_MODULES in the same commit.`
+        : `Unlisted lazy WebAssembly asset ${path} (${kb(size.rawBytes)} raw, SHA-256 ${size.sha256}); add it to LAZY_WASM_MODULES under ADR 0011's 2026-12-11 rule.`,
+    );
+  }
+  let totalRaw = 0;
+  let totalGzip = 0;
+  const emitted = new Set<LazyWasmModule>();
+  for (const [path, module] of Object.entries(matched)) {
+    const size = report.files[path]!;
+    if (emitted.has(module)) {
+      errors.push(`Lazy WebAssembly module ${module.feature} is emitted more than once (${path}); every lazy module ships one copy that the page and workers share.`);
+    }
+    emitted.add(module);
+    if (!module.reviewedCodec) {
+      totalRaw += size.rawBytes;
+      totalGzip += size.gzipBytes;
+    }
+    const rawCap = module.reviewedCodec ? module.rawBudgetBytes : Math.min(module.rawBudgetBytes, LAZY_WASM_MODULE_MAX_RAW_BYTES);
+    const gzipCap = module.reviewedCodec ? module.gzipBudgetBytes : Math.min(module.gzipBudgetBytes, LAZY_WASM_MODULE_MAX_GZIP_BYTES);
+    if (size.rawBytes > rawCap) {
+      errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.rawBytes)} raw, over its ${kb(rawCap)} budget.`);
+    }
+    if (size.gzipBytes > gzipCap) {
+      errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.gzipBytes)} gzip, over its ${kb(gzipCap)} budget.`);
+    }
+    const file = basename(path);
+    for (const [bootPath, text] of Object.entries(context.bootTexts)) {
+      if (text.includes(file)) {
+        errors.push(`Lazy WebAssembly module ${module.feature} (${path}) is referenced from ${bootPath}; it must load on first use, not at startup.`);
+      }
+    }
+    if (
+      size.gzipBytes > LAZY_WASM_PRECACHE_MAX_GZIP_BYTES &&
+      context.precacheUrls?.some((url) => url.replace(/^\.?\/+/u, '') === path)
+    ) {
+      errors.push(
+        `Lazy WebAssembly module ${module.feature} (${path}) is ${kb(size.gzipBytes)} gzip and in the install precache; modules over ${kb(LAZY_WASM_PRECACHE_MAX_GZIP_BYTES)} gzip load on first use only.`,
+      );
+    }
+  }
+  for (const module of modules) {
+    if (!emitted.has(module)) {
+      errors.push(`Listed lazy WebAssembly module ${module.feature} (${module.sourcePath}, SHA-256 ${module.sha256}) is missing from dist.`);
+    }
+  }
+  if (totalRaw > LAZY_WASM_TOTAL_RAW_BUDGET_BYTES) {
+    errors.push(`Lazy WebAssembly modules total ${kb(totalRaw)} raw, over the shared ${kb(LAZY_WASM_TOTAL_RAW_BUDGET_BYTES)} budget.`);
+  }
+  if (totalGzip > LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES) {
+    errors.push(`Lazy WebAssembly modules total ${kb(totalGzip)} gzip, over the shared ${kb(LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES)} budget.`);
+  }
   return errors;
 }
 
@@ -1399,6 +1732,155 @@ export function evaluatePrecacheStaticImportBoundary(
   return errors;
 }
 
+
+// ── Precache orphans ──────────────────────────────────────────────────────────
+
+/** One reviewed install-precached chunk that no precached code reaches, and why it stays precached. */
+export interface PrecacheOrphanAllowance {
+  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-pack`). */
+  readonly stem: string;
+  readonly reason: string;
+}
+
+/**
+ * Reviewed precache orphans. Add an entry only when the chunk must stay precached for a reason the chunk graph cannot
+ * show; otherwise pin its modules into a first-use chunk their importers already load.
+ */
+export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([
+  {
+    stem: 'worker-lazy/codec-worker-pack',
+    reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
+  },
+  {
+    // u-dialogbudget pinned its 16 modules into agent-run-contracts (which all ten importers already load): precache
+    // fell 10.56 kB, but Rollup then merged six boot leaves into clipboardCopy and check-chunk-evaluation failed on a
+    // static editor-core -> clipboardCopy -> editor-core cycle. Pin it again only together with a fix for that merge.
+    stem: 'assets/automationJobControlOutcomeCopy',
+    reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
+  },
+  {
+    // u-jobsplit moved the recorded try-on halves out of the Jobs dialog chunk, so the Jobs dialog stopped importing
+    // the Ask half of the leaf above and Rollup split it: 8.56 kB of the same modules (Ask command words, split
+    // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
+    stem: 'assets/projectAskFixNote',
+    reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
+  },
+  {
+    stem: 'assets/groundedContactShadow',
+    reason: 'A main-pass worker chunk (project photo prep) imports it; it needs a worker-safe first-use home first.',
+  },
+]);
+
+/**
+ * Orphans below this size each are tolerated without an allowance, up to the total below: Rollup names these tiny
+ * cross-root leaves after whichever module it likes, so an allowance by name would break on unrelated edits, and each
+ * would cost every importer an extra request on its own.
+ */
+export const PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES = 1 * KB;
+export const PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES = 5 * KB;
+
+export interface PrecacheOrphanChunk {
+  readonly path: string;
+  readonly stem: string;
+  readonly gzipBytes: number;
+  /** Every emitted JS file that names this chunk (all unprecached, or themselves unreachable offline). */
+  readonly referencedBy: readonly string[];
+}
+
+const EMITTED_JS_BASENAME = /[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js/g;
+
+/**
+ * Basenames an emitted file references. Vite's `__vite__mapDeps` preload list is dropped first: it names every chunk a
+ * dynamic import will need, so it would make each dependency of a first-use chunk look reached by its precached caller.
+ */
+function referencedJsBasenames(source: string): Set<string> {
+  const withoutPreloadLists = source.replace(/\bm\.f=\[[^\]]*\]/g, '');
+  return new Set(withoutPreloadLists.match(EMITTED_JS_BASENAME) ?? []);
+}
+
+/**
+ * Install-precached JS chunks that offline code can never run: not reachable from index.html through precached files.
+ * Reachability counts every way an emitted file names another (static import, `import()`, worker `new URL`), so a
+ * chunk is an orphan only when every file that names it is itself unprecached or unreachable. Such a chunk costs every
+ * install its bytes and buys nothing offline, because whatever imports it must be fetched online first.
+ */
+export function findPrecacheOrphanChunks(
+  artifacts: Readonly<Record<string, string>>,
+  report: PrecacheReport,
+  indexHtml: string,
+): PrecacheOrphanChunk[] {
+  if (!report.offlineArtifact || report.urls === null) return [];
+  const normalize = (url: string): string => url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts));
+  const pathsByBasename = new Map<string, string[]>();
+  for (const path of Object.keys(artifacts)) {
+    const basename = path.slice(path.lastIndexOf('/') + 1);
+    pathsByBasename.set(basename, [...(pathsByBasename.get(basename) ?? []), path]);
+  }
+  const targetsOf = (source: string): string[] =>
+    [...referencedJsBasenames(source)].flatMap((basename) => pathsByBasename.get(basename) ?? []);
+
+  const reachable = new Set<string>();
+  const queue = targetsOf(indexHtml).filter((path) => precached.has(path));
+  while (queue.length > 0) {
+    const current = queue.pop()!;
+    if (reachable.has(current)) continue;
+    reachable.add(current);
+    for (const next of targetsOf(artifacts[current] ?? '')) {
+      if (precached.has(next) && !reachable.has(next)) queue.push(next);
+    }
+  }
+
+  const orphans = [...precached].filter((path) => !reachable.has(path)).sort();
+  if (orphans.length === 0) return [];
+  const orphanSet = new Set(orphans);
+  const referencedBy = new Map<string, Set<string>>(orphans.map((path) => [path, new Set<string>()]));
+  for (const [path, source] of Object.entries(artifacts)) {
+    for (const target of targetsOf(source)) {
+      if (target !== path && orphanSet.has(target)) referencedBy.get(target)!.add(path);
+    }
+  }
+  return orphans.map((path) => ({
+    path,
+    stem: logicalChunkStem(path),
+    gzipBytes: measureGzipBytes(new TextEncoder().encode(artifacts[path] ?? '')),
+    referencedBy: [...referencedBy.get(path)!].sort(),
+  }));
+}
+
+/**
+ * The precache-orphan guard. Fails on an orphan of PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES or more that is not on the
+ * allowance list, and when the unallowed small ones together reach PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES. Written
+ * after Rollup parked a 10 kB shared chunk of Ask and Jobs-dialog modules in `assets/`, where it was precached while
+ * only first-use chunks imported it, with every other fence green.
+ */
+export function evaluatePrecacheOrphanChunks(
+  orphans: readonly PrecacheOrphanChunk[],
+  allowances: readonly PrecacheOrphanAllowance[] = PRECACHE_ORPHAN_ALLOWANCES,
+): string[] {
+  const allowed = new Set(allowances.map((allowance) => allowance.stem));
+  const errors: string[] = [];
+  let smallTotal = 0;
+  const small: string[] = [];
+  for (const orphan of orphans) {
+    if (allowed.has(orphan.stem)) continue;
+    const importers = orphan.referencedBy.length > 0 ? orphan.referencedBy.join(', ') : 'nothing';
+    if (orphan.gzipBytes >= PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES) {
+      errors.push(
+        `Install-precached ${orphan.path} (${kb(orphan.gzipBytes)} gzip) is reached only from unprecached chunks (${importers}): every install pays for it and offline code can never run it. Pin its modules into a first-use chunk its importers already load, or add a reviewed entry to PRECACHE_ORPHAN_ALLOWANCES.`,
+      );
+    } else {
+      smallTotal += orphan.gzipBytes;
+      small.push(orphan.path);
+    }
+  }
+  if (smallTotal >= PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES) {
+    errors.push(
+      `Small install-precached orphans total ${kb(smallTotal)} gzip (limit ${kb(PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES)}): ${small.join(', ')}. Each is reached only from unprecached chunks; pin the largest into first-use chunks their importers already load.`,
+    );
+  }
+  return errors;
+}
 
 /**
  * Resolve one emitted-artifact reference against the directory of the file that
@@ -2080,12 +2562,13 @@ export function buildBundleBaseline(params: {
 /**
  * Verifies that the committed `scripts/bundle-baseline.json` pin matches the
  * current build output:
- * - Same revision & same Node+zlib runtime: 0 B exact match.
+ * - Same revision & same gzip measurer (GZIP_MEASURER_ID on any Node, or
+ *   the same Node+zlib for older node:zlib pins): 0 B exact match.
  * - Different commit revision (e.g., after committing the pin itself, which
  *   rotates Vite's embedded `__BUILD_SHA__` and shifts gzip entropy of chunk
  *   hash strings by a few bytes): exact chunk set, <= 64 B per chunk, <= 512 B
  *   per group total.
- * - Different Node or zlib runtime: exact chunk set, <= 128 B per chunk,
+ * - Different measurer (or Node+zlib runtime): exact chunk set, <= 128 B per chunk,
  *   <= 1,024 B per group total.
  */
 export function verifyBundleBaselinePin(
@@ -2097,8 +2580,10 @@ export function verifyBundleBaselinePin(
       `Bundle baseline pin is for mode "${pinned.mode}", cannot verify against "${current.mode}" build.`,
     ];
   }
-  const sameRuntime = current.runtime.node === pinned.runtime.node
-    && current.runtime.zlib === pinned.runtime.zlib;
+  // Pure-JS measuring (GZIP_MEASURER_ID) gives the same bytes on every Node,
+  // so the Node version only matters for pins measured with node:zlib.
+  const sameRuntime = current.runtime.zlib === pinned.runtime.zlib
+    && (current.runtime.zlib === GZIP_MEASURER_ID || current.runtime.node === pinned.runtime.node);
   const sameRevision = current.editorRevision === pinned.editorRevision;
   const totalTolerance = !sameRuntime
     ? BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES
@@ -2954,7 +3439,7 @@ export function readBundleReport(dist: string): BundleReport {
       for (const entry of readdirSync(current, { withFileTypes: true })) {
         const name = `${prefix}${entry.name}`;
         if (entry.isDirectory()) visit(resolve(current, entry.name), `${name}/`);
-        else if (entry.isFile() && entry.name.endsWith('.js')) chunks[name] = gzipSync(readFileSync(resolve(current, entry.name))).length;
+        else if (entry.isFile() && entry.name.endsWith('.js')) chunks[name] = measureGzipBytes(readFileSync(resolve(current, entry.name)));
       }
     };
     visit(directory);
@@ -3186,7 +3671,7 @@ export function readPrecacheStorageTotals(
 
     const buffer = readFileSync(realAbsolute);
     totalRawBytes += buffer.byteLength;
-    totalGzipBytes += gzipSync(buffer).byteLength;
+    totalGzipBytes += measureGzipBytes(buffer);
     const dotIndex = relativePath.lastIndexOf('.');
     const ext = dotIndex >= 0 ? relativePath.slice(dotIndex).toLowerCase() : '(other)';
     countsByExt[ext] = (countsByExt[ext] ?? 0) + 1;
@@ -3344,6 +3829,24 @@ function readPrecacheReport(dist: string): PrecacheReport {
   return { offlineArtifact, urls };
 }
 
+/**
+ * Holds the offline worker to the files it ships with; the other artifacts carry no such worker. Also fails any shipped
+ * file with no offline decision in scripts/offline-plan.ts, so a new worker or lazy part cannot leave a person offline
+ * without anyone having chosen that.
+ */
+export function readServiceWorkerStampErrors(dist: string, precache: PrecacheReport): string[] {
+  if (!precache.offlineArtifact || !precache.urls) return [];
+  const files = new Map<string, Uint8Array>();
+  for (const entry of readdirSync(dist, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const absolute = resolve(entry.parentPath, entry.name);
+    files.set(relative(dist, absolute).replace(/\\/g, '/'), readFileSync(absolute));
+  }
+  const workerPath = resolve(dist, 'sw.js');
+  if (!existsSync(workerPath)) return ['sw.js is missing from the offline build.'];
+  return [...checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls), ...offlineDecisionErrors(files, precache.urls)];
+}
+
 function readJavaScriptArtifacts(dist: string): Record<string, string> {
   const artifacts: Record<string, string> = {};
   const visit = (directory: string): void => {
@@ -3370,7 +3873,7 @@ function readWasmReport(dist: string): WasmReport {
         const bytes = readFileSync(absolute);
         files[relative(dist, absolute).replace(/\\/g, '/')] = {
           rawBytes: bytes.byteLength,
-          gzipBytes: gzipSync(bytes).byteLength,
+          gzipBytes: measureGzipBytes(bytes),
           sha256: createHash('sha256').update(bytes).digest('hex'),
         };
       }
@@ -3472,6 +3975,8 @@ export interface BundleGuardCliOptions {
   readonly baseRef: string | null;
   readonly allowancesPath: string | null;
   readonly baselinePinPath: string | null;
+  /** `--desktop`: check against the desktop renderer table (agentic dist only). Default false: today's tables. */
+  readonly desktop: boolean;
 }
 
 export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCliOptions {
@@ -3481,10 +3986,13 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
   let baseRef: string | null = null;
   let allowancesPath: string | null = null;
   let baselinePinPath: string | null = null;
+  let desktop = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
-    if (arg === '--verify-baseline-pin') {
+    if (arg === '--desktop') {
+      desktop = true;
+    } else if (arg === '--verify-baseline-pin') {
       verifyBaselinePin = true;
     } else if (arg === '--write-baseline') {
       const next = argv[i + 1];
@@ -3522,6 +4030,7 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
     baseRef,
     allowancesPath,
     baselinePinPath,
+    desktop,
   };
 }
 
@@ -3641,7 +4150,7 @@ export function formatBundleGuardReport(params: {
     : `unresolvable (ref: ${params.comparison.baseRef})`;
 
   lines.push(`Bundle guard report — mode: ${params.mode} | dist: ${params.distDisplay} | base: ${baseLabel}`);
-  lines.push(`Runtime: Node ${process.version} / zlib ${process.versions.zlib}`);
+  lines.push(`Runtime: Node ${process.version} / gzip ${GZIP_MEASURER_ID}`);
   lines.push('');
 
   if (params.comparison.status === 'missing-at-base') {
@@ -3854,6 +4363,9 @@ export function formatBundleGuardReport(params: {
   const wasmEntries = Object.entries(params.wasmReport.files);
   const wasmRaw = wasmEntries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
   const wasmGzip = wasmEntries.reduce((sum, [, size]) => sum + size.gzipBytes, 0);
+  const lazyPaths = Object.keys(matchLazyWasmModules(params.wasmReport, LAZY_WASM_MODULES).matched);
+  const lazyRaw = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.rawBytes, 0);
+  const lazyGzip = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.gzipBytes, 0);
   lines.push('4. Structural, Provenance & Offline Boundaries');
   lines.push(
     params.precacheReport.offlineArtifact
@@ -3863,7 +4375,7 @@ export function formatBundleGuardReport(params: {
   lines.push(`  Entry / boot / shipped source-shape & preload fences: ${params.structuralStatus.shapeClean ? 'PASS' : 'FAIL'}`);
   lines.push(`  Startup-resident dynamic roots: ${params.structuralStatus.startupResidencyClean ? 'PASS' : 'FAIL'}`);
   lines.push(
-    `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
+    `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz, of which lazy feature modules ${kb(lazyRaw)} raw / ${kb(lazyGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
   );
   lines.push(
     `  LiteRT runtime, remote-model pins, worker routing & companion absence: ${params.structuralStatus.provenanceAndRoutingClean ? 'PASS' : 'FAIL'}`,
@@ -3947,7 +4459,7 @@ function run(): void {
     mode: artifactMode,
     editorRevision: headRevision,
     nodeVersion: process.version,
-    zlibVersion: process.versions.zlib,
+    zlibVersion: GZIP_MEASURER_ID,
     totals,
     chunksByStem: attribution.chunksByStem,
     sourcesByGroup: attribution.sourcesByGroup,
@@ -3963,7 +4475,14 @@ function run(): void {
     return;
   }
 
-  const budget = defaultBundleBudgetForMode(artifactMode);
+  let budget: BundleBudget;
+  try {
+    budget = bundleBudgetForRun(artifactMode, cli.desktop);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
   const wasmReport = readWasmReport(dist);
   const wasmBudget: WasmBudget = {
     totalRawBytes: TOTAL_WASM_RAW_BUDGET_BYTES,
@@ -3971,6 +4490,17 @@ function run(): void {
     rawDecoderRawBytes: RAW_WASM_RAW_BUDGET_BYTES,
     rawDecoderGzipBytes: RAW_WASM_GZIP_BUDGET_BYTES,
     approvedArtifacts: APPROVED_WASM_ARTIFACTS,
+    lazyModules: LAZY_WASM_MODULES,
+  };
+  const indexHtmlPath = resolve(dist, 'index.html');
+  const lazyWasmContext: LazyWasmContext = {
+    bootTexts: {
+      ...(existsSync(indexHtmlPath) ? { 'index.html': readFileSync(indexHtmlPath, 'utf8') } : {}),
+      ...Object.fromEntries(
+        report.bootChunks.map((name) => [`assets/${name}`, javaScriptArtifacts[`assets/${name}`] ?? ''] as const),
+      ),
+    },
+    precacheUrls: precacheReport.offlineArtifact ? precacheReport.urls : null,
   };
   const startupResidency = summarizeStartupResidency(
     report,
@@ -3985,13 +4515,23 @@ function run(): void {
     STARTUP_RESIDENT_DYNAMIC_ROOTS,
     precachePolicy,
   );
-  const wasmErrors = evaluateWasmBudget(wasmReport, wasmBudget);
+  const wasmErrors = [
+    ...evaluateWasmBudget(wasmReport, wasmBudget),
+    ...evaluateLazyWasmModules(wasmReport, LAZY_WASM_MODULES, lazyWasmContext),
+  ];
   const liteRtErrors = evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist));
   const precacheStaticImportErrors = evaluatePrecacheStaticImportBoundary(
     javaScriptArtifacts,
     precacheReport,
     precachePolicy,
   );
+  const precacheOrphans = findPrecacheOrphanChunks(
+    javaScriptArtifacts,
+    precacheReport,
+    existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
+  );
+  // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
+  const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4083,7 +4623,9 @@ function run(): void {
     ...liteRtErrors,
     ...precacheManifestErrors,
     ...precacheStorageErrors,
+    ...readServiceWorkerStampErrors(dist, precacheReport),
     ...precacheStaticImportErrors,
+    ...precacheOrphanErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
     ...companionErrors,
@@ -4139,6 +4681,13 @@ function run(): void {
   });
 
   console.log(formattedReport);
+  if (cli.desktop) {
+    console.log('Budget table: desktop renderer (--desktop): local app:// files, no service worker; first-use ceilings price eval only, precache ceilings are app-package backstops, precache orphans are info.');
+  }
+  if (precacheOrphans.length > 0) {
+    console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
+      .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);
+  }
 
   if (allErrors.length > 0) {
     console.error('\nBundle guard FAILED:');

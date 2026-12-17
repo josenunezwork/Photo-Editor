@@ -24,8 +24,6 @@ import {
   layerTypeLabel,
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
-  newGroupSetupSummary,
-  newLayerSetupSummary,
 } from './layerMeta';
 
 function effect(id: string, enabled = true): AdjustmentNode {
@@ -203,43 +201,6 @@ describe('layerPanelFilterDisclosureMeta', () => {
       label: 'Filters · 1 active',
       tooltip: 'Hide layer label filters, 1 active filter',
     });
-  });
-});
-
-describe('newLayerSetupSummary', () => {
-  it('summarizes a named transparent raster layer at document size', () => {
-    expect(newLayerSetupSummary('Retouch', 'transparent', 1600, 1000)).toBe(
-      'Retouch · Raster layer · 1600 × 1000 px · Transparent pixels',
-    );
-  });
-
-  it('uses an automatic-name label when the entered name is blank', () => {
-    expect(newLayerSetupSummary('   ', 'white', 12.6, 0.4)).toBe(
-      'Automatic name · Raster layer · 13 × 1 px · White pixels',
-    );
-  });
-
-  it('labels foreground and background fill choices clearly', () => {
-    expect(newLayerSetupSummary('Paint', 'foreground', 320, 240)).toBe(
-      'Paint · Raster layer · 320 × 240 px · Foreground color',
-    );
-    expect(newLayerSetupSummary('Plate', 'background', null, null)).toBe(
-      'Plate · Raster layer · Document size · Background color',
-    );
-  });
-});
-
-describe('newGroupSetupSummary', () => {
-  it('summarizes the group layer that will be created', () => {
-    expect(newGroupSetupSummary('Retouch group', 1600, 1000)).toBe(
-      'Retouch group · Group layer · Empty, blends with layers below · 1600 × 1000 px',
-    );
-  });
-
-  it('shows a required-name state for blank group names', () => {
-    expect(newGroupSetupSummary('   ', null, null)).toBe(
-      'Name required · Group layer · Empty, blends with layers below · Document size',
-    );
   });
 });
 
@@ -511,6 +472,48 @@ describe('layer rows inside a group the compositor skips', () => {
   });
 });
 
+describe('adjustment row words', () => {
+  function node(type: AdjustmentNode['type'], enabled = true): AdjustmentNode {
+    return { enabled, id: type + String(enabled), params: {}, type };
+  }
+
+  it('names the adjustment instead of "Adjustment · 1 fx"', () => {
+    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(levels, undefined, { omitDefaults: true })).toBe('Levels');
+  });
+
+  it('counts further enabled nodes and says when every node is off', () => {
+    const stacked = createAdjustmentLayer({ effects: [node('levels'), node('curves'), node('vibrance', false)], height: 10, name: 'Look', width: 10 });
+    const off = createAdjustmentLayer({ effects: [node('levels', false), node('curves', false)], height: 10, name: 'Look', width: 10 });
+    const firstOff = createAdjustmentLayer({ effects: [node('levels', false), node('curves')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(stacked, undefined, { omitDefaults: true })).toBe('Levels + 1');
+    expect(layerRowMetaText(off, undefined, { omitDefaults: true })).toBe('Levels off');
+    expect(layerRowMetaText(firstOff, undefined, { omitDefaults: true })).toBe('Curves');
+  });
+
+  it('keeps scope and opacity tokens after the name', () => {
+    const scoped = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', opacity: 0.5, width: 10 });
+    scoped.adjustmentScope = 'group';
+
+    expect(layerRowMetaText(scoped, undefined, { omitDefaults: true })).toBe('Levels · Parent group · 50%');
+  });
+
+  it('falls back to Adjustment for an unknown op', () => {
+    const unknown = createAdjustmentLayer({ effects: [{ enabled: true, id: 'x', params: {}, type: 'not-an-op' as AdjustmentNode['type'] }], height: 10, name: 'Look', width: 10 });
+
+    expect(layerRowMetaText(unknown, undefined, { omitDefaults: true })).toBe('Adjustment · 1 fx');
+  });
+
+  it('leaves the tooltip and type label on the full wording', () => {
+    const levels = createAdjustmentLayer({ effects: [node('levels')], height: 10, name: 'Look', width: 10 });
+
+    expect(layerTypeLabel(levels)).toBe('Adjustment layer');
+    expect(layerRowMetaText(levels)).toBe('Adjustment · 100% · Normal · 1 fx');
+  });
+});
+
 describe('activeLayerStatusCopyText', () => {
   it('returns a compact no-layer handoff string', () => {
     expect(activeLayerStatusCopyText(null)).toBe('No active layer');
@@ -526,7 +529,7 @@ describe('activeLayerStatusCopyText', () => {
       name: 'Headline',
       offset: { x: 12.4, y: 55.6 },
       opacity: 0.42,
-      rotation: 7.2,
+      rotation: (7.2 * Math.PI) / 180,
       visible: false,
       width: 800,
     });
@@ -541,7 +544,7 @@ describe('activeLayerStatusCopyText', () => {
         'State: Hidden, Locked',
         'Size: 800 × 600 px',
         'Position: x 12, y 56',
-        'Rotation: 7 deg',
+        'Rotation: 7°',
         'Opacity: 42%',
         'Blend: Screen',
         'Details: 42% · Screen · Mask · 1 fx · 1 style · Purple',
@@ -577,6 +580,13 @@ describe('smart object layer naming', () => {
     expect(layerRowMetaText(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }), undefined, { omitDefaults: true })).toBe('Normal');
   });
 
+  it('copies a turned layer rotation in degrees, not radians', () => {
+    const layer = createRasterLayer({ height: 10, name: 'Turned', rotation: Math.PI / 4, width: 10 });
+    expect(activeLayerStatusCopyText(layer)).toContain('Rotation: 45°');
+    expect(activeLayerStatusCopyText({ ...layer, rotation: Math.PI / 2 })).toContain('Rotation: 90°');
+    expect(activeLayerStatusCopyText({ ...layer, rotation: -0.0001 })).toContain('Rotation: 0°');
+  });
+
   it('names the kind in the copyable active-layer status', () => {
     expect(activeLayerStatusCopyText(smartObjectLayer())).toBe(
       [
@@ -585,7 +595,7 @@ describe('smart object layer naming', () => {
         'State: Visible, Unlocked',
         'Size: 800 × 600 px',
         'Position: x 0, y 0',
-        'Rotation: 0 deg',
+        'Rotation: 0°',
         'Opacity: 100%',
         'Blend: Normal',
         'Details: Smart Object · 100% · Normal',
@@ -821,13 +831,33 @@ describe('layer row action metadata', () => {
 
   it('describes mask selection and Shift-click mask toggling', () => {
     expect(layerMaskActionMeta({ maskEnabled: true, name: 'Portrait' }, false)).toEqual({
-      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask.',
-      tooltip: 'Edit mask for Portrait (Shift-click: disable mask)',
+      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask, Option-click to view it alone, ⌘-click to load it as a selection.',
+      tooltip: 'Edit mask for Portrait (Shift-click: disable mask · Option-click: view alone · ⌘-click: select)',
     });
     expect(layerMaskActionMeta({ maskEnabled: false, name: 'Portrait' }, true)).toEqual({
-      ariaLabel: 'Layer mask selected for Portrait. Shift-click to enable mask.',
-      tooltip: 'Editing mask for Portrait (Shift-click: enable mask)',
+      ariaLabel: 'Layer mask selected for Portrait. Shift-click to enable mask, Option-click to view it alone, ⌘-click to load it as a selection.',
+      tooltip: 'Editing mask for Portrait (Shift-click: enable mask · Option-click: view alone · ⌘-click: select)',
     });
+  });
+});
+
+describe('row modifier words follow the platform', () => {
+  it('spells the eye gesture Alt on Windows and Option on a Mac', () => {
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { platform: 'Win32' })).toEqual({
+      ariaLabel: 'Hide layer Retouch. Alt-click to show only this layer.',
+      tooltip: 'Hide Retouch (Alt-click: show only this layer)',
+    });
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { platform: 'MacIntel' }).tooltip)
+      .toBe('Hide Retouch (Option-click: show only this layer)');
+  });
+
+  it('names Alt-click and Ctrl-click on the mask thumbnail', () => {
+    expect(layerMaskActionMeta({ maskEnabled: true, name: 'Portrait' }, false, 'Win32')).toEqual({
+      ariaLabel: 'Select layer mask for Portrait. Shift-click to disable mask, Alt-click to view it alone, Ctrl-click to load it as a selection.',
+      tooltip: 'Edit mask for Portrait (Shift-click: disable mask · Alt-click: view alone · Ctrl-click: select)',
+    });
+    expect(layerMaskActionMeta({ maskEnabled: false, name: 'Portrait' }, true, 'MacIntel').tooltip)
+      .toBe('Editing mask for Portrait (Shift-click: enable mask · Option-click: view alone · ⌘-click: select)');
   });
 });
 
@@ -1031,7 +1061,7 @@ describe('layer panel header control metadata', () => {
   it('names the active layer for blend, opacity, and lock controls', () => {
     expect(layerPanelHeaderControlMeta('blend-mode', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Blend mode for layer Retouch',
-      tooltip: 'Preview blend modes for Retouch (hover or arrow keys · Enter/Space applies · Esc cancels)',
+      tooltip: 'Blend mode for Retouch. Hover a mode to preview it.',
     });
     expect(layerPanelHeaderControlMeta('opacity', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Opacity for layer Retouch',

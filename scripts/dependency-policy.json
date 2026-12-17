@@ -1,5 +1,5 @@
 {
-  "$comment": "Checked by docs:check (scripts/docs-check/dependencyPolicy.ts). Every dependency, devDependency, optionalDependency and peerDependency needs an entry in allowed with a reason; banned patterns may never appear. The editor stays client-side and offline-first: no Electron, native addons, backend frameworks or Prettier.",
+  "$comment": "Checked by docs:check (scripts/docs-check/dependencyPolicy.ts). Every dependency, devDependency, optionalDependency and peerDependency needs an entry in allowed with a reason; banned patterns may never appear. The editor stays client-side and offline-first: no Electron, native addons from npm, backend frameworks or Prettier. The CLI's optional libjpeg-turbo decode add-on (native/jpeg-turbo-node) is built locally from source by its build.sh, is not an npm dependency, and falls back to mozjpeg WASM when absent (ADR 0266, amendment w-turbo3).",
   "banned": [
     "electron",
     "electron-*",
@@ -16,6 +16,7 @@
     "prettier"
   ],
   "allowed": {
+    "@jsquash/jpeg": "mozjpeg's JPEG WASM codecs: CLI/Method source decoder (libjpeg accurate IDCT, ~4x faster than jpeg-js) and lazy high-compression JPEG encoder (`mozjpegEncode.ts`, loaded only when high-compression mode is chosen, never in boot bytes).",
     "@litertjs/core": "On-device (WebGPU/Wasm) model runtime for local segmentation; keeps inference in the browser.",
     "@radix-ui/react-context-menu": "Accessible context menus for the editor UI.",
     "@radix-ui/react-dialog": "Accessible modal dialogs.",
@@ -29,14 +30,18 @@
     "@radix-ui/react-toggle-group": "Accessible toggle groups for tool options.",
     "@radix-ui/react-tooltip": "Accessible tooltips.",
     "@supabase/supabase-js": "Client for the optional hosted control plane and Cloud backup; never required by the offline editor.",
+    "@typescript/native-preview": "Native TypeScript 7 compiler (tsgo), dev-only candidate for faster typechecking; tsc stays the gate.",
     "ag-psd": "Client-side PSD read and write.",
     "clsx": "Conditional class-name composition for Tailwind.",
+    "esbuild": "Used directly by a build test and as rolldown-vite's optional peer; vite keeps its own nested copy.",
     "fflate": "Client-side ZIP and deflate for exports and project files.",
     "jpeg-js": "Pure-JavaScript JPEG codec for workers and Node scripts without a canvas.",
-    "libheif-js": "Lazy HEIC and HEIF decoding, imported on demand only when such a file is opened; LGPL-3.0, used unmodified.",
+    "libheif-js": "HEIC and HEIF decoding, downloaded only when such a file is first opened (ADR 0011, 2026-12-15); LGPL-3.0, used unmodified.",
     "lucide-react": "Icon set.",
+    "oxlint": "Native linter, dev-only candidate for faster linting; ESLint stays the gate.",
     "react": "UI framework.",
     "react-dom": "React DOM renderer.",
+    "rolldown-vite": "Rolldown-based Vite build, dev-only candidate installed beside vite, which remains the fallback.",
     "zustand": "Editor state stores.",
     "@eslint/js": "ESLint core rule configs.",
     "@playwright/test": "Playwright runner for the remaining browser-module tests and automation smoke scripts.",

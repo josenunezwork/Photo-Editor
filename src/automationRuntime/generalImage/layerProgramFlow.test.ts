@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { parseGeneralImageLayerProgramContext, parseLayerProgram, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -10,6 +11,7 @@ import type {
   Doubt,
   LayerProgram,
   PartAtlas,
+  RankCropsFn,
   Raster,
   RgbCrop,
   RunSourceFn,
@@ -1967,7 +1969,7 @@ describe('runLayerProgramFlow', () => {
     ['protected-detail', COPY.partialDraftDetail],
     ['surface', COPY.partialDraftResidue],
     ['seam', COPY.partialDraftResidue],
-    ['edit-effect', COPY.partialDraftResidue],
+    ['edit-effect', 'Part of the change isn’t visible yet: Texture mismatch persists.'],
   ] as const)('keeps a draft with a specific note when a %s finding can’t be repaired', async (primitive, note) => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
@@ -3169,7 +3171,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose).toHaveBeenCalledOnce();
   });
 
-  it('tries the competition runner-up at $0 on a gating doubt, refuses a flatter one, and attaches reframe crops on upscale', async () => {
+  it('tries the competition runner-up at $0 on a gating doubt, skips a flat one over texture, and attaches reframe crops on upscale', async () => {
     const width = 96;
     const height = 80;
     const data = new Uint8Array(width * height * 4);
@@ -3238,12 +3240,10 @@ describe('runLayerProgramFlow', () => {
     });
     // Removal draft signals pick the stripe-continuing donor at $0; the ranker preferring the flat fill is not asked.
     expect(rankSpy).not.toHaveBeenCalled();
-    // The gating doubt tries the runner-up competition Source first without a planner call, and the flat runner-up
-    // is refused because it is flatter than the donor draft it would replace.
+    // The only runner-up is a flat match-ring fill over a striped surround: the ladder skips it before rendering it
+    // (surround texture gate, live w14-mug) instead of rendering it and refusing it as flatter than the donor draft.
     const alternative = outcome.program?.attempts.find(att => att.rung.startsWith('host:competition-alternative:'));
-    expect(alternative).toMatchObject({ sourceKind: 'source:fill', outcome: 'superseded', costMicros: 0 });
-    expect(outcome.program?.attempts.findIndex(att => att === alternative))
-      .toBeLessThan(outcome.program!.attempts.findIndex(att => att.rung === 'model:repair-layer'));
+    expect(alternative).toBeUndefined();
     expect(outcome.program?.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
 
     // Verify upscale + post sharpen passes reframe cross-grid native crops to the reviewer.
@@ -3521,7 +3521,9 @@ describe('measured paid removal before review', () => {
       expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
       if (mode === 'rescue') {
-        expect(partialCenterValues).toEqual([65]);
+        // The local draft's step, then the same draft shown once while the paid call runs (paidWaitDraft); the paid
+        // render's own steps stay hidden until it wins its comparison.
+        expect(partialCenterValues).toEqual([65, 65]);
         expect(events.filter(event => event === 'repair')).toHaveLength(0);
         let previous: LayerProgram = {
           ...outcome.program!,
@@ -4267,6 +4269,7 @@ describe('draft-first competition and deferred pairwise ranking', () => {
 });
 
 describe('delta review on reviewed unconfirmed grounding', () => {
+  const DELTA_MAIN_VERDICT = '{"state":"clean","doubts":[]}';
   type Variant = 'unchanged' | 'alpha' | 'query' | 'where' | 'where-doubt' | 'detail-doubt';
   const box = { left: 6250, top: 6250, right: 8500, bottom: 8500 };
   const patch = { id: 'patch', kind: 'patch', where: { part: 'q_mark' }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
@@ -4281,7 +4284,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     kind: 'resolved' as const, id: entry.id, reliable: true, box, unconfirmed: true as const,
   });
 
-  async function runVariant(variant: Variant) {
+  async function runVariant(variant: Variant, rankCropsSpy?: RankCropsFn, rankedAtReview?: number[]) {
     const source = makeSolidRaster(64, 64, 220, 220, 220);
     let markMask = makeBoxMask(64, 64, 40, 40, 54, 54);
     // Pick 2 lies inside the sticker, so a where that adds it keeps the same alpha.
@@ -4293,6 +4296,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     let deltaReviewCalls = 0;
     const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
       async (_overview, _crops, _intent, _grounding, unconfirmed, delta) => {
+        if (rankCropsSpy) rankedAtReview?.push(vi.mocked(rankCropsSpy).mock.calls.length);
         if (delta) {
           deltaReviewCalls += 1;
           return { state: 'clean', doubts: [] };
@@ -4319,6 +4323,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
       workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
       imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
       signal: new AbortController().signal, groundQuery: unconfirmedGroundQuery, runSource, review, propose,
+      ...(rankCropsSpy ? { rankCrops: rankCropsSpy } : {}),
       nextRepair: (current, doubt) => {
         if (current.attempts.length) return { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt };
         if (variant === 'query') return { kind: 'model-prompt', layerId: 'patch', mode: 'repair-layer', doubt, rung: 'model:test' };
@@ -4334,6 +4339,22 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     expect(fullTargets[0]).toEqual(['patch']);
     expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 1, deltaReviewCalls: 1 });
     expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'clean' } });
+  });
+
+  it('ranks no crops for the delta review (it sends none) and returns the same verdict as main', async () => {
+    const spy = vi.fn<RankCropsFn>(rankCrops);
+    const rankedAtReview: number[] = [];
+    const { outcome, fullReviewCalls, deltaReviewCalls } = await runVariant('unchanged', spy, rankedAtReview);
+    expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 1, deltaReviewCalls: 1 });
+    // Ranker calls before the full review, then before the delta review: none were added for the delta review.
+    console.info(`[delta-rank] ranker calls at each review: ${rankedAtReview.join(', ')}`);
+    expect(rankedAtReview[0]).toBeGreaterThan(0);
+    expect(rankedAtReview[1]).toBe(rankedAtReview[0]);
+    // The verdict main returns for this fixture (f1aa56cb9).
+    const { outcome: unspied } = await runVariant('unchanged');
+    const verdictOf = (result: typeof outcome) => 'verdict' in result ? result.verdict : undefined;
+    expect(verdictOf(outcome)).toEqual(verdictOf(unspied));
+    expect(JSON.stringify(verdictOf(outcome))).toBe(DELTA_MAIN_VERDICT);
   });
 
   it('runs a full review with grounding targets on the first review', async () => {

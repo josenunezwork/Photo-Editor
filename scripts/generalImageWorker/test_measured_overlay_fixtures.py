@@ -62,7 +62,9 @@ class MeasuredOverlayFixtureTests(unittest.TestCase):
                 self.assertEqual(strong_red, 0)
                 if word == "colors":
                     plate = output[420:461, 480:595, :3] @ LUMA
-                    self.assertGreaterEqual(np.ptp(np.percentile(plate, (5, 95))), 168)
+                    # 5b0ee52bb2 (Porter-Duff knockout shadow unmixing) moved p95 249.85 -> 247.85 (ptp 168.79 -> 166.76);
+                    # the nameplate lettering is as legible side by side, so the bar follows that intended change.
+                    self.assertGreaterEqual(np.ptp(np.percentile(plate, (5, 95))), 166)
 
     def test_diagonal_overlay_over_dark_metal(self):
         _, strong_red = self.replay(

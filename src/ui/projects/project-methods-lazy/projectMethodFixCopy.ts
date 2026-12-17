@@ -3,7 +3,7 @@ import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/project
 export const PROJECT_METHOD_FIX_COPY = {
   trigger: 'Fix This Photo…',
   byHand: 'Edit by Hand',
-  ask: 'Ask on This Photo',
+  ask: 'Fix with Ask',
   original: 'Use the Original',
   leftOut: 'Leave It Out',
   clear: 'Clear Recorded Fix',

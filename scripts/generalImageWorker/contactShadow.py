@@ -11,6 +11,7 @@ _shd_SLAB = 0.03  # lowest fraction of each part's height that rests on the grou
 _shd_SOFT = 0.03  # default softness / part height
 _shd_MIN_PART = 0.02  # smaller parts (area / largest) are ignored specks
 _shd_FADE = 0.6  # cast shadow opacity lost at its far tip
+_shd_SWEEP_KEEP = 0.5  # share of the unclipped peak a blown-out white sweep always keeps
 
 
 def _shd_linear(srgb):
@@ -740,8 +741,9 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     scene = (1.0 - cover) * (cover < 0.5)
     if broad_base:
         # Soften abrupt coverage cutoffs on the floor without widening support or detaching the contact seam.
-        # Treat the subject as solid alongside the floor so the fade starts only at exposed boundaries.
-        floor_edge = _shd_ndi.distance_transform_edt(((ground >= 0.5) | (cover >= 0.5)) & ~protected)
+        # Treat the subject as solid alongside the floor so the fade starts only at exposed boundaries. A soft
+        # matte's partial-coverage rim is subject too: fading from it left a light seam under the product edge.
+        floor_edge = _shd_ndi.distance_transform_edt(((ground >= 0.5) | (cover > 0)) & ~protected)
         fade_px = _shd_np.clip(0.25 * main["soft"], 2.0, 12.0)
         edge = _shd_np.clip((floor_edge - 0.5) / fade_px, 0.0, 1.0)
         if contact_strength > 0:
@@ -775,11 +777,17 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     else:
         shadow = _shd_np.clip((1.0 - (1.0 - contact) * (1.0 - cast)) * scene, 0.0, 1.0)
     del cwins
+    unramped, sweep_ev = None, 1.0
     if not legacy and ground_mask is not None and clip_frac >= 0.55:
         # Blown-out pure-white studio sweeps carry overexposure headroom above 1.0 linear:
         # outer penumbra tails clip back to white while the peak contact crease dips softly below 255.
         sweep_ev = 1.0 + 0.42 * min(1.0, (clip_frac - 0.55) / 0.25)
-        shadow = _shd_np.clip(1.0 - sweep_ev * (1.0 - shadow), 0.0, 1.0)
+        unramped, keep = shadow, (sweep_ev - _shd_SWEEP_KEEP) * float(shadow.max())
+        if keep < sweep_ev - 1.0:
+            # A faint requested shadow keeps a fixed share of its peak instead of clipping away entirely.
+            shadow = _shd_np.clip(sweep_ev * shadow - keep, 0.0, 1.0)
+        else:
+            shadow = _shd_np.clip(1.0 - sweep_ev * (1.0 - shadow), 0.0, 1.0)
     if floor_contacts and contact_strength > 0:
         _shd_remove_floor_fringe(img, shadow, scene, contact, floor_contacts, bridge_gap, min(1.0, 2.0 * contact_strength), lut, broad_base=broad_base)
     patches = []
@@ -816,7 +824,10 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             px = int((changed[cy0:cy1, cx0:cx1] & ((field * scene[cy0:cy1, cx0:cx1]) > 1e-3)).sum())
             rep["shadowPixels"] = px
             if rep["grounded"] and px == 0:
-                rep["grounded"], rep["reason"] = False, "blocked-by-ground-or-edit-mask"
+                own = field * scene[cy0:cy1, cx0:cx1] > 1e-3
+                # Only the high-key ramp can take a shadow that was there below the visible threshold.
+                ramped = unramped is not None and unramped[cy0:cy1, cx0:cx1][own].max(initial=0) >= 1e-3 > shadow[cy0:cy1, cx0:cx1][own].max(initial=0)
+                rep["grounded"], rep["reason"] = False, "headroom-clipped" if ramped else "blocked-by-ground-or-edit-mask"
     ungrounded = [{"id": r["id"], "reason": r["reason"], "bbox": r["bbox"]} for r in subjects if not r["grounded"]]
     cols = main["cols"]
     flat = {"shadowPixels": int(changed.sum()),
@@ -830,4 +841,6 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
             "softnessPx": round(main["soft"], 1), "subjectHeightPx": main["height"], "maxChannelDelta": max_delta,
             "ringSharpness": _shd_ring_sharpness(img[..., :3], result[..., :3], shadow),
             "components": eligible_n, "componentsGrounded": grounded, "componentsOffFrame": off_frames}
+    if sweep_ev > 1.0:
+        flat["headroomClipped"] = 1
     return {"revision": CONTACT_SHADOW_REVISION, "pixels": result, "shadow": shadow, "subjects": subjects, "ungrounded": ungrounded, "seamBoxes": _shd_seam_boxes(contours, h, w), "measurements": flat}

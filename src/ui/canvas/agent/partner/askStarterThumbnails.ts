@@ -1,5 +1,5 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
@@ -74,7 +74,7 @@ export interface RenderAskStarterThumbnailsBatchInputV1 {
   readonly peekPhotoStatistics?: () => PhotoStatistics | null;
   readonly isCurrent?: () => boolean;
   readonly signal: AbortSignal;
-  readonly encodePixels?: (pixels: ReadbackPixels) => string | null;
+  readonly encodePixels?: (pixels: ReadbackPixels) => string | null | Promise<string | null>;
   readonly onPlain?: (plainUrl: string) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
@@ -540,10 +540,46 @@ export function measureAskStarterDifference(
 /** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
 const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Colour pop']);
 
-/** Strongest useful member of each family first; at most one background tile enters the leading three. */
-export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[]): T[] {
+/** What the photo measurably needs: a dark photo wants light first, a product on a light backdrop wants true colour. */
+export interface AskStarterNeed {
+  /** Alpha-weighted mean Rec. 709 luma of the plain thumbnail, 0..1. */
+  readonly meanLuma: number;
+  /** A light, even backdrop was found behind the subject (a product shot). */
+  readonly productLike: boolean;
+}
+/** Below this mean luma a photo reads as underexposed. */
+export const ASK_STARTER_DARK_MEAN_LUMA = 0.35;
+const LIGHT_STARTER_TEXTS: ReadonlySet<string> = new Set(['enhance', 'Make it brighter']);
+const TINTED_STARTER_TEXTS: ReadonlySet<string> = new Set(['sepia', 'pastel']);
+
+export function measureAskStarterNeed(plain: ReadbackPixels, productLike: boolean): AskStarterNeed | null {
+  let weighted = 0;
+  let coverage = 0;
+  for (let offset = 0; offset + 3 < plain.data.length; offset += 4) {
+    const alpha = plain.data[offset + 3]! / 255;
+    weighted += alpha * (0.2126 * plain.data[offset]! + 0.7152 * plain.data[offset + 1]! + 0.0722 * plain.data[offset + 2]!) / 255;
+    coverage += alpha;
+  }
+  return coverage > 0 ? { meanLuma: weighted / coverage, productLike } : null;
+}
+
+function askStarterNeedWeight(text: string, need: AskStarterNeed | null | undefined): number {
+  if (!need) return 1;
+  // Up to twice the weight for light on a dark photo, growing with how far below the threshold it sits.
+  const dark = LIGHT_STARTER_TEXTS.has(text) && need.meanLuma < ASK_STARTER_DARK_MEAN_LUMA
+    ? 1 + (ASK_STARTER_DARK_MEAN_LUMA - need.meanLuma) / ASK_STARTER_DARK_MEAN_LUMA
+    : 1;
+  const tinted = need.productLike && TINTED_STARTER_TEXTS.has(text) ? 0.5 : 1;
+  return dark * tinted;
+}
+
+/**
+ * Strongest useful member of each family first; at most one background tile enters the leading three. With a measured
+ * need, light leads on a dark photo and tints step back on a product shot; without one the order is by change alone.
+ */
+export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[], need?: AskStarterNeed | null): T[] {
   // Removing colour is always the largest raw change, so unweighted it would win every photo's row.
-  const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1);
+  const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1) * askStarterNeedWeight(item.text, need);
   const sorted = candidates.filter(item => item.score >= 2).sort((a, b) => weight(b) - weight(a) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
   const rawMagnitude = (item: T) => item.rawScore ?? item.score;
   const coverageRatio = (item: T) => item.score > 0 ? Math.min(1, Math.max(0.05, rawMagnitude(item) / item.score)) : 1;
@@ -634,6 +670,105 @@ export function encodeAskStarterThumbnailUrl(
   return opaque ? canvas.toDataURL('image/jpeg', 0.88) : canvas.toDataURL('image/png');
 }
 
+let thumbnailEncodeWorker = null as Worker | null;
+let thumbnailEncodeWorkerFailed = false;
+let thumbnailEncodeNextId = 1;
+const thumbnailEncodePending = new Map<number, (url: string | null) => void>();
+
+function getThumbnailEncodeWorker(): Worker | null {
+  if (thumbnailEncodeWorkerFailed) return null;
+  if (thumbnailEncodeWorker) return thumbnailEncodeWorker;
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return null;
+  try {
+    const worker = new Worker(new URL('./askStarterThumbnailEncode.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<{ id: number; url: string | null }>) => {
+      const resolve = thumbnailEncodePending.get(event.data.id);
+      thumbnailEncodePending.delete(event.data.id);
+      resolve?.(event.data.url);
+    };
+    worker.onerror = () => {
+      thumbnailEncodeWorkerFailed = true;
+      thumbnailEncodeWorker = null;
+      worker.terminate();
+      for (const resolve of thumbnailEncodePending.values()) resolve(null);
+      thumbnailEncodePending.clear();
+    };
+    thumbnailEncodeWorker = worker;
+    return worker;
+  } catch {
+    thumbnailEncodeWorkerFailed = true;
+    return null;
+  }
+}
+
+/**
+ * Same result as `encodeAskStarterThumbnailUrl` (JPEG 0.88 when opaque, else PNG, as a data URL), but the encode runs in a
+ * worker through OffscreenCanvas. Without a worker or OffscreenCanvas it uses the main-thread path.
+ */
+export async function encodeAskStarterThumbnailUrlOffThread(
+  pixels: ReadbackPixels,
+  scratchCanvas?: HTMLCanvasElement | null,
+): Promise<string | null> {
+  const worker = pixels.width < 1 || pixels.height < 1 || pixels.data.length !== pixels.width * pixels.height * 4
+    ? null
+    : getThumbnailEncodeWorker();
+  if (!worker) return encodeAskStarterThumbnailUrl(pixels, scratchCanvas);
+  let opaque = true;
+  for (let index = 3; index < pixels.data.length; index += 4) {
+    if (pixels.data[index] !== 255) { opaque = false; break; }
+  }
+  const buffer = new Uint8ClampedArray(pixels.data).buffer as ArrayBuffer;
+  const id = thumbnailEncodeNextId++;
+  const url = await new Promise<string | null>(resolve => {
+    thumbnailEncodePending.set(id, resolve);
+    try {
+      worker.postMessage({ id, width: pixels.width, height: pixels.height, buffer, opaque }, [buffer]);
+    } catch {
+      thumbnailEncodePending.delete(id);
+      resolve(null);
+    }
+  });
+  return url ?? encodeAskStarterThumbnailUrl(pixels, scratchCanvas);
+}
+
+const IDLE_QUIET_MS = 150;
+const IDLE_TIMEOUT_MS = 600;
+
+/**
+ * Waits for a quiet moment after the latest edit before thumbnails regenerate. A burst of edits aborts each superseded
+ * batch through its signal while it waits here, so only the batch after the last edit goes on. Resolves false on abort.
+ * Without `requestIdleCallback` (tests, workers) it does not wait.
+ */
+export function waitForAskThumbnailIdle(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  const idleApi = globalThis as typeof globalThis & {
+    requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    cancelIdleCallback?: (handle: number) => void;
+  };
+  if (typeof idleApi.requestIdleCallback !== 'function') return Promise.resolve(true);
+  return new Promise(resolve => {
+    let timerId = null as ReturnType<typeof setTimeout> | null;
+    let idleId = null as number | null;
+    const finish = (ok: boolean) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(ok);
+    };
+    const onAbort = () => {
+      if (timerId !== null) clearTimeout(timerId);
+      if (idleId !== null && typeof idleApi.cancelIdleCallback === 'function') idleApi.cancelIdleCallback(idleId);
+      finish(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    timerId = setTimeout(() => {
+      timerId = null;
+      idleId = idleApi.requestIdleCallback!(() => {
+        idleId = null;
+        finish(!signal.aborted);
+      }, { timeout: IDLE_TIMEOUT_MS });
+    }, IDLE_QUIET_MS);
+  });
+}
+
 function yieldToMain(signal: AbortSignal): Promise<boolean> {
   return yieldToAskInput(signal, { background: true });
 }
@@ -699,7 +834,7 @@ async function sampleBackgroundStarterLooks(
   subjectStarters: readonly AskStarterThumbnailItemV1[],
   cutout: AskStarterWorkingCutoutV1,
   plainPixels: ReadbackPixels,
-  encode: (pixels: ReadbackPixels) => string | null,
+  encode: (pixels: ReadbackPixels) => string | null | Promise<string | null>,
   stillCurrent: () => boolean,
   onNullLook: (text: string) => void,
   signal: AbortSignal,
@@ -736,7 +871,7 @@ async function sampleBackgroundStarterLooks(
     }
     if (!lookPixels || !stillCurrent()) return sampled;
     // The crop only admits a visible change; the tile shows the look on the whole photo.
-    const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? encode(lookPixels) : null;
+    const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? await encode(lookPixels) : null;
     if (!stillCurrent()) return sampled;
     if (lookUrl) {
       sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels, bgMask), url: lookUrl });
@@ -754,7 +889,7 @@ export async function renderAskStarterThumbnailsBatchV1(
   if (input.signal.aborted || (input.starters.length === 0 && subjectStarters.length === 0)) {
     return;
   }
-  if (!(await yieldToMain(input.signal))) {
+  if (!(await waitForAskThumbnailIdle(input.signal)) || !(await yieldToMain(input.signal))) {
     return;
   }
   const stillCurrent = () => !input.signal.aborted && (!input.isCurrent || input.isCurrent());
@@ -768,7 +903,7 @@ export async function renderAskStarterThumbnailsBatchV1(
   const scratchCanvas = !input.encodePixels && typeof document !== 'undefined'
     ? document.createElement('canvas')
     : null;
-  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels, scratchCanvas));
+  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrlOffThread(pixels, scratchCanvas));
 
   const createStart = performance.now();
   const sampler = input.source.renderer.createDraftThumbnailSampler(input.source.document, longEdge);
@@ -780,8 +915,9 @@ export async function renderAskStarterThumbnailsBatchV1(
   const looks: SampledLook[] = [];
   let cachedCutoutHandled = false;
   const onNullLook = (text: string) => input.onLook(text, null);
+  let need: AskStarterNeed | null = null;
   const publishRanked = (items: readonly SampledLook[]) => {
-    const ranked = rankAskStarterLooks(items);
+    const ranked = rankAskStarterLooks(items, need);
     input.onRanked?.(ranked.map(item => item.text));
     for (const look of items) {
       if (!stillCurrent()) return;
@@ -805,7 +941,7 @@ export async function renderAskStarterThumbnailsBatchV1(
       if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
       sliceStart = performance.now();
     }
-    const plainUrl = encode(plainPixels);
+    const plainUrl = await encode(plainPixels);
     if (!plainUrl || !stillCurrent()) return;
     input.onPlain?.(plainUrl);
     if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
@@ -846,8 +982,9 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
     } else {
       const lightReference = analyseLightBackground(plainPixels);
-      lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
+      lightMask = lightReference ? lightBackgroundLookMaskV1(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
     }
+    need = measureAskStarterNeed(plainPixels, lightMask !== null);
 
     sliceStart = performance.now();
     let lookAnalysed = false;
@@ -883,7 +1020,7 @@ export async function renderAskStarterThumbnailsBatchV1(
         if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
         sliceStart = performance.now();
       }
-      const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? encode(lookPixels) : null;
+      const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? await encode(lookPixels) : null;
       if (!stillCurrent()) return;
       if (lookUrl) looks.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
       else onNullLook(starter.text);
@@ -962,7 +1099,7 @@ export interface RenderAskQuickVersionInputV1 {
   readonly prepareSubjectCutout?: (signal: AbortSignal) => Promise<AskStarterWorkingCutoutV1 | null>;
   readonly isCurrent?: () => boolean;
   readonly signal: AbortSignal;
-  readonly encodePixels?: (pixels: ReadbackPixels) => string | null;
+  readonly encodePixels?: (pixels: ReadbackPixels) => string | null | Promise<string | null>;
 }
 
 /**
@@ -973,7 +1110,7 @@ export interface RenderAskQuickVersionInputV1 {
 export async function renderAskQuickVersionV1(input: RenderAskQuickVersionInputV1): Promise<string | null> {
   const stillCurrent = () => !input.signal.aborted && (!input.isCurrent || input.isCurrent());
   const { document } = input.source;
-  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrl(pixels));
+  const encode = input.encodePixels ?? ((pixels: ReadbackPixels) => encodeAskStarterThumbnailUrlOffThread(pixels));
   const background = readSubjectBackgroundRequest(input.text, 'local', { width: document.width, height: document.height });
   let cutout: AskStarterWorkingCutoutV1 | null = null;
   if (background) {
@@ -1007,14 +1144,14 @@ export async function renderAskQuickVersionV1(input: RenderAskQuickVersionInputV
       if (plain && reference && protectedLook) {
         variant = protectedLook.document;
         mask = { layerId: protectedLook.maskLayerId, coverage: Float32Array.from(expandLightBackgroundMask(
-          lightBackgroundSubjectMask(plain, reference, input.peekSubjectCutout?.()), sampler.width, sampler.height, document.selection), value => value / 255) };
+          lightBackgroundLookMaskV1(plain, reference, input.peekSubjectCutout?.()), sampler.width, sampler.height, document.selection), value => value / 255) };
       }
     }
     if (mask) sampler.setMask!(mask.layerId, mask.coverage);
     let pixels: ReadbackPixels | null;
     try { pixels = await sampleStarterVariant(sampler, variant, input.signal); }
     finally { if (mask) sampler.setMask!(mask.layerId, null); }
-    return pixels && stillCurrent() ? encode(pixels) : null;
+    return pixels && stillCurrent() ? await encode(pixels) : null;
   } finally {
     sampler.dispose();
   }

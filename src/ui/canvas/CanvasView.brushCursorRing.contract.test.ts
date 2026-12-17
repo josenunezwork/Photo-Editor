@@ -19,7 +19,8 @@ import { TOOL_IDS, toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
  */
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
-const RING_GATE = "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {";
+// The last term hides the ring while a press would be refused (`toolPressBlock`); not-allowed shows instead.
+const RING_GATE = "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {";
 
 describe('canvas brush-cursor ring gate', () => {
   it('asks the tool registry for the family instead of re-listing tool ids', () => {
@@ -45,12 +46,18 @@ describe('canvas brush-cursor ring gate', () => {
       expect(family).toContain(effectBrush);
     }
 
-    const options = { brushHardness: 50, brushSize: 40, liquifySize: 60 };
+    const options = { brushHardness: 50, brushSize: 40, healHardness: 50, liquifySize: 60 };
     for (const id of TOOL_IDS) {
       const hasRing = brushCursorMetrics(id, options, 1) !== null;
       expect(hasRing, `${id} ring availability matches its brush-cursor family`).toBe(
         toolHasFamily(id, 'brush-cursor'),
       );
     }
+  });
+
+  // Heal draws its core from its own hardness, so a Heal-only change must redraw the ring.
+  it('redraws the ring when either hardness changes', () => {
+    expect(CANVAS_VIEW).toContain('toolOptions.brushHardness, toolOptions.brushSize,');
+    expect(CANVAS_VIEW).toContain('toolOptions.healAutomatic, toolOptions.healHardness,');
   });
 });

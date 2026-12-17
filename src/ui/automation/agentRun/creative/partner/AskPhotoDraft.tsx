@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import { ZoomIn } from 'lucide-react';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
-import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
+import { AskTip } from './AskTip';
+import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
 import type { AskKeepControl } from './useAskKeep';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
@@ -26,6 +29,7 @@ export function askDraftBarLayout(width: number) {
   return {
     stacked: width < 440,
     percent: width >= 560,
+    lookBeside: width >= 480,
     slider: width >= 600 ? 112 : 88,
   };
 }
@@ -35,9 +39,16 @@ const BAR_CHROME_PX = 28;
 /** About ten characters of the draft's name; with less room the name takes its own row. */
 const BAR_NAME_FLOOR_PX = 72;
 
-/** One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row. */
-export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number): boolean {
-  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < BAR_NAME_FLOOR_PX;
+/** A short reply (about thirty characters) is never clipped: past this much room the name needs no row of its own. */
+const BAR_NAME_SHORT_REPLY_PX = 240;
+
+/**
+ * One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row.
+ * `nameWidth` is the reply's own one-line width; a short reply must fit whole, a long one needs only the floor.
+ */
+export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number, nameWidth = 0): boolean {
+  const needed = Math.min(BAR_NAME_SHORT_REPLY_PX, Math.max(BAR_NAME_FLOOR_PX, nameWidth));
+  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < needed;
 }
 
 /** The bar's ghost actions and its one filled control: 28 px, 8 px radius; 44 px on a coarse pointer. */
@@ -56,6 +67,8 @@ export function stripDraftBarTrailingPeriod(name: string): string {
  * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
  */
 const DRAFT_BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;
+/** One edit whose amount ends in a word after its unit ("Pixelated, 96 px blocks"): short of room, the word goes first. */
+const DRAFT_BAR_AMOUNT_NOUN = /^(.+,\s*[+−-]?\d+(?:\.\d+)?\s*(?:px|%|EV|°))\s+[^\s,;]+$/u;
 
 export function askDraftBarReply(name: string, overflow: boolean): string {
   const clean = stripDraftBarTrailingPeriod(name);
@@ -65,7 +78,57 @@ export function askDraftBarReply(name: string, overflow: boolean): string {
     if (clauses.length > 0 && DRAFT_BAR_AMOUNT.test(part)) clauses[clauses.length - 1] += `, ${part}`;
     else clauses.push(part);
   }
-  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : clean;
+  if (clauses.length > 1) return `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}`;
+  // Keep the number and its unit: "Pixelated, 96 px" reads right where "Pixelated, 96 …" lost the size.
+  return DRAFT_BAR_AMOUNT_NOUN.exec(clean)?.[1] ?? clean;
+}
+
+/** Past this many characters a Keep's History step takes the bar's short form; the full name is its tooltip. */
+const HISTORY_NAME_MAX = 40;
+
+/** A Keep's History label and its full form, from the bar's name for the draft it keeps. */
+export function askKeepHistoryName(name: string): Readonly<{ label: string; full: string }> {
+  const clean = stripDraftBarTrailingPeriod(name);
+  return { label: ASK_DRAFT_BAR_COPY.historyLabel(clean.length > HISTORY_NAME_MAX ? askDraftBarReply(clean, true) : clean),
+    full: ASK_DRAFT_BAR_COPY.historyLabel(clean) };
+}
+
+/**
+ * The draft's name as the bar shows it once settled: one whole-photo slider by its value ("Warmer +33%"), anything else
+ * by Ask's words with tight per-cents. The kept line and History take it too, so one Keep has one name.
+ */
+export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined): string {
+  const state = askDraftState(graph, name);
+  return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(state.percent))
+    : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
+}
+
+/** A new value for the same named change counts to its place ("Warmer +26%" to "+33%") rather than jumping. */
+const STATE_TWEEN_MS = 360;
+
+function useTweenedPercent(label: string | null, percent: number | null): number | null {
+  const [shown, setShown] = useState(percent);
+  const previous = useRef<{ label: string | null; percent: number | null }>({ label, percent });
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = { label, percent };
+    if (percent === null || label === null || from.label !== label || from.percent === null || from.percent === percent || askReducedMotion()) {
+      setShown(percent);
+      return undefined;
+    }
+    const start = performance.now();
+    const origin = shownRef.current ?? from.percent;
+    let frame = requestAnimationFrame(function step(now) {
+      const progress = Math.min(1, (now - start) / STATE_TWEEN_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      setShown(Math.round(origin + (percent - origin) * eased));
+      if (progress < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [label, percent]);
+  return percent === null ? null : shown ?? percent;
 }
 
 function useElementWidth(host: HTMLElement | null): number {
@@ -123,8 +186,8 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
   const effectiveView = holding ? 'before' : view;
   const showBefore = effectiveView === 'before';
   return <>
-    <button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={ASK_DRAFT_BAR_GHOST_CLASS}
-      aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id} title={ASK_COPY.seamLoupe}
+    <AskTip content={ASK_COPY.seamLoupeTip}><button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={ASK_DRAFT_BAR_GHOST_CLASS}
+      aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id}
       onClick={() => {
         if (!open && result === null) setResult(undefined);
         setOpen(!open);
@@ -135,7 +198,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
-      }}>{ASK_COPY.seamLoupeShort}</button>
+      }}><ZoomIn size={14} aria-hidden="true" /></button></AskTip>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
       className={`absolute bottom-full left-3 z-[12] mb-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
@@ -185,6 +248,8 @@ export interface AskDraftComparisonControl {
 export interface AskDraftBarProps {
   /** The draft in plain words: the language lane's reply line once it exists, the person's own request until then. */
   readonly name: string;
+  /** The draft on the photo; when it is one named slider the bar names it by its value ("Warmer +33%") instead. */
+  readonly graph?: CreativeAssignmentGraphV1 | null;
   readonly keep: AskKeepControl;
   /** The panel's own label for this Keep (a partial result keeps the supported changes). */
   readonly keepLabel: string;
@@ -197,6 +262,8 @@ export interface AskDraftBarProps {
   readonly spotlight?: AskSpotlightPort;
   /** MAGIC1 A2: strength of the newest unkept request; absent when there is none to scale. */
   readonly strength?: ReactNode;
+  /** The look that strength scales, when the bar's own name is about a later request (`view.strength.earlierLook`). */
+  readonly strengthLook?: string | null;
   /** Non-disruptive Local ($0) | Enhanced ($0.04) version switch when both drafts exist for this turn. */
   readonly draftComparison?: AskDraftComparisonControl | null;
   /** Settled spend pill (for example "$0.04 of $0.50"). */
@@ -217,8 +284,11 @@ export interface AskDraftBarProps {
  * `useCanvasFitInsets` places beside or just above the view bar and the bell and reserves only when the bar would
  * otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own, and the bar's only filled control.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
-  const displayName = stripDraftBarTrailingPeriod(name);
+export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+  const state = askDraftState(graph, name);
+  const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
+  const displayName = state && statePercent !== null ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(statePercent))
+    : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
   const host = useCanvasArea();
   const [section, setSection] = useState<HTMLElement | null>(null);
   const barRefLatest = useRef(barRef);
@@ -234,7 +304,9 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const [nameSqueezed, setNameSqueezed] = useState(false);
   const settling = useRef(false);
   settling.current = keep.pending || holding;
-  const layout = nameSqueezed ? { ...widthLayout, stacked: true } : widthLayout;
+  const look = strength && strengthLook ? askLookLabel(strengthLook) : null;
+  // The look's name beside the slider takes its room from the slider, so it seldom costs the draft's name its row.
+  const layout = { ...widthLayout, stacked: nameSqueezed || widthLayout.stacked, slider: look ? 88 : widthLayout.slider };
   const statusId = useId();
   const visibleNameRef = useRef<HTMLParagraphElement | null>(null);
   const fullNameRef = useRef<HTMLSpanElement | null>(null);
@@ -263,14 +335,14 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
       if (settling.current) return;
       let beside = 0;
       for (const child of Array.from(visible.parentElement?.children ?? [])) if (child !== visible) beside += (child as HTMLElement).offsetWidth + 8;
-      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside));
+      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside, fullNameRef.current?.scrollWidth ?? 0));
     };
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
     observer?.observe(section);
     observer?.observe(controls);
     return () => observer?.disconnect();
-  }, [section, controls, keepLabel, spotlight, widthLayout.slider, widthLayout.percent]);
+  }, [section, controls, keepLabel, spotlight, displayName, widthLayout.slider, widthLayout.percent]);
   // The bar rises 8 px into its seat as the draft arrives; reduced motion shows it in place.
   useLayoutEffect(() => {
     if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
@@ -297,9 +369,12 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     }
   }, [onHoldChange]);
   if (!host) return null;
+  // A Keep in flight holds the draft's frame on the canvas and replaces the photo when it lands, so a Before shown then
+  // would compare against a photo that is about to change; Before waits for the Keep to settle.
+  const beforeShowable = beforeAvailable && !keep.pending;
   const release = () => { if (holdingRef.current) onHoldChange(false); };
   const press = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button > 0 || !beforeAvailable) return;
+    if (event.button > 0 || !beforeShowable) return;
     event.preventDefault();
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the hold. */ }
     onHoldChange(true);
@@ -307,15 +382,17 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
-    if (!event.repeat && beforeAvailable) onHoldChange(true);
+    if (!event.repeat && beforeShowable) onHoldChange(true);
   };
   const keyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault(); release();
   };
-  const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
-    : keep.samePhoto ? ASK_COPY.samePhoto : ASK_DRAFT_BAR_COPY.draft;
-  const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
+  const status = keep.pending ? ASK_DRAFT_BAR_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
+    : keep.samePhoto ? ASK_COPY.samePhoto : keep.unchecked ? ASK_DRAFT_BAR_COPY.unchecked : keep.failure ? ASK_DRAFT_BAR_COPY.keepFailed : ASK_DRAFT_BAR_COPY.draft;
+  // A refused Keep is said where it was pressed, in place of the plain "Draft" it would otherwise fall back to.
+  const statusKind = keep.pending ? 'keeping' : keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo'
+    : keep.unchecked ? 'unchecked' : keep.failure ? 'keep-failed' : 'draft';
   const strengthWidth = layout.slider + 56 + (layout.percent ? 40 : 0);
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
   return createPortal(<section ref={sectionRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
@@ -333,30 +410,36 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
       <p id={statusId} className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>{status}</p>
-      {spotlight ? <div className="ml-auto shrink-0">
+      {/* The look's name has only the room left over: any shrinking shared with the draft's name, even a fraction of a pixel, cuts that short. */}
+      {look && !layout.lookBeside ? <p aria-hidden="true" data-ask-strength-look="true" title={ASK_COPY.strengthOf(look)}
+        className="min-w-0 flex-1 truncate text-[11px] leading-4 text-secondary">{ASK_COPY.strengthOf(look)}</p> : null}
+      {/* While a Keep settles there is nothing to inspect at 1:1; its room goes to the draft's name. */}
+      {spotlight && !keep.pending ? <div className="ml-auto shrink-0">
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />
       </div> : null}
     </div>
     <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
+    {look && layout.lookBeside ? <span aria-hidden="true" data-ask-strength-look="true" title={ASK_COPY.strengthOf(look)}
+      className="max-w-24 shrink-0 truncate text-[11px] leading-4 text-secondary">{look}</span> : null}
     <div data-ask-strength-seat="true" className="mr-1 flex h-7 shrink-0 items-center" style={{ width: strengthWidth }}>{strength}</div>
-    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
-      title={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+    <AskTip content={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeShowable}
+      aria-keyshortcuts={ASK_ARIA_KEYS.before}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button>
-    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
-      title={askKeyTitle(ASK_COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button>
+      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button></AskTip>
+    <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button></AskTip>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line beside the name says when it is checking or keeping. */}
     {/* A draft that left the photo as it was ("Undo that", strength at 0 %) has nothing to keep. Keep is then not shown,
         rather than sitting disabled, and the line beside the name says why; it keeps its seat so the bar does not reflow
         as the strength slider passes through 0. */}
-    <button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
+    <AskTip content={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)}><button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
       disabled={!keep.canKeep} onClick={keep.keep} style={keep.samePhoto ? { visibility: 'hidden' } : undefined}
       onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
       onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
       onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
       onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
-      title={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button>
+      aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button></AskTip>
     </div>
     {/* The review keys work from the bar, not from the Ask box (K there is a letter). Said while the keyboard is on the
         bar, which is where Esc from the box lands; it floats over the bar so the bar, and the photo's fit, keep their size. */}

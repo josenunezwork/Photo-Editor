@@ -10,6 +10,12 @@ export function projectBatchExportStatusShown(view: ProjectBatchExportView | nul
   return !(view.phase === 'completed' && view.failed === 0 && view.unrequested === 0);
 }
 
+/** The pending line: count with pace (or the estimating note) while running, count alone while stopping. */
+export function projectBatchExportPendingLine(view: ProjectBatchExportView, compact: boolean): string {
+  return view.phase === 'stopping' ? COPY.stoppingLine(view.processed, view.total)
+    : COPY.runningLine(view.processed, view.total, view.pace, compact ? undefined : view.current?.title);
+}
+
 export function ProjectBatchExportStatus({
   view,
   onStop,
@@ -26,8 +32,8 @@ export function ProjectBatchExportStatus({
   if (!view) return null;
   const pending = view.phase === 'running' || view.phase === 'stopping';
   if (compact && pending) return <section aria-label={COPY.status} className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-secondary">
-    <p aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 truncate">{COPY.progress(view.processed, view.total, view.requested, view.current?.title)}</p>
-    <button type="button" className="focus-ring min-h-8 rounded border border-border px-2" disabled={view.phase === 'stopping'} onClick={onStop}>{COPY[view.phase]}</button>
+    <p aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 truncate">{projectBatchExportPendingLine(view, true)}</p>
+    <button type="button" className="focus-ring min-h-8 rounded border border-border px-2 aria-disabled:opacity-50" aria-disabled={view.phase === 'stopping'} onClick={() => { if (view.phase !== 'stopping') onStop(); }}>{COPY[view.phase]}</button>
   </section>;
   if (!pending && view.delivery && detailsElsewhere) return null;
   const succeeded = view.phase === 'completed' && view.failed === 0 && view.unrequested === 0;
@@ -51,14 +57,19 @@ export function ProjectBatchExportStatus({
   return <section aria-label={COPY.status} className="mt-2 min-w-0 max-w-full space-y-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 break-words font-medium text-primary">{COPY.scope(view.projectName, view.scope, view.total)}</p>
-      <button aria-disabled={!pending || view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-        onClick={pending ? onStop : undefined} type="button">{COPY[view.phase]}</button>
+      {pending
+        ? <button aria-disabled={view.phase === 'stopping'} className="focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          onClick={() => { if (view.phase !== 'stopping') onStop(); }} type="button">{COPY[view.phase]}</button>
+        : <span className="flex items-center gap-2">
+          <span data-export-phase="true">{COPY[view.phase]}</span>
+          {onDismiss ? <button className="focus-ring inline-flex h-6 items-center rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onDismiss} type="button">{COPY.dismiss}</button> : null}
+        </span>}
     </div>
-    <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · {pending ? (view.delivery ? COPY.deliveryProgress(view.processed, view.total, view.current?.title) : COPY.progress(view.processed, view.total, view.requested, view.current?.title))
+    <p aria-live="polite" aria-atomic="true" className="min-w-0 max-w-full break-words">{pending ? `${view.phase === 'running' ? COPY.exporting : COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
       : view.phase === 'unconfirmed' ? COPY.unconfirmedDetail : COPY.result(view.requested, view.failed, view.unrequested)}</p>
     {view.firstFailure ? <p role="alert" className="break-words rounded border border-danger bg-danger-surface p-2 text-primary">{view.firstFailure}</p> : null}
     {view.delivery
       ? pending && view.delivery === 'folder' ? <p>{COPY.deliveryNotice}</p> : null
-      : <p>{pending ? COPY.notice : COPY.downloadsNotice}</p>}
+      : <p>{pending ? `${COPY.requestsSent(view.requested)} ${COPY.notice}` : COPY.downloadsNotice}</p>}
   </section>;
 }

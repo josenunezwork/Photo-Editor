@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -274,10 +274,11 @@ describe('local frozen method execution', () => {
         expect(after).toEqual(before);
         continue;
       }
-      expect(before).toEqual(Uint8Array.of(242, 242, 242, 255));
       expect(Math.floor(i / preview.width)).toBeGreaterThanOrEqual(Math.floor(transform.placedBox.bottom) - 3);
-      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
       if (after[0] !== before[0]) changed++;
+      // Under the feathered edge only the backdrop share darkens; the opaque body is never shaded.
+      if (before[0] !== 242) { expect(before[0]).not.toBe(80); expect(after[0]).toBeLessThanOrEqual(before[0]!); continue; }
+      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
     }
     expect(changed).toBeGreaterThan(100);
     expect(added.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'background-evenness', value: 0, status: 'pass' }));
@@ -1329,6 +1330,52 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
+  it('holds a remove Look, and the release retry of one, when a corner badge the outline kept is drawn in the frame', async () => {
+    const baseMethod = await whiteMethod();
+    const look = (background: string, logos?: { policy: 'remove' }) => ({
+      ...baseMethod,
+      artifact: {
+        ...baseMethod.artifact, ...(logos ? { logos } : {}),
+        targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240, background }, maxEnlargement: 1.25,
+      },
+    });
+    // A reconstruction, with no photo: a flat red badge in the bottom-right corner that the outline joined to the
+    // product through its foot, as a shadow under both does.
+    const w = 320, h = 320;
+    const photo = async (badge: boolean, outlined = true): Promise<LocalMethodSource> => {
+      const rgba = new Uint8Array(w * h * 4), alpha = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const product = x >= 88 && x < 232 && y >= 56 && y < 252 || x >= 232 && x < 262 && y >= 244 && y < 252;
+        const onBadge = x >= 262 && x < 290 && y >= 244 && y < 270;
+        rgba.set(onBadge && badge ? [200, 30, 40, 255] : product || onBadge && outlined ? [76, 108, 142, 255] : [248, 248, 248, 255], i * 4);
+        if (product || onBadge && outlined) alpha[i] = 255;
+      }
+      const pixelDigest = await sha256Bytes(rgba);
+      return {
+        width: w, height: h, rgba, identity: `corner-badge-${badge}-${outlined}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        evidence: { width: w, height: h, pixelDigest, alpha, confidence: 0.99, route: 'admitted-matte' },
+        // The set learned a logo, and this photo matches none: the badge is not a learned mark.
+        markEvidence: { width: w, height: h, pixelDigest, setLearnedLogos: true },
+      };
+    };
+    const badged = await photo(true), plain = await photo(false);
+    for (const background of ['#ffffff', '#009688']) {
+      const remove = await runLocalMethod(look(background, { policy: 'remove' }), badged);
+      expect(remove.status, background).toBe('needs-check');
+      expect(remove.receipt.failures, background).toEqual(['adjacent-text-or-marks']);
+      const retry = await runLocalMethod(look(background), badged, {}, undefined, { releaseRetryOfRemoveLook: true });
+      expect(retry.status, background).toBe('needs-check');
+      expect(retry.receipt.failures, background).toEqual(['adjacent-text-or-marks']);
+      // A Look that keeps logos is not checked, and the same shape without the badge passes a remove Look on any backdrop.
+      expect((await runLocalMethod(look(background), badged)).status, background).toBe('checks-passed');
+      expect((await runLocalMethod(look(background, { policy: 'remove' }), plain)).status, background).toBe('checks-passed');
+      // A badge the outline left out is not drawn: a saturated backdrop filling its place is not the badge.
+      const leftOut = await runLocalMethod(look(background), await photo(true, false), {}, undefined, { releaseRetryOfRemoveLook: true });
+      expect(leftOut.receipt.failures ?? [], background).not.toContain('adjacent-text-or-marks');
+    }
+  }, 30_000);
+
   it('refuses photos carrying a set-level repeated non-crimson overlay as overlay-text and never erases it', async () => {
     const baseMethod = await whiteMethod();
     const method = {
@@ -1643,7 +1690,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
   it('centres reported locker photos horizontally after clearing the old badge without speck-induced left shift', async () => {
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '78-66165gy-u_f.jpg')) && existsSync(join(dir, '17-72024BL-U_f1.jpg')));
     if (!lockersDir) return;
     const decodeJpeg = async (file: string) => {
@@ -1753,7 +1800,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Real owner reference photo test when fixtures are present on disk.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -1814,7 +1861,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // Real designer locker photo (80-designer-*) when present on disk: held as margin-text, not overlay-text.
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '80-designer-single-tier-3wide-31365gry_f.jpg')));
     if (lockersDir) {
       const dec = jpeg.decode(await readFile(join(lockersDir, '80-designer-single-tier-3wide-31365gry_f.jpg')), { useTArray: true, maxResolutionInMP: 100 });
@@ -1984,21 +2031,24 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const base = await whiteMethod();
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
+      devPhotosPath('smb/lockers'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
     const lockers1000Dir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000`,
+      devPhotosPath('smb/lockers-1000'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
     if (lockersDir && lockers1000Dir) {
+      // Re-pinned for a28b8a4d0d (merge a1e2f31bf5, cx/mtcedge, declared identity-change for shadow-keep Looks): the rim
+      // pass drops sharpening halos and kept shade is carried under the soft edge, so 23-344 pixels per photo near the
+      // matte rim get darker (max 14 levels); status, framing, matte and mark evidence are unchanged.
       const expectedDigests: Readonly<Record<string, string>> = {
-        '01-61362GY-A_f1.jpg': '6a2db56020e2735bc7bf8cd2a454b616549664a6efb1c3adcd890121e2699420',
-        '06-66016TN-A_f.jpg': 'aaf1284a124d37e46a59fe1da20c8e375a532b3e192fe06383786cc9d5c990dd',
-        '10-54368TN-A_f.jpg': 'f67a03aacf3e606520c43cb430831cdd4c05d54f7650c8dcac6ee04786f83e52',
-        '29-41361SW_f.jpg': 'ee56593b1be9fd93a5e9b76ab45e25bc3aa30557224bf7e8063ec0dad6faa927',
-        '34-46368WF_f.jpg': '84e145708e6b07ba2dc2a663e7636404efa1a78da686986e7a9557903c3b5f36',
-        '78-66165gy-u_f.jpg': 'afb6ae5363e59d929a11db6d8dc03be44f1b6e91477a75e22d6f1b561842e93c',
-        '79-92368gy-u_f2.jpg': '15bef879ecfed90c778a1b05f217a3e206256238bbfeded844192ddb862c0632',
+        '01-61362GY-A_f1.jpg': '8d2625b628f0101257fb26fbc09f9d8d97a47092fcb9b2bd7eeddd31d2606c36',
+        '06-66016TN-A_f.jpg': 'cf18eb0adb6cd8e4ec3a3bd7dd570c601e104e5c08f975b701ad019a982074c4',
+        '10-54368TN-A_f.jpg': '8894119cc377de0c54930946c25e08cce3c928a5deaa8366e025cf34732c098e',
+        '29-41361SW_f.jpg': '54420b2a615069e0e0b528ac2bd3d6fe7b30754253081d5c098dc2fcafc28f5a',
+        '34-46368WF_f.jpg': 'bae03e9658b599ee1615344dac572436e5b03130522f4dd1d3b413250e18d084',
+        '78-66165gy-u_f.jpg': '934a524c2a21a293b4e1d1b1e8aa946757c5570ef1d04c23956e3c65c084e22d',
+        '79-92368gy-u_f2.jpg': 'b2b6a553a5b2b528075bb980f67601d0617a40b7f5da8db774cf26c877858453',
       };
       const decodePhoto = async (path: string) => {
         const buf = await readFile(path);
@@ -2250,7 +2300,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // must never return Ready with the accessory erased.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -2394,7 +2444,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     // 5. Real owner reference photo when on disk: JPEG Q70 still Ready; crimson & altered lettering -> logo-differs.
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-see-through-4tier-3wide-new-logo.png')) && existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     if (refDir) {
       const refPng = await decodePngPixels(new Uint8Array(await readFile(join(refDir, 'lockers-see-through-4tier-3wide-new-logo.png'))));
@@ -2675,11 +2725,11 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     const base = await whiteMethod();
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
+      devPhotosPath('smb/reference'),
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')));
     const lockers1000Dir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers-1000'),
-      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000`,
+      devPhotosPath('smb/lockers-1000'),
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
 
     // Synthetic 5-product round-trip at default 22% / 1000px (always runs).
@@ -3301,7 +3351,7 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
   const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
   const smbRoot = [
     resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-    `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+    devPhotosPath('smb'),
   ].find(dir => existsSync(join(dir, 'lockers')) && existsSync(join(dir, 'mailboxes')));
 
   async function loadRealPhoto(filePath: string, identity: string): Promise<LocalMethodSource> {
@@ -3415,8 +3465,14 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
     expect(busyRes.receipt.failures).toEqual(['capability-mask-not-on-plain-background']);
 
     // 3. Valid plain-background exclusion mask resolves the detached mark while keeping source.rgba byte-identical.
+    // This Look keeps logos, so without the capability the corner piece is still counted as a second product. The
+    // catalogue's keep-logo retry of a remove Look sets it aside as a mark before the count instead.
     const withoutCap = await runLocalMethod(base, studioPhoto);
     expect(withoutCap.status).toBe('needs-check');
+    expect(withoutCap.receipt.failures).toEqual(['more-than-one-product']);
+    const releaseRetry = await runLocalMethod(base, studioPhoto, {}, undefined, { releaseRetryOfRemoveLook: true });
+    expect(releaseRetry.status).toBe('checks-passed');
+    expect(releaseRetry.receipt.subject?.cornerMarksSetAside).toBe(1);
     const withCap = await runLocalMethod(patchLook, studioPhoto, {}, undefined, { openCapabilitySandbox: openNode });
     expect(withCap.status).toBe('checks-passed');
     expect(studioPhoto.rgba).toEqual(originalBytesBefore);
@@ -3824,7 +3880,7 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
   const openNode = (def: Parameters<typeof openNodeCapabilitySandbox>[0]) => openNodeCapabilitySandbox(def);
   const smbRoot = [
     resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-    `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+    devPhotosPath('smb'),
   ].find(dir => existsSync(join(dir, 'lockers')) && existsSync(join(dir, 'mailboxes')));
 
   async function loadRealPhoto(filePath: string, identity: string): Promise<LocalMethodSource> {
@@ -4470,9 +4526,12 @@ describe('per-foot Look contact', () => {
       if (sx >= 0 && sx < width && sy >= 0 && sy < height) {
         const u = Math.max(0, Math.min(width - 1, sx - 0.5));
         const v = Math.max(0, Math.min(height - 1, sy - 0.5));
-        for (const px of [Math.floor(u), Math.ceil(u)]) for (const py of [Math.floor(v), Math.ceil(v)]) {
-          if (source.rgba[(py * width + px) * 4 + 3]) productWrites++;
+        // Shade may sit under the one-pixel rim the area-filtered preview blends, never under the product's body.
+        let body = true;
+        for (let px = Math.floor(u) - 1; px <= Math.ceil(u) + 1; px++) for (let py = Math.floor(v) - 1; py <= Math.ceil(v) + 1; py++) {
+          if (px < 0 || py < 0 || px >= width || py >= height || !source.rgba[(py * width + px) * 4 + 3]) body = false;
         }
+        if (body) productWrites++;
       }
       for (let k = 0; k < feet.length - 1; k++) {
         const middle = (feet[k]![1]! + feet[k + 1]![0]!) / 2;

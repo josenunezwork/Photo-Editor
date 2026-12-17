@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
+
+const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
+  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  readMethodCandidate: async () => null,
+} }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
+} }));
+vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+const { CatalogueCheckStrip } = await import('./CatalogueCheckStrip');
+const { resetPendingProjectMethodFixes } = await import('@/ui/projects/project-methods-lazy/ProjectMethodFixMenu');
+
+type Reason = 'cropped' | 'overlay';
+const FAILURE: Record<Reason, string> = { cropped: 'cropped-at-source-frame', overlay: 'overlay-text' };
+const id = (ordinal: number) => `p${ordinal}`;
+const head = (ordinal: number) => ({ headTileDocumentId: `t-${ordinal}`, revisionAtAdd: null, versionCount: 0 });
+const check = (ordinal: number, reason: Reason) => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: id(ordinal),
+  startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true, skipReason: 'x',
+  methodFailureSourceHead: head(ordinal), methodFailureJson: JSON.stringify({ failures: [FAILURE[reason]] }) });
+const photo = (ordinal: number, placeholder: boolean) => ({ id: id(ordinal), title: `Photo ${ordinal}`, width: 640, height: 640, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: placeholder ? { kind: 'placeholder' } : { kind: 'snapshot', tileDocumentId: `t-${ordinal}` } });
+
+let project: LibraryProject;
+const handlers = { onPosition: vi.fn(), onClose: vi.fn(), onOpenFullReview: vi.fn(), onOpenInAsk: vi.fn(() => true) };
+/** One photo per reason in order; `placeholders` are photos that cannot be decided on the page. */
+async function setup(reasons: readonly Reason[], placeholders: readonly number[] = [], initialRefId?: string) {
+  project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1,
+    documents: reasons.map((_, ordinal) => photo(ordinal, placeholders.includes(ordinal))) } as unknown as LibraryProject;
+  items.value = reasons.map((reason, ordinal) => check(ordinal, reason));
+  useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
+    plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
+      targets: reasons.map((_, ordinal) => ({ documentRefId: id(ordinal), ...head(ordinal) })) } } } as unknown as AutomationJobRecord] });
+  render(<CatalogueCheckStrip project={project} jobId="job" initialRefId={initialRefId ?? null} {...handlers} />);
+  await screen.findByText(/^Check \d+ of \d+$/);
+}
+const strip = () => document.querySelector<HTMLElement>('[data-catalogue-check-strip]')!;
+const press = (key: string, init: KeyboardEventInit = {}) => act(() => { fireEvent.keyDown(document.activeElement ?? strip(), { key, ...init }); });
+const shown = () => document.querySelector('[data-catalogue-check-photo]')?.getAttribute('data-catalogue-check-photo');
+const message = () => document.querySelector('[data-catalogue-check-message]')?.textContent;
+const fixes = () => { const read = loadFixes(project); return read.ok ? read.fixes : null; };
+const decisions = () => { const read = createProjectMethodGroupDecisions(project).load('job'); return read.ok ? [...read.records.values()] : null; };
+const ordinals = (rows: readonly { readonly ordinal: number }[] | null) => rows?.map(row => row.ordinal).sort((a, b) => a - b);
+
+beforeEach(() => { localStorage.clear(); resetPendingProjectMethodFixes(); for (const fn of Object.values(handlers)) fn.mockClear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+const ledgerKey = 'gimpshop.projectMethodFixes.v1:p:1';
+const ledgerWrites = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([key]) => String(key).startsWith('gimpshop.projectMethodFixes.v1:')).length;
+/** A by-hand fix of a photo that is not in this run, and one of another run: neither is the press's to touch. */
+function seedOtherFixes() {
+  const other = { id: 'elsewhere', title: 'E', width: 1, height: 1, addedAt: 1, revisionAtAdd: null, versions: [],
+    source: { kind: 'snapshot', tileDocumentId: 't-e' } } as never;
+  const recordedHead = { tileDocumentId: 't-e', revisionAtAdd: null, versionCount: 0 };
+  expect(recordFix(project, { jobId: 'job', ordinal: 900, kind: 'by-hand', recordedHead }, other, undefined, 3)).toBe(true);
+  expect(recordFix(project, { jobId: 'older-job', ordinal: 0, kind: 'ask', recordedHead }, other, undefined, 4)).toBe(true);
+}
+/** Someone fixes `ordinal` by hand after the press: a new record under the same job + ordinal. */
+function fixByHandSince(ordinal: number) {
+  act(() => {
+    const press = fixes()!.find(fix => fix.ordinal === ordinal)!;
+    expect(recordFix(project, { jobId: 'job', ordinal, kind: 'by-hand', recordedHead: press.recordedHead }, project.documents[ordinal]!, undefined, press.decidedAt + 1)).toBe(true);
+  });
+}
+
+describe('useCatalogueCheckQueue: the Fix ledger is written once per press and Undo takes back only its own records', () => {
+  it('a 37-photo group press is one ledger write and one listener call, then the one delivery write', async () => {
+    await setup(Array.from({ length: 37 }, () => 'cropped' as const), [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    const setItem = vi.spyOn(window.localStorage, 'setItem');
+    const listener = vi.fn();
+    const stop = subscribeFixes(listener);
+    press('O', { shiftKey: true });
+    stop();
+    expect(ledgerWrites(setItem)).toBe(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(setItem.mock.calls.filter(([key]) => key.startsWith('gimpshop.projectMethodGroupDecisions:'))).toHaveLength(1);
+    expect(fixes()).toHaveLength(37);
+    expect(decisions()).toHaveLength(37);
+  });
+
+  it('a failed delivery write leaves the ledger byte-identical to before the press, other fixes included', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => seedOtherFixes());
+    const before = localStorage.getItem(ledgerKey);
+    expect(before).toBeTruthy();
+    const setItem = window.localStorage.setItem.bind(window.localStorage);
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key.startsWith('gimpshop.projectMethodGroupDecisions:')) throw new Error('full');
+      setItem(key, value);
+    });
+    press('O', { shiftKey: true });
+    expect(ledgerWrites(spy)).toBe(2);
+    expect(localStorage.getItem(ledgerKey)).toBe(before);
+    expect(decisions()).toEqual([]);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.notSaved);
+  });
+
+  it('a ledger write that fails writes no record and no decision', async () => {
+    await setup(['cropped', 'cropped', 'cropped'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    const setItem = window.localStorage.setItem.bind(window.localStorage);
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key.startsWith('gimpshop.projectMethodFixes.v1:')) throw new Error('full');
+      setItem(key, value);
+    });
+    press('O', { shiftKey: true });
+    expect(ledgerWrites(spy)).toBe(1);
+    expect(fixes()).toEqual([]);
+    expect(decisions()).toEqual([]);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.notSaved);
+  });
+
+  it('U after a group press keeps a by-hand fix made since under the same photo, and still takes back every decision', async () => {
+    await setup(['cropped', 'cropped', 'cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    act(() => seedOtherFixes());
+    press('O', { shiftKey: true });
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+    fixByHandSince(1);
+    const setItem = vi.spyOn(window.localStorage, 'setItem');
+    press('u');
+    expect(ledgerWrites(setItem)).toBe(1);
+    expect(decisions()).toEqual([]);
+    expect(fixes()!.map(fix => [fix.jobId, fix.ordinal, fix.kind])).toEqual([['job', 900, 'by-hand'], ['older-job', 0, 'ask'], ['job', 1, 'by-hand']]);
+    expect(message()).toBe(COPY.groupUndone(3));
+  });
+
+  it('one-photo U keeps a by-hand fix made since the same way', async () => {
+    await setup(['cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    press('o');
+    expect(ordinals(fixes())).toEqual([0]);
+    expect(ordinals(decisions())).toEqual([0]);
+    fixByHandSince(0);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(fixes()!.map(fix => [fix.ordinal, fix.kind])).toEqual([[0, 'by-hand']]);
+  });
+
+  it('one-photo U with nothing changed since takes back both records', async () => {
+    await setup(['cropped', 'overlay'], [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    press('o');
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(fixes()).toEqual([]);
+  });
+});

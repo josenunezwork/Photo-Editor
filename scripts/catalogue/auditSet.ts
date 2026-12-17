@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, readdir } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import {
   measureCatalogueSetRow,
@@ -10,9 +10,10 @@ import {
 } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { decodeSourceSrgb, heicHeaderSize, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchRead, refuseHeldOutPath } from './batchJournal';
-import { deriveSetTarget, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
+import { deriveSetTarget, SET_TARGET_LONG_EDGES, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
+import { NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { atomic, directory, message, outputPath } from './storage';
 
 /** Rows measured by default; each is one full decode, so a 300-photo folder costs 48 decodes, not 300. */
@@ -27,6 +28,8 @@ export interface AuditSetOptions {
   /** Receipt folder; nothing is written when absent. */
   readonly out?: string;
   readonly limit?: number;
+  /** Also read subfolders; rows are then named by their path relative to `input`. */
+  readonly recursive?: boolean;
 }
 
 export interface AuditDriftRow {
@@ -107,39 +110,74 @@ async function readPrefix(path: string): Promise<{ bytes: Uint8Array; size: numb
   } finally { await handle.close(); }
 }
 
+/** Long edge of the original at `path` from its header, or null when the header does not say. */
+export async function fileHeaderLongEdge(path: string): Promise<number | null> {
+  const { bytes, size } = await readPrefix(path);
+  return headerLongEdge(bytes, size);
+}
+
 /** Long edge of an original from its header prefix, or null when the header does not say. */
 export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength): number | null {
-  const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes);
+  const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes) ?? heicHeaderSize(bytes);
   return size ? Math.max(size.width, size.height) : null;
 }
 
-/** Folder-level image names, sorted. Fixture banks and held-out paths are refused. */
-async function folderImages(requested: string): Promise<{ input: string; names: string[] }> {
+export type { ReleaseSkipped } from './catalogueFolderInput';
+
+/**
+ * Folder entries a flat folder run (release, audit-set) does not process. Photos it cannot read and subfolders (which may
+ * hold photos) count as not released, so the exit code cannot say "all released" while they sit in the folder; dotfiles
+ * are ignored. With `recursive`, subfolders are read and only their unreadable entries are listed, by relative path.
+ */
+export async function skippedEntries(input: string, options: { readonly recursive?: boolean } = {}): Promise<ReleaseSkipped[]> {
+  return [...(await scanCatalogueFolder(input, options)).skipped];
+}
+
+/** Image paths the batch CLI reads (relative to the input folder), sorted. Fixture banks and held-out paths are refused. */
+async function folderImages(requested: string, recursive: boolean): Promise<{ input: string; names: string[]; skipped: readonly ReleaseSkipped[] }> {
   if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requested);
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
-  const names: string[] = [];
-  for (const entry of (await readdir(input, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
-    refuseHeldOutPath(entry.name);
-    if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
-    if (!entry.isFile()) throw new Error('Source images must be regular files.');
-    names.push(entry.name);
-  }
-  if (!names.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
-  return { input, names };
+  const { images, skipped } = await scanCatalogueFolder(input, { recursive });
+  if (!images.length) throw new Error(NO_ORIGINALS);
+  return { input, names: [...images], skipped };
+}
+
+/**
+ * The one rule for unreadable headers, shared by the audit and the release default: unreadable headers are ignored and
+ * the readable ones decide. An empty result means no header was readable (the audit then derives from decoded
+ * samples; the release default keeps 2000 px).
+ */
+export function readableFolderEdges(longEdges: readonly (number | null)[]): number[] {
+  return longEdges.filter((edge): edge is number => edge !== null);
 }
 
 /**
  * The one canvas derivation for a folder whose photos are not decoded: `deriveSetTarget`'s cohort rule (25th
  * percentile of the qualifying long edges, snapped down to a standard size) over header-only long edges. The canvas
- * size depends on `folderLongEdges` alone, so neutral sample rows give the same edge a decoded sample would. An empty
- * list or an unreadable header keeps today's 2000 px default.
+ * size depends on the readable edges alone, so neutral sample rows give the same edge a decoded sample would.
+ * Unreadable headers are ignored (`readableFolderEdges`); an empty list, or none readable, keeps the 2000 px default.
  */
 export function folderCanvasEdge(longEdges: readonly (number | null)[]): number {
-  if (!longEdges.length || longEdges.some(edge => edge === null)) return 2000;
+  const readable = readableFolderEdges(longEdges);
+  if (!readable.length) return 2000;
   const white: Raster = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
   const samples = [0, 1, 2].map(i => measureCatalogueSetRow({ photoId: `neutral-${i}`, raster: white }));
-  return deriveSetTarget(samples, { folderLongEdges: longEdges as readonly number[] }).target.height;
+  return deriveSetTarget(samples, { folderLongEdges: readable }).target.height;
+}
+
+/**
+ * The $0 advice for a source too small for the set canvas. A canvas is only offered when the source can fill it within
+ * the enlargement limit; below the smallest canvas the honest advice is a cleaner original.
+ */
+export function tooSmallUnlock(edge: number, maxEnlargement: number): string {
+  const reach = edge * maxEnlargement;
+  const fit = [...SET_TARGET_LONG_EDGES].reverse().find(size => size <= reach);
+  if (fit === undefined) {
+    const smallest = SET_TARGET_LONG_EDGES[0];
+    return `Needs a cleaner original (at least ${Math.ceil(smallest / maxEnlargement)} px on the long edge for the smallest frame, ${smallest} px), or keep the native size (whenTooSmall: keep-size).`;
+  }
+  return `Keep the native size (whenTooSmall: keep-size) or fit a ${fit} px canvas.`;
 }
 
 /** Measures a folder, derives its target from samples, and lists the rows that drift from the set, with reasons. */
@@ -148,36 +186,45 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
   if (!Number.isSafeInteger(limit) || limit < SET_TARGET_MIN_SAMPLES || limit > 500) {
     throw new Error(`--limit must be an integer from ${SET_TARGET_MIN_SAMPLES} to 500.`);
   }
-  const { input, names } = await folderImages(refuseHeldOutPath(resolve(options.input)));
+  const { input, names, skipped } = await folderImages(refuseHeldOutPath(resolve(options.input)), options.recursive === true);
 
   const headerEdges = new Map<string, number | null>();
   for (const name of names) {
-    const { bytes, size } = await readPrefix(join(input, name));
-    headerEdges.set(name, headerLongEdge(bytes, size));
+    headerEdges.set(name, await fileHeaderLongEdge(join(input, name)));
   }
 
   const rows: CatalogueSetRowMetrics[] = [];
   const unreadable: { source: string; reason: string }[] = [];
-  for (const name of evenlySpaced(names, limit)) {
-    try {
-      const decoded = decodeSource(await batchRead(join(input, name), MAX_SOURCE_BYTES));
-      if (!decoded.ok) { unreadable.push({ source: name, reason: decoded.reason }); continue; }
-      const { width, height, rgba } = decoded.source;
-      const row = measureCatalogueSetRow({ photoId: name, raster: downscaleForSetMeasure(width, height, rgba) });
-      rows.push({ ...row, width, height });
-    } catch (error) { unreadable.push({ source: name, reason: message(error) }); }
-  }
+  // WebP and colour-managed sources the CPU decoder declines (HEIC decodes in process) go through one Chromium decoder, started only when needed.
+  let browser = null as Promise<BrowserColorDecoder> | null;
+  try {
+    for (const name of evenlySpaced(names, limit)) {
+      try {
+        const decoded = await decodeSourceSrgb(await batchRead(join(input, name), MAX_SOURCE_BYTES), () => browser ??= startBrowserColorDecoder());
+        if (!decoded.ok) { unreadable.push({ source: name, reason: decoded.reason }); continue; }
+        const { width, height, rgba } = decoded.source;
+        const row = measureCatalogueSetRow({ photoId: name, raster: downscaleForSetMeasure(width, height, rgba) });
+        rows.push({ ...row, width, height });
+      } catch (error) { unreadable.push({ source: name, reason: message(error) }); }
+    }
+  } finally { if (browser) await (await browser.catch(() => null))?.close(); }
 
   const notes: string[] = [];
   const sampleRows = evenlySpaced(rows, SET_TARGET_MAX_SAMPLES);
-  const known = [...headerEdges.values()].filter((edge): edge is number => edge !== null);
+  const known = readableFolderEdges([...headerEdges.values()]);
   let target = null as CatalogueSetTarget | null;
   if (sampleRows.length >= SET_TARGET_MIN_SAMPLES) {
-    target = deriveSetTarget(sampleRows, known.length === headerEdges.size ? { folderLongEdges: known } : {});
+    target = deriveSetTarget(sampleRows, known.length ? { folderLongEdges: known } : {});
   } else notes.push(`Only ${sampleRows.length} photo(s) could be measured; ${SET_TARGET_MIN_SAMPLES} are needed to derive a target.`);
   if (names.length > rows.length + unreadable.length) {
     notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
   }
+
+  // A photo whose header cannot be read is left out of the size rule; say so even when it was not a decoded sample.
+  for (const [name, edge] of headerEdges) {
+    if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG, JPEG, WebP or HEIC' });
+  }
+  for (const item of skipped) if (item.photo) unreadable.push({ source: item.source, reason: item.reason });
 
   const setSummary = summarizeCatalogueSetMetrics(rows);
   const drift: AuditDriftRow[] = [];
@@ -202,7 +249,7 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
       if (edge === null || edge === undefined || edge * target.target.maxEnlargement >= canvas) continue;
       const e = entry(name);
       e.reasons.push(`source long edge ${edge} px needs more than ${target.target.maxEnlargement}x to fill ${canvas} px`);
-      e.unlocks.push(`Keep the native size (whenTooSmall: keep-size) or fit a ${[1000, 1200, 1600, 2000].reverse().find(s => s <= edge) ?? 1000} px canvas.`);
+      e.unlocks.push(tooSmallUnlock(edge, target.target.maxEnlargement));
     }
   }
   for (const name of names) {
@@ -240,13 +287,33 @@ export function formatAuditTable(audit: CatalogueSetAudit): string {
   return lines.join('\n');
 }
 
-export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]';
+export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]\n'
+  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive])\n'
+  + 'Local, read-only unless --out is given: derives the Look target for a folder of PNG, JPEG, WebP or HEIC originals and lists the\n'
+  + 'photos that drift from the set. --recursive also reads subfolders as one set, naming photos by relative path.\n'
+  + 'The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
+
+/** Runs `audit-set` for either entry point (`catalogue:prepare` and `method`); `--help` prints the usage and exits 0. */
+export async function runAuditSetCommand(
+  args: readonly string[],
+  io: { readonly out: (line: string) => void; readonly err: (line: string) => void } = { out: console.log, err: console.error },
+): Promise<void> {
+  if (args.some(arg => arg === '--help' || arg === '-h')) { io.out(AUDIT_SET_USAGE); return; }
+  const audit = await auditCatalogueSet(parseAuditSetArgs(args));
+  io.err(formatAuditTable(audit));
+  io.out(JSON.stringify(audit, null, 2));
+}
 
 export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
+    if (key === '--recursive') {
+      if (values.has(key)) throw new Error(`${key} given twice.`);
+      values.set(key, 'true');
+      continue;
+    }
     if (key !== '--in' && key !== '--out' && key !== '--limit') throw new Error(`Unknown option ${key}. Usage: ${AUDIT_SET_USAGE}`);
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${key} needs a value.`);
@@ -256,6 +323,6 @@ export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   const input = values.get('--in');
   if (!input) throw new Error(`--in is required. Usage: ${AUDIT_SET_USAGE}`);
   const limit = values.get('--limit');
-  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}),
+  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}), ...(values.has('--recursive') ? { recursive: true } : {}),
     ...(limit !== undefined ? { limit: /^\d+$/u.test(limit) ? Number(limit) : Number.NaN } : {}) };
 }

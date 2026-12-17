@@ -39,7 +39,13 @@ describe('catalogue framing planner replay', () => {
       const { schema } = prepareGeneralImageModelContract(request);
       const compacted = JSON.parse(compactCodexOutputSchema(schema, JSON.stringify(schema))) as object;
       const validate = new Ajv({ allErrors: true }).compile(compacted);
-      const result = validate(JSON.parse(response));
+      // Saved before plans gained the optional `declined` list; the strict schema spells an absent optional as null.
+      const reply = JSON.parse(response) as { proposal?: Record<string, unknown> };
+      if (reply.proposal?.kind === 'layer-program-plan' && !('declined' in reply.proposal)) reply.proposal.declined = null;
+      // Saved before the frame reframe offered mirror and keepReadable (ag-mirrorplan); likewise spelled as null.
+      const reframe = reply.proposal?.reframe as Record<string, unknown> | null | undefined;
+      if (reframe?.kind === 'frame') for (const key of ['mirror', 'keepReadable']) if (!(key in reframe)) reframe[key] = null;
+      const result = validate(reply);
       expect(result, JSON.stringify(validate.errors)).toBe(accepted);
       if (!accepted) expect(validate.errors?.some(error => error.dataPath.startsWith('.proposal.reframe'))).toBe(true);
       console.info(`Compacted framing replay: ${name} ${result ? 'admitted' : 'rejected'}`);

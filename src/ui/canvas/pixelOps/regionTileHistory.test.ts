@@ -308,7 +308,7 @@ describe('region geometry helpers', () => {
     ]);
   });
 
-  it('stores RGBA8 mask backup and live tiles as compressed 8-bit touched mask tiles', async () => {
+  it('stores RGBA8 mask backup and live tiles as 1-channel touched mask tiles without main-thread deflate', async () => {
     await loadRegionTileCodec();
     const docWidth = 5184;
     const docHeight = 3456;
@@ -374,6 +374,10 @@ describe('region geometry helpers', () => {
     expect(plan.status).toBe('tiles');
     if (plan.status !== 'tiles') return;
 
+    // Planner carries pre-packed entries: 1-byte solid-mask8 for uniform backup tiles and mask8-raw for feathered live tiles.
+    expect(plan.diff.packed?.before.every((entry) => entry.kind === 'compressed-mask' && entry.encoding === 'solid-mask8' && entry.payload.byteLength === 1)).toBe(true);
+    expect(plan.diff.packed?.after.every((entry) => entry.kind === 'compressed-mask' && entry.encoding === 'mask8-raw' && entry.payload.byteLength === 256 * 256)).toBe(true);
+
     const restoreDrawableTilesChecked = vi.fn();
     const parts = createCompatibleRegionTileDiffCommandParts(
       { layerId: 'mask-layer', kind: 'mask' },
@@ -382,8 +386,10 @@ describe('region geometry helpers', () => {
     );
 
     expect(parts.memoryBytes).toBe(plan.diff.bytes);
-    // 4 touched 256x256 mask tiles compress well below 32 KB (vs 286,654,464 bytes before).
-    expect(parts.memoryBytes).toBeLessThan(32 * 1024);
+    // 4 uniform backup tiles pack to 4 bytes (solid-mask8) + 4 feathered live tiles pack to 1-channel mask8-raw
+    // (262,148 bytes total vs 2,097,152 raw RGBA8 tile pair and 286,654,464 full-layer pair).
+    expect(parts.memoryBytes).toBe(4 + 4 * 256 * 256);
+    expect(parts.memoryBytes).toBeLessThan(4 * 256 * 256 * 4 * 2);
     expect(fullLayerHistoryBytes(docWidth, docHeight)).toBe(286_654_464);
 
     parts.undo();
@@ -409,6 +415,24 @@ describe('full-drawable no-op comparison', () => {
     const capture = vi.fn((id: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (id === 'backup' ? before : after).capture(rects));
     expect(drawableMatchesBackup({ captureTiles: capture }, 'backup', 'live', 300, 270)).toBe(false);
     expect(capture).toHaveBeenCalledTimes(2);
+  });
+  it('reads only the grid tiles a promised written rect touches', () => {
+    const before = new FakeDrawable(1024, 768, () => 0.25);
+    const after = new FakeDrawable(1024, 768, () => 0.25);
+    after.data[(300 * 1024 + 600) * 4] = 0.5;
+    const capture = vi.fn((id: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (id === 'backup' ? before : after).capture(rects));
+    const ports = { captureTiles: capture };
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: 530, y: 270, w: 200, h: 100 })).toBe(false);
+    expect(capture.mock.calls.map((call) => call[1][0])).toEqual([
+      { x: 512, y: 256, width: 256, height: 256 }, { x: 512, y: 256, width: 256, height: 256 },
+    ]);
+    capture.mockClear();
+    // A rect that misses the changed tile, runs off the drawable and starts between grid lines.
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: 700, y: 600, w: 900, h: 900 })).toBe(true);
+    expect(capture.mock.calls.map((call) => `${String(call[1][0]?.x)},${String(call[1][0]?.y)}`)).toEqual([
+      '512,512', '512,512', '768,512', '768,512',
+    ]);
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: Number.NaN, y: 0, w: 4, h: 4 })).toBe(false);
   });
   it('keeps history when capture is missing, incomplete or fails', () => {
     expect(drawableMatchesBackup(null, 'backup', 'live', 2, 2)).toBe(false);

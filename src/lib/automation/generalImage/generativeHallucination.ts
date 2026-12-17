@@ -60,14 +60,16 @@ function landmarkCorrelation(before: Float32Array, after: Float32Array, width: n
   return dot / Math.sqrt(originalEnergy * newEnergy);
 }
 
-function hasAlignedStrokeBurst(components: readonly PixelRect[], minimum: number): boolean {
+/** Longest left-to-right chain of compact strokes on a shared baseline, and how many aligned pairs exist at all. */
+export function alignedStrokeChains(components: readonly PixelRect[]): { readonly strokes: number; readonly longest: number; readonly pairs: number } {
   const glyphs = [...components].sort((a, b) => a.x - b.x);
   const searchWidth = glyphs.reduce((max, glyph) => Math.max(max, glyph.width), 0)
     + glyphs.reduce((max, glyph) => Math.max(max, glyph.height), 0);
-  const chain = new Uint8Array(glyphs.length).fill(1);
+  const chain = new Uint16Array(glyphs.length).fill(1);
+  let longest = Math.min(1, glyphs.length), pairs = 0;
   for (let right = 1; right < glyphs.length; right++) {
     const b = glyphs[right]!;
-    for (let left = right - 1; left >= 0 && chain[right]! < minimum; left--) {
+    for (let left = right - 1; left >= 0; left--) {
       const a = glyphs[left]!;
       if (b.x - a.x > searchWidth) break;
       const taller = Math.max(a.height, b.height);
@@ -75,11 +77,54 @@ function hasAlignedStrokeBurst(components: readonly PixelRect[], minimum: number
       const gap = b.x - a.x - a.width;
       if (gap < 0 || gap > taller || taller > shortest * 1.5
         || Math.abs(a.y + a.height - b.y - b.height) > taller * 0.25) continue;
+      pairs++;
       chain[right] = Math.max(chain[right]!, chain[left]! + 1);
     }
-    if (chain[right]! >= minimum) return true;
+    longest = Math.max(longest, chain[right]!);
   }
-  return false;
+  return { strokes: glyphs.length, longest, pairs };
+}
+
+/** Expected chance chains above this count are tolerated as texture. */
+const CHANCE_BURST_EXPECTATION = 0.05;
+
+/**
+ * The shortest aligned chain that is unlikely to be chance. Strokes outside the longest chain estimate how often two
+ * unrelated strokes line up (`rate`, aligned right-neighbours per stroke). Treating links as independent, a field of
+ * `strokes` strokes holds about strokes * rate^(k-1) chains of k strokes, so a chain counts as lettering only when that
+ * expectation is small. With no aligned pairs outside the chain the rate is zero and the base minimum stands.
+ */
+export function chanceAwareBurstMinimum(chains: ReturnType<typeof alignedStrokeChains>, base: number): number {
+  const background = chains.strokes - chains.longest;
+  const backgroundPairs = chains.pairs - Math.max(0, chains.longest - 1);
+  if (background <= 0 || backgroundPairs <= 0) return base;
+  const rate = backgroundPairs / background;
+  let minimum = base;
+  while (minimum < chains.strokes && chains.strokes * rate ** (minimum - 1) > CHANCE_BURST_EXPECTATION) minimum++;
+  return minimum;
+}
+
+/** Eval-only: replays compare main's fixed minimum with the chance-aware one on identical saved inputs. */
+export type AlignedBurstRule = 'chance' | 'fixed';
+export interface AlignedBurstObservation {
+  readonly strokes: number; readonly longest: number; readonly pairs: number;
+  readonly base: number; readonly minimum: number; readonly flagged: boolean;
+}
+let burstRule: AlignedBurstRule = 'chance';
+let burstObserver: ((observation: AlignedBurstObservation) => void) | null = null;
+export function withAlignedBurstRule<T>(rule: AlignedBurstRule, run: () => T, observe?: (observation: AlignedBurstObservation) => void): T {
+  const previousRule = burstRule, previousObserver = burstObserver;
+  burstRule = rule;
+  burstObserver = observe ?? null;
+  try { return run(); } finally { burstRule = previousRule; burstObserver = previousObserver; }
+}
+
+function hasAlignedStrokeBurst(components: readonly PixelRect[], base: number): boolean {
+  const chains = alignedStrokeChains(components);
+  const minimum = burstRule === 'fixed' ? base : chanceAwareBurstMinimum(chains, base);
+  const flagged = chains.longest >= minimum;
+  burstObserver?.({ ...chains, base, minimum, flagged });
+  return flagged;
 }
 
 /** Looks for new strong edge components with no continuation through the unmasked surround. */
@@ -243,7 +288,7 @@ export function measureGenerativeHallucination(
   const ringDensity = ringEdges / Math.max(1, simpleSurround ? cleanRingPixels : ringPixels);
   return {
     interiorPixels: checkedInterior, isolatedEdgePixels, isolatedEdgeComponents,
-    // Scattered print texture can supply several islands on a large photo. A text burst is aligned.
+    // Scattered print texture can supply several islands on a large photo. A text burst is aligned beyond chance.
     hallucinationFlagged: unsupportedStructure || density > Math.max(0.015, 1.8 * ringDensity) || hasAlignedStrokeBurst(compactStrokes, simpleSurround ? 2 : 3),
     landmarksChecked, landmarksCorrupted,
   };

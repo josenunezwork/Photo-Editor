@@ -1,5 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
+import { outlineRenderHolds, speckSetsFraming } from './renderHolds';
 import { createAnalysisCache, resolveAnalysisCacheMaxBytes, type CachedRenderAnalysis } from './analysisCache';
 import { Compositor } from '@/engine/Compositor';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -48,6 +49,19 @@ import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocal
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
+/**
+ * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
+ * read as clear glass showing the backdrop only inside backdrop its outline encloses (a mug's handle gap), since Prepare
+ * has no glass recognition. Without it an opaque product near its backdrop's colour was repainted as backdrop in blocks.
+ * It also turns on the product-body check whose `bodyAltered` `prepareRenderHolds` reads.
+ */
+export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
+
+/** A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body. */
+export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean }): string[] {
+  return evidence.bodyAltered ? [...outlineHolds, 'product-body-altered'] : outlineHolds;
+}
+
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
   readonly fileName: string;
@@ -79,9 +93,8 @@ export interface RenderSizeSpec {
   readonly width: number;
   readonly height: number;
   readonly markBox?: Rect | null;
-  readonly rgbaPutUrl: string;
-  readonly alphaPutUrl: string;
-  readonly footprintPutUrl: string;
+  /** Receives the size's rgba, canvas alpha (Float32 bytes) and shadow footprint as one body (postRenderedOutput). */
+  readonly outputPutUrl: string;
 }
 
 export interface RenderCandidateRequest {
@@ -107,6 +120,8 @@ export interface RenderCandidateSizeResult {
   readonly continuation: PresentationFrameContinuation;
   readonly baseline?: BaselineEvidence;
   readonly expectedSubjectCenterY?: number;
+  /** Reasons the render itself must not be released, whatever produced them. */
+  readonly renderHolds?: readonly string[];
 }
 
 export interface RenderCandidateResponse {
@@ -122,6 +137,8 @@ export interface RenderCandidateResponse {
   readonly sourceCutoutNormBbox: Rect | null;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly renderedSizes: readonly RenderCandidateSizeResult[];
+  /** In-page time spent posting rendered sizes to Node; kept out of `timingsMs` so reports are unchanged. */
+  readonly transferMs: number;
   readonly timingsMs: {
     readonly decodeMs: number;
     readonly cutoutMs: number;
@@ -519,14 +536,21 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
   }
 }
 
-async function putBinary(url: string, data: ArrayBufferView): Promise<void> {
-  const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
+/** Header naming each part's byte length; editorSession.ts splits the body by it (same literal there). */
+const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
+
+/**
+ * Posts one rendered size's parts as a single Blob body. Chromium uploads an ArrayBuffer body to the loopback
+ * origin about 7x slower than a Blob of the same bytes (9 MB per 1000x1000 size: ~210 ms against ~30 ms), and
+ * one request beats three. The Blob takes its own copy, so the caller may reuse the views afterwards.
+ */
+async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]): Promise<void> {
+  // Rendered views are never SharedArrayBuffer-backed, which is all BlobPart's ArrayBuffer typing excludes.
+  const body = new Blob(parts as ArrayBufferView<ArrayBuffer>[]);
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
-    body: copy,
+    headers: { 'Content-Type': 'application/octet-stream', [OUTPUT_PART_LENGTHS_HEADER]: parts.map(part => part.byteLength).join(',') },
+    body,
   });
   if (!res.ok) throw new Error(`Failed posting binary output (${res.status})`);
 }
@@ -545,6 +569,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
   let gpuRefineMs = 0;
   let toneMs = 0;
   let compositeMs = 0;
+  let transferMs = 0;
 
   try {
     const tCutout0 = performance.now();
@@ -664,6 +689,8 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       mark: request.markBinding, markSize: request.markSize ?? null,
     });
 
+    // The speck check reads only the source outline: computed once, on the first size that needs it.
+    let sourceSpeck: boolean | undefined;
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
       const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
@@ -697,6 +724,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
             targetSize: { width: frame.width, height: frame.height },
             targetFill: 1 - 2 * (frame.margin ?? request.margin),
             ...(transform ? { transform } : {}),
+            ...PREPARE_FRAME_OPTIONS,
           });
           return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
         },
@@ -746,14 +774,16 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         subject: subjectEv,
       });
 
-      await Promise.all([
-        putBinary(target.rgbaPutUrl, framed.rgba),
-        putBinary(target.alphaPutUrl, framed.alpha),
-        putBinary(target.footprintPutUrl, framed.shadowFootprint),
-      ]);
+      const tTransfer0 = performance.now();
+      await postRenderedOutput(target.outputPutUrl, [framed.rgba, framed.alpha, framed.shadowFootprint]);
+      transferMs += performance.now() - tTransfer0;
 
+      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
+        speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
+        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), framed);
       renderedSizes.push({
         name: target.name,
+        ...(renderHolds.length ? { renderHolds } : {}),
         width: target.width,
         height: target.height,
         continuation: renderedProgram.continuation,
@@ -788,6 +818,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       sourceCutoutNormBbox,
       sourceEnvelope: cached.sourceEnvelope,
       renderedSizes,
+      transferMs,
       timingsMs: { decodeMs, cutoutMs, gpuRefineMs, toneMs, compositeMs },
     };
   } finally {

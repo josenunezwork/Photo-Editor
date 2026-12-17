@@ -6,6 +6,12 @@ const MAX_DETECTION_SIDE = 640;
 const MAX_SLOPE = 0.36;
 const SLOPE_STEP = 0.004;
 const FIT_TOLERANCE = Math.tan(0.5 * Math.PI / 180);
+/** Detection pixels added on every side of a search region, so an edge on the region's border still votes. */
+export const PERSPECTIVE_REGION_MARGIN = 8;
+const MIN_DETECTION_SIDE = 64;
+
+/** A source-pixel rectangle that limits which vertical lines vote; outside lines are ignored. */
+export type PerspectiveSearchRegion = Readonly<{ x: number; y: number; width: number; height: number }>;
 
 type Line = Readonly<{ intercept: number; slope: number; support: number }>;
 type Convergence = Readonly<{ roll: number; convergence: number; lines: readonly Line[] }>;
@@ -171,14 +177,40 @@ function fullViewBounds(correction: Homography, size: Size, native: Size): { out
   return { output, quad: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] };
 }
 
-function measureCorrection(image: RgbaImage, native: Size, fullView: boolean): PerspectiveCorrection | 'canvas-limit' | null {
+type Window = Readonly<{ left: number; top: number; width: number; height: number }>;
+
+/** The region plus margin on the detection grid, or null (search the whole frame) when it is too small to measure. */
+function searchWindow(region: PerspectiveSearchRegion, image: Size, scale: number, size: Size): Window | null {
+  if (![region.x, region.y, region.width, region.height].every(Number.isFinite)) return null;
+  const left = Math.max(0, Math.floor(region.x * scale) - PERSPECTIVE_REGION_MARGIN);
+  const top = Math.max(0, Math.floor(region.y * scale) - PERSPECTIVE_REGION_MARGIN);
+  const right = Math.min(size.width, Math.ceil(Math.min(image.width, region.x + region.width) * scale) + PERSPECTIVE_REGION_MARGIN);
+  const bottom = Math.min(size.height, Math.ceil(Math.min(image.height, region.y + region.height) * scale) + PERSPECTIVE_REGION_MARGIN);
+  if (right - left < MIN_DETECTION_SIDE || bottom - top < MIN_DETECTION_SIDE) return null;
+  if (right - left >= size.width && bottom - top >= size.height) return null;
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+function regionLines(gray: Float32Array, size: Size, area: Window): readonly Line[] {
+  const crop = new Float32Array(area.width * area.height);
+  for (let y = 0; y < area.height; y++) {
+    crop.set(gray.subarray((area.top + y) * size.width + area.left, (area.top + y) * size.width + area.left + area.width), y * area.width);
+  }
+  // x = b + s*y in window coordinates becomes X = (b + cx - s*cy) + s*Y around the frame centre.
+  const cx = area.left + area.width / 2 - size.width / 2, cy = area.top + area.height / 2 - size.height / 2;
+  return dominantLines(crop, area, false).map(line => ({ ...line, intercept: line.intercept + cx - line.slope * cy }));
+}
+
+function measureCorrection(image: RgbaImage, native: Size, fullView: boolean, region?: PerspectiveSearchRegion): PerspectiveCorrection | 'canvas-limit' | null {
   const scale = Math.min(1, MAX_DETECTION_SIDE / Math.max(image.width, image.height));
   const size = { width: Math.round(image.width * scale), height: Math.round(image.height * scale) };
   const { width, height } = size;
   if (Math.min(width, height) < 64) return null;
   const gray = sampleLuminance(image, size);
-  const verticals = dominantLines(gray, size, false);
-  const fit = fitConvergence(verticals, width, height);
+  const search = region ? searchWindow(region, image, scale, size) : null;
+  // Only vertical evidence inside the window votes; its lines move back to whole-frame centred coordinates.
+  const verticals = search ? regionLines(gray, size, search) : dominantLines(gray, size, false);
+  const fit = fitConvergence(verticals, search ? search.width : width, height);
   if (!fit) return null;
   const { roll, convergence, lines } = fit;
   const horizontals = dominantLines(gray, size, true);
@@ -225,8 +257,8 @@ function measureCorrection(image: RgbaImage, native: Size, fullView: boolean): P
 }
 
 /** Preserve horizontal depth cues in oblique rooms while removing vertical convergence. */
-export function measurePerspectiveCorrection(image: RgbaImage, native: Size): PerspectiveCorrection | null {
-  const correction = measureCorrection(image, native, false);
+export function measurePerspectiveCorrection(image: RgbaImage, native: Size, region?: PerspectiveSearchRegion): PerspectiveCorrection | null {
+  const correction = measureCorrection(image, native, false, region);
   return correction === 'canvas-limit' ? null : correction;
 }
 
@@ -244,8 +276,10 @@ export function planFullViewPerspectiveFrame(source: RgbaImage, native: Size): G
   return transform ? Object.freeze({ transform, requestedSize, subjectMask: null, perspectiveFullView: true }) : null;
 }
 
-export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean, crop?: Size): GeneralImageRetainedFrame | null {
-  const correction = measurePerspectiveCorrection(source, native);
+/** `region` (source pixels) limits the vertical-line search to a marked face; the frame maths are unchanged. */
+export function planPerspectiveFrame(source: RgbaImage, native: Size, preview: boolean, crop?: Size,
+  region?: PerspectiveSearchRegion): GeneralImageRetainedFrame | null {
+  const correction = measurePerspectiveCorrection(source, native, region);
   if (!correction) return null;
   const requested = crop ?? correction.output;
   const previewSize = generalImagePerspectivePreviewSize(source, requested);

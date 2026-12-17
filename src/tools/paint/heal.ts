@@ -6,7 +6,7 @@
  * the surrounding destination so the patch has no visible seam. This is the same
  * math GIMP's heal tool and Photoshop's healing brush use.
  *
- * Implementation reuses {@link solveLaplaceFill} (harmonic membrane solver):
+ * The membrane is the harmonic function of `solveLaplaceFill` in `@/lib/poisson`:
  *
  *   result = source + membrane
  *
@@ -16,17 +16,18 @@
  * ∇²source) untouched while forcing the boundary to match the destination
  * (result = source + (dest − source) = dest at the seam).
  *
- * The membrane is solved through the Uint8 Laplace solver by encoding the
- * boundary correction as `128 + (dest − source)` (clamped to a byte), solving
- * the hole harmonically, then subtracting the 128 bias. Corrections beyond ±127
+ * The sRGB membrane keeps that solver's byte semantics: the boundary
+ * correction is `dest − source` clamped to −128..127 (the `128 + d` byte
+ * encoding), and the solved membrane rounds to whole levels; a multigrid
+ * solve reaches it in a few cycles. Corrections beyond ±127
  * clamp, which is fine for a heal brush operating over similar-tone regions. The
  * membrane is low-frequency, so an optional working-resolution cap solves it
  * downscaled and bilinearly upsamples the result with negligible error.
  *
  * Pure, deterministic (no RNG), no GPU.
  */
-import { solveLaplaceFill, type PoissonImage } from '@/lib/poisson';
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { srgbToLinearChannel } from '@/lib/color/color';
+import { solveByteHealMembrane, solveHealMembraneMultigrid } from './healMembraneMultigrid';
 
 export interface HealOptions {
   /** Solve signed tone corrections and feather in linear light without byte clipping. */
@@ -37,9 +38,23 @@ export interface HealOptions {
    * upsampled. Default 0 = solve at full resolution.
    */
   cap?: number;
+  /**
+   * Linear-light only: solve the membrane with {@link solveHealMembraneMultigrid}.
+   * Same membrane to within the solver tolerance (at most one 8-bit level apart
+   * in practice), several times faster on a wide patch, but not the same bytes.
+   * Leave it off wherever the output is pinned or replayed.
+   */
+  multigrid?: boolean;
 }
 
-/** Solve the harmonic correction membrane (dest − source) over the hole. */
+/**
+ * Solve the harmonic correction membrane (dest − source) over the hole.
+ *
+ * Same system and byte semantics as the plain `solveLaplaceFill` route (the
+ * correction clamps to −128..127, the result rounds to whole levels and
+ * clamps the same way), solved with {@link solveByteHealMembrane} so a wide
+ * brush dab settles in a few multigrid cycles instead of hundreds of sweeps.
+ */
 function solveMembrane(
   source: ArrayLike<number>,
   destination: ArrayLike<number>,
@@ -48,25 +63,46 @@ function solveMembrane(
   height: number,
 ): Float32Array {
   const total = width * height;
-  const diff = new Uint8ClampedArray(total * 4);
+  const values = new Float64Array(total * 3);
   for (let i = 0; i < total; i += 1) {
     for (let c = 0; c < 3; c += 1) {
       const d = (destination[i * 4 + c] ?? 0) - (source[i * 4 + c] ?? 0);
-      diff[i * 4 + c] = 128 + d;
+      // The byte encoding `128 + d` clamps to 0..255.
+      values[i * 3 + c] = d < -128 ? -128 : d > 127 ? 127 : d;
     }
-    diff[i * 4 + 3] = 255;
   }
-
-  const image: PoissonImage = { width, height, data: diff };
-  const solved = solveLaplaceFill(image, holeMask);
+  seedHole(values, holeMask, width, height);
+  solveByteHealMembrane(values, holeMask, width, height);
 
   const membrane = new Float32Array(total * 3);
-  for (let i = 0; i < total; i += 1) {
-    for (let c = 0; c < 3; c += 1) {
-      membrane[i * 3 + c] = (solved.data[i * 4 + c] ?? 128) - 128;
-    }
+  for (let i = 0; i < total * 3; i += 1) {
+    const v = Math.round(values[i]!);
+    membrane[i] = v < -128 ? -128 : v > 127 ? 127 : v;
   }
   return membrane;
+}
+
+/** Start each channel's hole at the mean of its boundary neighbours, as the plain solve does. */
+function seedHole(values: Float64Array, mask: Uint8Array, width: number, height: number): void {
+  const total = width * height;
+  for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    let count = 0;
+    let first = -1;
+    for (let p = 0; p < total; p += 1) {
+      if (!mask[p]) continue;
+      if (first < 0) first = p;
+      const x = p % width;
+      const y = (p - x) / width;
+      if (x > 0 && !mask[p - 1]) { sum += values[(p - 1) * 3 + c]!; count += 1; }
+      if (x < width - 1 && !mask[p + 1]) { sum += values[(p + 1) * 3 + c]!; count += 1; }
+      if (y > 0 && !mask[p - width]) { sum += values[(p - width) * 3 + c]!; count += 1; }
+      if (y < height - 1 && !mask[p + width]) { sum += values[(p + width) * 3 + c]!; count += 1; }
+    }
+    if (first < 0) return;
+    const seed = count > 0 ? sum / count : values[first * 3 + c]!;
+    for (let p = 0; p < total; p += 1) if (mask[p]) values[p * 3 + c] = seed;
+  }
 }
 
 /** Nearest-neighbour downscale of an RGBA buffer; OR-combine for the mask. */
@@ -155,7 +191,7 @@ export function healRegion(
   height: number,
   options: HealOptions = {},
 ): Uint8ClampedArray {
-  if (options.linearLight) return healRegionLinear(source, destination, holeMask, width, height);
+  if (options.linearLight) return healRegionLinear(source, destination, holeMask, width, height, options.multigrid === true);
   const total = width * height;
   const out = new Uint8ClampedArray(total * 4);
   for (let i = 0; i < total * 4; i += 1) {
@@ -206,6 +242,96 @@ export function healRegion(
 }
 
 const HEAL_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+/** Exact inverse rounding thresholds: byte `k` is chosen once `linear >= threshold[k - 1]`. */
+const HEAL_ENCODE_THRESHOLDS = Float64Array.from({ length: 255 }, (_, i) => srgbToLinearChannel((i + 0.5) / 255));
+/**
+ * 4096-bin linear→sRGB base LUT built lazily from `HEAL_ENCODE_THRESHOLDS`.
+ * Max sRGB slope is `12.92 * 255 ≈ 3294.6 < 4096`, so every bin crosses at most
+ * one threshold and a single comparison against `HEAL_ENCODE_THRESHOLDS[lo]` is exact.
+ */
+const HEAL_ENCODE_LUT_SIZE = 4096;
+let healEncodeLutCache = null as Uint8Array | null;
+function healEncodeLut(): Uint8Array {
+  if (healEncodeLutCache) return healEncodeLutCache;
+  const lut = new Uint8Array(HEAL_ENCODE_LUT_SIZE + 1);
+  let k = 0;
+  for (let i = 0; i <= HEAL_ENCODE_LUT_SIZE; i++) {
+    const linear = i / HEAL_ENCODE_LUT_SIZE;
+    while (k < 255 && linear >= HEAL_ENCODE_THRESHOLDS[k]!) k += 1;
+    lut[i] = k;
+  }
+  return (healEncodeLutCache = lut);
+}
+
+/** Exact linear-to-sRGB8 encoding via the shared threshold table; avoids `Math.pow` per pixel. */
+function encodeHealLinear(linear: number): number {
+  if (linear <= 0) return 0;
+  if (linear >= 1) return 255;
+  const lo = healEncodeLut()[(linear * HEAL_ENCODE_LUT_SIZE) | 0]!;
+  return lo < 255 && linear >= HEAL_ENCODE_THRESHOLDS[lo]! ? lo + 1 : lo;
+}
+
+/** 511-float table shared with `native/heal-wasm` (256 byte-to-linear + 255 encode thresholds, matching `resize_rgba`). */
+let wasmTables = null as Float32Array | null;
+function healWasmTables(): Float32Array {
+  if (wasmTables) return wasmTables;
+  const tables = new Float32Array(511);
+  tables.set(HEAL_LINEAR);
+  for (let k = 0; k < 255; k++) tables[256 + k] = HEAL_ENCODE_THRESHOLDS[k]!;
+  return (wasmTables = tables);
+}
+
+/** Contract implemented by `src/lib/pixelOps/healWasm.ts` and registered lazily to keep boot chunks free of WASM. */
+export interface HealWasmRuntime {
+  healMembraneLinearWasm(
+    source: ArrayLike<number>,
+    destination: ArrayLike<number>,
+    mask: Uint8Array,
+    width: number,
+    height: number,
+    tables: Float32Array,
+  ): Uint8ClampedArray | null;
+}
+
+let wasmRuntime = null as HealWasmRuntime | null;
+let wasmChunkPromise = null as Promise<boolean> | null;
+let wasmUnloadedLatch = false;
+
+/** Connects the lazy `healWasm` runtime without statically importing it into the editor boot chunk (ADR 0011). */
+export function registerHealWasmRuntime(runtime: HealWasmRuntime | null): void {
+  wasmRuntime = runtime;
+  // Only unregistering resets the session latch: a runtime that registers after dab 1 already ran JS must not
+  // switch the session to WASM bytes mid-stroke (ADR 0011 rule 2).
+  if (runtime === null) {
+    wasmUnloadedLatch = false;
+    wasmChunkPromise = null;
+  }
+}
+
+/** Test hook: restore the session latch and chunk promise to their initial state. */
+export function resetHealWasmSessionForTests(): void {
+  wasmUnloadedLatch = false;
+  wasmChunkPromise = null;
+}
+
+/** Preloads the lazy `healWasm` chunk and compiles `heal.wasm` before the first interactive heal dab. */
+export function preloadHealWasm(): Promise<boolean> {
+  // Once the session is latched to JS the WASM bytes can never be used, so fetching and compiling heal.wasm is waste.
+  if (wasmUnloadedLatch) return Promise.resolve(false);
+  wasmChunkPromise ??= import('@/lib/pixelOps/healWasm')
+    .then(async (mod) => {
+      registerHealWasmRuntime({ healMembraneLinearWasm: mod.healMembraneLinearWasm });
+      const ok = await mod.loadHealWasm();
+      // Fetch/compile/validate/instantiate failure: the bytes can never be used, so JS for the whole session.
+      if (!ok) wasmUnloadedLatch = true;
+      return ok;
+    })
+    .catch(() => {
+      wasmUnloadedLatch = true;
+      return false;
+    });
+  return wasmChunkPromise;
+}
 
 /** Feather only the RGB channels; the caller retains the destination alpha. */
 export function blendHealChannel(before: number, healed: number, weight: number): number {
@@ -213,7 +339,7 @@ export function blendHealChannel(before: number, healed: number, weight: number)
   if (weight >= 1) return healed;
   const a = HEAL_LINEAR[before] ?? 0;
   const b = HEAL_LINEAR[healed] ?? 0;
-  return Math.round(linearToSrgbChannel(a + (b - a) * weight) * 255);
+  return encodeHealLinear(a + (b - a) * weight);
 }
 
 /**
@@ -221,7 +347,15 @@ export function blendHealChannel(before: number, healed: number, weight: number)
  * red-black SOR solve keeps source texture while the unpainted boundary fixes
  * the destination tone. The regional caller supplies an unpainted border.
  */
-function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number): Uint8ClampedArray {
+function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<number>, mask: Uint8Array, width: number, height: number, multigrid: boolean): Uint8ClampedArray {
+  if (multigrid) {
+    // "Not loaded yet" (no runtime, or the module still loading) is not a failure: this dab runs JS and no latch is
+    // set, so later dabs use WASM once loading finishes (within 1/255 of JS). Only a real load failure latches JS.
+    if (wasmRuntime && !wasmUnloadedLatch) {
+      const fast = wasmRuntime.healMembraneLinearWasm(source, destination, mask, width, height, healWasmTables());
+      if (fast) return fast;
+    }
+  }
   const total = width * height;
   const output = Uint8ClampedArray.from(source);
   const membrane = new Float32Array(total * 3);
@@ -239,6 +373,10 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
   if (!boundaryCount) return output;
   for (let c = 0; c < 3; c++) mean[c] = (mean[c] ?? 0) / boundaryCount;
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) membrane[i * 3 + c] = mean[c] ?? 0;
+  if (multigrid) {
+    solveHealMembraneMultigrid(membrane, mask, width, height);
+    return healedFromMembrane(output, source, membrane, mask, total);
+  }
   const row = width * 3;
   // Reuse the same stencil throughout the solve. Store both colours in the
   // original red-black order so each sweep reads the same updated neighbours.
@@ -266,9 +404,12 @@ function healRegionLinear(source: ArrayLike<number>, destination: ArrayLike<numb
     }
     if (change < 0.000015) break;
   }
+  return healedFromMembrane(output, source, membrane, mask, total);
+}
+
+function healedFromMembrane(output: Uint8ClampedArray, source: ArrayLike<number>, membrane: Float32Array, mask: Uint8Array, total: number): Uint8ClampedArray {
   for (let i = 0; i < total; i++) if (mask[i]) for (let c = 0; c < 3; c++) {
-    const value = Math.max(0, Math.min(1, (HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!));
-    output[i * 4 + c] = Math.round(linearToSrgbChannel(value) * 255);
+    output[i * 4 + c] = encodeHealLinear((HEAL_LINEAR[source[i * 4 + c] ?? 0] ?? 0) + membrane[i * 3 + c]!);
   }
   return output;
 }

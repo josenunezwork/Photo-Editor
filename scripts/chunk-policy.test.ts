@@ -49,8 +49,9 @@ describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
+      'agent-leaf',
       'agent-reviewed-areas',
-      'agent-ask-draft',
+      'agent-ask-context',
       'agent-ask-replay',
       'agent-ask-export',
       'agent-preparation-shared',
@@ -65,7 +66,6 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas')).toBe(true);
-    expect(isAgentRunOnDemandChunkName('agent-ask-draft')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(false);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-image-task')).toBe(true);
@@ -76,13 +76,12 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-reviewed-areas-extra')).toBe(false);
-    expect(isAgentRunOnDemandChunkName('agent-ask-draft-extra')).toBe(false);
   });
 });
 
 describe('reviewed non-agent on-demand roots', () => {
   it('admits only the exact project method chunks', () => {
-    for (const name of ['project-method', 'project-method-contracts', 'project-method-capability']) {
+    for (const name of ['project-method', 'project-method-contracts', 'project-method-engine', 'project-method-capability']) {
       expect(projectMethodOnDemandChunkRoot(name)).toBe('project-method-lazy');
       expect(isAgentRunOnDemandChunkName(name)).toBe(false);
     }
@@ -105,11 +104,13 @@ describe('reviewed non-agent on-demand roots', () => {
       'local-upscale',
       'segmentation-worker-math',
       'objectSegmentation.worker',
+      'promptSegmentation.worker',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('litert-runtime')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('objectSegmentation.worker')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('promptSegmentation.worker')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation-future')).toBe(false);
     expect(isLocalSegmentationOnDemandChunkName('assets/segmentation-lazy')).toBe(false);
   });
@@ -555,8 +556,7 @@ describe('worker-build output root', () => {
     }
   });
 
-  it('routes the cache-only object prep worker with the local segmentation model', () => {
-    expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrepObject.worker' })).toBe('segmentation-lazy/[name]-[hash].js');
+  it('routes the photo prep worker to the common worker root', () => {
     expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrep.worker' })).toBe('worker-lazy/[name]-[hash].js');
   });
 
@@ -695,7 +695,7 @@ describe('marketplace shared numerical leaf', () => {
 describe('editor first-use codec routing', () => {
   it('registers the PSD codec and vendor as independent first-use chunks', () => {
     expect([...chunkPolicy.EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES]).toEqual([
-      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict',
+      'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog',
     ]);
   });
 });

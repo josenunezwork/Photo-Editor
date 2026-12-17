@@ -73,7 +73,7 @@ describe('the result panel reads what changed, then what to check, then the acti
     expect(before(check, bar)).toBe(true);
     const keep = within(bar).getByRole('button', { name: COPY.keep });
     expect(keep.getAttribute('data-keep-emphasis')).toBe('primary');
-    for (const label of [COPY.discardResult, RESULT_COPY.tryAgain]) expect(before(within(bar).getByRole('button', { name: label }), keep)).toBe(true);
+    for (const label of [COPY.discardResult, RESULT_COPY.fixSomething]) expect(before(within(bar).getByRole('button', { name: label }), keep)).toBe(true);
   });
 
   it('counts the attention sentence as one of the two checks and puts recovery actions after every check', async () => {

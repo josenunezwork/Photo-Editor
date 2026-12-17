@@ -2,6 +2,7 @@ import type { DrawableKind } from '@/engine/Compositor';
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import {
   getLayerAndDescendantIds,
@@ -38,6 +39,20 @@ export function layerRotateCommandLabel(degrees: number): string {
   }
 
   return 'Rotate layer';
+}
+
+export type LayerCountHistoryVerb = 'Duplicate' | 'Delete';
+
+/** History label for a structural command over `count` selected roots. */
+export function layerCountHistoryLabel(verb: LayerCountHistoryVerb, count: number): string {
+  return count <= 1 ? `${verb} layer` : `${verb} ${countNoun(count, 'layer')}`;
+}
+
+/** True for either form `layerCountHistoryLabel` produces for this verb. */
+export function isLayerCountHistoryLabel(label: string, verb: LayerCountHistoryVerb): boolean {
+  if (label === `${verb} layer`) return true;
+  const match = /^(\w+) ([1-9]\d*) layers$/.exec(label);
+  return match !== null && match[1] === verb && Number(match[2]) > 1;
 }
 
 export interface LayerMutationState {
@@ -173,9 +188,14 @@ export function setDocumentForLayerMutation(
     compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
     effectSoloTarget,
     pendingInitialFit: false,
-    selectedLayerIds: normalizeSelectedLayerIds(document, selectedLayerIds),
+    selectedLayerIds: sameLayerIdsOrNext(state.selectedLayerIds, normalizeSelectedLayerIds(document, selectedLayerIds)),
     selectedEffectId,
   };
+}
+
+/** Keep the current array when the ids did not change, so selection subscribers skip a re-render (one per slider tick). */
+function sameLayerIdsOrNext(current: string[], next: string[]): string[] {
+  return current.length === next.length && current.every((id, index) => id === next[index]) ? current : next;
 }
 
 export function parentForNewLayer(document: Document): string | null {
@@ -237,6 +257,11 @@ export function cloneLayerForest(
       name: layer.id === renamedLayerId && requestedName?.trim()
         ? requestedName.trim()
         : rootNames.get(layer.id) ?? layer.name,
+      // A copy owns its adjustments and styles under fresh ids. Sharing the source's arrays
+      // repeats every id, and the .gimpshop reader refuses a manifest with a repeated effect or
+      // style id: the saved project would never open again. Empty lists stay shared.
+      effects: layer.effects.length > 0 ? layer.effects.map((effect) => ({ ...effect, id: createId('node') })) : layer.effects,
+      styles: layer.styles.length > 0 ? layer.styles.map((style) => ({ ...style, id: createId('style') })) : layer.styles,
     };
   });
 
