@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 
@@ -27,7 +27,7 @@ import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDo
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
-import { catalogueBandFillsPrimary, catalogueBandShown, type CatalogueDetail, type CatalogueStage, type CatalogueTone } from './catalogueStage';
+import { catalogueBandFillsPrimary, catalogueBandShown, type CatalogueDetail, type CatalogueStage } from './catalogueStage';
 
 const subscribeDelivery = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -64,16 +64,140 @@ export function useCatalogueDelivery(
 /** One small status dot per Details row; the waiting row carries its own dot. */
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
-const TONE: Record<CatalogueTone, string> = { quiet: 'bg-muted', active: 'bg-accent', attention: 'bg-warn' };
-
 /**
- * Stages that only wait for the person (results ready, a suggested look) keep a grey dot: colour on the band means
+ * Stages that only wait for the person (results ready, a suggested look) keep a grey glyph: colour on the band means
  * work is running or something needs attention (docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md). Import and export stay accent.
  */
 const RESTING_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['ready', 'no-look', 'new-photos', 'sorting', 'settled', 'delivered', 'changed-since-export']);
+const CHECK_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['settled', 'delivered']);
 
-function restTone(model: CatalogueStage): string {
-  return model.tone === 'active' && RESTING_STAGES.has(model.stage) ? TONE.quiet : TONE[model.tone];
+type GlyphTone = 'quiet' | 'active' | 'attention';
+
+function restTone(model: CatalogueStage): GlyphTone {
+  return model.tone === 'active' && RESTING_STAGES.has(model.stage) ? 'quiet' : model.tone;
+}
+
+const GLYPH_INK: Record<GlyphTone, string> = { quiet: 'var(--text-muted)', active: 'var(--accent)', attention: 'var(--warn)' };
+
+/** The rest-state status glyph: a 1.5px ring on a 16-unit grid with one mark inside (check, centre dot or alert). */
+function StatusGlyph({ tone, stage }: Readonly<{ tone: GlyphTone; stage: CatalogueStage['stage'] }>) {
+  const ink = GLYPH_INK[tone];
+  const stroke = { fill: 'none', stroke: ink, strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+  return <span aria-hidden="true" className="inline-flex shrink-0" data-catalogue-band-dot data-tone={tone}
+    data-glyph={tone === 'attention' ? 'alert' : CHECK_STAGES.has(stage) ? 'check' : 'dot'}>
+    <svg viewBox="0 0 16 16" width="14" height="14" focusable="false">
+      <circle cx="8" cy="8" r="6.25" {...stroke} />
+      {tone === 'attention' ? <path d="M8 4.75V8.5M8 11V11.01" {...stroke} />
+        : CHECK_STAGES.has(stage) ? <path d="M5.25 8.25L7.25 10.25L10.75 6" {...stroke} />
+          : <circle cx="8" cy="8" r="1.75" style={{ fill: ink }} />}
+    </svg>
+  </span>;
+}
+
+/** A batch the band can draw: how many photos are finished of how many, and which finished ones failed. */
+export interface CatalogueBatch {
+  readonly done: number;
+  readonly total: number;
+  /** Positions (0-based) of finished photos that failed; drawn warn. */
+  readonly failedAt?: readonly number[];
+}
+
+const COUNT_IN_WORDS = /(\d+)\s+of\s+(\d+)/;
+const SEGMENT_LIMIT = 40;
+const TRACK_WIDTH = 136;
+const TRACK_HEIGHT = 8;
+/** One left-to-right sweep when a batch completes: inside the 120-320ms band. */
+const SWEEP_MS = 320;
+const SETTLE_MS = 480;
+
+/** The batch the band's own words already count ("Adding 3 of 14…"), or null when they name no count. */
+export function catalogueBatchFromModel(model: CatalogueStage): CatalogueBatch | null {
+  if (!['importing', 'exporting', 'keeping', 'running'].includes(model.stage)) return null;
+  const match = COUNT_IN_WORDS.exec(model.headline);
+  if (!match) return null;
+  const done = Number(match[1]), total = Number(match[2]);
+  return total > 0 && done >= 0 ? { done: Math.min(done, total), total } : null;
+}
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const subscribeStill = (listener: () => void) => {
+  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
+  query?.addEventListener?.('change', listener);
+  return () => { query?.removeEventListener?.('change', listener); };
+};
+const prefersStill = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
+
+/**
+ * The batch to draw: the live one, and for one sweep after a batch that reached its last photo ends, a full copy
+ * that the light crosses once before it leaves. Under reduced motion the track just leaves with the work.
+ */
+function useBatchTrack(batch: CatalogueBatch | null): { shown: CatalogueBatch | null; sweeping: boolean } {
+  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
+  const [sweep, setSweep] = useState<CatalogueBatch | null>(null);
+  const before = useRef<CatalogueBatch | null>(null);
+  const done = batch?.done, total = batch?.total, failed = batch?.failedAt?.join(',');
+  const key = batch ? `${String(done)}/${String(total)}/${failed ?? ''}` : '';
+  useEffect(() => {
+    const last = before.current;
+    before.current = batch;
+    if (batch || !last || still || last.done < last.total - 1) return undefined;
+    setSweep({ ...last, done: last.total });
+    const timer = window.setTimeout(() => { setSweep(null); }, SWEEP_MS + SETTLE_MS);
+    return () => { window.clearTimeout(timer); };
+    // `key` stands for the batch's values: the object is rebuilt on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, still]);
+  return { shown: batch ?? sweep, sweeping: !batch && sweep !== null };
+}
+
+/**
+ * The slim progress track beside a batch's words: one segment per photo up to 40 (finished fill in the hue, the live
+ * one shimmers, failed are warn), else one bar with a tick every 10%. Decoration only: the line beside it says
+ * the same in words. Still under reduced motion.
+ */
+function BatchTrack({ batch, sweeping }: Readonly<{ batch: CatalogueBatch; sweeping: boolean }>) {
+  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
+  const light = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = light.current;
+    if (!sweeping || !element || typeof element.animate !== 'function') return;
+    element.animate([{ transform: 'translateX(-100%)', opacity: 1 }, { transform: 'translateX(200%)', opacity: 1 }],
+      { duration: SWEEP_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'both' });
+  }, [sweeping]);
+  const { done, total } = batch;
+  const failed = new Set(batch.failedAt ?? []);
+  const segmented = total <= SEGMENT_LIMIT;
+  const gap = total > 20 ? 1 : 2;
+  const width = (TRACK_WIDTH - gap * (total - 1)) / total;
+  return <span className="inline-flex shrink-0 items-center gap-2" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>
+    <span aria-hidden="true" className="relative inline-flex overflow-hidden rounded-full" data-catalogue-band-track={sweeping ? 'done' : 'live'}
+      style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
+      <svg viewBox={`0 0 ${String(TRACK_WIDTH)} ${String(TRACK_HEIGHT)}`} width={TRACK_WIDTH} height={TRACK_HEIGHT} focusable="false">
+        {segmented ? Array.from({ length: total }, (_, index) => {
+          const isFailed = index < done && failed.has(index);
+          const live = index === done && !sweeping;
+          const state = isFailed ? 'failed' : index < done ? 'done' : live ? 'live' : 'todo';
+          // A failed photo stands a little taller than the rest, so it reads by shape as well as colour.
+          return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={Math.min(2, width / 2)}
+            data-segment={state}
+            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' ? 'var(--ask)' : live ? 'var(--ask)' : 'var(--border-control)',
+              opacity: live ? 0.45 : 1, transition: 'fill 160ms var(--ease-out)' }}>
+            {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur="1.2s" repeatCount="indefinite" /> : null}
+          </rect>;
+        }) : <>
+          <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
+          <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
+            style={{ width: (done / total) * TRACK_WIDTH, fill: 'var(--ask)', transition: 'width 240ms var(--ease-out)' }} />
+          {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
+          {Array.from({ length: 9 }, (_, tick) => <rect key={tick} x={((tick + 1) / 10) * TRACK_WIDTH - 0.5} y={0} width={1} height={TRACK_HEIGHT}
+            data-tick="true" style={{ fill: 'var(--panel)', opacity: 0.8 }} />)}
+        </>}
+      </svg>
+      {sweeping ? <span ref={light} data-catalogue-band-sweep="true" className="pointer-events-none absolute inset-y-0 left-0 w-1/2"
+        style={{ background: 'linear-gradient(90deg, transparent, color-mix(in srgb, white 70%, transparent), transparent)', transform: still ? 'translateX(200%)' : undefined }} /> : null}
+    </span>
+    <span aria-hidden="true" className="text-[12px] tabular-nums text-secondary" data-catalogue-band-count="true">{done} of {total}</span>
+  </span>;
 }
 
 export interface CatalogueBandHandlers {
@@ -102,7 +226,7 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -113,8 +237,14 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
    * Change… beside them opens the dialog the band's export opened before. A failed export keeps the dialog.
    */
   readonly quickExport?: CatalogueQuickExport | null;
+  /** The batch to draw when the page knows more than the words (failed photos); else it is read from the band's own count. */
+  readonly batch?: CatalogueBatch | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
+  const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
+  const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const track = useBatchTrack(batch);
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
@@ -175,7 +305,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       data-project-new-photos={isNewPhotos ? '' : undefined}>
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
-      </span> : <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${restTone(model)}`} data-catalogue-band-dot />}
+      </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
+      {track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} /> : null}
       <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         <span>{model.headline}</span>
