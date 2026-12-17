@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { askNextWords } from './askNextWordsChoice';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
@@ -51,7 +52,7 @@ export function AskNextWords({ turnId, graph, discardedWords = null, limit, mome
       disabled={chip.id === 'edit-words' ? false : disabled} aria-describedby={chip.id === 'edit-words' ? undefined : describedBy}
       onClick={() => (chip.id === 'edit-words' ? onEdit : onSend)(chip.text)}>
       <span aria-hidden="true" data-ask-next-glyph={chip.glyph ?? undefined} className="inline-flex size-3 shrink-0 items-center justify-center">
-        <span className="size-1 rounded-full bg-[var(--ask)]" />
+        {chip.glyph ? <AskGlyph name={chip.glyph} size={12} /> : <span className="size-1 rounded-full bg-[var(--ask)]" />}
       </span>
       {chip.label}
     </button>)}
