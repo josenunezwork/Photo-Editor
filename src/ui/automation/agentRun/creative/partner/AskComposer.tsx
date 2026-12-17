@@ -1,6 +1,6 @@
 import { Tooltip } from '@/ui/primitives';
 import { ImagePlus, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askComposerFocusKey, askKeyTitle } from '@/lib/shell/askKeys';
@@ -382,11 +382,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
       className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] ${
         dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
-    {/* The bands sit 3px and 6px outside the frame, so each takes the panel radius plus its offset to stay concentric with it.
+    {/* The light rides on the surface's own border: the core band is centred on the frame line (1px out, 2px wide) and
+        the bloom reaches 4px, each band's radius the panel radius plus its offset so it stays concentric at the corners.
         While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
         so it cannot hold the live state it reads. */}
     <EnergyEdge view={energy === 'working' ? energyView('working') : ENERGY_REST_VIEW} shape="frame" size="small" ask={false}
-      className="[&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+3px)] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+6px)]" />
+      style={{ '--energy-reach': '3px' } as CSSProperties}
+      className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
