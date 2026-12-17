@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "179fd7554dbd1ca2a88f5a63f16e6d6043dd2f65",
-  "editorRevision": "179fd7554dbd1ca2a88f5a63f16e6d6043dd2f65",
+  "qualifiedBase": "c5a385e618f2048768481e19edde1f794cbef8a4",
+  "editorRevision": "c5a385e618f2048768481e19edde1f794cbef8a4",
   "files": [
     {
       "path": "index.html",
@@ -15486,8 +15486,8 @@
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPanel.tsx",
-      "sha256": "b0509772ae9b01cb3d22f0d9e47bfb7ec3c05adc3319514beb8c09a4dfca1d33",
-      "bytes": 7851
+      "sha256": "6d3e85d2ee49d66d36fe1d7e3f1c24fd12f08b3f2a6289bf8fe527b1239177e7",
+      "bytes": 8347
     },
     {
       "path": "src/ui/canvas/selection-refinement-lazy/SelectionRefinementPreview.tsx",
@@ -16861,8 +16861,8 @@
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
-      "sha256": "c6ee82c84752ade3fc668fb0ad42252fb759d4b9081f24d50450c3680f3c1101",
-      "bytes": 14069
+      "sha256": "c269cfbc34dd7099b585f40dbc9e80dbb1a785b0f9da2c05fef1fc17188f0170",
+      "bytes": 14429
     },
     {
       "path": "src/ui/panels/NavigatorPanel.tsx",
