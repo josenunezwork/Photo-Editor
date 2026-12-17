@@ -53,8 +53,8 @@ function brackets(box: Box): readonly { corner: string; d: string; dx: number; d
  * Lights the linked detected object on the photo: the rest of the photo dimmed, corner brackets at the object's bounds,
  * and, while the list is open with nothing linked, a numbered badge per object that links its row. DOM over the canvas
  * area only; it draws nothing while a draft is on the photo, because the draft shows its own area frame. While the
- * working layer already numbers each object (`numbersOnPhoto`), the badges stay as unseen hover targets on the same
- * spot, so each object shows one number.
+ * working layer already numbers each object (`numbersOnPhoto`), the badges stay unseen and let pointers through, so each
+ * object shows one number and a stroke that starts on an object's corner still reaches the canvas.
  */
 export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, documentId = null, numbersOnPhoto = false }: Readonly<{ regions: readonly GeneralImageSpotlightRegion[]; sourceSize: Size; listOpen: boolean; documentId?: string | null; numbersOnPhoto?: boolean }>) {
   const linked = useLinkedRegion();
@@ -120,9 +120,9 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, doc
       </g>
     </svg> : null}
     {badges.map(region => <span key={region.id} data-general-image-region-badge={region.id} data-unseen={numbersOnPhoto ? 'true' : undefined}
-      className={`numeric pointer-events-auto absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-[120ms] ease-[var(--ease-out)] ${numbersOnPhoto ? 'opacity-0' : ''} ${linked === region.id ? 'bg-ask' : ''}`}
+      className={`numeric absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-[120ms] ease-[var(--ease-out)] ${numbersOnPhoto ? 'pointer-events-none opacity-0' : 'pointer-events-auto'} ${linked === region.id ? 'bg-ask' : ''}`}
       style={{ left: region.box.left, top: region.box.top, backgroundColor: linked === region.id ? undefined : CASING }}
       onPointerEnter={() => { setLinkedRegion(region.id); }} onPointerLeave={() => { releaseLinkedRegion(region.id); }}
-      onPointerDown={hold}>{String(region.number)}</span>)}
+      onPointerDown={numbersOnPhoto ? undefined : hold}>{String(region.number)}</span>)}
   </div>, host);
 }
