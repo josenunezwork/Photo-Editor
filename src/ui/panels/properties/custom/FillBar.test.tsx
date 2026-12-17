@@ -205,4 +205,23 @@ describe('FillBar', () => {
     expect(log.created).toBe(0);
     expect(bar.getAttribute('aria-disabled')).toBe('true');
   });
+
+  it('keeps the accent fill and marker by default, and paints a given tint on both (channel amounts)', () => {
+    setup();
+    const fill = document.querySelector<HTMLElement>('[data-fill="positive"]')!;
+    expect(fill.style.background).toContain('var(--accent)');
+    expect(document.querySelector('[data-fill-bar]')?.hasAttribute('data-tint')).toBe(false);
+    expect(document.querySelector('[data-marker] > div')?.className).toContain('bg-accent');
+    cleanup();
+    setup({ tint: '#e5484d' });
+    expect(document.querySelector<HTMLElement>('[data-fill="positive"]')!.style.background).toContain('#e5484d');
+    expect(document.querySelector('[data-fill-bar]')?.getAttribute('data-tint')).toBe('#e5484d');
+    expect((document.querySelector('[data-marker] > div') as HTMLElement).style.background).toContain('229, 72, 77');
+  });
+
+  it('paints the part below zero with its own tint', () => {
+    setup({ min: -100, max: 100, value: -50, tint: '#e5484d', negativeTint: '#4d7bfa' });
+    expect(document.querySelector<HTMLElement>('[data-fill="negative"]')!.style.background).toContain('#4d7bfa');
+    expect(document.querySelector<HTMLElement>('[data-fill="positive"]')!.style.background).toContain('#e5484d');
+  });
 });

@@ -92,6 +92,8 @@ describe('selected adjustment', () => {
     expect(title.children[1]?.className).toContain('whitespace-nowrap');
     expect(seen).not.toContain('Adjustment 1 of 1');
     expect(within(toolbar as HTMLElement).getByText('Adjustment 1 of 1').className).toContain('sr-only');
+    // The name and its place never run together for a screen reader ("Exposure1 of 1").
+    expect(toolbar.querySelector('[data-effect-title]')!.textContent).toContain('Exposure, ');
   });
 
   it('shows the stack count only while searching, as "1 of 2 shown", and a short order line', () => {

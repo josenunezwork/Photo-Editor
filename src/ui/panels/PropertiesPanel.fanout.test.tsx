@@ -43,6 +43,19 @@ vi.mock('./properties/ParameterSliderControls', async (importOriginal) => {
   };
 });
 
+// Exposure and Black level now draw as bipolar bars; each render of one still counts under its parameter's name.
+vi.mock('./properties/custom/BipolarBar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./properties/custom/BipolarBar')>();
+  return {
+    ...actual,
+    BipolarBar: (props: ComponentProps<typeof actual.BipolarBar>) => {
+      const name = props.label === 'Black level' ? 'blackLevel' : props.label.toLowerCase();
+      renders.scalar[name] = (renders.scalar[name] ?? 0) + 1;
+      return <actual.BipolarBar {...props} />;
+    },
+  };
+});
+
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';

@@ -74,7 +74,13 @@ function disabled(name: string): boolean {
 }
 
 function numericInputBesideSlider(name: string): HTMLInputElement {
-  let container: HTMLElement | null = screen.getByRole('slider', { name });
+  const bar = screen.getByRole('slider', { name });
+  // A fill or bipolar bar has no always-visible field: Enter opens its typed-value field.
+  if (bar.closest('[data-fill-bar]')) {
+    fireEvent.keyDown(bar, { key: 'Enter' });
+    return screen.getByLabelText(name + ' value') as HTMLInputElement;
+  }
+  let container: HTMLElement | null = bar;
 
   while (container) {
     const input = container.querySelector('input[type="number"]');

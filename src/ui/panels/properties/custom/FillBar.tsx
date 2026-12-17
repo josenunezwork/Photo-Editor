@@ -25,6 +25,10 @@ export interface FillBarProps {
   format?: (value: number) => string;
   disabled?: boolean;
   className?: string;
+  /** Fill and marker colour (any CSS colour). Default: the accent. A channel amount passes its channel's colour. */
+  tint?: string;
+  /** Colour of the part that fills below zero on a range that straddles it. Default: `tint`. */
+  negativeTint?: string;
 }
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
@@ -57,7 +61,7 @@ function snapTo(value: number, min: number, max: number, grid: number): number {
  * relative to where it started (no jump), click without dragging to type, double-click to reset. A range that straddles
  * zero fills from zero. Shift snaps to ten steps, Alt moves ten times finer.
  */
-export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className }: FillBarProps) {
+export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint }: FillBarProps) {
   const reduced = useReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const shimmerRef = useRef<HTMLDivElement>(null);
@@ -188,15 +192,18 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
 
   const motion = reduced ? '' : 'transition-[transform] duration-150 ease-pro';
   // About 35% accent on average, brighter toward the leading edge; the marker line carries the exact value.
-  const tint = (percent: number) => 'color-mix(in srgb, var(--accent) ' + percent + '%, transparent)';
-  const fillPositive = { background: 'linear-gradient(to right, ' + tint(22) + ', ' + tint(48) + ')' };
-  const fillNegative = { background: 'linear-gradient(to left, ' + tint(22) + ', ' + tint(48) + ')' };
+  const mix = (colour: string, percent: number) => 'color-mix(in srgb, ' + colour + ' ' + percent + '%, transparent)';
+  const positiveColour = tintColour ?? 'var(--accent)';
+  const negativeColour = negativeTint ?? positiveColour;
+  const fillPositive = { background: 'linear-gradient(to right, ' + mix(positiveColour, 22) + ', ' + mix(positiveColour, 48) + ')' };
+  const fillNegative = { background: 'linear-gradient(to left, ' + mix(negativeColour, 22) + ', ' + mix(negativeColour, 48) + ')' };
   const position = span > 0 ? clampFinite((value - min) / span, 0, 1) : 0;
 
   return (
     <div
       className={clsx('relative h-8 w-full [@media(pointer:coarse)]:h-11', className)}
       data-fill-bar={label}
+      data-tint={tintColour}
       data-reduced-motion={reduced ? '' : undefined}
       onDoubleClick={reset}
     >
@@ -233,7 +240,8 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         </div>
         {position > 0 ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 -left-full w-full', motion)}
           data-marker="" style={{ transform: 'translateX(' + position * 100 + '%)' }}>
-          <div className="absolute inset-y-0 right-0 w-0.5 bg-accent" />
+          <div className={clsx('absolute inset-y-0 right-0 w-0.5', tintColour ? '' : 'bg-accent')}
+            style={tintColour ? { background: tintColour } : undefined} />
         </div> : null}
         {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-25" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
         <span className="pointer-events-none relative z-10 truncate text-primary">{label}</span>
