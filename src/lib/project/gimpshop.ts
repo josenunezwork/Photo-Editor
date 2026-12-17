@@ -50,7 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { deepRasterAssetByteLength, encodeDeepRasterAsset, parseDeepLayerFields, validateDeepLayerAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
+import { parseDeepLayerFields, validateDeepLayerAsset, writeDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { reissueRepeatedEntryIds } from './projectEntryIds';
@@ -220,15 +220,9 @@ export interface CreateProjectArchiveOptions {
   document: Document;
   viewport: Viewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
-  /**
-   * Opt-in V8 deep raster reader; omitted or returning null keeps V2–V7 archives byte-identical. Deep pixels
-   * are additive: `readLayerPixels` must still return the layer's 8-bit pixels, which every reader opens.
-   */
+  /** Opt-in V8 deep pixels, additive to `readLayerPixels`; omitted or null keeps V2–V7 archives byte-identical. */
   readLayerDeepPixels?: (layer: Layer) => DeepProjectRasterPixels | null;
-  /**
-   * Told which layers' deep pixels were left out because the archive would exceed the reader's limits
-   * (those layers are saved with their 8-bit pixels only, so the project still opens).
-   */
+  /** Layers whose deep pixels did not fit the reader's archive limits (saved 8-bit only, so the file still opens). */
   onDeepRasterSkipped?: (layerIds: readonly string[]) => void;
   readMaskPixels: (layer: Layer) => ReadbackPixels | null;
   /**
@@ -290,7 +284,7 @@ export async function createGimpshopArchive({
   Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
-  const deepCandidates: Array<{ manifestIndex: number; asset: string; pixels: DeepProjectRasterPixels }> = [];
+  const deepCandidates: DeepRasterCandidate[] = [];
 
   for (const layer of document.layers) {
     if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
@@ -476,43 +470,9 @@ export async function createGimpshopArchive({
     return manifestBytes;
   };
 
-  // Deep assets are budgeted against the reader's archive limits (per entry, total expanded, entry count,
-  // and the compressed file size, counting each deep asset as incompressible plus ZIP framing) so a save never
-  // produces a file `parseGimpshopProject` refuses. A layer whose deep asset does not fit keeps its 8-bit
-  // pixels only. The manifest is reserved at its largest size (every deep asset declared).
+  // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen.
   if (deepCandidates.length > 0) {
-    const limits = DEFAULT_ARCHIVE_LIMITS;
-    const totalBudget = Math.min(limits.maxTotalExpandedBytes, limits.maxCompressedBytes);
-    const ZIP_ENTRY_FRAMING_BYTES = 1024;
-    const entryBytes = (entry: Zippable[string]): number => {
-      const data = Array.isArray(entry) ? entry[0] : entry;
-      return data instanceof Uint8Array ? data.byteLength : 0;
-    };
-    const plainManifests = layerManifests.slice();
-    for (const candidate of deepCandidates) {
-      layerManifests[candidate.manifestIndex] = { ...plainManifests[candidate.manifestIndex]!, deepRasterAsset: candidate.asset, deepRasterFormat: candidate.pixels.format };
-    }
-    let totalBytes = encodeManifest().byteLength + ZIP_ENTRY_FRAMING_BYTES;
-    layerManifests.splice(0, layerManifests.length, ...plainManifests);
-    for (const entry of Object.values(files)) totalBytes += entryBytes(entry) + ZIP_ENTRY_FRAMING_BYTES;
-    let entryCount = Object.keys(files).length + 1;
-    const skipped: string[] = [];
-    for (const candidate of deepCandidates) {
-      const bytes = deepRasterAssetByteLength(candidate.pixels.width, candidate.pixels.height);
-      if (bytes > limits.maxEntryExpandedBytes || totalBytes + bytes + ZIP_ENTRY_FRAMING_BYTES > totalBudget || entryCount + 1 > limits.maxEntries) {
-        skipped.push(layerManifests[candidate.manifestIndex]!.id);
-        continue;
-      }
-      files[candidate.asset] = encodeDeepRasterAsset(candidate.pixels);
-      totalBytes += bytes + ZIP_ENTRY_FRAMING_BYTES;
-      entryCount += 1;
-      layerManifests[candidate.manifestIndex] = {
-        ...layerManifests[candidate.manifestIndex]!,
-        deepRasterAsset: candidate.asset,
-        deepRasterFormat: candidate.pixels.format,
-      };
-    }
-    if (skipped.length > 0) onDeepRasterSkipped?.(skipped);
+    writeDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, encodeManifest, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
   }
 
   files[MANIFEST_PATH] = encodeManifest();
