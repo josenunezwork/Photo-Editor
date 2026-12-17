@@ -3,10 +3,9 @@
 // multi-class PSNR/SSIM verification. Synthetic pixels only.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import encodeJpeg from 'jpeg-js/lib/encoder.js';
 import { decode as decodeJpeg } from 'jpeg-js';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodePixelsToBlob } from './encoding';
 import { setJpegWasmSourceForTests } from './jpegWasmEncode';
@@ -19,30 +18,10 @@ import {
   setMozjpegSourceForTests,
 } from './mozjpegEncode';
 import { encodeOutput } from '@/../scripts/marketplaceBatch/exportImage';
+import { decodeJpegRgbaFast } from '@/../scripts/marketplaceBatch/jpegWasmDecode';
 
-const requireFromHere = createRequire(import.meta.url);
 const WASM_PATH = new URL('../../../node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', import.meta.url);
 const realWasmSource = async () => new Uint8Array(readFileSync(WASM_PATH));
-
-let libjpegDecode = null as ((bytes: Uint8Array, preserveOrientation: boolean) => { width: number; height: number; data: Uint8ClampedArray }) | null;
-
-beforeAll(async () => {
-  const decMod = new WebAssembly.Module(readFileSync(requireFromHere.resolve('@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm')));
-  const decFactory = (requireFromHere('@jsquash/jpeg/codec/dec/mozjpeg_dec.js') as { default: (arg: object) => Promise<unknown> }).default;
-  const arg = {
-    noInitialRun: true,
-    print: () => {},
-    printErr: () => {},
-    instantiateWasm(imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) {
-      const instance = new WebAssembly.Instance(decMod, imports);
-      done(instance);
-      return instance.exports;
-    },
-  } as { decode?: (bytes: Uint8Array, preserveOrientation: boolean) => { width: number; height: number; data: Uint8ClampedArray } };
-  await decFactory(arg);
-  libjpegDecode = arg.decode ?? null;
-  expect(libjpegDecode).not.toBeNull();
-});
 
 afterEach(() => {
   setMozjpegSourceForTests(null);
@@ -151,7 +130,8 @@ function sofInfo(bytes: Uint8Array): { marker: number; sampling: number[] } {
 
 function decodeBoth(bytes: Uint8Array) {
   const js = decodeJpeg(bytes, { useTArray: true, formatAsRGBA: true, tolerantDecoding: false });
-  const lib = libjpegDecode!(bytes, false);
+  const lib = decodeJpegRgbaFast(bytes);
+  expect(lib.backend).not.toBe('js');
   expect([js.width, js.height]).toEqual([lib.width, lib.height]);
   let maxDelta = 0;
   for (let i = 0; i < js.data.length; i += 1) {
