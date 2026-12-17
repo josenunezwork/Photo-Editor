@@ -461,9 +461,6 @@ const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast'
 export const isOpenEndedStarter = (text: string): boolean => /(?:…|\.\.\.|\s)$/u.test(text)
   || /\b(?:to|with|of|from|in|on|at|into|for|by|onto|under|over)$/iu.test(text.trim());
 
-/** Marks engine chips so they read apart from on-device ones; the paid badge is separate. */
-export const ASK_ENGINE_GLYPH = '✦';
-
 /**
  * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to
  * on-device work for every photo in the set: a white background from each photo's own cutout, the others as direct
