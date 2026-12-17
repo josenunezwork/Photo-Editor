@@ -34,10 +34,41 @@ export function playCheckMotion(element: Element | null, keyframes: Keyframe[], 
 /** How the next photo arrives: Use the original slides in from the right (the last one went left), Leave out lifts up, anything else fades. */
 export type CardArrival = 'pass' | 'fix' | 'fade';
 export const CARD_ARRIVAL_KEYFRAMES: Record<CardArrival, Keyframe[]> = {
-  pass: [{ opacity: 0, transform: 'translateX(28px)' }, { opacity: 1, transform: 'translateX(0)' }],
-  fix: [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'translateY(0)' }],
+  pass: [{ opacity: 0.15, transform: 'translateX(24px)' }, { opacity: 1, transform: 'translateX(0)' }],
+  fix: [{ opacity: 0.15, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
   fade: [{ opacity: 0 }, { opacity: 1 }],
 };
+/** Where the photo that is leaving goes, so it is on screen while the next one arrives. */
+const CARD_DEPARTURE_KEYFRAMES: Record<'pass' | 'fix', Keyframe[]> = {
+  pass: [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: 'translateX(-24px)' }],
+  fix: [{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-6px)' }],
+};
+/**
+ * A still copy of the pictures (no label pills), laid over their place inside `host`, which clips both copies,, that leaves while the new card arrives under it, then
+ * removes itself. The copy is decoration (aria-hidden, inert); nothing is made where animations are missing or off.
+ */
+export function playCardDeparture(card: HTMLElement | null, host: HTMLElement | null, kind: 'pass' | 'fix'): boolean {
+  if (!card || !host || typeof card.animate !== 'function' || reducedMotion()) return false;
+  const at = card.getBoundingClientRect();
+  const ghost = card.cloneNode(true) as HTMLElement;
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.setAttribute('inert', '');
+  ghost.setAttribute('data-catalogue-check-ghost', 'true');
+  ghost.removeAttribute('data-catalogue-check-photo');
+  for (const marked of ghost.querySelectorAll('[data-catalogue-check-photo], [data-catalogue-check-action], [data-catalogue-check-message], [data-catalogue-check-group-action]')) {
+    for (const name of marked.getAttributeNames()) if (name.startsWith('data-catalogue-check')) marked.removeAttribute(name);
+  }
+  // Only the picture moves: the label pills stay with the card that is arriving.
+  for (const pill of ghost.querySelectorAll('span[aria-hidden="true"].pointer-events-none')) pill.remove();
+  Object.assign(ghost.style, { position: 'absolute', left: '0px', top: '0px', width: `${String(at.width)}px`, height: `${String(at.height)}px`, pointerEvents: 'none' });
+  host.append(ghost);
+  const remove = () => { ghost.remove(); };
+  const run = ghost.animate(CARD_DEPARTURE_KEYFRAMES[kind], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+  run?.addEventListener?.('finish', remove);
+  run?.addEventListener?.('cancel', remove);
+  window.setTimeout(remove, 600);
+  return true;
+}
 const STAMP_KEYFRAMES: Keyframe[] = [{ transform: 'scale(0.6)', opacity: 0.4 }, { transform: 'scale(1.25)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }];
 /** Up to this many photos the pager is one dot each; beyond it a thin bar. */
 export const PAGER_MAX_DOTS = 12;
@@ -108,6 +139,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   // How the next photo should arrive; set by the decision that is about to change it, read once when it does.
   const arrival = useRef<CardArrival>('fade');
   const card = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const seenRefId = useRef<string | null>(null);
   useLayoutEffect(() => {
     const first = seenRefId.current === null;
@@ -161,6 +193,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     if (!decision) { setMessage({ text: COPY.notSaved, alert: true }); return; }
     made.current.push([decision]);
     arrival.current = kind === 'original' ? 'pass' : 'fix';
+    playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
     setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind) });
     stayInPlace();
   };
@@ -174,6 +207,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     if (!result.ok) { setMessage({ text: COPY.notSaved, alert: true }); return; }
     made.current.push(result.decisions);
     arrival.current = kind === 'original' ? 'pass' : 'fix';
+    playCardDeparture(card.current, frame.current, kind === 'original' ? 'pass' : 'fix');
     setMessage({ text: COPY.groupDecided(result.decisions.length, kind, result.skipped) });
     if (next) setCurrentRefId(next.row.documentRefId);
     else stayInPlace();
@@ -254,8 +288,9 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       <button type="button" aria-label={COPY.previous} className={`${ICON_GHOST} self-center`} disabled={total < 2} onClick={() => move(-1)}>
         <ChevronLeft aria-hidden="true" className="size-4" />
       </button>
-      <div className="cq-check-body min-w-0 flex-1" ref={card}>
-      <div className="cq-check-photos flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
+      <div className="cq-check-body min-w-0 flex-1">
+      <div className="cq-check-photos relative shrink-0 overflow-hidden rounded-lg" ref={frame} data-catalogue-check-photo={entry.row.documentRefId}>
+      <div className="flex gap-2" ref={card}>
         <div className={PICTURE}><OriginalThumbnail label={draft.expected ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
         {/* The run left a draft: its frame holds its place while it is read, so the row never changes width between photos. */}
         {draft.expected ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`}
@@ -263,6 +298,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
           {draft.pixels ? <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft.pixels} /> : null}
           <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
         </div> : null}
+      </div>
       </div>
       <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
         <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
@@ -309,7 +345,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   return (
     // The accent edge shows whenever focus is inside, pointer or keyboard: it is the sign that the keys below are live.
     <section aria-label={entry ? COPY.region(index + 1, total, entry.group.title) : ended ? COPY.allChecked : COPY.loading} ref={host} tabIndex={0}
-      className="cq-inline mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
+      className="cq-inline relative mt-1 w-full min-w-0 rounded-panel bg-panel px-3 py-2 outline-none focus-within:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
       data-catalogue-check-strip={jobId} onKeyDown={onKeyDown} onPointerEnter={() => setPointerInside(true)} onPointerLeave={() => setPointerInside(false)}>
       <div className="flex min-w-0 items-center gap-2">
         <h3 className="numeric shrink-0 text-[13px] font-semibold text-primary" data-catalogue-check-progress="true">

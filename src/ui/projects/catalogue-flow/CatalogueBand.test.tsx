@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
+import { CatalogueBand, catalogueBatchFromModel, type CatalogueBandHandlers } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
 
@@ -37,19 +38,19 @@ describe('CatalogueBand: energy', () => {
     expect(mark.style.getPropertyValue('--energy-arc')).toBe('0.5');
   });
 
-  it('keeps the dot grey at rest where it used to be accent, and keeps import and attention colours', () => {
+  it('draws the rest dot as a status glyph, grey where it used to be accent, and keeps import and attention colours', () => {
     const tone = (inputs: Partial<CatalogueStageInputs>) => {
       const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
-      const className = dot(container).className;
+      const className = dot(container).dataset.tone!;
       expect(container.querySelector('.energy-mark')).toBeNull();
       unmount();
       return className;
     };
-    expect(tone({ waiting: ready })).toContain('bg-muted');
-    expect(tone({ proposal: 'showing' })).toContain('bg-muted');
-    expect(tone({ firstRun: true })).toContain('bg-muted');
-    expect(tone({ importing: { label: 'Adding 3 of 14…', stopping: false } })).toContain('bg-accent');
-    expect(tone({ waiting: checks })).toContain('bg-warn');
+    expect(tone({ waiting: ready })).toBe('quiet');
+    expect(tone({ proposal: 'showing' })).toBe('quiet');
+    expect(tone({ firstRun: true })).toBe('quiet');
+    expect(tone({ importing: { label: 'Adding 3 of 14…', stopping: false } })).toBe('active');
+    expect(tone({ waiting: checks })).toBe('attention');
   });
 });
 
@@ -193,5 +194,101 @@ describe('CatalogueBand: Keep All Ready and checks on the page', () => {
     expect(spy.onStopKeep).toHaveBeenCalledTimes(1);
     view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: readyRun, canKeepReady: true })} details={{}} handlers={spy} primaryDisabledReason={BUSY} />);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: `${COPY.keepAllReady(8)} — ${BUSY}` }).disabled).toBe(true);
+  });
+});
+
+describe('CatalogueBand: batch track', () => {
+  const importing = (done: number, total: number): CatalogueStageInputs => ({ ...base, importing: { label: `Adding ${done} of ${total}…`, stopping: false, stopTitle: 'Stop' } });
+  const segs = (container: HTMLElement, state: string) => container.querySelectorAll(`[data-segment="${state}"]`).length;
+
+  it('reads the count the words already carry', () => {
+    expect(catalogueBatchFromModel(catalogueStage(importing(3, 14)))).toEqual({ done: 3, total: 14 });
+    expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: live }))).toEqual({ done: 3, total: 11 });
+    expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: ready }))).toBeNull();
+  });
+
+  it('draws one segment per photo up to 16: finished filled, one live, the rest empty, and no second count', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage(importing(5, 12))} details={{}} handlers={handlers()} />);
+    expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('segments');
+    expect(segs(container, 'done')).toBe(5);
+    expect(segs(container, 'live')).toBe(1);
+    expect(segs(container, 'todo')).toBe(6);
+    expect(container.querySelector('[data-catalogue-band-count]')).toBeNull();
+    expect(container.querySelector('[data-catalogue-band-track]')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('marks failed photos warn when the page names them', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage(importing(5, 10))} details={{}} batch={{ done: 5, total: 10, failedAt: [1, 3] }} handlers={handlers()} />);
+    expect(segs(container, 'failed')).toBe(2);
+    expect(segs(container, 'done')).toBe(3);
+  });
+
+  it('switches to one bar with a 1px gap every 10% past 16 photos', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage(importing(30, 120))} details={{}} handlers={handlers()} />);
+    expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('bar');
+    expect(container.querySelectorAll('mask [data-tick]')).toHaveLength(9);
+    expect(container.querySelectorAll('[data-segment="todo"]')).toHaveLength(0);
+  });
+
+  it('takes the row own tone: accent for import and export, the Ask hue for prepare and keep', () => {
+    const fillOf = (inputs: Partial<CatalogueStageInputs>) => {
+      const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
+      const value = container.querySelector<SVGElement>('[data-segment="done"]')!.style.fill;
+      unmount();
+      return value;
+    };
+    expect(fillOf({ importing: { label: 'Adding 3 of 10…', stopping: false } })).toBe('var(--accent)');
+    expect(fillOf({ waiting: { ...live, label: 'Preparing 3 of 11…', progress: 0.3 } })).toBe('var(--ask)');
+  });
+
+  it('draws no track without a count, or at rest', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage({ ...base, waiting: ready })} details={{}} handlers={handlers()} />);
+    expect(container.querySelector('[data-catalogue-band-track]')).toBeNull();
+  });
+
+  it('sweeps once when the batch reaches its last photo, then settles and leaves', () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(<CatalogueBand model={catalogueStage(importing(13, 14))} details={{}} handlers={handlers()} />);
+      expect(view.container.querySelector('[data-catalogue-band-sweep]')).toBeNull();
+      view.rerender(<CatalogueBand model={catalogueStage({ ...base, withLook: 3 })} details={{}} handlers={handlers()} />);
+      expect(view.container.querySelector('[data-catalogue-band-track="done"]')).not.toBeNull();
+      expect(view.container.querySelectorAll('[data-segment="done"]')).toHaveLength(14);
+      expect(view.container.querySelectorAll('[data-catalogue-band-sweep]')).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(view.container.querySelector('[data-catalogue-band-track]')).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not sweep a batch that was stopped early, or under reduced motion', () => {
+    const early = render(<CatalogueBand model={catalogueStage(importing(4, 14))} details={{}} handlers={handlers()} />);
+    early.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
+    expect(early.container.querySelector('[data-catalogue-band-track]')).toBeNull();
+    early.unmount();
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      const still = render(<CatalogueBand model={catalogueStage(importing(13, 14))} details={{}} handlers={handlers()} />);
+      expect(still.container.querySelector('animate')).toBeNull();
+      still.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
+      expect(still.container.querySelector('[data-catalogue-band-track]')).toBeNull();
+    } finally { window.matchMedia = original; }
+  });
+
+  it('shimmers the live segment only while motion is allowed', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage(importing(2, 6))} details={{}} handlers={handlers()} />);
+    expect(container.querySelectorAll('animate')).toHaveLength(1);
+  });
+
+  it('keeps the dot a check at rest once everything is finished, and an alert when it needs a look', () => {
+    const glyph = (inputs: Partial<CatalogueStageInputs>) => {
+      const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
+      const value = container.querySelector<HTMLElement>('[data-catalogue-band-dot]')!.dataset.glyph;
+      unmount();
+      return value;
+    };
+    expect(glyph({ withLook: 11 })).toBe('check');
+    expect(glyph({ waiting: checks, withLook: 8 })).toBe('alert');
+    expect(glyph({ waiting: ready })).toBe('dot');
   });
 });
