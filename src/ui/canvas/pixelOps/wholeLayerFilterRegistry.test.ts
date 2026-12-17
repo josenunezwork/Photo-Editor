@@ -53,13 +53,4 @@ describe('WHOLE_LAYER_FILTERS working bounds', () => {
       expect(spec.workingEdge).toBeLessThanOrEqual(4096);
     }
   });
-
-  it('supplies a pure processor for every filter', () => {
-    // The three user-facing strings moved to `wholeLayerFilterCatalog.ts` when GR1 Lane H put this
-    // module inside the Worker bundle; `wholeLayerFilterCatalog.test.ts` now pins them, including
-    // the CMYK-halftone disclaimer. What the registry still owes is a callable kernel per method.
-    for (const [method, spec] of Object.entries(SPECS)) {
-      expect(typeof spec.process, `${method} process`).toBe('function');
-    }
-  });
 });

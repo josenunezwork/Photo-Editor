@@ -10,6 +10,7 @@ import { askEditorCommands } from './askEditorCommands';
 import { commandAliasKeywords } from './commandAliases';
 import type { PaletteCommand } from './commandPaletteCore';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { isSpotHealRequest } from './spotHealRequest';
 
 const SAMPLE_COMMANDS: readonly PaletteCommand[] = [
   { id: 'tool.crop', title: 'Crop', group: 'Tools', keywords: commandAliasKeywords('Crop'), enabled: true, run: () => {} },
@@ -78,5 +79,16 @@ describe('shared conversational edge normaliser across Ask matchers', () => {
     }
     expect(readDraftScopeFollowUpV1('now, just the background, thanks', 'local')).toBe('background');
     expect(readDraftScopeFollowUpV1('just put it on only the background', 'local')).toBe('background');
+  });
+
+  it('re-strips edge punctuation after each filler word, so sentence-style politeness still matches', () => {
+    expect(stripConversationalEdgesV1('Make it brighter. Thanks!')).toBe('make it brighter');
+    expect(stripConversationalEdgesV1('Ok. Brighten it')).toBe('brighten it');
+    expect(stripConversationalEdgesV1('Okay! Now; make it warmer, thanks.')).toBe('make it warmer');
+    expect(stripConversationalEdgesV1('make it warmer. too')).toBe('make it warmer');
+    expect(stripConversationalEdgesV1('make it 1.5x brighter')).toBe('make it 1.5x brighter');
+    expect(stripConversationalEdgesV1('okay.ish warmer')).toBe('okay.ish warmer');
+    expect(isSpotHealRequest('Remove the dust spots, thanks!')).toBe(true);
+    expect(isSpotHealRequest('Remove the dust spots. Thanks!')).toBe(true);
   });
 });

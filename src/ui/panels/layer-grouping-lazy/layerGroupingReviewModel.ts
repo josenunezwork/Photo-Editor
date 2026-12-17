@@ -79,12 +79,14 @@ function relationship(document: Document, layer: Layer): Relationship {
       : layer.adjustmentScope === 'clipping-base' ? baseId : null };
 }
 
+/** One phrase per fact: a clipped adjustment that changes only its clip names that layer once, not twice. */
 function describe(value: Relationship, path: (id: string) => string, adjustment: boolean, groupId: string): string {
   const target = (id: string | null) => id === groupId ? COPY.newGroup : id ? path(id) : COPY.none;
-  const clipping = value.clipToBelow ? COPY.scope(COPY.clipping, target(value.baseId)) : COPY.independent;
+  if (adjustment && value.scope === 'clipping-base' && value.clipToBelow) return COPY.changesOnly(target(value.baseId));
+  const clipping = value.clipToBelow ? COPY.clippedTo(target(value.baseId)) : COPY.notClipped;
   if (!adjustment) return clipping;
-  const scope = value.scope === 'group' ? COPY.scope(COPY.group, target(value.scopeTargetId))
-    : value.scope === 'clipping-base' ? COPY.scope(COPY.clipping, target(value.scopeTargetId)) : COPY.backdrop;
+  const scope = value.scope === 'group' && value.scopeTargetId ? COPY.changesGroup(target(value.scopeTargetId))
+    : value.scope === 'clipping-base' ? COPY.changesClip : COPY.changesBelow;
   return clipping + ' · ' + scope;
 }
 
@@ -120,11 +122,12 @@ export function buildGroupingReview(document: Document, selectedIds: readonly st
     const destinationState = plan.parentId ? visibility(document, plan.parentId) : null;
     return { suggestedName, roots: plan.rootIds.map((rootId) => ({ id: rootId, path: path(rootId),
       descendants: getLayerAndDescendantIds(document, rootId).size - 1, ...visibility(document, rootId) })),
-    destination: actualGroup.parentId ? afterPath(actualGroup.parentId) + ' (' + actualGroup.parentId + ')' : COPY.root,
+    destination: actualGroup.parentId ? afterPath(actualGroup.parentId) : COPY.root,
     destinationHidden: destinationState?.hidden ?? false, destinationCollapsed: destinationState?.collapsed ?? false,
     position: index + 1, siblings: siblings.length,
-    above: siblings[index - 1] ? afterPath(siblings[index - 1]!.id) + ' (' + siblings[index - 1]!.id + ')' : null,
-    below: siblings[index + 1] ? afterPath(siblings[index + 1]!.id) + ' (' + siblings[index + 1]!.id + ')' : null,
+    // Neighbours share the destination, so their names alone avoid repeating its path on every line.
+    above: siblings[index - 1]?.name ?? null,
+    below: siblings[index + 1]?.name ?? null,
     consequences, reason: null };
   } catch { return failed; }
 }

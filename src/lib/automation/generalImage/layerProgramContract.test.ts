@@ -67,7 +67,7 @@ describe('layerProgramContract', () => {
     });
     const frame = {
       kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
-      subject: null, padding: 'auto', expand: null,
+      subject: null, padding: 'auto', expand: null, mirror: null, keepReadable: null,
     };
     const expansion = { ...frame, expand: { left: 1, top: 2, right: 3, bottom: 4 } };
     const subject = { union: [{ pick: 1 }, { pick: 3 }] };

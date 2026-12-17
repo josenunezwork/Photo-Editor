@@ -16,6 +16,7 @@ export interface CreativePartnerStreamedNativeFrameV1 {
   readonly tileCount: number;
   /** Bounded pool reservation for this stream. Accounting, never a process RSS measurement. */
   readonly reservedWorkingBytes: number;
+  readonly seeThrough: boolean;
 }
 
 /**
@@ -35,6 +36,8 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   allowTranslucent?: boolean;
   requireVisibleAlpha?: boolean;
   storage: 'rgba16f-float32' | 'rgba8'; isCurrent: () => boolean;
+  /** Called when the read ended only because a redraw took back the copy it was reading; null then says nothing of the pixels. */
+  onCaptureLost?: () => void;
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage } = input;
   const pool = createCreativePartnerProofBufferPoolV1();
@@ -49,31 +52,37 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
   try { live = input.isCurrent(); } catch { live = false; }
   if (!pool || !live) return null;
   const controller = new AbortController();
+  let completed = false;
   let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
   try {
     renderer.invalidate();
     capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: input.localPreview ? width * height * (storage === 'rgba8' ? 4 : 8) : CREATIVE_MAX_PROOF_BYTES_V1, localPreview: input.localPreview });
     if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !revalidate()) return null;
     const ticket = capture;
+    let large: CreativePartnerStreamedNativeFrameV1 | null = null;
     const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
     if (
       input.localPreview === true
       && width * height > CREATIVE_MAX_SOURCE_PIXELS_V1
       && typeof renderer.reduceCreativeNativeCapture === 'function'
     ) {
-      const reduced = await renderer.reduceCreativeNativeCapture(ticket, {
+      const reduce = (allowTranslucent: boolean | undefined) => renderer.reduceCreativeNativeCapture(ticket, {
         signal: controller.signal,
         isCurrent: current,
-        allowTranslucent: input.allowTranslucent,
+        allowTranslucent,
       });
+      const reduced = await reduce(input.allowTranslucent);
       if (!reduced || !revalidate() || !current()) return null;
-      return Object.freeze({
-        nativeDigest: reduced.nativeDigest,
-        examinedBytes: reduced.examinedBytes,
-        examinedChannels: reduced.examinedChannels,
-        tileCount: reduced.tileCount,
-        reservedWorkingBytes: reduced.reservedWorkingBytes,
-      });
+      // Averages can hide a pinhole, so an opaque photo is one the strict pass accepts.
+      const seeThrough = input.requireVisibleAlpha === true && await reduce(false) === null;
+      if (!revalidate() || !current()) return null;
+      large = { nativeDigest: reduced.nativeDigest, examinedBytes: reduced.examinedBytes, examinedChannels: reduced.examinedChannels,
+        tileCount: reduced.tileCount, reservedWorkingBytes: reduced.reservedWorkingBytes, seeThrough };
+      // Averages can also miss a few visible pixels: only then is every pixel read below.
+      if (!seeThrough || reduced.mostAlpha >= 16 / 255) {
+        completed = true;
+        return Object.freeze(large);
+      }
     }
     const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current, revalidate, localPreview: input.localPreview, allowTranslucent: input.allowTranslucent, requireVisibleAlpha: input.requireVisibleAlpha,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
@@ -87,10 +96,13 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
       readTilesInto: (reads, lease) =>
         renderer.readCreativeNativeCaptureTilesInto(ticket, { reads, lease, pool, signal: controller.signal, isCurrent: current, localPreview: input.localPreview }) });
     if (!result || !revalidate() || !current()) return null;
+    completed = true;
+    if (large) return Object.freeze(large);
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
-      examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
+      examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes, seeThrough: result.seeThrough });
   } catch { return null; }
   finally {
+    if (!completed && capture && live && !renderer.creativeNativeCaptureIsCurrent(capture)) input.onCaptureLost?.();
     controller.abort();
     if (capture) renderer.releaseCreativeNativeCapture(capture);
     pool.dispose();

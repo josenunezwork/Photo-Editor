@@ -5,6 +5,8 @@ import type { AskAreaPoint } from './askAreaBrushRaster';
 import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { noteAskAreaModelObject } from './askAreaBrushObject';
+import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -54,6 +56,79 @@ export interface PickObjectAtPointOptions {
    * the same as without it: the selector's mask when there is one, else the quick pick's.
    */
   readonly onQuickPick?: (mask: Float32Array) => void;
+  /**
+   * Point only: called before the pick resolves when the answer is not a clean object. 'background': the mark
+   * touches three or more photo edges (the object finder's own, or the quick pick's after the finder refused the click).
+   * 'unclear': the object finder's mask is a piece of the background itself (null is returned, nothing is marked).
+   * 'needs-connection': the pick's model could not start (offline before it was stored); the pick ran without it.
+   */
+  readonly onPickWarning?: (warning: AskAreaPickWarning) => void;
+}
+
+/** Why a Point pick is not a clean object; the composer says it before Send (askAreaCopy.ts, modelStartCopy.ts). */
+export type AskAreaPickWarning = 'background' | 'unclear' | 'needs-connection';
+
+/**
+ * A warning belongs to one photo and to the mark that was the area when it was said: the new mark for
+ * 'background', the mark already there (or none) for 'unclear'. Another photo, a new mark or Clear silences it.
+ */
+interface PickWarningState { readonly warning: AskAreaPickWarning; readonly mark: object | null; readonly documentId: string }
+let pickWarning: PickWarningState | null = null;
+const pickWarningListeners = new Set<() => void>();
+
+/** Sets the Point pick warning for `documentId` while `mark` is its area, or clears it (`null`). */
+export function setAskAreaPickWarning(warning: null): void;
+export function setAskAreaPickWarning(warning: AskAreaPickWarning, mark: object | null, documentId: string): void;
+export function setAskAreaPickWarning(warning: AskAreaPickWarning | null, mark: object | null = null, documentId = ''): void {
+  const next = warning ? { warning, mark, documentId } : null;
+  if (!next && !pickWarning) return;
+  pickWarning = next;
+  pickWarningListeners.forEach((listener) => listener());
+}
+
+export function subscribeAskAreaPickWarning(listener: () => void): () => void {
+  pickWarningListeners.add(listener);
+  return () => { pickWarningListeners.delete(listener); };
+}
+
+export function getAskAreaPickWarning(): PickWarningState | null { return pickWarning; }
+
+/**
+ * What stands for the live area in a warning, without feathering anything: an Ask mark's own mask, an editor
+ * selection's Selection object (its `featheredMask` is a lazy full-photo blur and is never read), or null.
+ */
+export function askAreaWarningMark(area: { readonly source: 'ask' | 'selection' | null; readonly featheredMask: Float32Array | null }, selection: object | null | undefined): object | null {
+  return area.source === 'ask' ? area.featheredMask : area.source === 'selection' ? selection ?? null : null;
+}
+
+/** The warning that applies now: same photo, and the area is still the one it was said for. */
+export function askAreaPickWarningFor(state: PickWarningState | null, documentId: string | null, mark: object | null): AskAreaPickWarning | null {
+  return state && documentId !== null && state.documentId === documentId && state.mark === mark ? state.warning : null;
+}
+
+/**
+ * Checks the object finder's Point mask (document-sized, 0..1) against the photo's pixels (any smaller size of the
+ * same frame): background carried into the mark is cleared (sam2MaskSelection.ts checkMarkAgainstPhoto), and a
+ * mark that is itself background comes back null. The clearing works at the pixels' size, so its cut is as fine
+ * as one pixel of `pixels`.
+ */
+export async function checkAskAreaPointMask(mask: Float32Array, docWidth: number, docHeight: number, pixels: PixelBuffer, click: AskAreaPoint): Promise<{ mask: Float32Array | null; dropped: number }> {
+  const { width, height } = pixels;
+  if (mask.length !== docWidth * docHeight || !(width > 0 && height > 0) || pixels.data.length < width * height * 4) return { mask, dropped: 0 };
+  const { checkMarkAgainstPhoto } = await import('@/lib/segmentation/sam2MaskSelection');
+  const docX = new Int32Array(width), docY = new Int32Array(height);
+  for (let x = 0; x < width; x++) docX[x] = Math.min(docWidth - 1, Math.floor(((x + 0.5) * docWidth) / width));
+  for (let y = 0; y < height; y++) docY[y] = Math.min(docHeight - 1, Math.floor(((y + 0.5) * docHeight) / height));
+  const small = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) small[y * width + x] = mask[docY[y]! * docWidth + docX[x]!]! >= 0.5 ? 255 : 0;
+  const before = small.slice();
+  const check = checkMarkAgainstPhoto(small, pixels.data, width, height, { x: (click.x * width) / docWidth, y: (click.y * height) / docHeight });
+  if (check.verdict === 'background') return { mask: null, dropped: 0 };
+  if (!check.dropped) return { mask, dropped: 0 };
+  // A mark cleared to nothing is no mark (said as unclear), never an empty area.
+  if (!small.some((v) => v > 0)) return { mask: null, dropped: 0 };
+  // Cleared: the dropped pixels and the feather ramp nearer them than the kept part (askAreaClickedPart.ts).
+  return { mask: clearDroppedAskAreaCells(mask, docWidth, docHeight, small, before, width, height), dropped: check.dropped };
 }
 
 let anonymousSampleKeys = 0;
@@ -88,8 +163,10 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
     }, signal);
     if (!pick && read && !signal.aborted) options.onNoSample?.();
     return pick;
-  } catch {
+  } catch (error) {
     if (signal.aborted) return null;
+    // A model that could not start is said, whatever this thread's pick then finds.
+    if (needsConnection(error)) options.onPickWarning?.('needs-connection');
     // A worker that failed (it could not start, it crashed) hands the pick back to this thread. A reader reads the
     // pixels again; pixels handed over as an array have moved to the worker and cannot be.
     return read && typeof sample !== 'function' ? null : undefined;
@@ -204,8 +281,23 @@ export function prepareAskAreaQuickPick(): void {
 /** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */
 export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); selectorAnswered = false; }
 
+/** The selector's answer when its mask was a piece of the background: no mark, and no quick pick either. */
+const UNCLEAR = new Float32Array(0);
+
+/** The model's Point mask after {@link checkAskAreaPointMask}, or null when it is background. Unreadable pixels keep it. */
+async function checkWithPhoto(options: PickObjectAtPointOptions, mask: Float32Array, click: AskAreaPoint): Promise<Float32Array | null> {
+  try {
+    // The pixels handed to the selector may have moved to its worker; a reader gives a fresh copy.
+    const pixels = typeof options.sample === 'function' ? options.sample() : options.sample;
+    if (!pixels || pixels.data.buffer.byteLength === 0) return mask;
+    return (await checkAskAreaPointMask(mask, options.docWidth, options.docHeight, pixels, click)).mask;
+  } catch {
+    return mask;
+  }
+}
+
 /** The on-device selector's mask, or null for "use the quick pick". Never throws. */
-async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>): Promise<Float32Array | null> {
+async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>, onRefused: () => void): Promise<Float32Array | null> {
   const token = {};
   const { signal, release } = withDeclined(options.signal);
   try {
@@ -218,7 +310,30 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
       // The selector's own Cancel declines it for the session; aborting `declined` also releases marks queued behind it.
       onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, () => { cancel(); declined.abort(); }),
     });
-    return result.ok ? noteAskAreaModelObject(result.mask) : null;
+    if (!result.ok) {
+      // The finder refused the click as the table or wall it landed on; the quick pick's answer decides the warning.
+      if (result.reason === 'no-object' && selector.mode === 'click') onRefused();
+      return null;
+    }
+    const click = selector.mode === 'click' ? selector.points[0] : undefined;
+    // One click means one object: a separate thing beside the clicked one (a mug beside a spoon) is not marked.
+    const mask = click ? keepClickedAskAreaPart(result.mask, options.docWidth, options.docHeight, click).mask : result.mask;
+    if (!click || !options.onPickWarning) return noteAskAreaModelObject(mask);
+    const { promptMaskTouchesBackground } = await import('@/lib/segmentation/sam2MaskSelection');
+    if (promptMaskTouchesBackground(mask, options.docWidth, options.docHeight)) {
+      // The table or wall the click landed on (three or more photo edges): marked, and said before Send.
+      options.onPickWarning('background');
+      return noteAskAreaModelObject(mask);
+    }
+    const checked = await checkWithPhoto(options, mask, click);
+    if (signal.aborted) return null;
+    if (!checked) {
+      options.onPickWarning('unclear');
+      return UNCLEAR;
+    }
+    // Background cleared between two things (a strip of table between a spoon and a mug) can leave them apart: the
+    // mark is cut to the clicked one again.
+    return noteAskAreaModelObject(checked === mask ? checked : keepClickedAskAreaPart(checked, options.docWidth, options.docHeight, click).mask);
   } catch {
     return null;
   } finally {
@@ -246,6 +361,14 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
     return null;
   }
   let quick: Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> | null = null;
+  let refusedAsBackground = false;
+  /** After the finder refused the click, the quick pick's mark is called background only if it is one (3+ edges). */
+  const checked = async (mask: Float32Array | null): Promise<Float32Array | null> => {
+    if (!refusedAsBackground || !mask || !options.onPickWarning || signal.aborted) return mask;
+    const { promptMaskTouchesBackground } = await import('@/lib/segmentation/sam2MaskSelection');
+    if (promptMaskTouchesBackground(mask, docWidth, docHeight)) options.onPickWarning('background');
+    return mask;
+  };
   if (options.selector && selectorAvailable(options)) {
     // The quick pick runs beside the selector only for a caller that shows it, only from a reader (pixels handed over as
     // an array move to the worker and could not be read again), and only until the selector has answered once: a warm
@@ -256,8 +379,9 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
       quick = pickInWorker(options);
       void quick.then((picked) => { if (picked?.mask && !picked.fellBack && !signal.aborted) onQuickPick(picked.mask); });
     }
-    const selected = await selectWithModel(options, options.selector);
+    const selected = await selectWithModel(options, options.selector, () => { refusedAsBackground = true; });
     if (signal.aborted) return null;
+    if (selected === UNCLEAR) return null;
     if (selected) {
       selectorAnswered = true;
       return selected;
@@ -271,7 +395,7 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
         options.onFallbackRefused();
         return null;
       }
-      return picked.mask;
+      return checked(picked.mask);
     }
   }
   const sample = typeof options.sample === 'function' ? options.sample() : options.sample;
@@ -298,5 +422,5 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
     if (!signal.aborted) options.onFallbackRefused();
     return null;
   }
-  return mask;
+  return checked(mask);
 }

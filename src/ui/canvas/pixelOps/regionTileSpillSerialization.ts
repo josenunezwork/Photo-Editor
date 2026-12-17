@@ -1,6 +1,7 @@
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { RegionTileCodec } from './regionTileCodec';
 import type { RetainedTileEntry } from './regionTileHistory';
+import { rawTileDataIsUniform, rawTilePixelStrideBytes } from './regionTileUniform';
 
 const SPILL_ROLES: readonly RawTextureTileSnapshot['role'][] = [
   'resource-color',
@@ -16,10 +17,98 @@ const SPILL_STORAGES: readonly RawTextureTileSnapshot['storage'][] = [
   'rgba16f-half',
 ];
 
+export function rawSpillStorageSkipsCompression(storage: RawTextureTileSnapshot['storage']): boolean {
+  return storage === 'rgba16f-half' || storage === 'rgba16f-float32';
+}
+
+/** Half/float tiles spill raw unless they are flat, where deflate is nearly free and ~1000x smaller. */
+export function rawTileSpillSkipsCompression(tile: RawTextureTileSnapshot): boolean {
+  return rawSpillStorageSkipsCompression(tile.storage) && !rawTileDataIsUniform(tile.data, rawTilePixelStrideBytes(tile.storage));
+}
+
+/**
+ * Inspects GUS1 entry headers without decoding payloads to tell whether hydrating
+ * or replaying this spill blob requires the deflate/inflate codec in memory.
+ */
+export function spillBlobNeedsCodec(blob: Uint8Array): boolean {
+  if (blob.byteLength < 12 || blob[0] !== 0x47 || blob[1] !== 0x55 || blob[2] !== 0x53 || blob[3] !== 0x31) {
+    return false;
+  }
+
+  const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
+  const beforeCount = view.getUint32(4, true);
+  const afterCount = view.getUint32(8, true);
+  const totalCount = beforeCount + afterCount;
+  let offset = 12;
+
+  for (let index = 0; index < totalCount; index += 1) {
+    if (offset + 28 > blob.byteLength) {
+      return false;
+    }
+    const kindCode = blob[offset]!;
+    const encodingCode = blob[offset + 3]!;
+    const payloadLength = view.getUint32(offset + 24, true);
+    offset += 28;
+    if (offset + payloadLength > blob.byteLength) {
+      return false;
+    }
+    // Raw deflated tiles (code 1) and deflated mask entries (codes 2, 4) need inflateSync
+    // during deserialize; raw (0, 3, 5) and 1-byte solid-mask8 (6) entries need no codec.
+    if (
+      (kindCode === 0 && encodingCode === 1)
+      || (kindCode !== 0 && (encodingCode === 2 || encodingCode === 4))
+    ) {
+      return true;
+    }
+    offset += payloadLength;
+  }
+
+  return false;
+}
+
+function typedViewFromRawBytes(
+  bytes: Uint8Array,
+  storage: RawTextureTileSnapshot['storage'],
+  allowSharedBuffer: boolean,
+): RawTextureTileSnapshot['data'] | null {
+  const isExact = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  if (storage === 'rgba16f-float32') {
+    if ((bytes.byteLength & 3) !== 0) {
+      return null;
+    }
+    if (allowSharedBuffer) {
+      return (bytes.byteOffset & 3) === 0
+        ? new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 2)
+        : new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+    return isExact
+      ? new Float32Array(bytes.buffer)
+      : new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  }
+
+  if (storage === 'r16f-half' || storage === 'rgba16f-half') {
+    if ((bytes.byteLength & 1) !== 0) {
+      return null;
+    }
+    if (allowSharedBuffer) {
+      return (bytes.byteOffset & 1) === 0
+        ? new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >>> 1)
+        : new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+    return isExact
+      ? new Uint16Array(bytes.buffer)
+      : new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  }
+
+  return allowSharedBuffer || isExact
+    ? bytes
+    : new Uint8Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+}
+
 export function serializeRetainedTilePair(
   before: readonly RetainedTileEntry[],
   after: readonly RetainedTileEntry[],
-  codec: RegionTileCodec,
+  codec?: RegionTileCodec | null,
 ): Uint8Array {
   const allEntries = [...before, ...after];
   const prepared = allEntries.map((entry) => {
@@ -29,8 +118,10 @@ export function serializeRetainedTilePair(
         entry.tile.data.byteOffset,
         entry.tile.data.byteLength,
       );
-      const compressed = codec.deflateSync(rawView, { level: 1 });
-      const useCompressed = compressed.byteLength < rawView.byteLength;
+      const compressed = rawTileSpillSkipsCompression(entry.tile) || !codec
+        ? null
+        : codec.deflateSync(rawView, { level: 1 });
+      const useCompressed = compressed !== null && compressed.byteLength < rawView.byteLength;
       return {
         kindCode: 0,
         roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.tile.role)),
@@ -45,13 +136,32 @@ export function serializeRetainedTilePair(
       };
     }
 
-    const encodingCode = entry.encoding === 'mask8-deflate'
-      ? 2
-      : entry.encoding === 'mask8-raw'
-        ? 3
-        : entry.encoding === 'rgba8-deflate'
-          ? 4
-          : 5;
+    let encodingCode: number;
+    let payload: Uint8Array;
+    if (entry.encoding === 'solid-mask8') {
+      encodingCode = 6;
+      payload = entry.payload;
+    } else if (entry.encoding === 'mask8-raw') {
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
+        ? codec.deflateSync(entry.payload, { level: 1 })
+        : null;
+      const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
+      encodingCode = useCompressed ? 2 : 3;
+      payload = useCompressed ? compressed : entry.payload;
+    } else if (entry.encoding === 'rgba8-raw') {
+      const compressed = codec && entry.payload.byteLength > 0 && entry.incompressible !== true
+        ? codec.deflateSync(entry.payload, { level: 1 })
+        : null;
+      const useCompressed = compressed !== null && compressed.byteLength < entry.payload.byteLength;
+      encodingCode = useCompressed ? 4 : 5;
+      payload = useCompressed ? compressed : entry.payload;
+    } else if (entry.encoding === 'mask8-deflate') {
+      encodingCode = 2;
+      payload = entry.payload;
+    } else {
+      encodingCode = 4;
+      payload = entry.payload;
+    }
     return {
       kindCode: 1,
       roleCode: Math.max(0, SPILL_ROLES.indexOf(entry.role)),
@@ -62,7 +172,7 @@ export function serializeRetainedTilePair(
       width: entry.width,
       height: entry.height,
       glY: entry.glY,
-      payload: entry.payload,
+      payload,
     };
   });
 
@@ -98,7 +208,7 @@ export function serializeRetainedTilePair(
 
 export function deserializeRetainedTilePair(
   blob: Uint8Array,
-  codec: RegionTileCodec,
+  codec?: RegionTileCodec | null,
 ): { before: RetainedTileEntry[]; after: RetainedTileEntry[] } | null {
   if (blob.byteLength < 12 || blob[0] !== 0x47 || blob[1] !== 0x55 || blob[2] !== 0x53 || blob[3] !== 0x31) {
     return null;
@@ -133,37 +243,112 @@ export function deserializeRetainedTilePair(
     offset += payloadLength;
 
     if (kindCode === 0) {
-      const rawBytes = encodingCode === 1 ? codec.inflateSync(payloadSlice) : payloadSlice.slice();
-      const aligned = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
-      const data = storage === 'rgba16f-float32'
-        ? new Float32Array(aligned)
-        : storage === 'r16f-half' || storage === 'rgba16f-half'
-          ? new Uint16Array(aligned)
-          : new Uint8Array(aligned);
+      let data: RawTextureTileSnapshot['data'] | null = null;
+      if (encodingCode === 0) {
+        data = typedViewFromRawBytes(payloadSlice, storage, true);
+      } else if (encodingCode === 1) {
+        if (!codec) {
+          return null;
+        }
+        let rawBytes: Uint8Array;
+        try {
+          rawBytes = codec.inflateSync(payloadSlice);
+        } catch {
+          return null;
+        }
+        data = typedViewFromRawBytes(rawBytes, storage, false);
+      } else {
+        return null;
+      }
+      if (!data) {
+        return null;
+      }
       decoded.push({
         kind: 'raw',
         tile: { role, storage, x, y, width, height, glY, data },
       });
     } else {
-      const encoding = encodingCode === 2
-        ? 'mask8-deflate'
-        : encodingCode === 3
-          ? 'mask8-raw'
-          : encodingCode === 4
-            ? 'rgba8-deflate'
-            : 'rgba8-raw';
-      decoded.push({
-        kind: 'compressed-mask',
-        role,
-        storage: 'rgba8',
-        x,
-        y,
-        width,
-        height,
-        glY,
-        encoding,
-        payload: payloadSlice.slice(),
-      });
+      const pixelCount = width * height;
+      if (encodingCode === 2 || encodingCode === 4) {
+        if (!codec) {
+          return null;
+        }
+        let inflated: Uint8Array;
+        try {
+          inflated = codec.inflateSync(payloadSlice);
+        } catch {
+          return null;
+        }
+        const expectedBytes = encodingCode === 2 ? pixelCount : pixelCount * 4;
+        if (inflated.byteLength !== expectedBytes) {
+          return null;
+        }
+        const ownedPayload = inflated.byteOffset === 0 && inflated.byteLength === inflated.buffer.byteLength
+          ? inflated
+          : inflated.slice();
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: encodingCode === 2 ? 'mask8-raw' : 'rgba8-raw',
+          payload: ownedPayload,
+        });
+      } else if (encodingCode === 3) {
+        if (payloadSlice.byteLength !== pixelCount) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'mask8-raw',
+          payload: payloadSlice,
+        });
+      } else if (encodingCode === 5) {
+        if (payloadSlice.byteLength !== pixelCount * 4) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'rgba8-raw',
+          payload: payloadSlice,
+        });
+      } else if (encodingCode === 6) {
+        if (payloadSlice.byteLength !== 1 || pixelCount === 0) {
+          return null;
+        }
+        decoded.push({
+          kind: 'compressed-mask',
+          role,
+          storage: 'rgba8',
+          x,
+          y,
+          width,
+          height,
+          glY,
+          encoding: 'solid-mask8',
+          payload: payloadSlice,
+        });
+      } else {
+        return null;
+      }
     }
   }
 

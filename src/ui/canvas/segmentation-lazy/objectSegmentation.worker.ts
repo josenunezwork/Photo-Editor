@@ -1,7 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
-import { ObjectSegmentationRuntime } from './objectSegmentationRuntime';
+import { ObjectSegmentationRuntime, type ObjectSegmentationWarm } from './objectSegmentationRuntime';
 import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
 import type { ObjectModelDownloadMessage } from '@/lib/segmentation/objectModelDownload';
 
@@ -25,7 +25,9 @@ async function segmentPeople(frame: Extract<ObjectSegmentationRequest, { kind: '
   }
 }
 
-self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl>) => {
+self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl | ObjectSegmentationWarm>) => {
+  // Sent after an attach, so the runtime exists; it loads (a cached model, or with `download` any) and never answers.
+  if (data.kind === 'warm' || data.kind === 'warm-stop') { void objectModel?.warm(data); return; }
   if (data.kind === 'detach') {
     const connection = connections.get(data.id);
     connection?.controller.abort();
@@ -35,10 +37,6 @@ self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl>) => {
   }
   const { port, wasmUrl, id } = data;
   if (new URL(wasmUrl).origin !== self.location.origin) { port.close(); throw new Error('Local model assets must be on this device.'); }
-  if (!objectModel) {
-    const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
-    environment.Module = { locateFile: path => new URL(path, wasmUrl).href };
-  }
   // The page hears about a first-use download whichever connection (the page's own, or a batch worker's) caused it.
   objectModel ??= new ObjectSegmentationRuntime({ wasmUrl,
     onDownloadProgress: progress => self.postMessage({ kind: 'model-download', progress } satisfies ObjectModelDownloadMessage) });

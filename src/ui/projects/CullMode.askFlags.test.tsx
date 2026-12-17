@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+// Cull over real storage while Ask checks linked photos, with real time between key presses.
+import { IDBFactory } from 'fake-indexeddb';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
+import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useProjectTriageStore } from '@/state/projectTriageStore';
+import { CullMode } from './CullMode';
+import { flagProjectTriage, reviewProjectPhotosAgain } from './projectTriageActions';
+
+const FILE = new File(['abc'], 'photo.jpg', { type: 'image/jpeg', lastModified: 7 });
+const files = vi.hoisted(() => ({ read: null as null | (() => Promise<unknown>) }));
+const evidence = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('./projectPhotoSubjectEvidence', () => ({ readProjectPhotoEvidence: evidence.read }));
+vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => null }));
+vi.mock('@/lib/library/linkedSource', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
+  readLinkedFile: () => files.read!(),
+}));
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
+
+const wait = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
+const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
+const initial = useLibraryStore.getState();
+beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); useProjectTriageStore.setState({ view: null }); useLibraryStore.setState(initial); });
+
+async function open(id: string, ids = IDS) {
+  const linked = (ref: string): LibraryDocumentRef => ({ id: ref, title: `Photo ${ref}`, width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'handle', handle: { kind: 'file', name: `${ref}.jpg` } as FileSystemFileHandle } });
+  const photo = (id: string): LibraryDocumentRef => {
+    const ref = linked(id);
+    return { ...ref, photoMeasurements: { sourceKey: photoMeasurementSourceKey(ref), fileKey: photoMeasurementFileKey(FILE), evidence: {
+      version: 1, hash: '0'.repeat(16), sharpness: 1, noise: 1, exposure: { mean: 1, median: 1, highlightsClipped: 0, shadowsClipped: 0 }, colourCast: { strength: 0 } } as never } };
+  };
+  const project = await saveProject({ id, name: 'Linked', createdAt: 1, updatedAt: 1, documents: ids.map(photo) });
+  useLibraryStore.setState({ hydrated: true, projects: [project], cullRequest: { source: 'library', projectId: id, initialIndex: 0, documentIds: ids } });
+  const offer = captureTriageFlagChange(project, ids, 'reject')!;
+  useProjectTriageStore.setState({ view: { projectId: id, createdAt: 1, token: {}, phase: 'ready', done: 6, total: 6, undo: null, message: null, busy: false,
+    scope: ids.slice(0, 2), result: { request: { kind: 'best', count: 1, portraits: false }, photos: ids.map(ref => ({ id: ref })) } as never,
+    offer } });
+  render(<CullMode />);
+}
+const marks = async (id: string) => (await loadProjectStrict(id))!.documents.map(doc => [doc.rating ?? null, doc.flag ?? null]);
+
+it('saves every Cull rating at once while Ask is still reading linked photos, then Ask’s flags', async () => {
+  files.read = () => new Promise(resolve => setTimeout(() => resolve({ ok: true, file: FILE }), 1_100));
+  await open('cull-ask');
+  let flagged!: Promise<void>;
+  act(() => { flagged = flagProjectTriage(); });
+  for (const key of ['5', '4', '3', '2', '1']) {
+    fireEvent.keyDown(window, { key });
+    await wait(150);
+  }
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await wait(50);
+  expect(useLibraryStore.getState().cullRequest).toBeNull();
+  expect(await marks('cull-ask')).toEqual([[5, null], [4, null], [3, null], [2, null], [1, null], [null, null]]);
+  expect(useProjectTriageStore.getState().view?.busy).toBe(true);
+  await act(async () => { await flagged; });
+  expect(await marks('cull-ask')).toEqual([[5, 'reject'], [4, 'reject'], [3, 'reject'], [2, 'reject'], [1, 'reject'], [null, 'reject']]);
+  expect(useProjectTriageStore.getState().view?.message).toBe(PHOTO_TRIAGE_COPY.flagsSaved);
+});
+
+it('gives up with nothing flagged when a linked photo never answers, so Undo is not held back for good', async () => {
+  await open('cull-stuck');
+  let asked!: () => void;
+  const reading = new Promise<void>(resolve => { asked = resolve; });
+  files.read = () => { asked(); return new Promise(() => undefined); };
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => realSetTimeout(run, ms && ms >= 1_000 ? 100 : ms)) as never);
+  const flagged = flagProjectTriage();
+  await reading;
+  expect(useProjectTriageStore.getState().view?.busy).toBe(true);
+  await act(async () => { await flagged; });
+  spy.mockRestore();
+  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, undo: null, message: PHOTO_TRIAGE_COPY.flagUnread });
+  expect((await marks('cull-stuck')).every(([, flag]) => flag === null)).toBe(true);
+});
+
+it.each([
+  ['finishes on a slow drive, however many files it reads', Infinity, PHOTO_TRIAGE_COPY.flagsSaved],
+  ['gives up once a drive stops answering part way', 20, PHOTO_TRIAGE_COPY.flagUnread],
+])('%s', async (_name, answers, message) => {
+  await open('cull-slow', Array.from({ length: 40 }, (_, index) => `p${index}`));
+  let asked = 0;
+  files.read = () => new Promise(resolve => { asked += 1; if (asked <= answers) setTimeout(() => resolve({ ok: true, file: FILE }), 60); });
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => realSetTimeout(run, ms === 10_000 ? 150 : ms)) as never);
+  await act(async () => { await flagProjectTriage(); });
+  spy.mockRestore();
+  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, message });
+});
+
+it('stops Review again, rather than review the whole project, when the reviewed photos have all left', async () => {
+  await open('cull-left');
+  act(() => useProjectTriageStore.setState(({ view }) => ({ view: { ...view!, scope: ['gone-1', 'gone-2'] } })));
+  evidence.read.mockClear();
+  await act(async () => { await reviewProjectPhotosAgain(); });
+  expect(evidence.read).not.toHaveBeenCalled();
+  expect(useProjectTriageStore.getState().view).toMatchObject({ phase: 'error', result: null, message: PHOTO_TRIAGE_COPY.photosLeft });
+});
+
+it('flags nothing when a photo was flagged by hand, then reviews the same photos again and flags them', async () => {
+  files.read = async () => ({ ok: true, file: FILE });
+  await open('cull-again');
+  await act(async () => { await useLibraryStore.getState().setDocumentFlag('cull-again', 'a', 'pick'); });
+  await act(async () => { await flagProjectTriage(); });
+  expect(useProjectTriageStore.getState().view).toMatchObject({ busy: false, refused: 'changed', message: PHOTO_TRIAGE_COPY.flagFailed });
+  expect((await marks('cull-again')).map(([, flag]) => flag)).toEqual(['pick', null, null, null, null, null]);
+  const project = (await loadProjectStrict('cull-again'))!;
+  evidence.read.mockResolvedValue(project.documents.slice(0, 2).map((ref, index) => ({ id: ref.id, title: ref.title, sourceKey: ref.photoMeasurements!.sourceKey,
+    fileKey: ref.photoMeasurements!.fileKey, evidence: { ...ref.photoMeasurements!.evidence, width: 8, height: 8, sharpness: 100 * index + 1, exposure: { mean: 0.5, median: 0.5, highlightsClipped: 0, shadowsClipped: 0 } } })));
+  await act(async () => { await reviewProjectPhotosAgain(); });
+  expect(evidence.read).toHaveBeenCalledExactlyOnceWith('cull-again', expect.objectContaining({ ids: ['a', 'b'] }));
+  expect(useProjectTriageStore.getState().view).toMatchObject({ phase: 'ready', message: null, scope: ['a', 'b'], result: { photos: [{ id: 'b' }] } });
+  await act(async () => { await flagProjectTriage(); });
+  expect((await marks('cull-again')).map(([, flag]) => flag)).toEqual(['pick', 'pick', null, null, null, null]);
+});

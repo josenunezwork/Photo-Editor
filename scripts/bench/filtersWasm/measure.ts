@@ -2,11 +2,24 @@
  * Whole-image filters: JS (Float64 reference), JS with Float32 rows (resize only) and the WASM-SIMD module
  * (native/filters-wasm), on synthetic 12 MP and 24 MP images, median of 3 runs each, plus the WASM output's
  * distance from JS and the process RSS after the call (the WASM copy in/out is inside it).
- * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint]
+ * Run: npx vite-node scripts/bench/filtersWasm/measure.ts [WxH,WxH] [median,retinex,resize,denoise,oilpaint,slic,match]
  *
  * `oilpaint` (Filters > Oil Paint, anisotropic Kuwahara at the dialog defaults) also ignores the size list: it
  * runs at the registry's 1200 working edge (1200x800), 1 MP and 4 MP on the partly transparent gradient frame,
  * JS and WASM interleaved, median of 3 each.
+ *
+ * `tv` (Filters > TV Denoise, Chambolle at the dialog defaults) and `aniso` (Edge-Preserving Smooth, Perona-Malik at
+ * the dialog defaults) also ignore the size list: each runs at its registry working edge (TV 1024x683, anisotropic
+ * 2048x1365) and at 2000x2000 (4 MP) on the opaque and the partly transparent gradient frame, JS and WASM
+ * interleaved, median of 3.
+ *
+ * `sketch` (Filters > Ink Sketch, XDoG at the dialog defaults; no working-edge cap) runs at 1 MP, 4 MP and 12 MP, and
+ * `surface` (Surface Blur, bilateral at the dialog defaults) at its 1600 working edge (1600x1067) and 4 MP, each on the
+ * opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
+ *
+ * `slic` (Filters > Superpixel Mosaic, SLIC at the dialog defaults) runs at its 2048 working edge (2048x1365) and 4 MP,
+ * and `match` (Filters > Match Color, uncapped) at 1 MP, 4 MP and 12 MP against the 1 MP opaque `synthetic` reference, each on
+ * the opaque and the partly transparent gradient frame, JS and WASM interleaved, median of 3.
  *
  * `denoise` (Image > Denoise, Non-Local Means at the dialog defaults) ignores the size list: it runs at the
  * registry's 1024 working edge (1024x683) and at 2000x2000, on the partly transparent gradient frame.
@@ -15,6 +28,11 @@
  * module at BASE_WASM (e.g. main's, from `git show main:native/filters-wasm/filters.wasm`) and this checkout's,
  * a fresh instance per call (as the loader retires one after a large call), interleaved, median of 5, opaque and
  * partly transparent frames, plus the output distance between the two builds.
+ *
+ * `aniso-ab` (Edge-Preserving Smooth at the dialog defaults) times JS (`anisotropicDiffusion` with WASM off) against
+ * the raw `anisotropic_rgba` export of the module at BASE_WASM and of this checkout's, a fresh instance per call, at
+ * 1 MP and the 2048 working edge (2048x1365), opaque and partly transparent, three interleaved rounds, median of
+ * each, plus each build's distance from JS. WASM times are the export call alone (copy in/out excluded).
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -23,11 +41,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resizeExportPixels } from '@/lib/export/resize';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
+import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
+import { bilateral } from '@/lib/pixelOps/bilateral';
 import { anisotropicKuwahara } from '@/lib/pixelOps/kuwahara';
 import { medianFilter } from '@/lib/pixelOps/median';
 import { nonLocalMeans } from '@/lib/pixelOps/nlm';
 import { multiScaleRetinex } from '@/lib/pixelOps/retinex';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { totalVariationDenoise } from '@/lib/pixelOps/totalVariation';
+import { xdog } from '@/lib/pixelOps/xdog';
+import { slicMosaic } from '@/lib/pixelOps/slic';
+import { matchColor } from '@/lib/matchColor';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -172,6 +196,62 @@ if (ops.includes('oilpaint')) {
   }
 }
 
+/** JS then WASM, three interleaved rounds, median of each; throws when the WASM path was not reached. */
+function interleaved(run: () => RgbaImage) {
+  const times = { js: [] as number[], wasm: [] as number[] };
+  let jsOut = null as RgbaImage | null, wasmOut = null as RgbaImage | null;
+  for (let round = 0; round < 3; round += 1) {
+    for (const wasm of [false, true]) {
+      setFiltersWasmEnabled(wasm);
+      const calls = filtersWasmCallCount();
+      const start = performance.now();
+      const out = run();
+      (wasm ? times.wasm : times.js).push(performance.now() - start);
+      if (wasm && filtersWasmCallCount() !== calls + 1) throw new Error('WASM path was not reached');
+      if (wasm) wasmOut = out; else jsOut = out;
+    }
+  }
+  setFiltersWasmEnabled(true);
+  const med = (v: number[]) => [...v].sort((a, b) => a - b)[1]!;
+  return { js: med(times.js), wasm: med(times.wasm), d: distance(jsOut!.data, wasmOut!.data) };
+}
+
+for (const [op, label, cap, run] of [
+  ['tv', 'tv denoise l14 i40', [1024, 683], (f: RgbaImage) => totalVariationDenoise(f)],
+  ['aniso', 'anisotropic i15 k20 l0.2', [2048, 1365], (f: RgbaImage) => anisotropicDiffusion(f)],
+] as const) {
+  if (!ops.includes(op)) continue;
+  console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('op | size | alpha | JS ms | WASM ms | speed-up | WASM vs JS');
+  for (const [w, h] of [cap, [2000, 2000]] as const) {
+    for (const partial of [false, true]) {
+      const frame = gradientFrame(w, h, partial);
+      const r = interleaved(() => run(frame));
+      console.log(`${label} | ${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${r.js.toFixed(0)} | ${r.wasm.toFixed(0)} | ${(r.js / r.wasm).toFixed(2)}x | ${r.d}`);
+    }
+  }
+}
+
+const MATCH_REFERENCE = synthetic(1000, 1000);
+
+for (const [op, label, frames, run] of [
+  ['sketch', 'ink sketch s1.2 k1.6 p18', [[1000, 1000], [2000, 2000], [4000, 3000]], (f: RgbaImage) => xdog(f)],
+  ['surface', 'surface blur r4 s30', [[1600, 1067], [2000, 2000]], (f: RgbaImage) => bilateral(f, { radius: 4, rangeSigma: 30 })],
+  ['slic', 'superpixel mosaic r28 m12 i10', [[2048, 1365], [2000, 2000]], (f: RgbaImage) => slicMosaic(f)],
+  ['match', 'match color vs 1 MP ref', [[1000, 1000], [2000, 2000], [4000, 3000]], (f: RgbaImage) => matchColor(f, MATCH_REFERENCE)],
+] as const) {
+  if (!ops.includes(op)) continue;
+  console.log(`${op} | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('op | size | alpha | JS ms | WASM ms | speed-up | WASM vs JS');
+  for (const [w, h] of frames) {
+    for (const partial of [false, true]) {
+      const frame = gradientFrame(w, h, partial);
+      const r = interleaved(() => run(frame));
+      console.log(`${label} | ${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${r.js.toFixed(0)} | ${r.wasm.toFixed(0)} | ${(r.js / r.wasm).toFixed(2)}x | ${r.d}`);
+    }
+  }
+}
+
 if (ops.includes('retinex-ab')) {
   const basePath = process.env.BASE_WASM;
   if (!basePath) throw new Error('retinex-ab needs BASE_WASM=<path to the baseline filters.wasm>');
@@ -211,6 +291,50 @@ if (ops.includes('retinex-ab')) {
       const med = (v: number[]) => [...v].sort((a, b) => a - b)[2]!;
       const [base, mine] = [med(builds[0]!.ms), med(builds[1]!.ms)];
       console.log(`${w}x${h} | ${alpha} | ${base.toFixed(0)} | ${mine.toFixed(0)} | ${(base / mine).toFixed(2)}x | ${distance(builds[0]!.out!, builds[1]!.out!)} | ${memory.join('/')}`);
+    }
+  }
+}
+if (ops.includes('aniso-ab')) {
+  const basePath = process.env.BASE_WASM;
+  if (!basePath) throw new Error('aniso-ab needs BASE_WASM=<path to the baseline filters.wasm>');
+  const modules = [readFileSync(basePath), readFileSync(join(repo, 'native/filters-wasm/filters.wasm'))].map((b) => new WebAssembly.Module(b));
+  // anisotropic.ts's conductance table at the default kappa 20.
+  const lut = new Float32Array(255 * 255 + 1);
+  for (let d2 = 0; d2 < lut.length; d2 += 1) lut[d2] = Math.exp(-d2 * (1 / (20 * 20)));
+  type RawExports = { memory: WebAssembly.Memory; alloc(n: number): number; anisotropic_rgba(...args: number[]): number };
+  const once = (module: WebAssembly.Module, img: RgbaImage) => {
+    const ex = new WebAssembly.Instance(module, {}).exports as unknown as RawExports;
+    const len = img.data.length;
+    const src = ex.alloc(len), dst = ex.alloc(len), tab = ex.alloc(lut.byteLength);
+    new Uint8Array(ex.memory.buffer, src, len).set(img.data);
+    new Float32Array(ex.memory.buffer, tab, lut.length).set(lut);
+    const start = performance.now();
+    const code = ex.anisotropic_rgba(src, dst, img.width, img.height, 15, tab, 0.2);
+    const ms = performance.now() - start;
+    if (code !== 0) throw new Error(`anisotropic_rgba returned ${code}`);
+    return { ms, out: new Uint8Array(ex.memory.buffer, dst, len).slice() };
+  };
+  console.log(`aniso-ab | load ${(await import('node:os')).loadavg().map((v) => v.toFixed(1)).join(' ')}`);
+  console.log('size | alpha | JS ms | base ms | this ms | JS/base | JS/this | base/this | base vs JS | this vs JS');
+  for (const [w, h] of [[1000, 1000], [2048, 1365]] as const) {
+    for (const partial of [false, true]) {
+      const img = gradientFrame(w, h, partial);
+      const ms = [[], [], []] as number[][];
+      const outs = [null, null, null] as (ArrayLike<number> | null)[];
+      for (let round = 0; round < 3; round += 1) {
+        setFiltersWasmEnabled(false);
+        const start = performance.now();
+        outs[0] = anisotropicDiffusion(img).data;
+        ms[0]!.push(performance.now() - start);
+        setFiltersWasmEnabled(true);
+        for (const k of [0, 1]) {
+          const r = once(modules[k]!, img);
+          ms[k + 1]!.push(r.ms);
+          outs[k + 1] = r.out;
+        }
+      }
+      const [js, base, mine] = ms.map((v) => [...v].sort((a, b) => a - b)[1]!) as [number, number, number];
+      console.log(`${w}x${h} | ${partial ? 'partial' : 'opaque'} | ${js.toFixed(0)} | ${base.toFixed(0)} | ${mine.toFixed(0)} | ${(js / base).toFixed(2)}x | ${(js / mine).toFixed(2)}x | ${(base / mine).toFixed(2)}x | ${distance(outs[0]!, outs[1]!)} | ${distance(outs[0]!, outs[2]!)}`);
     }
   }
 }

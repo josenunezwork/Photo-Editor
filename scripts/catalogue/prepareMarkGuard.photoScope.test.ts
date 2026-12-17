@@ -106,7 +106,8 @@ describe('brand-mark photo scope in the prepare mark guard', () => {
     expect(after.length).toBe(keys(before).size);
     expect(keys(after)).toEqual(keys(before));
     expect(after.every(entry => entry.photo)).toBe(true);
-    expect(photo.photoScopeCalls).toBeGreaterThanOrEqual(3);
+    // Detect and validation; the evidence step reuses detect's analysis of this photo instead of searching it again.
+    expect(photo.photoScopeCalls).toBeGreaterThanOrEqual(2);
     expect(perCall.photoScopeCalls).toBe(0);
     // The cleaned copy is another buffer: its own per-call scopes, exactly as on main, never the photo's.
     const cleanedBefore = perCall.log.filter(entry => entry.rgba !== perCall.log[0]!.rgba);

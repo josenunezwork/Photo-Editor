@@ -1,3 +1,4 @@
+import { createRasterLayer } from '@/model/Layer';
 import { useLibraryStore } from '@/state/libraryStore';
 import { issueSubjectBackgroundCapabilityV1, type SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -53,7 +54,7 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
-    getSubjectBackgroundCapability: () => undefined,
+    maskHidesPhoto: false, getSubjectBackgroundCapability: () => undefined,
     adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     freezeProtection: vi.fn<CreativePartnerCandidateAdapterV1['freezeProtection']>(async () => ({ code: 'refused', reason: 'unsupported' })),
@@ -275,6 +276,34 @@ describe('source-bound subject proposals through the canvas host', () => {
       }
     },
   );
+
+  // After a crop the one photo layer is larger than the canvas, which the adapter reports as S4, like a layered photo.
+  it.each([1, 2])('finds the product for "make the background white" on an S4 photo of %i layer(s) only when it is one photo', async layers => {
+    const width = 64, height = 64, f = fixture(width, height);
+    const product = (i: number) => i % width >= 14 && i % width < 50 && i >= 15 * width && i < 49 * width;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) data.set(product(i) ? [68, 91, 150, 255] : [141, 109, 53, 255], i * 4);
+    f.environment.renderer = { captureCompositeSample: () => ({ width, height, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha: Uint8Array.from({ length: width * height }, (_, i) => product(i) ? 255 : 0), method: 'plain-background' });
+    if (layers === 2) {
+      const document = { ...f.document, layers: [...f.document.layers, createRasterLayer({ id: 'above', name: 'Above', width, height })] };
+      f.environment.document = document; useEditorStore.setState({ document });
+    }
+    f.adapter.getSource = (source => () => source)({ ...f.adapter.getSource(), sourceTier: 'S4' as const });
+    await f.session.admitSource(f.environment.document!);
+    f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
+    if (layers === 1) await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    else expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  });
+
+  it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
+    const f = fixture(64, 64); Object.assign(f.adapter, { maskHidesPhoto: true });
+    await f.session.admitSource(f.environment.document!);
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('mask-hides-photo'));
+    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  });
 
   it('puts the object a brush stroke points at on white, and records that the edit used the object', async () => {
     const width = 64, height = 64;
@@ -1195,9 +1224,8 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(view.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
     const clauseIds = view.decision?.clauseIds;
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
-    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'awaiting-choice', publication: 'none', publicationReview: null });
     expect(f.session.client.getView().decision?.kind).toBe('partial');
-    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
     await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
     const refreshed = f.session.client.getView();
     expect(refreshed.decision).toMatchObject({ kind: 'partial', clauseIds });
@@ -1331,12 +1359,11 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client).not.toHaveProperty('keep');
   });
 
-  it('withdraws a prepared review on Stop and prepares a fresh review after Continue', async () => {
+  it('withdraws a prepared review on Stop and prepares a fresh one', async () => {
     const f = fixture();
     const previous = await f.ready();
     expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
-    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
-    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'idle', publication: 'none', publicationReview: null });
     await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
     const refreshed = f.session.client.getView().publicationReview;
     expect(refreshed).not.toBeNull();
@@ -1516,7 +1543,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
   }
 
   let activeMask: Float32Array | null = null;
-  const captureCompositeSample = vi.fn(() => ({ width: previewW, height: previewH, data: previewRgba }));
+  const captureCompositeSample = vi.fn((_document: unknown, _longEdge: number) => ({ width: previewW, height: previewH, data: previewRgba }));
   f.environment.renderer = {
     captureCompositeSample,
     deepColorReadbackSupported: () => false,
@@ -1619,7 +1646,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
     ).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+    expect(captureCompositeSample.mock.calls.filter(([, longEdge]) => longEdge === 1500)).toHaveLength(1);
   } finally {
     if (!origCreateElement) {
       vi.unstubAllGlobals();

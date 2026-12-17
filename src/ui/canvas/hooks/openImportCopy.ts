@@ -1,7 +1,7 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
 import { countNoun } from '@/lib/shell/copyFormat';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
-import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
+import { FOREIGN_IMAGE_EXTENSIONS, RAW_UNDECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS] as `.${string}`[] } },
@@ -14,7 +14,7 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
 export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
 
-export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
+export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. Try a JPEG, PNG, WebP, HEIC, TIFF or DNG photo, or a GIMPshop, Photoshop or OpenRaster file.';
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed.';
 
@@ -22,7 +22,38 @@ export function recentAccessFallbackMessage(name: string): string {
   return `Could not reopen “${name}” automatically. Choose the file again.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled';
+/** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
+export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'heic-download';
+
+function hasUndecodedRawExtension(name: string): boolean {
+  const lower = name.toLowerCase();
+  return RAW_UNDECODED_EXTENSIONS.some(ext => lower.endsWith(ext));
+}
+
+/**
+ * Matched by `name`, `code` and message, never `instanceof`: importing a decoder here would pull it into
+ * the boot chunk, and an error relayed from the decode worker keeps only those fields. Causes are walked
+ * because the HEIC/RAW route rewraps the RAW decoder's error.
+ */
+export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeReason | null {
+  for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++) {
+    if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'unsupported') return 'tiff-layout';
+    if (at.message.startsWith('Camera RAW (')) return 'raw';
+    if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
+  }
+  return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
+}
+
+/** One sentence on what happened, then one action. */
+export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
+  const subject = fileName ? `“${fileName}”` : 'This file';
+  if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. Check your internet connection, then open it again.`;
+  return reason === 'tiff-layout'
+    ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
+    : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to DNG, then open it.`;
+}
+
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -30,11 +61,18 @@ export interface OpenBatchFailure {
 }
 
 const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
-  unsupported: 'not a photo',
+  unsupported: 'file type not supported',
   damaged: 'empty or damaged',
   'too-large': 'too large for this device',
   stalled: 'stopped responding, try again',
+  raw: 'camera RAW: convert to DNG',
+  'heic-download': 'HEIC needs an internet connection the first time',
 };
+
+/** A camera RAW refused by type or failed in decode is still a photo: say what to do with it. */
+function batchReason({ name, reason }: OpenBatchFailure): OpenFailureReason {
+  return (reason === 'unsupported' || reason === 'damaged') && hasUndecodedRawExtension(name) ? 'raw' : reason;
+}
 
 const OPEN_BATCH_NAMES_SHOWN = 3;
 
@@ -52,7 +90,7 @@ function namedList(names: readonly string[]): string {
 export function openBatchFailureMessage(failures: readonly OpenBatchFailure[], smallerCopies: readonly string[] = []): string {
   const clauses: string[] = [];
   if (failures.length > 0) {
-    const list = namedList(failures.map(({ name, reason }) => `${name} (${OPEN_FAILURE_REASON[reason]})`));
+    const list = namedList(failures.map((failure) => `${failure.name} (${OPEN_FAILURE_REASON[batchReason(failure)]})`));
     clauses.push(`${countNoun(failures.length, 'file')} ${failures.length === 1 ? 'was' : 'were'} not opened: ${list}.`);
   }
   if (smallerCopies.length > 0) {

@@ -8,16 +8,22 @@ import * as runner from '@/lib/automation/generalImage/methodLocalRunner';
 // The runner is a pure function of (method, source, parameters), and these tests ask for the same photo and Look many
 // times (retry, control and first-pass runs). Memoising the real runner by that input keeps every verdict real while
 // each distinct run is paid for once. `vi.spyOn` below still counts every call the code under test makes.
+// `sourceOwned` only skips the runner's defensive copy of the pixels, so it does not change the result; any other
+// option does and bypasses the memo. `memoStats` lets a case prove the memo is live (it silently went dead once).
+const memoStats = vi.hoisted(() => ({ hits: 0, misses: 0 }));
+// Cases that run the real runner on a real photo: alone they take up to ~25 s, more on a loaded Mac or a CI runner.
+const REAL_RUN_TIMEOUT_MS = 120_000;
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const original = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
   const memo = new Map<string, ReturnType<typeof original.runLocalMethod>>();
   const run = original.runLocalMethod as (...args: unknown[]) => ReturnType<typeof original.runLocalMethod>;
   const runLocalMethod = ((...args: Parameters<typeof original.runLocalMethod>) => {
     const [method, source, parameters, , options] = args;
-    if (options && Object.keys(options).length > 0) return run(...args);
+    if (options && Object.keys(options).some(name => name !== 'sourceOwned')) return run(...args);
     const key = JSON.stringify([method, source.identity, source.width, source.height, source.revision, parameters ?? null]);
     let hit = memo.get(key);
-    if (!hit) { hit = run(...args); memo.set(key, hit); }
+    if (hit) memoStats.hits++;
+    else { memoStats.misses++; hit = run(...args); memo.set(key, hit); }
     return hit;
   }) as typeof original.runLocalMethod;
   return { ...original, runLocalMethod };
@@ -101,7 +107,7 @@ describe('catalogue enlargement fallback', () => {
       expect(result.candidate).toEqual(control.status === 'checks-passed' ? control.candidate : undefined);
       expect(result.receipt).toEqual(control.receipt);
     }
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 });
 
 describe('catalogue keep-size after a smaller frame', () => {
@@ -152,7 +158,7 @@ describe('catalogue keep-size after a smaller frame', () => {
     } } });
     expect(result.candidate).toEqual(control.status === 'checks-passed' ? control.candidate : undefined);
     expect(result.receipt).toEqual(control.receipt);
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 
   it('leaves a run without --allow-smaller on the first verdict', async () => {
     const method = await look1200();
@@ -165,7 +171,7 @@ describe('catalogue keep-size after a smaller frame', () => {
     expect(result).not.toHaveProperty('framingFallback');
     expect(await prepareCatalogueMethod({ method, bytes, allowSmaller: false })).toEqual(result);
     expect(bytes).toEqual(original);
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 
   it.each([
     { name: 'a second failure', failures: ['source-enlargement-required', 'margin-text'], keepSizeEligible: true },
@@ -178,7 +184,7 @@ describe('catalogue keep-size after a smaller frame', () => {
     expect(run).toHaveBeenCalledTimes(2);
     const retry = await run.mock.results[1]!.value as RunResult;
     expect(result).toEqual({ status: 'needs-check', receipt: retry.receipt });
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 
   it('keeps the smaller-frame verdict for a product too small to keep at native scale', async () => {
     const method = await look1200();
@@ -188,7 +194,7 @@ describe('catalogue keep-size after a smaller frame', () => {
     expect(run.mock.calls.filter(([m]) => isKeepSize(m))).toHaveLength(0);
     expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
     expect(result).not.toHaveProperty('framingFallback');
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 
   it('keeps the smaller-frame verdict when the keep-size attempt fails', async () => {
     const method = await look1200();
@@ -198,7 +204,7 @@ describe('catalogue keep-size after a smaller frame', () => {
     const retry = await run.mock.results[1]!.value as RunResult;
     expect(retry.receipt.failures).toEqual(['source-enlargement-required']);
     expect(result).toEqual({ status: 'needs-check', receipt: retry.receipt });
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 
   it.each([
     { edge: 1200, product: 1000, calls: 1, kind: undefined },
@@ -212,11 +218,14 @@ describe('catalogue keep-size after a smaller frame', () => {
     expect(result.status).toBe('checks-passed');
     expect(result.framingFallback?.kind).toBe(kind);
     vi.restoreAllMocks();
+    const hits = memoStats.hits;
     const control = await prepareCatalogueMethod({ bytes, method: { ...method, artifact: {
       ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: edge, height: edge },
     } } });
+    // The control asks for the run the passing pass already made, so the memo must answer it.
+    expect(memoStats.hits).toBe(hits + 1);
     if (result.status !== 'checks-passed' || control.status !== 'checks-passed') throw new Error('Missing candidate.');
     expect(result.candidate).toEqual(control.candidate);
     expect(result.receipt).toEqual(control.receipt);
-  });
+  }, REAL_RUN_TIMEOUT_MS);
 });

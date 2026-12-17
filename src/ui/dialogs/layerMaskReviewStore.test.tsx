@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { type LayerResourceBridge, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import type { NotificationAction } from '@/lib/platform/notifications';
 import { LAYER_MASK_REVIEW_COPY as COPY } from './layerMaskReviewCopy';
 import { LayerMaskReviewDialogHost } from './LayerMaskReviewDialogHost';
@@ -89,6 +89,22 @@ describe('layerMaskReviewStore simple vs consequence paths', () => {
     const layerUndone = useEditorStore.getState().document?.layers.find((l) => l.id === target.id);
     expect(layerUndone?.hasMask).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('refuses toast Undo while a later stroke is pending instead of undoing that stroke', () => {
+    const { target } = setupDocument();
+    const showToast = vi.fn();
+    requestLayerMaskReview('apply', target.id, undefined, showToast);
+    const action = showToast.mock.calls[0]?.[2] as NotificationAction;
+    const flush = vi.fn(() => { useEditorStore.getState().setLayerName('base', 'Stroke'); });
+    const unregister = registerPendingRasterCommit(flush);
+    try {
+      action.run();
+    } finally { unregister(); }
+    expect(flush).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Apply layer mask']);
+    expect(useEditorStore.getState().document?.layers.find((l) => l.id === target.id)?.hasMask).toBe(false);
+    expect(useEditorStore.getState().document?.layers.find((l) => l.id === 'base')?.name).toBe('Base');
   });
 
   it.each([false, true])('refuses locked Apply requests with effects=%s before dispatch or review', (withEffect) => {

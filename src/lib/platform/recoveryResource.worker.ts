@@ -32,6 +32,7 @@ workerScope.onmessage = (event: MessageEvent<RecoveryResourceWorkerRequest>): vo
         requestId: message.requestId,
         contentHash: encoded.contentHash,
         format: encoded.format,
+        ...(encoded.recordVersion !== undefined ? { recordVersion: encoded.recordVersion } : {}),
         width: encoded.width,
         height: encoded.height,
         rawByteLength: encoded.rawByteLength,
@@ -49,6 +50,7 @@ workerScope.onmessage = (event: MessageEvent<RecoveryResourceWorkerRequest>): vo
     const decoded = decodeRecoveryPixelResource({
       contentHash: message.contentHash,
       format: message.format,
+      recordVersion: message.recordVersion,
       width: message.width,
       height: message.height,
       rawByteLength: message.rawByteLength,
@@ -74,6 +76,8 @@ workerScope.onmessage = (event: MessageEvent<RecoveryResourceWorkerRequest>): vo
         width: decoded.width,
         height: decoded.height,
         buffer: rawBuffer,
+        byteLength: decoded.data.byteLength,
+        byteOffset: decoded.data.byteOffset,
       },
       [rawBuffer],
     );

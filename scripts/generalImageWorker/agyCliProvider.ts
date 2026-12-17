@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
+import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -339,7 +340,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   return {
     async status(signal) {
       if (signal.aborted) throw aborted();
-      let providerReady = false;
+      let providerReady = false, missing: GeneralImageEngineProblem | null = null;
       if (!stillHalted()) {
         try {
           await executable(signal, performance.now() + 15_000);
@@ -347,6 +348,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         } catch (error) {
           if (error instanceof AgyCliCleanupUncertainError) halt();
           verified = null;
+          missing = generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
           reportUnavailable(error);
         }
       }
@@ -362,6 +364,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         modelRouting: policy,
         providerReady,
         imageService: null,
+        ...(missing ? { engineProblem: missing } : {}),
         ...(state ? { providerState: state } : {}),
       };
     },

@@ -36,6 +36,8 @@ export interface LibraryDocumentRef {
   source: LibraryDocumentSource;
   /** Local-only original file retained when a linked photo gets its first saved edit. */
   originalHandle?: FileSystemFileHandle;
+  /** `originalHandle`'s twin for a photo linked through a desktop folder grant. Local-only. */
+  originalFolder?: LibraryFolderFileLink;
   addedAt: number;
   /**
    * Epoch ms this document was last opened from the Library. Bumped by
@@ -253,7 +255,25 @@ export interface LibraryDocumentVersion {
 export type LibraryDocumentSource =
   | LibraryDocumentHandleSource
   | LibraryDocumentSnapshotSource
-  | LibraryDocumentPlaceholderSource;
+  | LibraryDocumentPlaceholderSource
+  | LibraryDocumentFolderSource;
+
+/** A file inside a folder the desktop shell granted: the grant's id and a safe relative path. */
+export interface LibraryFolderFileLink {
+  /** 32 lowercase hex characters minted by the desktop shell. */
+  grantId: string;
+  /** Slash-joined path inside the granted folder; never absolute, never `..`. */
+  path: string;
+}
+
+/**
+ * A desktop photo linked by folder grant (desktop folder-sources plan §4). Read through
+ * `readLinkedFile` only; the web never writes one. Local-only: sync reports it as a device
+ * file (`{ kind: 'handle' }`) with no grant id or path.
+ */
+export interface LibraryDocumentFolderSource extends LibraryFolderFileLink {
+  kind: 'folder';
+}
 
 /** Re-openable file handle (Chromium File System Access API). */
 export interface LibraryDocumentHandleSource {
@@ -369,6 +389,15 @@ export interface LibraryProject {
   openCount?: number;
   /** Cloud-backup bookkeeping; undefined means "Local only" (never backed up). */
   sync?: LibraryProjectSyncMeta;
+  /** The desktop folder grant this project was imported from. Local-only; never on the web. */
+  folderSource?: LibraryProjectFolderSource;
+}
+
+/** A project's desktop folder grant and the folder's display name. */
+export interface LibraryProjectFolderSource {
+  kind: 'grant';
+  grantId: string;
+  name: string;
 }
 
 /** The eight fixed project color-tag swatches (plus the undefined "none"). */

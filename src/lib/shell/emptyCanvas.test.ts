@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta, emptyCanvasSampleTourItems } from './emptyCanvas';
+import {
+  emptyCanvasActionMeta,
+  emptyCanvasDropOverlayMeta,
+  emptyCanvasPresetMeta,
+  emptyCanvasSampleTourItems,
+  FILE_DROP_OVERLAY_LABELS,
+  layersPanelExtraDroppedFilesMessage,
+  UNSUPPORTED_FILE_DROP_MESSAGE,
+} from './emptyCanvas';
 import type { DocumentSizePreset } from '@/lib/document/documentPresets';
 
 const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };
@@ -91,17 +99,44 @@ describe('emptyCanvasPresetMeta', () => {
 });
 
 describe('emptyCanvasDropOverlayMeta', () => {
-  it('prompts opening files when no document exists', () => {
-    expect(emptyCanvasDropOverlayMeta(false)).toEqual({
+  it('prompts opening files when no document exists and reuses the shared open label', () => {
+    const meta = emptyCanvasDropOverlayMeta(false);
+    expect(meta).toEqual({
       ariaLabel: 'Drop image or GIMPshop project to open it',
-      label: 'Drop image or project to open',
+      label: FILE_DROP_OVERLAY_LABELS.open,
     });
+    expect(meta.label).toBe('Drop image or project to open');
   });
 
-  it('distinguishes image placement from project opening when a document exists', () => {
-    expect(emptyCanvasDropOverlayMeta(true)).toEqual({
+  it('distinguishes image placement from project opening when a document exists and reuses the shared place label', () => {
+    const meta = emptyCanvasDropOverlayMeta(true);
+    expect(meta).toEqual({
       ariaLabel: 'Drop image to place as a layer, or drop GIMPshop project to open it',
-      label: 'Drop image to place as layer, project to open',
+      label: FILE_DROP_OVERLAY_LABELS.place,
     });
+    expect(meta.label).toBe('Drop image to place as layer, project to open');
+  });
+});
+
+describe('file drop copy helpers', () => {
+  it('exports the shared unsupported-file drop sentence', () => {
+    expect(UNSUPPORTED_FILE_DROP_MESSAGE).toBe(
+      'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+    );
+  });
+
+  it('names the left-out file count for both place and open modes', () => {
+    expect(layersPanelExtraDroppedFilesMessage(2, 'place')).toBe(
+      'Placed 1 of 2 — 1 file left out. Drop it on its own, or onto the canvas.',
+    );
+    expect(layersPanelExtraDroppedFilesMessage(3, 'place')).toBe(
+      'Placed 1 of 3 — 2 files left out. Drop them one at a time, or onto the canvas.',
+    );
+    expect(layersPanelExtraDroppedFilesMessage(2, 'open')).toBe(
+      'Opened 1 of 2 — 1 file left out. Drop it on its own, or onto the canvas.',
+    );
+    expect(layersPanelExtraDroppedFilesMessage(4, 'open')).toBe(
+      'Opened 1 of 4 — 3 files left out. Drop them one at a time, or onto the canvas.',
+    );
   });
 });

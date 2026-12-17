@@ -1,5 +1,6 @@
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 
 /**
@@ -42,7 +43,7 @@ export function plannerGoalPersonWords(goal: string): string {
 
 export type PlannerGenerativeNeedDecision =
   | Readonly<{ admitted: true }>
-  | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'on-device-request' }>;
+  | Readonly<{ admitted: false; refusal: 'no-need' | 'already-asked' | 'starting-program' | 'service' | 'on-device-request' | 'scene-staging' }>;
 
 /**
  * Whether the planner's `needsNewPixels` judgement opens the generative Source for one re-plan. `goal` is the person's own
@@ -66,5 +67,8 @@ export function decidePlannerGenerativeNeed(input: Readonly<{
   if (input.startingProgram) return refuse('starting-program');
   if (!input.serviceUsable) return refuse('service');
   if (!admitsInitialGenerativeSource(input.goal)) return refuse('on-device-request');
+  // Scene staging is shelved (2026-12-02): one rule for both routes. planLocalGeometry refuses it at 0 s; a planner flag
+  // must not reopen it as a paid whole-scene generation until it is un-shelved (ag-stagingone, 2026-12-11).
+  if (readSceneStagingRequest(input.goal)) return refuse('scene-staging');
   return Object.freeze({ admitted: true as const });
 }

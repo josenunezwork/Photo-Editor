@@ -433,7 +433,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 - **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
   panel is already expanded).
-- **Window ▸ Focus Panel ▸ Focus Automation Panel** focuses its current destination. **Open Ask** opens Ask directly.
+- The command palette entry **Focus Automation Panel** focuses its current destination (it is no longer in the Window menu). **Open Ask** opens Ask directly.
 
 - In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
   and **Focus Automation Panel**.

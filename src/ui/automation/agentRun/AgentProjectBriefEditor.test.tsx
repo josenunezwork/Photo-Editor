@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
 import { discardProjectBriefDraft } from './projectBriefDrafts';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
@@ -206,9 +207,7 @@ describe('AgentProjectBriefEditor', () => {
 
   it('records the operator-authored closed verdict and clears the note only after persistence succeeds', async () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
-    fireEvent.change(screen.getByLabelText('Project decision verdict'), {
-      target: { value: 'undone' },
-    });
+    chooseSelectOption(screen.getByRole('combobox', { name: 'Project decision verdict' }), 'Undone');
     fireEvent.change(screen.getByLabelText('Project decision note'), {
       target: { value: '  Cool grade removed again  ' },
     });
@@ -244,7 +243,7 @@ describe('AgentProjectBriefEditor', () => {
     fireEvent.change(note, { target: { value: 'A pending local decision' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record Decision' }));
     expect(note.disabled).toBe(true);
-    expect(screen.getByLabelText('Project decision verdict')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('combobox', { name: 'Project decision verdict' }).getAttribute('aria-disabled')).toBe('true');
     append.resolve(undefined);
     await waitFor(() => expect(note.value).toBe(''));
   });

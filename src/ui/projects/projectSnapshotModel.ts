@@ -1,4 +1,6 @@
 import type { ProjectSnapshotCapacityAssessment } from '@/lib/library/projectDocuments';
+import type { PlatformHost } from '@/lib/platform/host/platformHost';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export type EditableSnapshotDecision =
   | { kind: 'capture-editable' }
@@ -13,17 +15,27 @@ export function editableSnapshotDecision(assessment: ProjectSnapshotCapacityAsse
     case 'offer-flattened':
       return {
         kind: 'confirm-flattened',
-        message: 'This document is too large to save as an editable Library snapshot. You can save one rendered layer instead; its layers, masks, and effects will not remain separately editable.',
+        message: 'This photo is too large to save as an editable version. Save it flattened (one layer) instead, or save fewer layers.',
       };
     case 'storage-unavailable':
-      return { kind: 'blocked', message: 'Library storage is unavailable. Enable browser storage and try again.' };
+      return { kind: 'blocked', message: snapshotStorageUnavailableMessage() };
     case 'blocked':
       return {
         kind: 'blocked',
         message: assessment.blockedMessage
-          ?? 'This document exceeds the available Library snapshot storage budget. Free Library space or reduce the document size and try again.',
+          ?? 'There isn’t room on this device to save this version. Remove older saved versions in Projects, or use Save Project As to keep it as a file.',
       };
   }
+}
+
+/**
+ * Projects cannot store anything on this device. A browser can be told to allow site data; the desktop
+ * app has no such setting, so it gets the one action that exists there.
+ */
+export function snapshotStorageUnavailableMessage(host?: PlatformHost): string {
+  return savesGoStraightToDownloads(host)
+    ? 'Projects can’t store anything on this device right now. Quit and reopen GIMPshop Web, then try again.'
+    : 'This browser isn’t letting Projects store anything on this device. Allow site data for this page in your browser settings (private windows block it), then try again.';
 }
 
 /** A confirmation is valid only for the exact document revision it assessed. */

@@ -10,8 +10,10 @@ import {
   notificationAgeLabel,
   notificationAutoDismissDelay,
   snapshotNotificationDetails,
+  undoableNotificationPolicy,
   type EditorNotification,
 } from './notifications';
+import type { Command } from '@/state/history';
 
 function notice(id: number): EditorNotification {
   return { ...operationNotificationPolicy(null, 'info'), createdAt: id, id, message: 'Notice ' + id.toString(), tone: 'info' };
@@ -139,4 +141,13 @@ it('withdraws only the named condition and its exact subject', () => {
   const b = { ...notice(2), ...conditionNotificationPolicy('b', 'recovery') };
   const other = { ...notice(3), ...conditionNotificationPolicy('a', 'placement') };
   expect(retireNotificationCondition([a, b, other], 'recovery', a.subject)).toEqual([b, other]);
+});
+
+describe('undoable success notifications', () => {
+  it('stay long enough to reach the Undo button', () => {
+    const command = { label: 'Edit' } as unknown as Command;
+    const policy = undoableNotificationPolicy('a', command);
+    expect(policy.ending.kind === 'timed' ? policy.ending.delayMs : 0).toBeGreaterThanOrEqual(8000);
+    expect(policy.undoCommand?.deref()).toBe(command);
+  });
 });

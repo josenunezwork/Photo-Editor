@@ -68,7 +68,7 @@ wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sp
 and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
 unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
 Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
-tells you the gesture, for example **"Alt-click or Set source pins the clone source, then drag to
+tells you the gesture (the hint says Option instead of Alt on a Mac), for example **"Alt-click or Set source pins the clone source, then drag to
 paint pixels."**
 
 ### While Quick Mask is on
@@ -439,7 +439,7 @@ committed.
 
 Clone (`S`) copies pixels from one place to another.
 
-1. Set the source point, by **Alt-click** on the canvas or by pressing **Set source** in Tool
+1. Set the source point, by **Alt-click** (**Option-click** on a Mac) on the canvas or by pressing **Set source** in Tool
    Options and then pressing the canvas once. You get a **Clone source set** toast, and a blue
    crosshair plus a small HUD panel appear at that point showing the current mode and coordinates,
    for example `Fixed · Layer` and `x 812, y 344`.
@@ -617,9 +617,10 @@ nearby texture. Success toast: *Content-aware fill applied*. It commits as **Con
 values. Use it for gradients, skies, and other areas with no texture to reproduce. Success toast:
 *Smooth fill applied*. It commits as **Smooth fill**.
 
-Both run at a bounded working resolution and then upscale the result, so a very large selection is
-filled more coarsely than a small one. Both leave every pixel outside the selection untouched, and
-both preserve the layer's alpha.
+Both work at full size, match the light, colour and grain around the selection, and blend a feathered
+edge by its own strength. A large selection on a large photo takes a few seconds; the canvas shows
+progress, and **Cancel** or Escape stops it with nothing changed. Both leave every pixel outside the
+selection untouched, and both preserve the layer's alpha.
 
 Their refusals are explicit:
 
@@ -627,6 +628,7 @@ Their refusals are explicit:
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.*
 - *The selection does not overlap the active layer.*
 - *No selected pixels on the active layer.*
+- *The selected area is transparent, so there is nothing to fill.*
 - *Selection is too small for this fill.*
 - *This fill needs surrounding pixels to sample from.* (The selection covers the entire sampling
   region — leave some surrounding image for the fill to read.)
@@ -754,9 +756,9 @@ taking over, the tab losing the pointer — the in-progress stroke is rolled bac
 state and nothing is written to History. Pressing Escape does not cancel a paint stroke; release the
 pointer and use **Undo** instead.
 
-**Content-Aware Fill leaves a soft or repeated patch.** Both region fills run at a bounded working
-resolution and upscale, so large selections come back softer than small ones. Fill in smaller pieces,
-or follow with a Clone or Healing Brush pass.
+**Content-Aware Fill invents a wrong shape.** It copies texture from around the selection and does not
+know what the objects are, so a hole where several things meet can come back with odd shapes. Select
+closer to the object, fill in smaller pieces, or follow with a Clone or Healing Brush pass.
 
 **Blur / Sharpen ignores the Opac slider.** That is expected — coverage (Flow, Size, Hardness,
 Spacing) is what mixes the filtered result in.

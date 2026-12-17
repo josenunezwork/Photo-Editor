@@ -121,10 +121,13 @@ const REFUSAL_CODES = new Set<string>(EDITOR_COMMAND_REFUSAL_CODES_V1);
  */
 export class EditorCommandRefusalError extends Error {
   readonly code: EditorCommandRefusalCodeV1;
+  /** The message without its machine code, for a person to read. */
+  readonly reason: string;
 
   constructor(code: EditorCommandRefusalCodeV1, message: string) {
     super(message + ' (' + code + ')');
     this.code = code;
+    this.reason = message;
     this.name = 'EditorCommandRefusalError';
   }
 }
@@ -152,6 +155,12 @@ export type EditorCommandParameterParseResult =
   | { readonly ok: false; readonly code: EditorCommandRefusalCodeV1 };
 
 export interface EditorCommandSource {
+  /**
+   * Set on a disabled command when the document is already as it would leave it ("already at the top").
+   * A person sees the row disabled with its reason; an automation that repeats the command gets the result of
+   * an edit that changed nothing, without the command running. Every other disabled reason refuses the run.
+   */
+  alreadySatisfied?: boolean;
   automation?: EditorCommandAutomationMeta;
   disabledReason?: string;
   enabled: boolean;
@@ -534,6 +543,10 @@ export function editorCommandAutomationMeta(
   };
 }
 
+function isSatisfied(source: EditorCommandSource): boolean {
+  return !source.enabled && source.alreadySatisfied === true;
+}
+
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {
   if (!prepared.command || !prepared.descriptor) {
     // The prepare ladder already named the reason; carry its first code so the
@@ -543,6 +556,10 @@ export async function executePreparedEditorCommand(prepared: PreparedEditorComma
     throw code
       ? new EditorCommandRefusalError(code, prepared.errors.join('\n') || 'Editor command cannot run.')
       : new Error(prepared.errors.join('\n') || 'Editor command cannot run.');
+  }
+
+  if (isSatisfied(prepared.command)) {
+    return { awaited: false, result: undefined };
   }
 
   // Zero arguments unless the caller completed a declared parameters schema.
@@ -674,7 +691,8 @@ export function prepareEditorCommandExecution(
   const errors: string[] = [];
   const refusals: EditorCommandRefusalCodeV1[] = [];
 
-  if (!found.descriptor.enabled) {
+  // A command that takes input cannot be satisfied before that input is known.
+  if (!found.descriptor.enabled && (!isSatisfied(found.source) || found.descriptor.requiresInput)) {
     errors.push(found.descriptor.disabledReason ?? (found.descriptor.title + ' is unavailable in the current editor state.'));
     refusals.push('command-disabled');
   }

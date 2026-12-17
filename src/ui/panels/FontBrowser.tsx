@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, HardDrive, LoaderCircle, Search } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, Search } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -14,8 +14,11 @@ import {
   type LocalFontDiscoveryResult,
   type LocalFontFaceMetadata,
 } from '@/lib/shell/fontCatalog';
+import { DialogEmptyState, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SearchInput } from '@/ui/primitives';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 interface FontBrowserProps {
   disabled?: boolean;
@@ -56,7 +59,7 @@ function fontRowDetail(
     return 'Stored with this document';
   }
 
-  return 'CSS fallback stack';
+  return 'Built in';
 }
 
 export function FontBrowser({ disabled = false, onChange, value }: FontBrowserProps) {
@@ -64,6 +67,10 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
   const requestIdRef = useRef(0);
   const listRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const loadButtonRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes after a local-font request settles, set only when focus
+  // would otherwise be lost (on body, or on the load button that may unmount).
+  const pendingFocusRef = useRef<'retry' | 'search' | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
@@ -94,6 +101,17 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     requestIdRef.current += 1;
   }, []);
 
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+
+    if (target === null || discovery.status === 'loading') {
+      return;
+    }
+
+    pendingFocusRef.current = null;
+    (target === 'retry' ? loadButtonRef.current : searchInputRef.current)?.focus();
+  }, [discovery.status]);
+
   const loadLocalFonts = async () => {
     if (!canRequestLocalFonts) {
       return;
@@ -111,6 +129,14 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
     if (result.status === 'loaded') {
       setLocalFaces(result.faces);
     }
+
+    const activeElement = globalThis.document.activeElement;
+    const focusWouldBeLost = activeElement === null
+      || activeElement === globalThis.document.body
+      || activeElement === loadButtonRef.current;
+    pendingFocusRef.current = focusWouldBeLost
+      ? (result.status === 'denied' || result.status === 'error' ? 'retry' : 'search')
+      : null;
 
     setDiscovery({ status: result.status, message: result.message });
   };
@@ -155,6 +181,22 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
       return;
     }
 
+    if (event.key === 'Enter') {
+      // Enter picks the first visible match, the row ArrowDown would focus.
+      // stopPropagation keeps the key from the text-format form around us.
+      const firstEntry = groups[0]?.entries[0];
+
+      if (query.trim() === '' || !firstEntry) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      onChange(firstEntry.value);
+      handleOpenChange(false);
+      return;
+    }
+
     const optionId = event.key === 'ArrowDown'
       ? optionIds[0]
       : event.key === 'ArrowUp'
@@ -188,7 +230,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
         <Popover.Content
           align="end"
           collisionPadding={8}
-          className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
@@ -207,32 +249,39 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             />
           </div>
 
-          <div className="mt-2 flex min-h-9 items-center gap-2 rounded border border-border bg-input px-2 py-1.5">
+          <div className="mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2">
             {discovery.status === 'loading' ? (
-              <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+              <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
             ) : (
               <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             )}
-            <p aria-live="polite" className="min-w-0 flex-1 text-[10px] leading-4 text-muted">
+            <p aria-live="polite" className="min-w-0 flex-1 text-[11px] leading-4 text-muted">
               {discovery.status === 'loaded'
-                ? localFamilyCount.toString() + ' local ' + (localFamilyCount === 1 ? 'family' : 'families') + ' ready · permission stays in this browser'
+                ? localFamilyCount > 0
+                  ? countNoun(localFamilyCount, 'installed font family', 'installed font families') + ' ready'
+                  : 'No installed fonts were shared. Built-in fonts are still available.'
                 : discovery.message}
             </p>
-            {canRequestLocalFonts ? (
+            {canRequestLocalFonts || discovery.status === 'loading' ? (
+              // Stays mounted while loading so the pressed button keeps focus.
               <button
-                className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                aria-disabled={discovery.status === 'loading' ? true : undefined}
+                className="focus-ring inline-flex h-7 shrink-0 items-center justify-center rounded bg-elevated px-2.5 text-[12px] font-medium text-primary [box-shadow:0_1px_2px_rgba(0,0,0,0.16),0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98] aria-disabled:cursor-wait aria-disabled:opacity-60 aria-disabled:hover:bg-elevated aria-disabled:active:scale-100"
                 onClick={() => void loadLocalFonts()}
+                ref={loadButtonRef}
                 type="button"
               >
-                {discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
+                {discovery.status === 'loading'
+                  ? 'Loading local fonts…'
+                  : discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
               </button>
             ) : null}
           </div>
 
           {/*
             `scroll-pt-7` (28px) clears the sticky group header below, which is
-            `py-1` (8px) around a 10px line box at the inherited 1.5 line-height
-            — 23px, with the remainder as daylight so a rounded line box cannot
+            `py-1` (8px) around an 11px line box at the inherited 1.5 line-height
+            — 24.5px, with the remainder as daylight so a rounded line box cannot
             re-occlude. This bites harder here than in the dock: the headers are
             sticky over a ROVING listbox, so without it every ArrowDown that
             crosses into a new group scrolls the focused option under the header
@@ -246,17 +295,32 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             role="listbox"
           >
             {groups.length === 0 ? (
-              <div className="rounded border border-dashed border-border bg-input px-3 py-6 text-center">
-                <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-                <div className="text-[12px] font-medium text-secondary">No matching fonts</div>
-                <div className="mt-1 text-[10px] leading-4 text-muted">Try a family, style, or group such as serif or local.</div>
-                <button
-                  className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => setQuery('')}
-                  type="button"
-                >
-                  Clear search
-                </button>
+              <DialogEmptyState
+                action={(
+                  <button
+                    className="focus-ring h-7 rounded bg-control-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+                    onClick={() => {
+                      // This button unmounts once the list refills; keep focus in the popover.
+                      searchInputRef.current?.focus({ preventScroll: true });
+                      setQuery('');
+                    }}
+                    type="button"
+                  >
+                    Clear search
+                  </button>
+                )}
+                icon={Search}
+                message="No matching fonts. Try a family, style, or group such as serif or local."
+              />
+            ) : null}
+
+            {discovery.status === 'loading' ? (
+              <div aria-hidden="true" className="space-y-0.5 pt-1" data-font-list-skeleton="true">
+                {[0, 1, 2].map((index) => (
+                  <div className="relative h-8 overflow-hidden rounded bg-control-fill" data-font-skeleton-row={index} key={index}>
+                    <SkeletonSheen index={index} />
+                  </div>
+                ))}
               </div>
             ) : null}
 
@@ -265,9 +329,9 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
               return (
                 <div aria-labelledby={headingId} className="mb-2 last:mb-0" key={group.id} role="group">
-                  <div className="sticky top-0 z-10 flex items-center justify-between bg-panel-raised px-1 py-1" id={headingId}>
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-secondary">{group.label}</span>
-                    <span className="numeric text-[10px] text-secondary">{group.entries.length}</span>
+                  <div className="sticky top-0 z-10 flex items-center justify-between bg-elevated px-1 py-1" id={headingId}>
+                    <span className={DIALOG_SECTION_LABEL_CLASS}>{group.label}</span>
+                    <span className="numeric text-[11px] text-muted">{group.entries.length}</span>
                   </div>
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {
@@ -281,7 +345,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                             aria-selected={selected}
                             className={
                               'focus-ring flex min-h-[42px] w-full items-center gap-2 rounded px-2 py-1 text-left transition-colors duration-150 ease-pro '
-                              + (selected ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary')
+                              + (selected ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')
                             }
                             data-font-option-id={entry.id}
                             onClick={() => onChange(entry.value)}
@@ -292,14 +356,14 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                           >
                             <span
                               aria-hidden="true"
-                              className="grid h-7 w-8 shrink-0 place-items-center rounded border border-border bg-input text-[15px] text-primary"
+                              className="grid h-7 w-8 shrink-0 place-items-center rounded bg-control-fill text-[15px] text-primary"
                               style={{ fontFamily: entry.value }}
                             >
                               Ag
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[12px] font-medium" style={{ fontFamily: entry.value }}>{entry.label}</span>
-                              <span className="block truncate text-[10px] text-secondary">{detail}</span>
+                              <span className="block truncate text-[11px] text-muted">{detail}</span>
                             </span>
                             {selected ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" /> : null}
                           </button>
@@ -311,7 +375,6 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
               );
             })}
           </div>
-          <Popover.Arrow className="fill-border" />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

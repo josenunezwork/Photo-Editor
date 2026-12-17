@@ -30,6 +30,8 @@ export interface CreativePartnerAcceptedMaskV1 {
   readonly region: CreativeAssignmentRegionV1;
   readonly alpha8: Uint8Array;
   readonly localPreview?: boolean;
+  /** Set on a mask a crop cut down to the area alone. */
+  readonly coversFrame?: true;
 }
 
 /** Opaque by identity; only an adapter-private registry can resolve or consume this ticket. */

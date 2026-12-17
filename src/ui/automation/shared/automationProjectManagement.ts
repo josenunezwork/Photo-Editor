@@ -7,8 +7,10 @@ import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '
 import { automationProjectExportNames } from './automationProjectExportNames';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { parseProjectManagementRequest, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectChangeOrder';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -19,7 +21,7 @@ import { ensureLibraryHydrated } from './automationProjectCommands';
 export interface ProjectPhotoSummary {
   id: string; displayName: string; width: number; height: number; rating: number | null;
   flag: 'pick' | 'reject' | null; edited: boolean; versionsCount: number;
-  source: LibraryDocumentRef['source']['kind']; thumbnail?: string | null;
+  source: ProjectPhotoSourceKind; thumbnail?: string | null;
 }
 export interface ProjectManagementResult {
   projectId: string;
@@ -33,7 +35,7 @@ export interface ProjectManagementResult {
   failed?: { documentId: string; reason: string }[];
 }
 
-const renames = new Map<string, PhotoRenameRequest>();
+const renames = new Map<string, PhotoRenameRequest & ProjectChange>();
 
 /** Read current durable membership; a stale hydrated cache must never authorize a different project. */
 async function requireProject(projectId: string, deletedAllowed = false): Promise<LibraryProject> {
@@ -56,7 +58,7 @@ function summary(ref: LibraryDocumentRef, projectId: string, thumbnails = false)
   const live = useEditorStore.getState().document;
   const link = live ? getProjectDocumentLink(live.id) : null;
   return { id: ref.id, displayName: ref.title, width: ref.width, height: ref.height,
-    rating: ref.rating ?? null, flag: ref.flag ?? null, source: ref.source.kind,
+    rating: ref.rating ?? null, flag: ref.flag ?? null, source: projectPhotoSourceKind(ref.source),
     edited: (ref.versions?.length ?? 0) > 0 || (ref.revisionAtAdd ?? 0) > 0
       || (link?.projectId === projectId && link.refId === ref.id && live !== null && live.revision !== ref.revisionAtAdd),
     versionsCount: ref.versions?.length ?? 0, ...(thumbnails ? { thumbnail: ref.thumbnail } : {}) };
@@ -66,7 +68,8 @@ async function sourceMatches(left: LibraryDocumentRef, right: LibraryDocumentRef
   if (!right || left.id !== right.id || left.addedAt !== right.addedAt || left.revisionAtAdd !== right.revisionAtAdd) return false;
   return left.source.kind === 'snapshot' ? right.source.kind === 'snapshot' && left.source.tileDocumentId === right.source.tileDocumentId
     : left.source.kind === 'handle' ? right.source.kind === 'handle' && await left.source.handle.isSameEntry(right.source.handle)
-      : right.source.kind === 'placeholder' && left.source.reason === right.source.reason;
+      : left.source.kind === 'folder' ? right.source.kind === 'folder' && left.source.grantId === right.source.grantId && left.source.path === right.source.path
+        : right.source.kind === 'placeholder' && left.source.reason === right.source.reason;
 }
 
 async function assertSource(project: LibraryProject, ref: LibraryDocumentRef): Promise<void> {
@@ -158,18 +161,16 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'set-document-rating':
     case 'set-document-flag': {
       const refs = requireProjectDocuments(project, request.documentIds);
-      for (const ref of refs) {
-        const result = command === 'set-document-rating'
-          ? await store.setDocumentRating(project.id, ref.id, request.rating)
-          : await store.setDocumentFlag(project.id, ref.id, request.flag);
-        if (result.status === 'missing') throw new Error(COPY.metadataTargetMissing);
-      }
+      // One write, so the whole request is one step in the project's undo order.
+      const { result } = await store.setDocumentsMark(project.id, refs.map(ref => ref.id), command === 'set-document-rating'
+        ? { field: 'rating', value: request.rating } : { field: 'flag', value: request.flag });
+      if (result.status === 'missing') throw new Error(COPY.metadataTargetMissing);
       return { ...base, documentIds: refs.map(ref => ref.id), status: 'saved' };
     }
     case 'rename-documents': {
       const refs = requireProjectDocuments(project, request.documentIds);
-      const rename: PhotoRenameRequest = { projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
-      const result = await renameProjectPhotos(rename);
+      const rename: PhotoRenameRequest & ProjectChange = { field: 'title', projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
+      const { result } = await recordedWrite(project.id, () => renameProjectPhotos(rename), written => written.status === 'changed' ? rename : null);
       if (result.status !== 'changed') throw new Error(COPY.renameChanged);
       store.applySyncProjectPostimage(result.project);
       const undoToken = crypto.randomUUID();
@@ -180,9 +181,13 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'undo-rename-documents': {
       const rename = renames.get(request.undoToken);
       if (!rename || rename.projectId !== project.id) throw new Error(COPY.undoUnavailable);
-      const result = await renameProjectPhotos(rename, true);
-      if (result.status !== 'changed') throw new Error(COPY.undoChanged);
-      store.applySyncProjectPostimage(result.project); renames.delete(request.undoToken);
+      const result = await inProjectTurn(project.id, async () => {
+        const undone = await renameProjectPhotos(rename, true);
+        if (undone.status !== 'changed') throw new Error(COPY.undoChanged);
+        renames.delete(request.undoToken); retireProjectChange(rename);
+        return undone;
+      });
+      store.applySyncProjectPostimage(result.project);
       return { ...base, status: 'undone' };
     }
     case 'list-versions': {

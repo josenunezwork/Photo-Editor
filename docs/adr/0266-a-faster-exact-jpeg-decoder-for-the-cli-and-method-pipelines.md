@@ -42,3 +42,20 @@ dependency policy's ban on native add-ons stands.
   libjpeg upsamples 4:2:0 chroma with a triangle filter where jpeg-js replicates.
 - Saved Looks proved on JPEG sources are qualified again through the identity-change declaration.
 - The desktop (Electron) app needs no native packaging step. The WASM file ships with the package.
+
+## Amendment 2026-12-11 (lane w-turbo3): a local libjpeg-turbo add-on first
+
+The rejected add-on's fault was its hard-coded fast IDCT, not native code. `native/jpeg-turbo-node` is our own small
+Node-API add-on over libjpeg-turbo 3 with the accurate IDCT, fancy upsampling and stop-on-warning. Its `build.sh`
+links the static library and writes `.tmp/native/turbo_decode.node`; the binary is never committed and is not an npm
+dependency, so the dependency policy's ban on npm native add-ons stands.
+
+- Order: add-on, then mozjpeg WASM (unchanged), then jpeg-js. A missing or unloadable add-on means WASM; any add-on
+  throw (truncated or corrupt data, and the 4:4:0, 4:4:1, arithmetic and lossless files it refuses on purpose) hands
+  that file to the WASM path, so its result is exactly today's.
+- Pixels are byte-identical to the WASM decoder on every shape the add-on accepts (`jpegTurboNative.test.ts`), so
+  `JPEG_DECODER_IDENTITY`, cached decodes and saved Looks do not move.
+- `GIMPSHOP_JPEG_DECODER=wasm` skips the add-on; `=js` forces jpeg-js.
+- Measured on 12 MP synthetic sources: 13.7 ms per decode against 59.3 ms for WASM and 260 ms for jpeg-js. A Method
+  `--jobs 1` run of six 12 MP photos took 15.7 s against 16.4 s (median of three, load under 20), with identical
+  output files; decode is about 2% of a 12 MP photo's Method time either way.

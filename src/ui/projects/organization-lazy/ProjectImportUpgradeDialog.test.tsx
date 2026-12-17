@@ -158,7 +158,12 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
     expect(checkboxes).toHaveLength(8);
     expect(checkboxes.every(box => box.checked)).toBe(true);
-    fireEvent.click(checkboxes[7]!);
+    const lastPairCheck = within(dialog).getByRole<HTMLInputElement>('checkbox', {
+      name: UPGRADE_COPY.pairCheckboxLabel('SKU-61367GY', 320, 320, 1200, 1200),
+    });
+    expect(lastPairCheck).toBe(checkboxes[7]);
+    fireEvent.click(lastPairCheck);
+    expect(lastPairCheck.checked).toBe(false);
 
     const confirmBtn = within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(7) });
     fireEvent.click(confirmBtn);
@@ -293,6 +298,11 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(3) }));
 
     await firstPhotoStarted;
+    // While replacing, every kit Checkbox is disabled and marks its label disabled.
+    const replacingBoxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
+    expect(replacingBoxes).toHaveLength(3);
+    expect(replacingBoxes.every(box => box.disabled)).toBe(true);
+    expect(replacingBoxes.every(box => box.closest('label')?.hasAttribute('data-disabled'))).toBe(true);
     // Close the confirm dialog mid-run via Escape while photo 1 is still finishing.
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => {
@@ -391,15 +401,17 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
     const dialog = screen.getByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
     expect(within(dialog).getByText('Looks like a different picture')).toBeTruthy();
-    const checkbox = within(dialog).getByRole<HTMLInputElement>('checkbox');
+    const checkbox = within(dialog).getByRole<HTMLInputElement>('checkbox', {
+      name: UPGRADE_COPY.pairCheckboxLabel('64-18-23364BLU_f', 320, 320, 1000, 1000),
+    });
     expect(checkbox.checked).toBe(false);
     expect(checkbox.disabled).toBe(false);
 
     const confirmBtn = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(0) });
     expect(confirmBtn.disabled).toBe(true);
 
-    // Person may tick it and proceed.
-    fireEvent.click(checkbox);
+    // Person may tick it (including by clicking the card row inside the kit Checkbox label) and proceed.
+    fireEvent.click(within(dialog).getByText('64-18-23364BLU_f'));
     expect(checkbox.checked).toBe(true);
     const enabledConfirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.confirmReplace(1) });
     expect(enabledConfirm.disabled).toBe(false);

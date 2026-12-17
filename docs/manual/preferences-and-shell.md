@@ -22,34 +22,33 @@ Choose **Edit ▸ Preferences…** from Start or the editor. You can also open *
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
 
-The dialog is titled **Preferences**. Close it with **Done**, the footer's one button, the **✕** in the header
+The dialog is titled **Preferences**. Close it with the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
-[![Preferences dialog showing workspace experience, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+[![Preferences dialog showing Workspace, Appearance, and Editor controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
 
-<sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
+<sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
 
-Preferences opens on Workspace experience, the first of its four sections.
+Preferences opens on Workspace, the first of its three sections (four in the desktop app, which adds Accounts).
 
-### Workspace experience
+### Workspace
 
-Two cards, **Essentials** and **Pro**, each with the description it carries everywhere else in the
-app:
+A segmented control, **Essentials** and **Pro**, showing the active workspace's description below it —
+the same description each workspace carries everywhere else in the app:
 
-| Card | Description |
+| Workspace | Description |
 | --- | --- |
 | **Essentials** | *Focused tools, core panels, and guided workflows.* |
 | **Pro** | *Full tools, precision panels, and automation.* |
 
-The active card is marked with a check. Each card carries, as its accessible description, the note
-that matters most:
+Each option carries, as its accessible description, the note that matters most:
 
 > Both workspaces use the same document, history, shortcuts, and file format. Only direct controls
 > change.
 
-Picking the other card switches immediately and raises a success notification of the form
-*Pro workspace enabled. Full tools, precision panels, and automation.* The choice is stored on this
+Picking the other workspace switches immediately and raises a success notification of the form
+*Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
 device and applied on the next boot.
 
 This is the same switch as the top-bar Essentials/Pro control and **View ▸ Use Essentials
@@ -60,9 +59,9 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 
 ### Appearance
 
-- **Theme** — a three-way segmented control: **dark**, **light**, **system**. On **system** the app
+- **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
-  **View ▸ Switch to Light Theme** / **Switch to Dark Theme** is the same setting, toggled directly.
+  **View ▸ Appearance** is the same setting, chosen directly.
 - **Accent** — eight named preset swatches, each with a tooltip: **Azure**, **Indigo**, **Violet**,
   **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Beside them is a colour well labelled
   **Custom accent color** with the current hex printed next to it, so any accent is reachable.
@@ -76,7 +75,7 @@ white labels, and destructive buttons use a separate red fill, so changing the a
 an action label harder to read. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
-### Workspace
+### Editor
 
 **Window → Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
 the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
@@ -84,14 +83,14 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro say **in Pro Workspace** before switching workspaces.
 The existing **Focus … Panel** actions continue to isolate one panel when that is useful.
 
-Four checkboxes and a button.
+Up to three checkboxes and a button (rulers and the panel dock live in **View ▸ Show Rulers** /
+**Hide Rulers**, **Cmd+R**, and **View ▸ Show Panels** / **Hide Panels** rather than Preferences):
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
-| **Show rulers** | Rulers along the top and left of the canvas | **View ▸ Show Rulers** / **Hide Rulers**, **Cmd+R** |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Show Pixel Grid**, **Cmd+'** |
-| **Show panels** | The right dock | **View ▸ Show Panels** / **Hide Panels** |
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Allow paid image generation in Ask** | Shown in builds with AI providers enabled. Sub-description: *Ask shows which service may receive a photo or crop before you send a request.* | Also adjustable in Ask |
 | **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
@@ -111,28 +110,24 @@ shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Bef
 comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
 touch the document, and it does not delete presets or saved colours.
 
-### Colors
+### Accounts
 
-Two colour wells, **Foreground** and **Background**, each printing its current hex value.
-Changing a colour here sets the working colour immediately and saves it for the next time you open the editor.
-**Reset Colors** restores both the working and saved defaults, foreground **#F2F2F4** and background **#17171A**.
-Picking colours outside Preferences, pressing **D** to reset on the canvas, and pressing **X** to swap
-the two are changes to the current session.
-
-Setting a colour here adds it to the Color panel's recent colours, exactly as picking a colour
-anywhere else does. See [Colour, profiles, and scopes](color-management.md) for palettes and the
-picker.
+In the desktop app, Preferences has one more section, **Accounts**, with an **Accounts…** button. It
+closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
+test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
+Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
 
 ### What Preferences persists, and what it does not
 
 | Setting | Survives a reload? |
 | --- | --- |
-| Workspace experience (Essentials / Pro) | Yes — saved locally |
+| Workspace (Essentials / Pro) | Yes — saved locally |
 | Theme and accent | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
-| Foreground and background colour | Yes — changes made in Preferences are saved locally |
+| Show Ask when a photo opens | Yes — saved locally |
+| Allow paid image generation in Ask | Yes — saved locally |
 
 Saved-locally means this browser profile on this device. Nothing here travels in a `.gimpshop`
 project file, and nothing here is uploaded. See
@@ -289,19 +284,15 @@ Everything in the pack is a summary of editor state. It contains no pixels and n
 Browsers can refuse a clipboard write — most often because the page is not focused. When that
 happens you get an error notification (*Could not copy editor handoff pack.*, or, if the browser
 reported the focus case, the same sentence plus *Click inside the editor and try again.*) and a
-dialog titled **Editor Handoff Pack** opens with the full text so nothing is lost:
+fallback dialog titled **Full Editor Report** opens with the full text so nothing is lost. Its
+header shows the size (for example *Clipboard blocked · 214 lines · 8932 characters*), and the
+read-only **Report text** field selects all when clicked or focused so you can copy manually.
 
-> Clipboard access was blocked. The generated handoff pack is shown below so it can still be
-> selected and copied manually.
-
-The text sits in a read-only field that selects itself when focused, with its size printed
-underneath as e.g. *214 lines · 8932 characters*. Three buttons: **Close**, **Save Text**, and
-**Copy Again**.
-
-**Save Text** downloads the pack as a `.txt` file named after the document — `Campaign
-Poster.gimpshop` becomes `campaign-poster-handoff.txt` — falling back to
-`gimpshop-editor-handoff.txt` when no document is open. It reports **Saved editor handoff text
-file**.
+The dialog has three buttons: **Save Text** downloads the report as a `.txt` file named after the
+document (`Campaign Poster.gimpshop` becomes `campaign-poster-handoff.txt`, falling back to
+`gimpshop-editor-handoff.txt` when no document is open) and reports **Saved editor handoff text
+file**; **Close** dismisses the dialog without copying or saving; and **Copy Again** retries
+copying the same report to the clipboard and closes the dialog if it succeeds.
 
 ### Smaller status copies
 
@@ -405,9 +396,6 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 **"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
 reset; the dialog says *Already the default layout.* beside the button.
 
-**"Preferences says FG Invalid."** The stored colour is not parseable as hex. Pick a colour in either
-well, or press **Reset Colors**, to get back to a valid value.
-
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
 zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
 
@@ -434,10 +422,10 @@ producing a shorter report — the pack always has the same seven sections. The 
 still real and still useful.
 
 **"Copying the handoff pack failed."** The browser refused the clipboard write. The
-**Editor Handoff Pack** dialog opens with the full text so you can select it manually, or use
-**Save Text** to download it, or **Copy Again** after clicking inside the page. If the browser
-reported the focus case, the error reads *Could not copy editor handoff pack. Click inside the
-editor and try again.*
+**Full Editor Report** dialog opens with the full text so you can select it manually, or use
+**Save Text** to download it, **Copy Again** after clicking inside the page, or **Close** to
+dismiss it. If the browser reported the focus case, the error reads *Could not copy editor handoff
+pack. Click inside the editor and try again.*
 
 **"There is no bell in the corner."** Nothing has been notified yet this session, or you pressed
 **Clear notification history**. The bell only exists while the history is non-empty.

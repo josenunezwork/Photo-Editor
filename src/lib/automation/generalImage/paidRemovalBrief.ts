@@ -1,6 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { LayerProgramWirePart } from './layerProgramContract';
 import type { MatteExpr, PixelRect } from './layerProgramTypes';
+import { shortenRemovalTarget } from './removalTargetWords';
 import { normalizedBoxToPixelBox } from './sceneModelAnalysis';
 
 /**
@@ -19,8 +20,17 @@ export const PAID_REMOVAL_FALLBACK_TARGET = 'marked object';
 /** Part kinds that are removal targets or the frame itself, never neighbours to keep. */
 const NOT_NEIGHBOURS: ReadonlySet<string> = new Set(['backdrop', 'mark', 'text', 'interior-hole']);
 
+/** Labels the device writes for its own finds; they say how a part was found, not what it is. */
+const DEVICE_LABEL_RE = /^(?:matching colou?r|(?:clicked|marked|selected) area|mark|capability \(.*\)|mark-stroke\b.*|whole photo)$/iu;
+
+/** A part's label as a person would say it, or null when it only says how the device found the part. */
+export function plainPartLabel(label: string): string | null {
+  const text = label.replace(/\s*\/\s*background plane$/iu, '').trim();
+  return text && !DEVICE_LABEL_RE.test(text) ? text : null;
+}
+
 function cleanLabel(label: string): string {
-  const words = label.toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/gu, ' ').trim()
+  const words = (plainPartLabel(label) ?? '').toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/gu, ' ').trim()
     .replace(/^(?:the|a|an) /u, '').split(' ');
   let text = '';
   for (const word of words) {
@@ -76,22 +86,22 @@ export function paidRemovalBriefFields(input: Readonly<{
 }
 
 /**
- * The detail-slot budget: the `remove` template at a 1024 px carrier with all four frame edges named (paidPatchPrompt)
- * leaves at least this many characters before its whole-word trim would cut a keep-list mid-phrase.
+ * Bounds the neighbours named beside the target. paidPatchPrompt drops the last ones itself when the finished request has
+ * no room, so this only has to stay under the flow's own 320-character cut, which would end mid-name.
  */
-export const PAID_REMOVAL_BRIEF_MAX_CHARS = 100;
+export const PAID_REMOVAL_BRIEF_MAX_CHARS = 200;
 
 /**
  * One positive clause for the `remove` template's detail slot, in the structured-clause form paidPatchPrompt uses for
  * task classes; neighbours that do not fit the budget are left out whole.
  */
 export function paidRemovalBrief(fields: PaidRemovalBriefFields): string {
-  const base = `the surface continuing unbroken where the ${fields.target} was`;
+  const base = `the surface continuing unbroken where the ${shortenRemovalTarget(fields.target)} was`;
   for (let count = fields.keep.length; count > 0; count--) {
     const named = fields.keep.slice(0, count).map(label => `the ${label}`);
     const list = named.length === 1 ? named[0]! : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`;
     const brief = `${base}, and ${list} left intact`;
     if (brief.length <= PAID_REMOVAL_BRIEF_MAX_CHARS) return brief;
   }
-  return base.length <= PAID_REMOVAL_BRIEF_MAX_CHARS ? base : `the surface continuing unbroken where the ${PAID_REMOVAL_FALLBACK_TARGET} was`;
+  return base;
 }

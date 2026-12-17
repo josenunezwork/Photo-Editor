@@ -390,11 +390,21 @@ describe('history command icons', () => {
       ['Change effect opacity', 'adjustment'],
       ['Reorder layer effect', 'adjustment'],
       ['Apply Neon Glow', 'adjustment'],
+      // Tool entries that used to be misfiled by an earlier family's term.
+      ['Blur stroke', 'brush'],
+      ['Sharpen stroke', 'brush'],
+      ['Move selection', 'selection'],
+      ['Delete Selected Pixels', 'brush'],
+      // Guards: these keep their family.
+      ['Gaussian blur', 'adjustment'],
+      ['Apply Sharpen', 'adjustment'],
+      ['Add stroke effect', 'adjustment'],
+      ['Change stroke style', 'adjustment'],
+      ['Move layer', 'transform'],
+      ['Move selection mask', 'mask'],
     ];
 
-    for (const [label, icon] of cases) {
-      expect(historyIconForCommand(cmd(label))).toBe(icon);
-    }
+    expect(cases.map(([label]) => [label, historyIconForCommand(cmd(label))])).toEqual(cases);
   });
 });
 

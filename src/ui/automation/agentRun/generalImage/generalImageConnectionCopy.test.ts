@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, engineConnectionState, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -100,7 +100,7 @@ describe('provider state', () => {
     expect(quota).not.toMatch(/planner/i);
     expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'rate-limited', since: 1 } })))
       .toBe('Antigravity is busy. Try again in a few minutes.');
-    expect(engineProviderStateSentence(worker({ providerState: { kind: 'signed-out', since: 1 } }))).toBe('Codex is signed out. Sign in, then restart the engine.');
+    expect(engineProviderStateSentence(worker({ providerState: { kind: 'signed-out', since: 1 } }))).toBe('Codex is signed out. Sign in, then send again.');
     const until = new Date(2026, 11, 9, 15, 12).getTime();
     expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'halted', since: until - 60_000, until } }), 'en-US'))
       .toBe(`Antigravity paused after a cleanup problem until ${new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`);
@@ -126,5 +126,13 @@ describe('provider state', () => {
     const hybrid = routing('codex-cli', 'agy-cli');
     expect(engineProviderStateSentence(worker({ modelRouting: hybrid, providerState: { kind: 'quota', since: 1 } })))
       .toBe('The model has used up its usage quota. Restart the engine with a different model to carry on now.');
+  });
+
+  it('says a newer model is available while the engine stays ready', () => {
+    expect(engineNewerModelSentence(worker({ newerModels: ['gemini-5-carbon'] })))
+      .toBe('The engine is ready. A newer model is available (gemini-5-carbon). The engine keeps using the current one until an update adds the new price.');
+    expect(engineNewerModelSentence(worker({ newerModels: ['gemini-5-carbon', 'gemini-nano-banana-4'] }))).toContain('Newer models are available (gemini-5-carbon, gemini-nano-banana-4).');
+    expect(engineNewerModelSentence(worker({}))).toBeNull();
+    expect(engineConnectionState(connected(worker({ newerModels: ['gemini-5-carbon'] })), false)).toBe('connected');
   });
 });

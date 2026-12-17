@@ -1,13 +1,13 @@
 import { memo } from 'react';
 
 import { clsx } from 'clsx';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Info } from 'lucide-react';
 
 import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
-import { CHANNEL_RESTRICTION_BOUNDARIES, CHANNEL_RESTRICTION_SCOPE } from './channelRestrictionCopy';
+import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 /**
@@ -52,7 +52,28 @@ function ChannelsPanelBody() {
           <ChannelRowItem
             key={row.id}
             onSelect={() => selectChannelRow(row.id)}
-            onToggleVisible={() => {
+            onToggleVisible={(solo) => {
+              if (solo && row.id !== 'composite') {
+                // Shift-click: show this channel alone. Doing it again on the channel that is already
+                // alone puts every channel back. Visibility only, like the plain click: no history
+                // entry, and the paint target is left where it was.
+                const alone = channelRows(channelView, channelTarget)
+                  .filter((other) => other.id !== 'composite')
+                  .every((other) => other.visible === (other.id === row.id));
+                if (alone) {
+                  showAllChannelsVisible();
+                  return;
+                }
+                // Showing the channel first clears alpha inspection, so the rest then just switch off.
+                setChannelVisible(row.id, true);
+                // Alpha inspection already supersedes the colour view, so it needs no switching off.
+                if (row.id === 'alpha') return;
+                for (const other of ['red', 'green', 'blue'] as const) {
+                  if (other !== row.id) setChannelVisible(other, false);
+                }
+                setChannelVisible('alpha', false);
+                return;
+              }
               if (row.id === 'composite') {
                 // Visibility only. The eyeball says 'Show every channel' and must do exactly that:
                 // resetting the paint target here would cancel the restriction the row click set,
@@ -74,13 +95,22 @@ function ChannelsPanelBody() {
         raster tools do not, because the channel write mask lives on the paint-coverage shader
         alone. The names come from the registry so the sentence cannot drift away from the code.
       */}
-      <div className="flex flex-col gap-1.5 text-[11px] text-muted">
-        <p>
-          {summary}
-          {' '}
-          {CHANNEL_RESTRICTION_SCOPE}
-        </p>
-        <p>{CHANNEL_RESTRICTION_BOUNDARIES}</p>
+      <div className="flex items-start gap-1 text-[11px] text-muted">
+        <p className="flex-1">{summary}</p>
+        <Tooltip
+          content={(
+            <p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>
+          )}
+          side="top"
+        >
+          <button
+            aria-label="Which tools follow these channels"
+            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary hover:bg-hover"
+            type="button"
+          >
+            <Info aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
@@ -100,41 +130,50 @@ function ChannelRowItem({
   row,
 }: {
   onSelect: () => void;
-  onToggleVisible: () => void;
+  onToggleVisible: (solo: boolean) => void;
   row: ChannelRow;
 }) {
   const VisibilityIcon = row.visible ? Eye : EyeOff;
 
   return (
     <li className="flex items-center gap-1">
-      <Tooltip content={row.visibilityTooltip} side="right">
+      <Tooltip
+        content={row.id === 'composite' ? row.visibilityTooltip : `${row.visibilityTooltip}. Shift-click to show only this channel.`}
+        side="right"
+      >
         <button
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
-          className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-          onClick={onToggleVisible}
+          className={clsx(
+            'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill transition-colors duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+            row.visible ? 'text-primary' : 'text-muted',
+          )}
+          data-channel-eye={row.id}
+          onClick={(event) => onToggleVisible(event.shiftKey)}
           type="button"
         >
-          <VisibilityIcon aria-hidden="true" className="h-4 w-4" />
+          <VisibilityIcon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </Tooltip>
       <button
         aria-current={row.targeted ? 'true' : undefined}
         aria-label={row.selectLabel}
         className={clsx(
-          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded border px-2 text-left text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
+          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
           row.targeted
-            ? 'border-accent bg-panel-raised text-primary'
-            : 'border-transparent text-secondary hover:bg-hover',
+            ? 'bg-accent-surface text-primary [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--accent)]'
+            : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
         )}
         onClick={onSelect}
         type="button"
       >
         <span
           aria-hidden="true"
-          className="h-4 w-4 shrink-0 rounded-sm border border-border"
-          style={{ backgroundImage: row.swatch }}
-        />
+          className="grid h-6 w-6 shrink-0 place-items-center rounded bg-canvas"
+          data-channel-thumb={row.id}
+        >
+          <span className="h-4 w-4 rounded-[4px]" style={{ backgroundImage: row.swatch }} />
+        </span>
         <span className="flex-1 truncate">{row.label}</span>
         {row.shortcut ? <span className="numeric text-[11px] text-secondary">{row.shortcut}</span> : null}
       </button>

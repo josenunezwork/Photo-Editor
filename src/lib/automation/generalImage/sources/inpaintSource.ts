@@ -2,6 +2,7 @@ import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysi
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { createExemplarSearchWasm, harmonicSorSolveWasm } from '@/lib/pixelOps/filtersWasm';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -10,6 +11,49 @@ function percentileSorted(values: readonly number[], fraction: number): number {
   return values[Math.min(values.length - 1, Math.max(0, Math.floor(values.length * fraction)))]!;
 }
 
+/**
+ * In-place Gauss-Seidel SOR over a 1-px zero-padded interleaved `[r, g, b, 0]` grid (`stride = width + 2`).
+ * Padding cells and excluded exterior neighbors stay `0`, so every 4-neighbor sum needs no bounds checks or
+ * division by `width`.
+ */
+function solveHarmonicSorJs(
+  grid: Float32Array,
+  stride: number,
+  ptsPad: Uint32Array,
+  degs: Uint8Array,
+  count: number,
+  iters: number,
+  omega: number,
+): void {
+  const stride4 = stride * 4;
+  for (let iter = 0; iter < iters; iter++) {
+    for (let k = 0; k < count; k++) {
+      const p4 = ptsPad[k]! * 4;
+      const deg = degs[k]!;
+      const ar = grid[p4 - 4]! + grid[p4 + 4]! + grid[p4 - stride4]! + grid[p4 + stride4]!;
+      const ag = grid[p4 - 3]! + grid[p4 + 5]! + grid[p4 - stride4 + 1]! + grid[p4 + stride4 + 1]!;
+      const ab = grid[p4 - 2]! + grid[p4 + 6]! + grid[p4 - stride4 + 2]! + grid[p4 + stride4 + 2]!;
+      grid[p4] = grid[p4]! + omega * (ar / deg - grid[p4]!);
+      grid[p4 + 1] = grid[p4 + 1]! + omega * (ag / deg - grid[p4 + 1]!);
+      grid[p4 + 2] = grid[p4 + 2]! + omega * (ab / deg - grid[p4 + 2]!);
+    }
+  }
+}
+
+function solveHarmonicSor(
+  grid: Float32Array,
+  stride: number,
+  paddedH: number,
+  ptsPad: Uint32Array,
+  degs: Uint8Array,
+  count: number,
+  iters: number,
+  omega: number,
+): void {
+  if (count <= 0 || iters <= 0) return;
+  if (harmonicSorSolveWasm(grid, stride, paddedH, ptsPad, degs, count, iters, omega)) return;
+  solveHarmonicSorJs(grid, stride, ptsPad, degs, count, iters, omega);
+}
 /**
  * Solves Laplace's equation inside `mask >= 128` in linear-light RGB so mean linear radiance is
  * conserved (preventing Jensen-inequality darkening on dark textured surfaces), with optional
@@ -24,18 +68,23 @@ function harmonicSolveLinear(
   maxIters = 220,
 ): Uint8Array {
   const n = width * height;
-  const r = new Float32Array(n);
-  const g = new Float32Array(n);
-  const b = new Float32Array(n);
+  const stride = width + 2;
+  const grid = new Float32Array(stride * (height + 2) * 4);
   const pts: number[] = [];
   const isBnd = new Uint8Array(n);
   const bndR: number[] = [], bndG: number[] = [], bndB: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const p = i * 4;
-    r[i] = SRGB8_TO_LINEAR[data[p]!]!;
-    g[i] = SRGB8_TO_LINEAR[data[p + 1]!]!;
-    b[i] = SRGB8_TO_LINEAR[data[p + 2]!]!;
-    if (mask[i]! >= 128) pts.push(i);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const gRow = (y + 1) * stride + 1;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      const p = i * 4;
+      const g4 = (gRow + x) * 4;
+      grid[g4] = SRGB8_TO_LINEAR[data[p]!]!;
+      grid[g4 + 1] = SRGB8_TO_LINEAR[data[p + 1]!]!;
+      grid[g4 + 2] = SRGB8_TO_LINEAR[data[p + 2]!]!;
+      if (mask[i]! >= 128) pts.push(i);
+    }
   }
   if (!pts.length) return data.slice();
 
@@ -65,45 +114,63 @@ function harmonicSolveLinear(
     const hiG = SRGB8_TO_LINEAR[Math.min(255, Math.round(percentileSorted(bndG, 0.9) + 8))]!;
     const loB = SRGB8_TO_LINEAR[Math.max(0, Math.round(percentileSorted(bndB, 0.1) - 8))]!;
     const hiB = SRGB8_TO_LINEAR[Math.min(255, Math.round(percentileSorted(bndB, 0.9) + 8))]!;
-    for (let i = 0; i < n; i++) {
-      if (!isBnd[i]) continue;
-      r[i] = Math.max(loR, Math.min(hiR, r[i]!));
-      g[i] = Math.max(loG, Math.min(hiG, g[i]!));
-      b[i] = Math.max(loB, Math.min(hiB, b[i]!));
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      const gRow = (y + 1) * stride + 1;
+      for (let x = 0; x < width; x++) {
+        if (!isBnd[row + x]) continue;
+        const g4 = (gRow + x) * 4;
+        grid[g4] = Math.max(loR, Math.min(hiR, grid[g4]!));
+        grid[g4 + 1] = Math.max(loG, Math.min(hiG, grid[g4 + 1]!));
+        grid[g4 + 2] = Math.max(loB, Math.min(hiB, grid[g4 + 2]!));
+      }
     }
   }
 
   let sr = 0, sg = 0, sb = 0, sc = 0;
-  for (let i = 0; i < n; i++) {
-    if (!isBnd[i]) continue;
-    sr += r[i]!; sg += g[i]!; sb += b[i]!; sc++;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    const gRow = (y + 1) * stride + 1;
+    for (let x = 0; x < width; x++) {
+      if (!isBnd[row + x]) continue;
+      const g4 = (gRow + x) * 4;
+      sr += grid[g4]!; sg += grid[g4 + 1]!; sb += grid[g4 + 2]!; sc++;
+    }
   }
   const initR = sr / sc, initG = sg / sc, initB = sb / sc;
-  for (const i of pts) { r[i] = initR; g[i] = initG; b[i] = initB; }
-
-  const iters = pts.length > 40_000 ? Math.min(maxIters, 80) : maxIters;
-  const omega = 1.85;
-  for (let iter = 0; iter < iters; iter++) {
-    for (const i of pts) {
-      const x = i % width, y = (i - x) / width;
-      let ar = 0, ag = 0, ab = 0, deg = 0;
-      if (x > 0) { ar += r[i - 1]!; ag += g[i - 1]!; ab += b[i - 1]!; deg++; }
-      if (x + 1 < width) { ar += r[i + 1]!; ag += g[i + 1]!; ab += b[i + 1]!; deg++; }
-      if (y > 0) { ar += r[i - width]!; ag += g[i - width]!; ab += b[i - width]!; deg++; }
-      if (y + 1 < height) { ar += r[i + width]!; ag += g[i + width]!; ab += b[i + width]!; deg++; }
-      if (!deg) continue;
-      r[i] = r[i]! + omega * (ar / deg - r[i]!);
-      g[i] = g[i]! + omega * (ag / deg - g[i]!);
-      b[i] = b[i]! + omega * (ab / deg - b[i]!);
+  const sorPts = new Uint32Array(pts.length);
+  const sorDegs = new Uint8Array(pts.length);
+  const ptsPadAll = new Uint32Array(pts.length);
+  let sorCount = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const i = pts[k]!;
+    const x = i % width, y = (i - x) / width;
+    const pPad = (y + 1) * stride + (x + 1);
+    ptsPadAll[k] = pPad;
+    const g4 = pPad * 4;
+    grid[g4] = initR;
+    grid[g4 + 1] = initG;
+    grid[g4 + 2] = initB;
+    const deg = (x > 0 ? 1 : 0) + (x + 1 < width ? 1 : 0) + (y > 0 ? 1 : 0) + (y + 1 < height ? 1 : 0);
+    if (deg > 0) {
+      sorPts[sorCount] = pPad;
+      sorDegs[sorCount] = deg;
+      sorCount++;
     }
   }
 
+  const iters = pts.length > 40_000 ? Math.min(maxIters, 80) : maxIters;
+  if (sorCount > 0 && iters > 0) {
+    solveHarmonicSor(grid, stride, height + 2, sorPts, sorDegs, sorCount, iters, 1.85);
+  }
+
   const out = data.slice();
-  for (const i of pts) {
-    const p = i * 4;
-    out[p] = encodeLinear(r[i]!);
-    out[p + 1] = encodeLinear(g[i]!);
-    out[p + 2] = encodeLinear(b[i]!);
+  for (let k = 0; k < pts.length; k++) {
+    const p = pts[k]! * 4;
+    const g4 = ptsPadAll[k]! * 4;
+    out[p] = encodeLinear(grid[g4]!);
+    out[p + 1] = encodeLinear(grid[g4 + 1]!);
+    out[p + 2] = encodeLinear(grid[g4 + 2]!);
     out[p + 3] = data[p + 3]!;
   }
   return out;
@@ -118,53 +185,124 @@ function exemplarInpaint(
   maskBox: { x: number; y: number; width: number; height: number },
 ): Uint8Array | null {
   const R = 4;
-  const filled = Uint8Array.from(alpha, v => (v >= 128 ? 0 : 1));
-  const conf = Float32Array.from(alpha, v => (v >= 128 ? 0 : 1));
+  const n = width * height;
+  const filled = new Uint8Array(n);
+  const conf = new Float32Array(n);
   const out = data.slice();
+  const luma = new Float64Array(n);
   let remaining = 0;
-  for (let i = 0; i < filled.length; i++) if (!filled[i]) remaining++;
+  for (let i = 0; i < n; i++) {
+    if (alpha[i]! < 128) {
+      filled[i] = 1;
+      conf[i] = 1;
+    } else {
+      remaining++;
+    }
+    const p = i * 4;
+    luma[i] = 0.2126 * out[p]! + 0.7152 * out[p + 1]! + 0.0722 * out[p + 2]!;
+  }
   if (!remaining) return out;
 
   const sx0 = Math.max(R, maskBox.x - 44), sy0 = Math.max(R, maskBox.y - 44);
   const sx1 = Math.min(width - R - 1, maskBox.x + maskBox.width + 44);
   const sy1 = Math.min(height - R - 1, maskBox.y + maskBox.height + 44);
-  const validSrc: number[] = [];
-  for (let y = sy0; y <= sy1; y += 2) {
-    for (let x = sx0; x <= sx1; x += 2) {
-      let ok = true;
-      for (let dy = -R; dy <= R && ok; dy++) {
-        const row = (y + dy) * width;
-        for (let dx = -R; dx <= R; dx++) {
-          const idx = row + x + dx;
-          if (alpha[idx]! >= 128 || data[idx * 4 + 3]! < 240) { ok = false; break; }
-        }
-      }
-      if (ok) validSrc.push(y * width + x);
+  if (sx0 > sx1 || sy0 > sy1) return null;
+
+  // Integral image of invalid pixels (`alpha >= 128 || dataAlpha < 240`) gives O(1) patch validity checks.
+  const invStride = width + 1;
+  const invPrefix = new Int32Array(invStride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    const row = y * width;
+    const prevPref = y * invStride;
+    const currPref = (y + 1) * invStride;
+    for (let x = 0; x < width; x++) {
+      const idx = row + x;
+      if (alpha[idx]! >= 128 || data[idx * 4 + 3]! < 240) rowSum++;
+      invPrefix[currPref + x + 1] = invPrefix[prevPref + x + 1]! + rowSum;
     }
   }
-  if (!validSrc.length) return null;
+
+  const maxCands = (Math.floor((sy1 - sy0) / 2) + 1) * (Math.floor((sx1 - sx0) / 2) + 1);
+  const validSrc = new Int32Array(maxCands);
+  const vX = new Int32Array(maxCands);
+  const vY = new Int32Array(maxCands);
+  let vCount = 0;
+  for (let y = sy0; y <= sy1; y += 2) {
+    const topRow = (y - R) * invStride;
+    const botRow = (y + R + 1) * invStride;
+    const yOff = y * width;
+    for (let x = sx0; x <= sx1; x += 2) {
+      const left = x - R;
+      const right = x + R + 1;
+      const invalid = invPrefix[botRow + right]! - invPrefix[topRow + right]! - invPrefix[botRow + left]! + invPrefix[topRow + left]!;
+      if (invalid === 0) {
+        validSrc[vCount] = yOff + x;
+        vX[vCount] = x;
+        vY[vCount] = y;
+        vCount++;
+      }
+    }
+  }
+  if (!vCount) return null;
 
   const yStart = Math.max(1, maskBox.y), yEnd = Math.min(height - 1, maskBox.y + maskBox.height);
   const xStart = Math.max(1, maskBox.x), xEnd = Math.min(width - 1, maskBox.x + maskBox.width);
   const patchArea = (2 * R + 1) ** 2;
-  const lumaAt = (idx: number) => 0.2126 * out[idx * 4]! + 0.7152 * out[idx * 4 + 1]! + 0.0722 * out[idx * 4 + 2]!;
+
+  // Explicit active frontier: each unfilled pixel in [xStart, xEnd) x [yStart, yEnd) enters at most once.
+  const inFrontier = new Uint8Array(n);
+  const frontier = new Int32Array(remaining);
+  let frontierLen = 0;
+  for (let y = yStart; y < yEnd; y++) {
+    const row = y * width;
+    for (let x = xStart; x < xEnd; x++) {
+      const idx = row + x;
+      if (filled[idx]) continue;
+      if (filled[idx - 1] || filled[idx + 1] || filled[idx - width] || filled[idx + width]) {
+        inFrontier[idx] = 1;
+        frontier[frontierLen++] = idx;
+      }
+    }
+  }
+
+  const knownOff = new Int32Array(patchArea);
+  const knownR = new Uint8Array(patchArea);
+  const knownG = new Uint8Array(patchArea);
+  const knownB = new Uint8Array(patchArea);
+  const tgtMask = new Uint8Array(96);
+  const tgtR = new Uint8Array(96);
+  const tgtG = new Uint8Array(96);
+  const tgtB = new Uint8Array(96);
+  const activeOffs = new Uint32Array(6);
+  const activeChunks = new Uint8Array(6 * 64);
   const maxSteps = Math.max(256, Math.ceil(remaining / 4) + 64);
-  for (let step = 0; step < maxSteps && remaining > 0; step++) {
-    let bestP = -1, bestPri = -1;
-    for (let y = yStart; y < yEnd; y++) {
-      const row = y * width;
-      for (let x = xStart; x < xEnd; x++) {
-        const idx = row + x;
-        if (filled[idx]) continue;
-        if (!(filled[idx - 1] || filled[idx + 1] || filled[idx - width] || filled[idx + width])) continue;
+
+  // Valid source patches contain only initially-filled pixels (`alpha < 128`), which `exemplarInpaint`
+  // never overwrites, so packing them into WASM linear memory once stays exact across all fill steps.
+  let wasmSearch = createExemplarSearchWasm(out, width, height, vX.subarray(0, vCount), vY.subarray(0, vCount));
+
+  try {
+    for (let step = 0; step < maxSteps && remaining > 0; step++) {
+      let bestP = -1, bestPri = -1;
+      let fi = 0;
+      while (fi < frontierLen) {
+        const idx = frontier[fi]!;
+        if (filled[idx]) {
+          frontier[fi] = frontier[--frontierLen]!;
+          continue;
+        }
+        fi++;
+        const x = idx % width, y = (idx - x) / width;
+        const dy0 = y < R ? -y : -R;
+        const dy1 = y + R >= height ? height - 1 - y : R;
+        const dx0 = x < R ? -x : -R;
+        const dx1 = x + R >= width ? width - 1 - x : R;
         let cSum = 0;
-        for (let dy = -R; dy <= R; dy++) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= height) continue;
-          const nRow = ny * width;
-          for (let dx = -R; dx <= R; dx++) {
-            const nx = x + dx;
-            if (nx >= 0 && nx < width) cSum += conf[nRow + nx]!;
+        for (let dy = dy0; dy <= dy1; dy++) {
+          const nRow = (y + dy) * width;
+          for (let dx = dx0; dx <= dx1; dx++) {
+            cSum += conf[nRow + x + dx]!;
           }
         }
         const C = cSum / patchArea;
@@ -172,73 +310,160 @@ function exemplarInpaint(
         const ny = (filled[idx + width]! - filled[idx - width]!) * 0.5;
         const nLen = Math.hypot(nx, ny) || 1;
         let gx = 0, gy = 0, gMag = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const py = y + dy, px = x + dx;
-          if (py <= 0 || py >= height - 1 || px <= 0 || px >= width - 1) continue;
-          const pi = py * width + px;
-          if (!filled[pi] || !filled[pi - 1] || !filled[pi + 1] || !filled[pi - width] || !filled[pi + width]) continue;
-          const lx = (lumaAt(pi + 1) - lumaAt(pi - 1)) * 0.5;
-          const ly = (lumaAt(pi + width) - lumaAt(pi - width)) * 0.5;
-          const m = lx * lx + ly * ly;
-          if (m > gMag) { gMag = m; gx = lx; gy = ly; }
+        for (let dy = -1; dy <= 1; dy++) {
+          const py = y + dy;
+          if (py <= 0 || py >= height - 1) continue;
+          const pRow = py * width;
+          for (let dx = -1; dx <= 1; dx++) {
+            const px = x + dx;
+            if (px <= 0 || px >= width - 1) continue;
+            const pi = pRow + px;
+            if (!filled[pi] || !filled[pi - 1] || !filled[pi + 1] || !filled[pi - width] || !filled[pi + width]) continue;
+            const lx = (luma[pi + 1]! - luma[pi - 1]!) * 0.5;
+            const ly = (luma[pi + width]! - luma[pi - width]!) * 0.5;
+            const m = lx * lx + ly * ly;
+            if (m > gMag) { gMag = m; gx = lx; gy = ly; }
+          }
         }
         const D = (Math.abs(-gy * nx + gx * ny) / nLen) / 255 + 0.01;
         const pri = C * D;
-        if (pri > bestPri) { bestPri = pri; bestP = idx; }
+        if (pri > bestPri || (pri === bestPri && idx < bestP)) { bestPri = pri; bestP = idx; }
+      }
+      if (bestP < 0) break;
+
+      const tx = bestP % width, ty = (bestP - tx) / width;
+      const tdy0 = ty < R ? -ty : -R;
+      const tdy1 = ty + R >= height ? height - 1 - ty : R;
+      const tdx0 = tx < R ? -tx : -R;
+      const tdx1 = tx + R >= width ? width - 1 - tx : R;
+      let kn = 0;
+      let cSum = 0;
+      let bestSrc = -1;
+
+      if (wasmSearch !== null) {
+        tgtMask.fill(0);
+        for (let dy = tdy0; dy <= tdy1; dy++) {
+          const nRow = (ty + dy) * width;
+          const slotRow = (dy + R) * 9;
+          for (let dx = tdx0; dx <= tdx1; dx++) {
+            const ni = nRow + tx + dx;
+            cSum += conf[ni]!;
+            if (!filled[ni]) continue;
+            const slot = slotRow + dx + R;
+            const no = ni * 4;
+            tgtMask[slot] = 255;
+            tgtR[slot] = out[no]!;
+            tgtG[slot] = out[no + 1]!;
+            tgtB[slot] = out[no + 2]!;
+            kn++;
+          }
+        }
+        if (!kn) break;
+        let numActive = 0;
+        for (let c = 0; c < 6; c++) {
+          const cBase = c * 16;
+          let any = 0;
+          for (let lane = 0; lane < 16; lane++) any |= tgtMask[cBase + lane]!;
+          if (any) {
+            activeOffs[numActive] = c * 48;
+            const dstOff = numActive * 64;
+            activeChunks.set(tgtMask.subarray(cBase, cBase + 16), dstOff);
+            activeChunks.set(tgtR.subarray(cBase, cBase + 16), dstOff + 16);
+            activeChunks.set(tgtG.subarray(cBase, cBase + 16), dstOff + 32);
+            activeChunks.set(tgtB.subarray(cBase, cBase + 16), dstOff + 48);
+            numActive++;
+          }
+        }
+        const bestK = wasmSearch.bestPatch(tx, ty, activeOffs, activeChunks, numActive, kn);
+        if (bestK >= 0) {
+          bestSrc = validSrc[bestK]!;
+        } else {
+          wasmSearch.dispose();
+          wasmSearch = null;
+        }
+      }
+
+      if (bestSrc < 0) {
+        kn = 0;
+        cSum = 0;
+        for (let dy = tdy0; dy <= tdy1; dy++) {
+          const nRow = (ty + dy) * width;
+          const offRow = dy * width;
+          for (let dx = tdx0; dx <= tdx1; dx++) {
+            const ni = nRow + tx + dx;
+            cSum += conf[ni]!;
+            if (!filled[ni]) continue;
+            const no = ni * 4;
+            knownOff[kn] = (offRow + dx) * 4;
+            knownR[kn] = out[no]!;
+            knownG[kn] = out[no + 1]!;
+            knownB[kn] = out[no + 2]!;
+            kn++;
+          }
+        }
+        if (!kn) break;
+        bestSrc = validSrc[0]!;
+        let bestCost = Infinity;
+        for (let k = 0; k < vCount; k++) {
+          const sc = validSrc[k]!;
+          let cost = 0.05 * Math.hypot(vX[k]! - tx, vY[k]! - ty) * kn;
+          if (cost >= bestCost) continue;
+          const scBase = sc * 4;
+          for (let j = 0; j < kn; j++) {
+            const si = scBase + knownOff[j]!;
+            const dr = out[si]! - knownR[j]!, dg = out[si + 1]! - knownG[j]!, db = out[si + 2]! - knownB[j]!;
+            cost += dr * dr + dg * dg + db * db;
+            if (cost >= bestCost) break;
+          }
+          if (cost < bestCost) { bestCost = cost; bestSrc = sc; }
+        }
+      }
+
+      const fsx = bestSrc % width, fsy = (bestSrc - fsx) / width;
+      const newC = cSum / patchArea;
+      for (let dy = tdy0; dy <= tdy1; dy++) {
+        const ny = ty + dy;
+        const nRow = ny * width;
+        const sRow = (fsy + dy) * width;
+        for (let dx = tdx0; dx <= tdx1; dx++) {
+          const nx = tx + dx;
+          const ni = nRow + nx;
+          if (filled[ni]) continue;
+          const si = (sRow + fsx + dx) * 4;
+          const r = out[si]!, g = out[si + 1]!, b = out[si + 2]!;
+          const no = ni * 4;
+          out[no] = r;
+          out[no + 1] = g;
+          out[no + 2] = b;
+          luma[ni] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          filled[ni] = 1;
+          conf[ni] = newC;
+          remaining--;
+          if (ny >= yStart && ny < yEnd) {
+            if (nx - 1 >= xStart && nx - 1 < xEnd) {
+              const nb = ni - 1;
+              if (!filled[nb] && !inFrontier[nb]) { inFrontier[nb] = 1; frontier[frontierLen++] = nb; }
+            }
+            if (nx + 1 >= xStart && nx + 1 < xEnd) {
+              const nb = ni + 1;
+              if (!filled[nb] && !inFrontier[nb]) { inFrontier[nb] = 1; frontier[frontierLen++] = nb; }
+            }
+          }
+          if (nx >= xStart && nx < xEnd) {
+            if (ny - 1 >= yStart && ny - 1 < yEnd) {
+              const nb = ni - width;
+              if (!filled[nb] && !inFrontier[nb]) { inFrontier[nb] = 1; frontier[frontierLen++] = nb; }
+            }
+            if (ny + 1 >= yStart && ny + 1 < yEnd) {
+              const nb = ni + width;
+              if (!filled[nb] && !inFrontier[nb]) { inFrontier[nb] = 1; frontier[frontierLen++] = nb; }
+            }
+          }
+        }
       }
     }
-    if (bestP < 0) break;
-    const ty = Math.floor(bestP / width), tx = bestP % width;
-    const knownDx: number[] = [], knownDy: number[] = [];
-    const knownR: number[] = [], knownG: number[] = [], knownB: number[] = [];
-    let cSum = 0;
-    for (let dy = -R; dy <= R; dy++) {
-      const ny = ty + dy;
-      if (ny < 0 || ny >= height) continue;
-      for (let dx = -R; dx <= R; dx++) {
-        const nx = tx + dx;
-        if (nx < 0 || nx >= width) continue;
-        const ni = ny * width + nx;
-        cSum += conf[ni]!;
-        if (!filled[ni]) continue;
-        knownDx.push(dx); knownDy.push(dy);
-        knownR.push(out[ni * 4]!); knownG.push(out[ni * 4 + 1]!); knownB.push(out[ni * 4 + 2]!);
-      }
-    }
-    const kn = knownDx.length;
-    if (!kn) break;
-    let bestSrc = validSrc[0]!, bestCost = Infinity;
-    for (let k = 0; k < validSrc.length; k++) {
-      const sc = validSrc[k]!;
-      const sy = Math.floor(sc / width), sx = sc % width;
-      let cost = 0.05 * Math.hypot(sx - tx, sy - ty) * kn;
-      for (let j = 0; j < kn; j++) {
-        const si = ((sy + knownDy[j]!) * width + (sx + knownDx[j]!)) * 4;
-        const dr = out[si]! - knownR[j]!, dg = out[si + 1]! - knownG[j]!, db = out[si + 2]! - knownB[j]!;
-        cost += dr * dr + dg * dg + db * db;
-        if (cost >= bestCost) break;
-      }
-      if (cost < bestCost) { bestCost = cost; bestSrc = sc; }
-    }
-    const fsy = Math.floor(bestSrc / width), fsx = bestSrc % width;
-    const newC = cSum / patchArea;
-    for (let dy = -R; dy <= R; dy++) {
-      const ny = ty + dy;
-      if (ny < 0 || ny >= height) continue;
-      for (let dx = -R; dx <= R; dx++) {
-        const nx = tx + dx;
-        if (nx < 0 || nx >= width) continue;
-        const ni = ny * width + nx;
-        if (filled[ni]) continue;
-        const si = ((fsy + dy) * width + (fsx + dx)) * 4;
-        out[ni * 4] = out[si]!;
-        out[ni * 4 + 1] = out[si + 1]!;
-        out[ni * 4 + 2] = out[si + 2]!;
-        filled[ni] = 1;
-        conf[ni] = newC;
-        remaining--;
-      }
-    }
+  } finally {
+    wasmSearch?.dispose();
   }
   return remaining === 0 ? out : null;
 }
@@ -1040,9 +1265,8 @@ export function runDeviceDonorInpaint(
       const consG = new Float32Array(n);
       const consB = new Float32Array(n);
       const bndValid = new Uint8Array(n);
-      const dR = new Float32Array(n);
-      const dG = new Float32Array(n);
-      const dB = new Float32Array(n);
+      const stride = width + 2;
+      const dGrid = new Float32Array(stride * (height + 2) * 4);
 
       // Compute consensus donor only at mask pixels (guaranteed clean by fitsCleanDonor)
       // and at exterior boundary pixels where at least one chosen donor taps clean unmasked pixels.
@@ -1081,9 +1305,10 @@ export function runDeviceDonorInpaint(
         if (wSum <= 0) return;
         bndValid[ni] = 1;
         const p = ni * 4;
-        dR[ni] = Math.max(-22, Math.min(22, data[p]! - r / wSum));
-        dG[ni] = Math.max(-22, Math.min(22, data[p + 1]! - g / wSum));
-        dB[ni] = Math.max(-22, Math.min(22, data[p + 2]! - b / wSum));
+        const g4 = ((ny + 1) * stride + (nx + 1)) * 4;
+        dGrid[g4] = Math.max(-22, Math.min(22, data[p]! - r / wSum));
+        dGrid[g4 + 1] = Math.max(-22, Math.min(22, data[p + 1]! - g / wSum));
+        dGrid[g4 + 2] = Math.max(-22, Math.min(22, data[p + 2]! - b / wSum));
       };
       for (const i of maskPts) {
         const x = i % width, y = (i - x) / width;
@@ -1095,35 +1320,39 @@ export function runDeviceDonorInpaint(
 
       // Solve harmonic illumination delta (target - consensusDonor) inside mask so seams stay
       // continuous and local shading gradients follow the target rather than the donor's lighting.
-      const deltaIters = maskPts.length > 40_000 ? 70 : 180;
-      for (let iter = 0; iter < deltaIters; iter++) {
-        for (const i of maskPts) {
-          const x = i % width, y = (i - x) / width;
-          let ar = 0, ag = 0, ab = 0, deg = 0;
-          if (x > 0 && (alpha[i - 1]! >= 128 || bndValid[i - 1])) {
-            ar += dR[i - 1]!; ag += dG[i - 1]!; ab += dB[i - 1]!; deg++;
-          }
-          if (x + 1 < width && (alpha[i + 1]! >= 128 || bndValid[i + 1])) {
-            ar += dR[i + 1]!; ag += dG[i + 1]!; ab += dB[i + 1]!; deg++;
-          }
-          if (y > 0 && (alpha[i - width]! >= 128 || bndValid[i - width])) {
-            ar += dR[i - width]!; ag += dG[i - width]!; ab += dB[i - width]!; deg++;
-          }
-          if (y + 1 < height && (alpha[i + width]! >= 128 || bndValid[i + width])) {
-            ar += dR[i + width]!; ag += dG[i + width]!; ab += dB[i + width]!; deg++;
-          }
-          if (!deg) continue;
-          dR[i] = dR[i]! + 1.85 * (ar / deg - dR[i]!);
-          dG[i] = dG[i]! + 1.85 * (ag / deg - dG[i]!);
-          dB[i] = dB[i]! + 1.85 * (ab / deg - dB[i]!);
+      // Unwritten exterior neighbors stay 0 in `dGrid`, so only degree varies per mask pixel.
+      const sorPts = new Uint32Array(maskPts.length);
+      const sorDegs = new Uint8Array(maskPts.length);
+      const maskPadAll = new Uint32Array(maskPts.length);
+      let sorCount = 0;
+      for (let k = 0; k < maskPts.length; k++) {
+        const i = maskPts[k]!;
+        const x = i % width, y = (i - x) / width;
+        const pPad = (y + 1) * stride + (x + 1);
+        maskPadAll[k] = pPad;
+        let deg = 0;
+        if (x > 0 && (alpha[i - 1]! >= 128 || bndValid[i - 1])) deg++;
+        if (x + 1 < width && (alpha[i + 1]! >= 128 || bndValid[i + 1])) deg++;
+        if (y > 0 && (alpha[i - width]! >= 128 || bndValid[i - width])) deg++;
+        if (y + 1 < height && (alpha[i + width]! >= 128 || bndValid[i + width])) deg++;
+        if (deg > 0) {
+          sorPts[sorCount] = pPad;
+          sorDegs[sorCount] = deg;
+          sorCount++;
         }
       }
+      const deltaIters = maskPts.length > 40_000 ? 70 : 180;
+      if (sorCount > 0) {
+        solveHarmonicSor(dGrid, stride, height + 2, sorPts, sorDegs, sorCount, deltaIters, 1.85);
+      }
       prior = data.slice();
-      for (const i of maskPts) {
+      for (let k = 0; k < maskPts.length; k++) {
+        const i = maskPts[k]!;
         const p = i * 4;
-        prior[p] = Math.max(0, Math.min(255, Math.round(consR[i]! + dR[i]!)));
-        prior[p + 1] = Math.max(0, Math.min(255, Math.round(consG[i]! + dG[i]!)));
-        prior[p + 2] = Math.max(0, Math.min(255, Math.round(consB[i]! + dB[i]!)));
+        const g4 = maskPadAll[k]! * 4;
+        prior[p] = Math.max(0, Math.min(255, Math.round(consR[i]! + dGrid[g4]!)));
+        prior[p + 1] = Math.max(0, Math.min(255, Math.round(consG[i]! + dGrid[g4 + 1]!)));
+        prior[p + 2] = Math.max(0, Math.min(255, Math.round(consB[i]! + dGrid[g4 + 2]!)));
         prior[p + 3] = data[p + 3]!;
       }
     } else {

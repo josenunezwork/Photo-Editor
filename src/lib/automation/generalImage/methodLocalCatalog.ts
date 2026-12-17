@@ -71,10 +71,12 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodCapabilitySessions.ts',
   'src/lib/automation/generalImage/capability/capabilityProof.ts',
   'src/lib/automation/generalImage/catalogueLayerRunner.ts',
+  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts', // person-matte hold share read by catalogueLayerRunner
   'src/lib/automation/generalImage/methodOutputs.ts',
   'src/lib/dimensions.ts',
   'src/lib/automation/generalImage/pixelDigest.ts',
   'src/lib/automation/generalImage/pixels.ts',
+  'src/lib/automation/generalImage/pixelStringCache.ts', // memoised validity, digest and preview read by pixels.ts and pixelDigest.ts
   'src/lib/automation/core/canonicalJson.ts',
   'src/lib/automation/core/digest.ts',
   'src/lib/automation/core/exactData.ts',
@@ -167,6 +169,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/rawImageDecode.ts',
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
+  'src/lib/selection/contactShadowRoi.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
   'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
@@ -185,6 +188,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/outlineSpecks.ts',
   'src/lib/pixelOps/connectedComponents.ts',
+  'src/lib/pixelOps/filtersWasm.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
   'src/lib/marketplace/toneSampling.ts',
@@ -227,6 +231,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/structuralLineProtection.ts',
   'src/lib/automation/generalImage/framingRaster.ts',
   'src/lib/automation/generalImage/layerProgramAdjustments.ts',
+  'src/engine/ops/edgeSafeDetail.ts',
   'src/lib/automation/generalImage/nativeMaskReplay.ts',
   'src/lib/automation/generalImage/nativeRoiExecution.ts',
   'src/lib/automation/generalImage/wholePhotoScale.ts',
@@ -246,7 +251,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/measuredVerificationGeometry.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'df6c9bb51078ca6c36c4843a4c866e3ad371151923fa7a769d9ab53f7ba57d93';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'e78b8e22b78d27caa9f89c1ee07999f12dac0b0d9b887cbd36a7b9f984c03806';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

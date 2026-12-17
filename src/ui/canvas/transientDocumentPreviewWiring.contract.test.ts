@@ -483,7 +483,7 @@ describe('the Circle Region tool option', () => {
       'the candidate review is mounted once, with one accept callback',
     ).toHaveLength(1);
     expect(
-      source.match(/state\.setSelectionDirect\(selection, label\)/gu),
+      source.match(/state\.applySelection\(selection, mode, label\)/gu),
       'exactly one Circle It publish',
     ).toHaveLength(1);
   });
@@ -499,16 +499,21 @@ describe('the Circle Region tool option', () => {
  * strip's own control, and the press meant to accept the region withdrew it.
  */
 describe('over-canvas surfaces and the peek inset', () => {
-  it('gives the Circle It candidate review a measured bottom offset, not a fixed one', () => {
-    expect(circleItHostSource).toContain(
-      "const CIRCLE_IT_HOST_INSET_STYLE = { bottom: 'calc(1rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;",
-    );
-    expect(circleItHostSource).toContain('style={CIRCLE_IT_HOST_INSET_STYLE}');
-    // The Tailwind literal it replaced would silently win over the style prop's
-    // sibling properties if it came back on the same element.
+  it('gives the Circle It candidate review the shared bar-clearing and peek-inset offset class, not a fixed one', () => {
+    expect(circleItHostSource).toContain("import { SELECTION_HUD_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
+    expect(circleItHostSource).toContain('const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
+    expect(circleItHostSource).toContain('${CIRCLE_IT_HOST_INSET_CLASS}');
+    expect(seatsSource).toContain('bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
+    expect(seatsSource).toContain('[@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]');
+    // Fixed bottom offsets or the pre-bar-clearance 1rem inset collide with the
+    // canvas bottom bar (view bar + briefcase launcher) or CR1's phone strip.
     expect(
       circleItHostSource,
       'a fixed bottom offset here is what the strip collided with',
     ).not.toContain('absolute bottom-4 left-1/2');
+    expect(
+      circleItHostSource,
+      'a 1rem bottom inset sits under the floating canvas bottom bar',
+    ).not.toContain('calc(1rem + var(--agent-canvas-reply-peek-inset');
   });
 });

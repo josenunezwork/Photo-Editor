@@ -7,6 +7,7 @@ import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
+import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
@@ -20,12 +21,16 @@ export type DocumentGeometryOperation =
   | { readonly kind: 'rotate-90-ccw' }
   | { readonly kind: 'rotate-180' };
 
+export type CropOperation = Extract<DocumentGeometryOperation, { readonly kind: 'crop' }>;
+
 export interface DocumentGeometryResourceEntry {
   readonly layerId: string;
   readonly source: { readonly from: Size; readonly to: Size } | null;
   /** Masks owned by groups/adjustments, and canvas-bound mask changes, use document coordinates. */
   readonly mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null;
   readonly operation: 'none' | DocumentGeometryOperation['kind'];
+  /** The crop as seen from a mask that was moved or turned from its place on the frame's grid: cutting with it puts the mask back in place. */
+  readonly movedMaskCrop?: CropOperation;
 }
 
 export interface DocumentGeometryPlan {
@@ -166,6 +171,14 @@ function editableLayer(layer: Layer): boolean {
   return layer.type === 'raster' && (layer.text !== undefined || layer.vector !== undefined);
 }
 
+function movedMaskCrop(layer: Layer, crop: CropOperation): CropOperation | null {
+  const apart = layer.maskProperties?.offset;
+  const moved = { x: layer.offset.x + (apart?.x ?? 0), y: layer.offset.y + (apart?.y ?? 0) };
+  if (!layer.hasMask || moved.x === 0 && moved.y === 0 && layer.rotation === 0) return null;
+  const turned = rotatePointAround(moved, { x: 0, y: 0 }, crop.angle ?? 0);
+  return Object.freeze({ ...crop, x: crop.x - turned.x, y: crop.y - turned.y, angle: (crop.angle ?? 0) + layer.rotation });
+}
+
 function resourceEntry(
   layer: Layer,
   operation: DocumentGeometryOperation,
@@ -219,7 +232,6 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
       || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
-      || (operation.angle && before.layers.some(layer => layer.type !== 'raster' && layer.hasMask))
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
     const frame = { w: operation.width, h: operation.height };
     const square = operation.outputSquarePixels;
@@ -296,16 +308,19 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: size, size }
-        : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } };
-      layers.push(placeMask(layer, next));
+      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
+      const movedCrop = operation.kind === 'crop' ? movedMaskCrop(layer, operation) : null;
+      // The cut mask lies in place again, so nothing is left of the move.
+      layers.push(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
+        ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.
-      resourceEntries.push(resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
+      resourceEntries.push({ ...resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
         ? { from: { w: before.width, h: before.height }, to: output }
         : null, layer.hasMask
         ? { from: { w: before.width, h: before.height }, to: output, documentGrid: true }
-        : null));
+        : null), ...(movedCrop ? { movedMaskCrop: movedCrop } : {}) });
       continue;
     }
     const editable = editableLayer(layer);

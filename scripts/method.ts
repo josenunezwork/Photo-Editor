@@ -87,7 +87,7 @@ function parseFlags(args: readonly string[], valueFlags: readonly string[], swit
   const flags = new Map<string, string>();
   for (let index = 0; index < args.length; index++) {
     const key = args[index]!;
-    if (!switches.includes(key) && !valueFlags.includes(key)) throw usageError('Unknown option.');
+    if (!switches.includes(key) && !valueFlags.includes(key)) throw usageError('Unknown option ' + key + '.');
     if (flags.has(key)) throw usageError('Duplicate option ' + key + '.');
     const value = switches.includes(key) ? 'true' : args[++index];
     if (!value || value.startsWith('--')) throw usageError('Missing value for ' + key + '.');
@@ -102,16 +102,35 @@ function requiredFlag(flags: ReadonlyMap<string, string>, name: string) {
   return value;
 }
 
+// Matches METHOD_BUDGET.maxUtf8Bytes in projectMethodSynthesis, the size the app lets a role method reach.
+const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
+
 async function readPortableMethod(path: string): Promise<unknown> {
   const methodBytes = await readFile(path);
-  if (methodBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES) {
-    throw new Error('Method file exceeds the size limit.');
-  }
+  if (methodBytes.length > ROLE_METHOD_FILE_MAX_BYTES) throw new Error('Method file exceeds the size limit.');
   const text = methodBytes.toString('utf8');
   if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) {
     throw new Error('Method file contains invalid JSON or duplicate keys.');
   }
-  return JSON.parse(text);
+  const method: unknown = JSON.parse(text);
+  const schema = typeof method === 'object' && method !== null && 'schema' in method ? method.schema : undefined;
+  // Only role methods may exceed the look limit.
+  if (methodBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES && schema !== 'project-role-method-v1') {
+    throw new Error('Method file exceeds the size limit.');
+  }
+  return method;
+}
+
+/** Names a saved file this command cannot run instead of leaking an internal token. */
+function rejectUnrunnableMethodSchema(method: unknown): void {
+  const schema = typeof method === 'object' && method !== null && 'schema' in method ? method.schema : undefined;
+  if (typeof schema !== 'string') return;
+  if (/^general-image-method-v[1-5]$/.test(schema)) {
+    throw new Error(`This is an older look (${schema}). Older looks are read-only: recreate it as a current look (general-image-method-v6) in the app or with the create command.`);
+  }
+  if (schema === 'recorded-automation-v1') {
+    throw new Error('This is a recorded automation file, not a look. Run it with npm run automation:run -- --automation FILE --in DIR --out DIR.');
+  }
 }
 
 async function readSources(value: string, flag = '--sources'): Promise<readonly string[]> {
@@ -298,10 +317,13 @@ async function main() {
     throw usageError('--dry-run cannot be combined with --resume, --proof-sheet or --escalate.');
   }
   const method = await readPortableMethod(methodPath);
+  rejectUnrunnableMethodSchema(method);
   if (typeof method === 'object' && method !== null && 'schema' in method && method.schema === 'project-role-method-v1') {
-    if (!flags.has('--layer-program') || ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
-      '--yes', '--image-cost-micros', '--keep-captions'].some(flag => flags.has(flag))
-      || flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('Use a role method with --layer-program and --jobs 1.');
+    if (!flags.has('--layer-program')) throw usageError('A role method needs --layer-program.');
+    if (flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('A role method runs with --jobs 1 only.');
+    const unsupported = ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
+      '--yes', '--image-cost-micros', '--keep-captions'].filter(flag => flags.has(flag));
+    if (unsupported.length) throw usageError(`A role method cannot be combined with ${unsupported.join(', ')}.`);
     const { readProjectRoleMethod } = await import('@/lib/automation/generalImage/projectMethodSynthesis');
     const verified = await readProjectRoleMethod(method);
     if (!verified) throw new Error('Role method could not be verified.');

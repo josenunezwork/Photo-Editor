@@ -11,8 +11,9 @@ import {
   type PixelProvenanceStage,
   type PixelProvenanceUnavailable,
 } from '@/lib/pixelOps/pixelProvenance';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { Dialog } from '@/ui/primitives';
+
+import { PIXEL_PROVENANCE_COPY as COPY } from './pixelProvenanceCopy';
 
 interface PixelProvenanceInspectorProps {
   readonly onOpenChange: (open: boolean) => void;
@@ -52,7 +53,7 @@ function ColorValue({ color }: { readonly color: PixelProvenanceColor }) {
 function ContributionBar({ deltaE }: { readonly deltaE: number }) {
   const width = Math.min(100, Math.max(0, deltaE / 25 * 100));
   return (
-    <div className="flex min-w-[96px] items-center gap-2" title={`Perceptual contribution ΔE ${deltaE.toFixed(2)}`}>
+    <div className="flex min-w-[96px] items-center gap-2" title={COPY.contributionTitle(deltaE.toFixed(2))}>
       <span aria-hidden="true" className="h-1.5 w-12 overflow-hidden rounded bg-input">
         <span className="block h-full rounded bg-accent" style={{ width: `${width}%` }} />
       </span>
@@ -63,13 +64,13 @@ function ContributionBar({ deltaE }: { readonly deltaE: number }) {
 
 function StageRow({ stage, rowId }: { readonly stage: PixelProvenanceStage; readonly rowId?: string }) {
   const spatialCopy = stage.evaluation === 'full-resolution'
-    ? 'Full-resolution value (spatial or structural stage)'
-    : 'Pointwise value (single-pixel readback from the canonical render)';
+    ? COPY.fullSize
+    : COPY.atPixel;
   return (
     <tr className="border-t border-border align-top" id={rowId}>
       <th className="py-2 pr-3 text-left text-[12px] font-medium text-primary" scope="row">
         <span>{stage.label}</span>
-        {!stage.enabled ? <span className="ml-2 text-[11px] font-normal text-muted">Disabled</span> : null}
+        {!stage.enabled ? <span className="ml-2 text-[11px] font-normal text-muted">{COPY.disabled}</span> : null}
         <span className="mt-1 block text-[10px] font-normal text-muted">{spatialCopy}</span>
         {stage.parameters.length > 0 ? (
           <span className="mt-1 block break-words text-[10px] font-normal text-secondary">
@@ -98,7 +99,7 @@ function CollapsedRows({ stage }: { readonly stage: Extract<PixelProvenanceDispl
             type="button"
           >
             <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-            {count} stages, no visible change (ΔE below 1.00)
+            {COPY.quietRun(count)}
           </button>
         </td>
       </tr>
@@ -146,24 +147,24 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
     <div className="space-y-2">
       {inspection.layers.map((layer) => {
         const rows = collapsePixelProvenanceStages(layer.stages, largestStageId);
-        const mask = layer.maskValue === null ? 'Mask unavailable' : `Mask ${Math.round(layer.maskValue * 100)}%`;
+        const mask = layer.maskValue === null ? COPY.maskUnavailable : `Mask ${Math.round(layer.maskValue * 100)}%`;
         return (
           <details className="group rounded border border-border bg-panel" key={layer.id}>
             <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded bg-panel-raised px-3 py-2 [&::-webkit-details-marker]:hidden">
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary transition-transform group-open:rotate-90" />
               <h3 className="min-w-0 flex-1 break-words text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>
                 {layer.name}
-                <span className="font-normal text-secondary"> · {countNoun(layer.stages.length, 'stage')}</span>
+                <span className="font-normal text-secondary"> · {COPY.layerCount(layer.stages.length)}</span>
               </h3>
             </summary>
             <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="border-t border-border px-3">
               <p className="pt-2 text-[11px] tabular-nums text-secondary">
                 {mask} · Opacity {Math.round(layer.opacity * 100)}% · {layer.blendMode}
               </p>
-              <table aria-label={`Pixel provenance for ${layer.name}`} className="w-full border-collapse">
-                <caption className="sr-only">Canonical GPU checkpoints for {layer.name}</caption>
+              <table aria-label={COPY.tableLabel(layer.name)} className="w-full border-collapse">
+                <caption className="sr-only">{COPY.tableCaption(layer.name)}</caption>
                 <thead className="text-left text-[10px] uppercase tracking-wide text-muted">
-                  <tr><th className="py-2 pr-3">Stage</th><th className="py-2 pr-3">Contribution</th><th className="py-2">Output</th></tr>
+                  <tr><th className="py-2 pr-3">{COPY.headerStep}</th><th className="py-2 pr-3">{COPY.headerContribution}</th><th className="py-2">{COPY.headerOutput}</th></tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => {
@@ -198,7 +199,7 @@ function agentStepPlace(inspection: PixelProvenanceInspection): string | null {
   if (!marker) return null;
   for (const layer of inspection.layers) {
     const stage = layer.stages.find((item) => item.id === marker.stageId);
-    if (stage) return `${marker.label} made “${stage.label}” on “${layer.name}”.`;
+    if (stage) return COPY.agentPlace(marker.label, stage.label, layer.name);
   }
   return null;
 }
@@ -211,18 +212,18 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
   const inspection = result.status === 'ok' ? result : null;
   const largest = inspection?.largestContributor;
   const headline = largest
-    ? `${largest.label} on “${largest.layerName}” moved this pixel most (ΔE ${largest.deltaE.toFixed(2)}).`
-    : 'No evaluated stage changed this pixel perceptually.';
+    ? COPY.headline(largest.label, largest.layerName, largest.deltaE.toFixed(2))
+    : COPY.noChange;
   const agentPlace = inspection ? agentStepPlace(inspection) : null;
 
   return (
     <Dialog
-      description="Each value is a read-only checkpoint from the actual GPU compositor, in pipeline order."
+      description={COPY.description}
       onOpenChange={onOpenChange}
       open
       surfaceClassName="max-h-[min(84vh,760px)] overflow-hidden"
       surfaceWidthClass="w-[min(94vw,900px)]"
-      title="Pixel Provenance Inspector"
+      title={COPY.title}
     >
       {inspection ? (
         <div className="mt-3 space-y-3">
@@ -234,10 +235,10 @@ function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenan
           </div>
           {inspection.stageCap.hit ? (
             <p className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
-              Stage cap reached: {inspection.stageCap.evaluated} of {inspection.stageCap.evaluated + inspection.stageCap.omitted} planned stages were evaluated. The omitted stages were not ranked.
+              {COPY.stageCap(inspection.stageCap.evaluated, inspection.stageCap.evaluated + inspection.stageCap.omitted)}
             </p>
           ) : null}
-          {inspection.layers.length > 0 ? <LayerTable inspection={inspection} /> : <p className="text-[12px] text-secondary">No visible layer contributed at this coordinate.</p>}
+          {inspection.layers.length > 0 ? <LayerTable inspection={inspection} /> : <p className="text-[12px] text-secondary">{COPY.noLayer}</p>}
         </div>
       ) : <UnavailableContent result={result as PixelProvenanceUnavailable} />}
     </Dialog>
@@ -264,13 +265,13 @@ class PixelProvenanceInspectorBoundary extends Component<PixelProvenanceInspecto
     if (this.state.failed) {
       return (
         <Dialog
-          description="The editor is still available. This read-only inspector can be closed and retried."
+          description={COPY.failedDescription}
           onOpenChange={this.props.onOpenChange}
           open
-          title="Pixel Provenance Unavailable"
+          title={COPY.failedTitle}
         >
           <p className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] leading-5 text-primary" role="status">
-            Pixel provenance could not be displayed. Your document remains open.
+            {COPY.failedBody}
           </p>
         </Dialog>
       );

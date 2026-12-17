@@ -30,12 +30,13 @@ async function tipOf(element: Element): Promise<string> {
 const render = (ui: ReactElement) => baseRender(ui, { wrapper: TooltipProvider });
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
+const bus = vi.hoisted(() => ({ listeners: new Set<() => void>(), current: null as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] } | null }));
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
-  subscribe: () => () => undefined,
-  get: () => absent,
+  subscribe: (listener: () => void) => { bus.listeners.add(listener); return () => { bus.listeners.delete(listener); }; },
+  get: () => bus.current ?? absent,
   discover: vi.fn(async () => {}), connect: vi.fn(async () => {}),
 } }));
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); absent.phase = 'absent'; absent.worker = null; });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals(); bus.current = null; absent.phase = 'absent'; absent.worker = null; });
 it('explains the optional engine and reports clipboard failure with a next step', async () => {
   const writeText = vi.fn(async () => { throw new Error('clipboard unavailable'); });
   vi.stubGlobal('navigator', { clipboard: { writeText } });
@@ -179,10 +180,18 @@ it.each(STATES)('renders %s honestly', async (state, connection, working, button
   for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
   // A ready or working engine never wears Ask's orange or the danger red, which read as an error at dot size.
   const dot = container.querySelector('[data-engine-connection-dot]')!;
-  expect(dot.className).not.toMatch(/\bbg-(?:ask|danger)\b/u);
+  const dotClass = dot.getAttribute('class') ?? '';
+  expect(dotClass).not.toMatch(/\b(?:bg|text)-(?:ask|danger)\b/u);
+  expect(dot.tagName.toLowerCase()).toBe('svg');
+  expect(dot.getAttribute('aria-hidden')).toBe('true');
+  expect(dot.querySelectorAll('[data-engine-signal-arc]')).toHaveLength(3);
   const tone = state === 'checking' ? 'checking' : state === 'connected' || state === 'working' || state === 'replay' ? 'ready' : 'action';
   expect(dot.getAttribute('data-engine-connection-tone')).toBe(tone);
-  expect(dot.className).toContain({ ready: 'bg-success', action: 'bg-warn', checking: 'bg-muted' }[tone]);
+  expect(dotClass).toContain({ ready: 'text-success', action: 'text-warn', checking: 'text-muted' }[tone]);
+  // Each look has its own shape: ready is solid, checking lights its arcs in turn, action is dashed over a "!".
+  expect(dot.querySelectorAll('[data-engine-signal-bang]')).toHaveLength(tone === 'action' ? 1 : 0);
+  expect(dot.querySelectorAll('animate')).toHaveLength(tone === 'checking' ? 3 : 0);
+  expect(dot.querySelectorAll('[stroke-dasharray]')).toHaveLength(tone === 'action' ? 3 : 0);
   // Hovering the dot reads the status sentence.
   expect(dot.parentElement!.getAttribute('title')).toBeNull();
   expect(await tipOf(dot.parentElement!)).toBe(sentence);
@@ -440,4 +449,64 @@ it('offers one Fix it command in every state that is not ready, the project dial
       unmount();
     }
   }
+});
+
+it('says a newer model is available on the ready line, and lets a provider limit speak first', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'] };
+  const view = render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getAllByRole('status')[0]!.textContent).toContain('A newer model is available (gemini-5-carbon)');
+  expect(view.container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('connected');
+  view.unmount();
+  absent.worker = { ...candidateFixtureStatus, newerModels: ['gemini-5-carbon'], providerState: { kind: 'rate-limited', since: 1 } };
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getAllByRole('status')[0]!.textContent).not.toContain('newer model');
+});
+
+const motion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: reduce && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined,
+}));
+
+it('signal glyph: a checking engine animates its arcs, and under reduced motion nothing moves', () => {
+  motion(false);
+  absent.phase = 'checking'; absent.worker = null;
+  const first = render(<GeneralImageConnectionStatus active={false} working={false} />);
+  const live = first.container.querySelector('[data-engine-connection-dot]')!;
+  expect(live.getAttribute('data-engine-connection-tone')).toBe('checking');
+  expect(live.querySelectorAll('animate')).toHaveLength(3);
+  first.unmount();
+  motion(true);
+  const second = render(<GeneralImageConnectionStatus active={false} working={false} />);
+  const still = second.container.querySelector('[data-engine-connection-dot]')!;
+  expect(still.getAttribute('data-engine-signal-motion')).toBe('still');
+  expect(still.querySelectorAll('animate')).toHaveLength(0);
+  vi.unstubAllGlobals();
+});
+
+it('signal glyph: pings once when the engine becomes ready, never on first paint or under reduced motion', async () => {
+  const play = vi.fn();
+  Object.defineProperty(SVGElement.prototype, 'animate', { configurable: true, writable: true, value: play });
+  motion(false);
+  absent.phase = 'connected'; absent.worker = candidateFixtureStatus;
+  const ready = render(<GeneralImageConnectionStatus active={false} working={false} />);
+  expect(ready.container.querySelector('[data-engine-signal-ping]')).not.toBeNull();
+  expect(play).not.toHaveBeenCalled();
+  ready.unmount();
+  // Becoming ready: checking first, then the engine answers.
+  absent.phase = 'checking'; absent.worker = null;
+  const view = render(<GeneralImageConnectionStatus active={false} working={false} />);
+  expect(view.container.querySelector('[data-engine-signal-ping]')).toBeNull();
+  act(() => { bus.current = { phase: 'connected', worker: candidateFixtureStatus }; bus.listeners.forEach(listener => listener()); });
+  expect(view.container.querySelector('[data-engine-signal-ping]')).not.toBeNull();
+  expect(play).toHaveBeenCalledOnce();
+  expect(play.mock.contexts[0]).toBe(view.container.querySelector('[data-engine-signal-ping]'));
+  // Reduced motion: the same change plays nothing.
+  view.unmount();
+  bus.current = null; play.mockClear(); motion(true);
+  absent.phase = 'checking'; absent.worker = null;
+  const calm = render(<GeneralImageConnectionStatus active={false} working={false} />);
+  act(() => { bus.current = { phase: 'connected', worker: candidateFixtureStatus }; bus.listeners.forEach(listener => listener()); });
+  expect(play).not.toHaveBeenCalled();
+  calm.unmount();
+  vi.unstubAllGlobals();
+  delete (SVGElement.prototype as { animate?: unknown }).animate;
 });

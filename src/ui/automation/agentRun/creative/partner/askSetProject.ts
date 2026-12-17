@@ -21,7 +21,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
@@ -114,7 +114,7 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   else {
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
-    opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, ref.source.handle)).opened;
+    opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, linkedFileHandle(ref.source))).opened;
   }
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;

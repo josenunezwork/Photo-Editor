@@ -18,7 +18,7 @@ import {
   assertMergeInputs,
   blendImagesByWeightMaps,
   laplacian3x3,
-  lumaPlane,
+  visibleLumaPlane,
 } from './imagePyramid';
 import type { RgbaImage } from './rgbaImage';
 
@@ -31,6 +31,17 @@ export const FUSION_WEIGHT_EPSILON = 1e-12;
 /** The paper's well-exposedness Gaussian width, centred on mid-grey. */
 export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
 
+const BYTE_TO_UNIT_F64 = Float64Array.from({ length: 256 }, (_, v) => v / 255);
+/**
+ * Per-channel well-exposedness factor: `exp(-((v/255 - 0.5)^2) / (2 * sigma^2))`.
+ * Multiplying the three channel factors equals `exp(-(er^2 + eg^2 + eb^2) / (2 * sigma^2))`
+ * without calling `Math.exp` per pixel.
+ */
+const WELL_EXPOSED_CHANNEL_LUT = Float64Array.from({ length: 256 }, (_, v) => {
+  const e = v / 255 - 0.5;
+  return Math.exp(-(e * e) / (2 * FUSION_WELL_EXPOSED_SIGMA * FUSION_WELL_EXPOSED_SIGMA));
+});
+
 /**
  * Per-pixel fusion weight for one exposure, before cross-image normalization
  * (GIMP_ALGORITHMS.md §8.1). Alpha is folded in here per §8.4, so a transparent pixel
@@ -39,26 +50,26 @@ export const FUSION_WELL_EXPOSED_SIGMA = 0.2;
 export function exposureFusionWeights(image: RgbaImage): Float32Array {
   const { width, height, data } = image;
   const pixelCount = width * height;
-  const contrast = laplacian3x3(lumaPlane(image)).data;
+  const contrast = laplacian3x3(visibleLumaPlane(image)).data;
   const weights = new Float32Array(pixelCount);
-  const wellExposedDenominator = 2 * FUSION_WELL_EXPOSED_SIGMA * FUSION_WELL_EXPOSED_SIGMA;
 
   for (let p = 0, i = 0; p < pixelCount; p += 1, i += 4) {
-    const r = data[i] / 255;
-    const g = data[i + 1] / 255;
-    const b = data[i + 2] / 255;
-    const alpha = data[i + 3] / 255;
+    const rb = data[i];
+    const gb = data[i + 1];
+    const bb = data[i + 2];
+    const r = BYTE_TO_UNIT_F64[rb];
+    const g = BYTE_TO_UNIT_F64[gb];
+    const b = BYTE_TO_UNIT_F64[bb];
+    const alpha = BYTE_TO_UNIT_F64[data[i + 3]];
 
     const mean = (r + g + b) / 3;
     const dr = r - mean;
     const dg = g - mean;
     const db = b - mean;
     const saturation = Math.sqrt((dr * dr + dg * dg + db * db) / 3);
-
-    const er = r - 0.5;
-    const eg = g - 0.5;
-    const eb = b - 0.5;
-    const wellExposed = Math.exp(-(er * er + eg * eg + eb * eb) / wellExposedDenominator);
+    const wellExposed = WELL_EXPOSED_CHANNEL_LUT[rb]
+      * WELL_EXPOSED_CHANNEL_LUT[gb]
+      * WELL_EXPOSED_CHANNEL_LUT[bb];
 
     weights[p] = (Math.abs(contrast[p]) + FUSION_WEIGHT_EPSILON)
       * (saturation + FUSION_WEIGHT_EPSILON)

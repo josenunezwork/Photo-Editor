@@ -97,6 +97,12 @@ export interface NextRepairContext {
    * reviewed draft and the host registered it as part `residueMattePartId(layerId)`. Absent keeps the ladder as before.
    */
   readonly recolorResidue?: (layerId: string) => false | 'measured';
+  /**
+   * Pixels of the layer's measured recolour residue (as `recolorResidue` measures and registers it) that fall inside
+   * `box`; null when the host measures no residue. 0 means the residue is real but lies outside the reviewed box, where
+   * a box-scoped touch-up cannot write and a wider matte cannot reach (the residue is already inside the matte).
+   */
+  readonly recolorResidueInBox?: (layerId: string, box: NormRect) => number | null;
   /** Subject and floor boxes (0-10000 grid) for a contact-shadow ground-composite; null when the host cannot ground both. */
   readonly contactShadowBoxes?: (layerId: string) => Readonly<{ subject: NormRect; floor: NormRect }> | null;
 }
@@ -495,6 +501,117 @@ function hasAppliedCompetitionAlternative(program: LayerProgram, layerId: string
 }
 // ── 3. Repair Selection and Classification ─────────────────────────────────────
 
+/** The residue-matte rung for a recolour layer: re-runs the layer's own recolour over the host-registered residue part. */
+function residueMatteStep(layer: Extract<Layer, { kind: 'patch' }>): HostStep {
+  return Object.freeze({
+    kind: 'host-step' as const,
+    layerId: layer.id,
+    action: 'touch-up-over' as const,
+    patch: Object.freeze({
+      over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
+    }),
+    rung: RESIDUE_MATTE_RUNG,
+  });
+}
+
+/**
+ * Residue-first choice on a base recolour layer. A boxed seam, surface or edit-effect finding (about where or what)
+ * takes the residue-matte rung before the generic ladder when the host measures recolour residue on the layer and
+ * none of it lies inside the finding's box: the box touch-up writes only inside the box and ring-expand only adds
+ * pixels outside the matte, so neither can reach residue that is inside the matte and outside the box (live R06: the
+ * critic's box sat beside the door-seam junctions the residue measure found; both rungs were reviewed and rolled back).
+ * Residue inside the box keeps the ladder as before (live t5: a box touch-up over the residue was kept). The hook is
+ * asked only for such findings, so other layers and finding kinds never pay for the measure.
+ */
+function tryResidueFirstStep(
+  layer: Layer,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  context: NextRepairContext | undefined,
+): HostStep | null {
+  if (layer.kind !== 'patch' || layer.over || !('op' in layer.source) || layer.source.op !== 'recolor-surface') return null;
+  if (doubt.about !== 'where' && doubt.about !== 'what') return null;
+  if (doubt.primitive !== 'seam' && doubt.primitive !== 'surface' && doubt.primitive !== 'edit-effect') return null;
+  if (!doubt.box || tried.has(RESIDUE_MATTE_RUNG) || !context?.recolorResidueInBox) return null;
+  return context.recolorResidueInBox(layer.id, doubt.box) === 0 ? residueMatteStep(layer) : null;
+}
+
+/** Rungs that re-run a layer's Source over a sub-region as an `over` layer (box, fallback, residue matte, whole target). */
+export const isTouchUpRung = (rung: string): boolean => rung.startsWith('host:touch-up-over');
+/** A draft pixel within this max channel delta of the photo still shows the photo there (exact for untouched pixels). */
+const KEPT_DETAIL_TOLERANCE = 2;
+/** Kept detail is read only this many px inside a kept area: a repainted 1-2 px fringe around kept detail is the repair. */
+const KEPT_DETAIL_INSET_PX = 2;
+/** Max channel delta at which a touch-up visibly changes a pixel. */
+const KEPT_DETAIL_CHANGE_DELTA = 8;
+/** More repainted kept-detail pixels than this refuse a touch-up (the residue measure's smallest visible island is 9). */
+export const TOUCH_UP_KEPT_DETAIL_MAX_PIXELS = 8;
+/** Attempt reason when a touch-up is rolled back for repainting kept detail. */
+export const TOUCH_UP_KEPT_DETAIL_REASON = 'The touch-up repainted detail the edit keeps.';
+
+export interface KeptDetailRepaintInput {
+  /** The photo on the working grid (RGBA). */
+  readonly source: Raster;
+  /** The reviewed draft the touch-up was composited over, same grid. */
+  readonly before: Raster;
+  /** The draft with the touch-up, same grid. */
+  readonly after: Raster;
+  /** Protected or excluded parts (nonzero = keep), full grid; null when none. */
+  readonly keep: Uint8Array | null;
+  /** Regions the critic named as protected detail (0-10000 grid). */
+  readonly keepBoxes: readonly NormRect[];
+}
+
+/**
+ * Pixels a touch-up repainted inside detail the draft before it kept: inside a protected or excluded part or a critic
+ * keep region, at least 2 px inside an area where the reviewed draft still shows the photo, and visibly changed by the
+ * touch-up. A touch-up re-runs its Source over a small region, where a recolour's hardware detection loses the context
+ * that kept the fitting on the whole surface (live t5: the box touch-up and the residue matte repainted the handle
+ * plates the base recolour kept). The inset leaves the fringe around kept detail, which is what such a repair is for.
+ * Null when the grids differ or there is nothing to protect.
+ */
+export function measureKeptDetailRepaint(input: KeptDetailRepaintInput): number | null {
+  const { source, before, after, keep, keepBoxes } = input;
+  const { width, height } = source;
+  const total = width * height;
+  if (before.width !== width || before.height !== height || after.width !== width || after.height !== height
+    || before.data.length < total * 4 || after.data.length < total * 4 || (keep && keep.length !== total)) return null;
+  const region = new Uint8Array(total);
+  let any = false;
+  if (keep) for (let i = 0; i < total; i++) if (keep[i]) { region[i] = 1; any = true; }
+  for (const box of keepBoxes) {
+    const rect = normRectToPixelRect(box, width, height);
+    const x1 = Math.min(width, rect.x + rect.width), y1 = Math.min(height, rect.y + rect.height);
+    for (let y = Math.max(0, rect.y); y < y1; y++) for (let x = Math.max(0, rect.x); x < x1; x++) { region[y * width + x] = 1; any = true; }
+  }
+  if (!any) return null;
+  const delta = (a: Raster['data'], b: Raster['data'], o: number) =>
+    Math.max(Math.abs(a[o]! - b[o]!), Math.abs(a[o + 1]! - b[o + 1]!), Math.abs(a[o + 2]! - b[o + 2]!));
+  // Changed pixels inside the region; only their neighbourhoods need the kept test.
+  const changed: number[] = [];
+  for (let i = 0; i < total; i++) if (region[i] && delta(after.data, before.data, i * 4) > KEPT_DETAIL_CHANGE_DELTA) changed.push(i);
+  if (!changed.length) return 0;
+  const kept = new Int8Array(total).fill(-1);
+  const isKept = (p: number) => {
+    if (kept[p] === -1) kept[p] = delta(before.data, source.data, p * 4) <= KEPT_DETAIL_TOLERANCE ? 1 : 0;
+    return kept[p] === 1;
+  };
+  let pixels = 0;
+  for (const p of changed) {
+    const px = p % width, py = (p - px) / width;
+    let inset = true;
+    for (let dy = -KEPT_DETAIL_INSET_PX; inset && dy <= KEPT_DETAIL_INSET_PX; dy++) {
+      const y = py + dy;
+      for (let dx = -KEPT_DETAIL_INSET_PX; dx <= KEPT_DETAIL_INSET_PX; dx++) {
+        const x = px + dx;
+        if (x < 0 || y < 0 || x >= width || y >= height || !isKept(y * width + x)) { inset = false; break; }
+      }
+    }
+    if (inset) pixels++;
+  }
+  return pixels;
+}
+
 /**
  * Monotonic, layer-scoped, host-first repair ladder (§1.8) with optional competition runner-up alternatives.
  * Every gating doubt maps to a concrete rung: localized touch-up, alternative Source from competition,
@@ -678,18 +795,16 @@ export function nextRepairWithContext(
     }
     if (op === 'recolor-surface' && (doubt.primitive === 'seam' || doubt.primitive === 'surface')
       && !tried.has(RESIDUE_MATTE_RUNG) && context?.recolorResidue?.(layer.id) === 'measured') {
-      return Object.freeze({
-        kind: 'host-step' as const,
-        layerId: layer.id,
-        action: 'touch-up-over' as const,
-        patch: Object.freeze({
-          over: layer.id, where: Object.freeze({ part: residueMattePartId(layer.id) }), source: layer.source, detail: 'none' as const,
-        }),
-        rung: RESIDUE_MATTE_RUNG,
-      });
+      return residueMatteStep(layer);
     }
     return null;
   };
+
+  // Recolour residue FIRST when the host measures leftover old colour inside the matte but outside the reviewed box:
+  // re-run the recolour over exactly that residue before a matte widening, box touch-up or model repair turn that
+  // cannot reach it (tryResidueFirstStep). No measured residue, or residue inside the box, keeps the ladder below.
+  const residueFirst = tryResidueFirstStep(layer, doubt, tried, context);
+  if (residueFirst) return residueFirst;
 
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
   //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.

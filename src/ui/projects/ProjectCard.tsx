@@ -1,15 +1,17 @@
-import { useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { FolderKanban, MoreHorizontal } from 'lucide-react';
+import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import type { DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
@@ -20,6 +22,7 @@ import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
+import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -30,6 +33,12 @@ import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaitin
 // keep resolving the swatch map from here; the canonical copy lives in
 // `./projectColor`.
 export { PROJECT_COLOR_HEX };
+
+/** What Delete Project does and does not touch, as the confirmation's rows. */
+const DELETE_FACTS: readonly DialogFact[] = [
+  { label: 'Moves to Recently deleted', value: 'Restorable', tone: 'warn' },
+  { label: 'Original files and Cloud backups', value: 'Untouched', tone: 'success' },
+];
 
 /** Live ingest progress for a card mid-drop. Scanning has no known total. */
 export type CardIngestProgress =
@@ -50,12 +59,26 @@ const COVER_LAYOUTS = [
   'grid-cols-2 grid-rows-2',
 ] as const;
 
+function coverAspect(width: number, height: number): number | null {
+  return width > 0 && height > 0 ? width / height : null;
+}
+
+/** Wider than 2:1 or taller than 1:2: cropping to the 4:3 cover would hide most of the photo. */
+function farFromCoverAspect(aspect: number | null): boolean {
+  return aspect !== null && (aspect > 2 || aspect < 0.5);
+}
+
 function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   coverProjectId?: string; document: LibraryDocumentRef; showWholePhoto: boolean;
 }) {
   const source = useLibraryThumbnailSource(document.thumbnail);
+  // Stored size first so an extreme photo does not jump on load; the loaded thumbnail wins.
+  const [loadedAspect, setLoadedAspect] = useState(null as number | null);
+  const aspect = loadedAspect ?? coverAspect(document.width, document.height);
+  const fitWhole = showWholePhoto && farFromCoverAspect(aspect);
   return source ? (
-    <img alt="" className={`block h-full w-full ${showWholePhoto ? 'object-scale-down' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async" src={source} />
+    <img alt="" className={`block h-full w-full ${fitWhole ? 'object-contain' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async"
+      onLoad={(event) => setLoadedAspect(coverAspect(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))} src={source} />
   ) : null;
 }
 
@@ -167,10 +190,11 @@ function neighbouringCardId(wrap: HTMLElement | null): string | null {
 }
 
 /**
- * Archiving removes the focused card. Focus that fell to the page moves to the neighbouring card,
- * or to New Project when that card is gone too. Focus the person has since put elsewhere stays.
+ * Archiving, deleting, or a recolour the hub's colour filter hides removes the focused card. Focus that
+ * fell to the page moves to the neighbouring card, or to New Project when that card is gone too. Focus
+ * the person has since put elsewhere stays, and nothing moves while the card is still shown.
  */
-function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbourId: string | null): void {
+function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neighbourId: string | null): void {
   const cards = Array.from(ownerDocument.querySelectorAll<HTMLButtonElement>('button[data-project-card]'));
   if (cards.some((card) => card.dataset.projectCard === archivedId)) return;
   const active = ownerDocument.activeElement;
@@ -180,25 +204,175 @@ function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbou
   target?.focus();
 }
 
-/** A small name dialog for the card's Rename…; the caller refuses empty and unchanged names. */
-function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: () => void; onSubmit: (name: string) => void }) {
+/** The card menu's rows: the same 16 px icon column as the project page's Project options menu. */
+const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-danger').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-danger');
+
+/**
+ * A card menu row that may be refused. A refused row keeps focus (`aria-disabled`, not `disabled`), so a
+ * keyboard user can land on it, and names its reason in a tooltip and an sr-only description; choosing it
+ * does nothing. The pattern of the project page's Project options menu.
+ */
+function RefusableMenuItem({ children, className, data, label, onSelect, refusal }: {
+  children: ReactNode; className: string; data: Readonly<Record<string, string>>; label: string; onSelect: () => void; refusal: string | null;
+}) {
+  const reasonId = useId();
+  const item = (
+    <DropdownMenu.Item
+      aria-describedby={refusal ? reasonId : undefined}
+      aria-disabled={refusal ? true : undefined}
+      // The name stays the label alone; the reason is announced after it as the description.
+      aria-label={refusal ? label : undefined}
+      className={className}
+      onSelect={(event) => {
+        if (refusal) { event.preventDefault(); return; }
+        onSelect();
+      }}
+      {...data}
+    >
+      {children}
+      {refusal ? <span className="sr-only" id={reasonId}>{refusal}</span> : null}
+    </DropdownMenu.Item>
+  );
+  return refusal ? <Tooltip content={refusal} side="left">{item}</Tooltip> : item;
+}
+
+function MenuIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />;
+}
+
+/** Reasons the card's Rename… is unavailable, shown beside the button. */
+export const CARD_RENAME_COPY = {
+  blankRefusal: 'Type a name to rename this project.',
+  unchangedRefusal: 'Type a different name to rename this project.',
+} as const;
+
+const CARD_RENAME_INPUT_CLASS =
+  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
+  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
+  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+
+const CARD_RENAME_SUBMIT_DISABLED_CLASS =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
+type CardRenameSave = (name: string) => Promise<string | null>;
+
+/**
+ * The card's Rename… dialog. It stays open while saving; a failed save shows why
+ * inline and keeps the typed name. Blank and unchanged names leave Rename
+ * focusable but unavailable, with the reason beside it.
+ */
+function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
+  name: string;
+  onClose: () => void;
+  onSave: CardRenameSave;
+  photoCount: number;
+  returnFocus: () => HTMLElement | null;
+}) {
   const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState(null as string | null);
+  const composing = useRef(false);
+  const savingRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
-  return <Dialog description={PROJECT_RENAME_COPY.description} initialFocusRef={input}
-    onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RENAME_COPY.title}>
-    <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); onSubmit(draft); }}>
-      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
-        <label className="text-[11px] text-muted" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
-        <input className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
-          data-project-card-rename-name="true" id="project-card-rename-name" ref={input}
-          onChange={(event) => setDraft(event.currentTarget.value)} value={draft} />
-      </div>
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
-        <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="submit">{PROJECT_RENAME_COPY.rename}</button>
-      </div>
-    </form>
-  </Dialog>;
+  const formId = useId();
+  const reasonId = useId();
+  const failureId = useId();
+  const trimmed = draft.trim();
+  const refusal = !trimmed ? CARD_RENAME_COPY.blankRefusal : trimmed === name ? CARD_RENAME_COPY.unchangedRefusal : null;
+  const submit = () => {
+    if (refusal || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFailure(null);
+    void onSave(trimmed).then((reason) => {
+      savingRef.current = false;
+      setSaving(false);
+      if (reason === null) onClose();
+      else setFailure(reason);
+    });
+  };
+  const describedBy = [refusal ? reasonId : null, failure ? failureId : null].filter(Boolean).join(' ') || undefined;
+  const footer = (
+    <>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
+      <button
+        aria-busy={saving || undefined}
+        aria-describedby={describedBy}
+        aria-disabled={refusal !== null || saving || undefined}
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${CARD_RENAME_SUBMIT_DISABLED_CLASS}`}
+        form={formId}
+        type="submit"
+      >
+        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+      </button>
+    </>
+  );
+  return (
+    <Dialog
+      footer={footer}
+      icon={Pencil}
+      initialFocusRef={input}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      open
+      returnFocusFallback={returnFocus}
+      subtitle={PROJECT_RENAME_COPY.subtitle(name, photoCount)}
+      title={PROJECT_RENAME_COPY.title}
+      tone={failure ? 'warn' : 'tool'}
+    >
+      <form
+        aria-busy={saving}
+        className="space-y-4"
+        id={formId}
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+            event.stopPropagation();
+          }
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!composing.current) submit();
+        }}
+      >
+        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+          <label className="text-[12px] text-secondary" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
+          <input
+            aria-describedby={failure ? failureId : undefined}
+            className={CARD_RENAME_INPUT_CLASS}
+            data-project-card-rename-name="true"
+            id="project-card-rename-name"
+            onChange={(event) => { setDraft(event.currentTarget.value); setFailure(null); }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onCompositionStart={() => { composing.current = true; }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
+                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Escape') event.stopPropagation();
+              }
+            }}
+            readOnly={saving}
+            ref={input}
+            value={draft}
+          />
+          {refusal ? (
+            <p className="col-start-2 text-[11px] text-muted" data-project-card-rename-refusal="true" id={reasonId}>
+              {refusal}
+            </p>
+          ) : null}
+        </div>
+        {failure ? (
+          <p
+            className="rounded-floating bg-warn-surface p-3 text-[12px] leading-5 text-primary shadow-[inset_0_0_0_1px_var(--warn-border)]"
+            data-project-card-rename-failure="true"
+            id={failureId}
+            role="alert"
+          >
+            {failure}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  );
 }
 
 /**
@@ -206,8 +380,8 @@ function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: 
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
  * button (never nested — a button cannot contain a button), absolutely positioned
  * over the cover so it stays clickable without triggering card-open. The menu is a
- * Radix DropdownMenu for duplication, the mutually exclusive color labels and Archive Project.
- * Color and archive mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
+ * Radix DropdownMenu for rename, duplication, the mutually exclusive color labels, Archive Project and
+ * Delete Project (behind its confirmation). Color, archive and delete mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
  */
 export function ProjectCard({
   project,
@@ -239,6 +413,8 @@ export function ProjectCard({
   // The project the open menu belongs to: a different project under the same id is not it.
   const menuProjectCreatedAt = useRef(project.createdAt);
   const archiving = useRef(false);
+  const [deleting, setDeleting] = useState(false);
+  const deleteHandoff = useRef(false);
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
@@ -249,25 +425,40 @@ export function ProjectCard({
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
   };
 
+  // A colour filter in the hub can hide the recoloured card; focus then moves on like Archive. Undo puts the previous label back.
   const handleColor = (colorTag: ProjectColorTag | null) => {
-    void setProjectColor(project.id, colorTag).then(() => {
-      const label = colorTag ? `${colorTag} color tag` : 'no color tag';
-      actions?.showToast(`Updated “${project.name}” to ${label}.`, 'success');
-    }).catch(() => {
-      actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(project.name), 'error');
-    });
+    const projectId = project.id;
+    const name = project.name;
+    const previous = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.colorTag ?? null;
+    const ownerDocument = wrap.current?.ownerDocument;
+    const neighbourId = neighbouringCardId(wrap.current);
+    const colorFailed = () => actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(name), 'error');
+    void setProjectColor(projectId, colorTag).then(() => {
+      if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, projectId, neighbourId));
+      const key = `project-color:${projectId}`;
+      actions?.showToast(PROJECT_CARD_COPY.colorSet(name, colorTag), 'success', previous === colorTag ? undefined : {
+        label: PROJECT_CARD_COPY.colorUndo,
+        run: () => { void useLibraryStore.getState().setProjectColor(projectId, previous).catch(colorFailed); },
+      }, undefined, {
+        subject: { kind: 'application', key }, replaceKey: key,
+        ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS },
+      });
+    }).catch(colorFailed);
   };
 
-  // Empty or unchanged names close quietly; a failed save toasts like colour and archive.
-  const handleRename = (draft: string) => {
-    setRenaming(false);
-    const name = draft.trim();
-    if (!name || name === project.name) return;
-    void useLibraryStore.getState().renameProject(project.id, name).then((result) => {
-      if (result.status === 'missing') actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
-    }).catch(() => {
-      actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
-    });
+  // The dialog refuses blank and unchanged names and stays open while saving. A failure is shown in the
+  // dialog with the typed name kept; if the dialog was closed meanwhile, it toasts like colour and archive.
+  const renameOpen = useRef(false);
+  const closeRename = () => { renameOpen.current = false; setRenaming(false); };
+  const handleRename: CardRenameSave = (name) => {
+    const failed = (reason: string) => {
+      if (!renameOpen.current) actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
+      return reason;
+    };
+    return useLibraryStore.getState().renameProject(project.id, name).then(
+      (result) => result.status === 'missing' ? failed(`${PROJECT_RENAME_COPY.missing} ${PROJECT_RENAME_COPY.missingNotice}`) : null,
+      () => failed(PROJECT_CARD_COPY.renameFailed(project.name)),
+    );
   };
 
   // Right-click opens the same menu (one item list) instead of the browser's.
@@ -291,7 +482,20 @@ export function ProjectCard({
     : null;
   const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
+  // Stop stays focusable while stopping (aria-disabled). When the import ends its overlay leaves; if Stop
+  // held focus and focus fell to the page, the card itself takes it.
+  const stopHeldFocus = useRef(false);
+  useEffect(() => {
+    if (shownIngestPhase !== null || !stopHeldFocus.current) return;
+    stopHeldFocus.current = false;
+    const ownerDocument = wrap.current?.ownerDocument;
+    const active = ownerDocument?.activeElement;
+    if (!ownerDocument || (active?.isConnected && active !== ownerDocument.body && active !== ownerDocument.documentElement)) return;
+    wrap.current?.querySelector<HTMLButtonElement>('button[data-project-card]')?.focus();
+  }, [shownIngestPhase]);
+
   // Archive keeps every photo and version; Archived offers Unarchive. No confirmation, as in the project's own menu.
+  const ingestRefusal = shownIngestPhase !== null ? PROJECT_CARD_COPY.ingestRefusal : null;
   const handleArchive = () => {
     if (archiving.current || shownIngestPhase) return;
     const library = useLibraryStore.getState();
@@ -303,10 +507,25 @@ export function ProjectCard({
     archiving.current = true;
     void library.archiveProject(project.id, true).then(() => {
       // After the grid has dropped the card.
-      if (ownerDocument) requestAnimationFrame(() => focusAfterArchive(ownerDocument, project.id, neighbourId));
+      if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
     }, () => {
       actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
     }).finally(() => { archiving.current = false; });
+  };
+
+  // Delete moves the project to Recently deleted after the same confirmation as the project page; the bar offers Undo.
+  const confirmDelete = async () => {
+    const library = useLibraryStore.getState();
+    const current = library.projects.find((candidate) => candidate.id === project.id);
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+      setDeleting(false);
+      return;
+    }
+    const ownerDocument = wrap.current?.ownerDocument;
+    const neighbourId = neighbouringCardId(wrap.current);
+    await library.deleteProject(project.id);
+    // After the grid has dropped the card.
+    if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
   };
 
   return (
@@ -388,7 +607,7 @@ export function ProjectCard({
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
-            title="Project actions"
+            title={PROJECT_CARD_COPY.menuTitle}
             onClick={(event) => event.stopPropagation()}
             ref={menuTrigger}
             type="button"
@@ -415,45 +634,71 @@ export function ProjectCard({
             onCloseAutoFocus={event => {
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
               if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
+              if (deleteHandoff.current) { event.preventDefault(); deleteHandoff.current = false; }
             }}
           >
             <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              className={MENU_ITEM}
               data-project-card-rename={project.id}
-              onSelect={() => { renameHandoff.current = true; setRenaming(true); }}
+              onSelect={() => { renameHandoff.current = true; renameOpen.current = true; setRenaming(true); }}
             >
+              <MenuIcon icon={Pencil} />
               {PROJECT_CARD_COPY.renameAction}
             </DropdownMenu.Item>
-            <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-              data-project-duplicate={project.id}
-              disabled={duplicateBusy}
+            <RefusableMenuItem
+              className={MENU_ITEM}
+              data={{ 'data-project-duplicate': project.id }}
+              label={PROJECT_CARD_COPY.duplicateAction}
               onSelect={handleDuplicate}
+              refusal={duplicateBusy ? PROJECT_CARD_COPY.duplicateRefusal : null}
             >
+              <MenuIcon icon={Copy} />
               {PROJECT_CARD_COPY.duplicateAction}
-            </DropdownMenu.Item>
+            </RefusableMenuItem>
             <ProjectColorSubmenu
               colorTag={project.colorTag}
               itemAttributes={(colorTag) => colorTag ? { 'data-project-set-color': `${project.id}:${colorTag}` } : { 'data-project-clear-color': project.id }}
-              itemClassName="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              itemClassName={MENU_ITEM}
               onColor={handleColor}
-              trigger={PROJECT_CARD_COPY.colorLabel}
-              triggerClassName="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              trigger={<>
+                <MenuIcon icon={Palette} />
+                {PROJECT_CARD_COPY.colorLabel}
+                <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
+              </>}
+              triggerClassName={MENU_ITEM}
             />
-            {/* Refused only while this card is adding photos, as the project's own menu refuses it. */}
-            <DropdownMenu.Item
-              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-              data-project-card-archive={project.id}
-              disabled={shownIngestPhase !== null}
+            {/* Refused only while this card is adding photos; like the project's own menu, the row stays focusable and says why. */}
+            <RefusableMenuItem
+              className={MENU_ITEM}
+              data={{ 'data-project-card-archive': project.id }}
+              label={PROJECT_LIFECYCLE_COPY.archive}
               onSelect={handleArchive}
+              refusal={ingestRefusal}
             >
+              <MenuIcon icon={Archive} />
               {PROJECT_LIFECYCLE_COPY.archive}
-            </DropdownMenu.Item>
+            </RefusableMenuItem>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <RefusableMenuItem
+              className={DANGER_MENU_ITEM}
+              data={{ 'data-project-card-delete': project.id }}
+              label={PROJECT_LIFECYCLE_COPY.deleteProject}
+              onSelect={() => { deleteHandoff.current = true; setDeleting(true); }}
+              refusal={ingestRefusal}
+            >
+              <MenuIcon icon={Trash2} />
+              {PROJECT_LIFECYCLE_COPY.deleteProject}
+            </RefusableMenuItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      {renaming ? <CardRenameDialog name={project.name} onClose={() => setRenaming(false)} onSubmit={handleRename} /> : null}
+      <ConfirmDialog body={deleting ? projectDeleteConfirmationBody(project) : ''} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm}
+        facts={DELETE_FACTS} failureMessage={PROJECT_LIFECYCLE_COPY.failure} icon={Trash2} onConfirm={confirmDelete}
+        onOpenChange={setDeleting} open={deleting} subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger" />
+
+      {renaming ? <CardRenameDialog name={project.name} onClose={closeRename} onSave={handleRename}
+        photoCount={documentCount} returnFocus={() => menuTrigger.current} /> : null}
 
       {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
@@ -501,11 +746,13 @@ export function ProjectCard({
           )}
           {onStopIngest ? (
             <button
+              aria-disabled={shownIngestPhase === 'stopping' || undefined}
               aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
-              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
+              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-wait aria-disabled:opacity-50`}
               data-ingest-stop="true"
-              disabled={shownIngestPhase === 'stopping'}
-              onClick={onStopIngest}
+              onBlur={(event) => { if (event.relatedTarget) stopHeldFocus.current = false; }}
+              onClick={() => { if (shownIngestPhase !== 'stopping') onStopIngest(); }}
+              onFocus={() => { stopHeldFocus.current = true; }}
               title={shownIngestPhase === 'preparing' ? PROJECT_CARD_COPY.stopPreparingTooltip : INGEST_STOP_TOOLTIP}
               type="button"
             >

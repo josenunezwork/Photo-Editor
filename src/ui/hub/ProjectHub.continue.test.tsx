@@ -94,7 +94,8 @@ describe('Project Hub Continue ownership', () => {
     renderHub(async () => false);
     const finder = document.querySelector('#project-hub [aria-label="Find an open document"]');
 
-    expect(finder?.closest('header')).not.toBeNull();
+    expect(finder).not.toBeNull();
+    expect(finder!.closest('header')).not.toBeNull();
   });
 
   it('shows no header quick actions on Recents or Projects (Start carries them)', () => {

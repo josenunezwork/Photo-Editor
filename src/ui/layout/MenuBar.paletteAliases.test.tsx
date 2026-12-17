@@ -56,6 +56,12 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     }),
   }),
 }));
+const goToPanel = vi.hoisted(() => (() => {
+  const calls: unknown[][] = [];
+  const fn = (...args: unknown[]) => { calls.push(args); };
+  return Object.assign(fn, { calls });
+})());
+vi.mock('./usePanelNavigation', () => ({ usePanelNavigation: () => goToPanel }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
@@ -101,5 +107,39 @@ describe('command palette curated synonyms', () => {
     expect(keywordsOf(afterLoad, 'Image Size')).toBe(commandAliasKeywords('Image Size'));
     expect(keywordsOf(afterLoad, 'Move')).toContain('tool select');
     expect(afterLoad.length).toBe(beforeLoad.length);
+  });
+});
+
+describe('command palette aliases for rows that left the menu', () => {
+  it('finds the retired Focus Panel commands by title and runs Go to Panel', () => {
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true });
+    registrations.length = 0;
+    goToPanel.calls.length = 0;
+    render(<MenuBar />);
+
+    const sources = registrations[registrations.length - 1] ?? [];
+    const focusLayers = sources.find((source) => source.title === 'Focus Layers Panel');
+    expect(focusLayers?.group).toBe('Window');
+    expect(focusLayers?.automation?.id).toBe('editor.window.focus-layers-panel');
+    expect(focusLayers?.enabled).toBe(true);
+
+    void focusLayers?.run();
+    expect(goToPanel.calls).toEqual([['layers']]);
+
+    for (const panel of ['properties', 'history', 'color', 'scopes', 'navigator', 'channels', 'project']) {
+      expect(sources.some((source) => source.automation?.id === 'editor.window.focus-' + panel + '-panel'), panel).toBe(true);
+    }
+    expect(sources.some((source) => source.automation?.id === 'editor.window.focus-automation-panel')).toBe(true);
+  });
+
+  it('keeps the quick theme flip in the palette after it left the View menu', () => {
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true });
+    registrations.length = 0;
+    render(<MenuBar />);
+
+    const sources = registrations[registrations.length - 1] ?? [];
+    const theme = sources.find((source) => source.automation?.id === 'editor.view.toggle-theme');
+    expect(theme?.group).toBe('View');
+    expect(theme?.title).toMatch(/^Switch to (Light|Dark) Theme$/);
   });
 });

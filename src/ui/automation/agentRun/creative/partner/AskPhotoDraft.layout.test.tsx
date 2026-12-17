@@ -20,8 +20,8 @@ describe('bar width steps', () => {
   });
 
   it('stacks only a bar too narrow for one row and gives the full 640 px bar every control', () => {
-    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, slider: 88 });
-    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, slider: 112 });
+    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, lookBeside: false, slider: 88 });
+    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, lookBeside: true, slider: 112 });
   });
 });
 
@@ -49,6 +49,20 @@ function mountBar(width = 640) {
     act(() => { currentWidth = next; observers.forEach(callback => callback([], {} as ResizeObserver)); });
   } };
 }
+
+it('shows which look the strength scales beside the slider, and nothing when it scales the draft the bar names', () => {
+  const { bar, rendered, props, resize } = mountBar();
+  const look = () => bar.querySelector('[data-ask-strength-look]')?.textContent ?? null;
+  expect(look()).toBeNull();
+  rendered.rerender(<AskDraftBar {...props} name="Straightened" strengthLook="Brighter, +20 %." />);
+  expect(look()).toBe('Brighter');
+  // Too narrow for it beside the slider: it joins the draft's name on the row above.
+  resize(400);
+  expect(look()).toBe('Strength: Brighter');
+  // It takes only the room the draft's own name leaves.
+  expect(bar.querySelector('[data-ask-strength-look]')!.className).toContain('flex-1');
+  expect(bar.querySelector('[data-ask-draft-name]')!.className).not.toContain('flex-1');
+});
 
 it('floats in the bottom-centre seat as one 40 px row with Keep the only filled control', () => {
   const { bar, resize } = mountBar();
@@ -177,6 +191,28 @@ describe('a long Keep label', () => {
     expect(askDraftBarNameSqueezed(640, 502, 76)).toBe(true);
     // Nothing measured yet (no layout): leave the width steps alone.
     expect(askDraftBarNameSqueezed(0, 0, 0)).toBe(false);
+  });
+
+  it('keeps a 30-character reply whole: it takes its own row rather than clipping beside the controls', () => {
+    // A 640 px bar (the cap at 1440 and 1280): 640 - 411 controls - 28 chrome - 46 beside leaves 155 px; the reply needs 190.
+    expect(askDraftBarNameSqueezed(640, 411, 46, 190)).toBe(true);
+    expect(askDraftBarNameSqueezed(640, 411, 46, 150)).toBe(false);
+    // A long reply asks for no more than the short-reply room, so it stacks too instead of clipping at 155 px.
+    expect(askDraftBarNameSqueezed(640, 411, 46, 600)).toBe(true);
+    const reply = 'Made the background whiter now';
+    expect(reply).toHaveLength(30);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.askDraftControls ? 411 : this.dataset.askDraftStatus ? 38 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.askFullDraftName ? 190 : 0;
+    });
+    const { bar, rendered, props } = mountBar();
+    rendered.rerender(<AskDraftBar {...props} name={reply} />);
+    expect(bar.className).toContain('grid-cols-1');
+    const name = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
+    expect(name.title).toBe(reply);
+    expect(bar.querySelector('[data-ask-name-truncated]')).toBeNull();
   });
 
   it('gives the name its own row when the partial Keep label crowds it out, and one row again when it fits', () => {

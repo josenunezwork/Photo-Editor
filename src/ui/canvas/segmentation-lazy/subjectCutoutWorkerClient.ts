@@ -1,5 +1,6 @@
 import workerUrl from './subjectCutout.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import {
@@ -73,7 +74,11 @@ function liveWorker(lane: WorkerLane): Worker {
     lane.pending.delete(data.id); request.cleanup();
     request.settle(data);
   };
-  created.onerror = () => { if (lane.worker === created) stop(lane, new Error('subject-cutout-unavailable')); };
+  // A start that failed or timed out says so, and callers show it as such; a crash stays a plain failure.
+  created.onerror = (event?: ErrorEvent) => {
+    const message = event?.message;
+    if (lane.worker === created) stop(lane, new Error(isModelStartFailure(message) ? message! : 'subject-cutout-unavailable'));
+  };
   return created;
 }
 

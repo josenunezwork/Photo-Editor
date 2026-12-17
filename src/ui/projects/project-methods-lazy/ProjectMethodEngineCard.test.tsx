@@ -22,6 +22,11 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
 const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
+/** The shared Slider is a Radix thumb: step it with arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step = 0.5) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
+}
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => connection,
   subscribe: (listener: () => void) => { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
@@ -105,7 +110,7 @@ it('opens mapped controls for an unsupported stale engine look without contactin
   const setup = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.retrySetUp });
   await waitFor(() => expect(setup.disabled).toBe(false));
   fireEvent.click(setup);
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '15');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('15');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
@@ -221,7 +226,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11.5);
   fireEvent.click(screen.getByRole('radio', { name: COPY.lightGrey }));
   fireEvent.click(screen.getByRole('radio', { name: COPY.removeShadow }));
   const flush = screen.getByRole('checkbox', { name: COPY.anchorClipped });
@@ -586,12 +591,12 @@ it('prefills default settings after authoring and preserves accepted results thr
   expect(screen.getByText(COPY.engineLastRun)).toBeTruthy();
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend });
   await reviewAndConfirm();
   fireEvent.click(await screen.findByRole('button', { name: COPY.engineOnDevice }));
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('13.4');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
@@ -608,18 +613,18 @@ it('keeps edited controls after authoring until the person chooses to use the au
   await openRequest();
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11' } });
+  keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11);
   await reviewAndConfirm();
   expect(await screen.findByRole('heading', { name: COPY.proofTitle })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: COPY.back }));
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '11');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('11');
   expect(screen.getByRole('radio', { name: COPY.white }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.keepShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineUseAuthoredSettings }));
-  expect((screen.getByRole<HTMLInputElement>('slider', { name: COPY.margin })).valueAsNumber).toBeCloseTo(14);
+  expect(Number(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow'))).toBeCloseTo(14);
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
@@ -646,7 +651,10 @@ it('writes the person’s too-small and enlargement choices over the authored Lo
   } finally { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); }
   fireEvent.click(await screen.findByRole('radio', { name: COPY.whenTooSmallKeepSize }));
   fireEvent.click(screen.getByRole('button', { name: COPY.enlargementAdjust }));
-  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.5' } });
+  // The shared Slider is a Radix thumb: step it by 0.05 with the arrow keys up to 1.5.
+  const enlargement = screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  const steps = Math.round((1.5 - Number(enlargement.getAttribute('aria-valuenow'))) / 0.05);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(enlargement, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
   await reviewAndConfirm();
   await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledOnce());
   const tried = mocks.trySamples.mock.calls[0]![1] as GeneralImageMethodVersion;
@@ -783,7 +791,52 @@ it('keeps the single primary in the footer when the engine cannot write, and rea
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
   fireEvent.click(tryButton);
   expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
-  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
+  // Wait for that step, go back, and read the applied settings from the form that returns.
+  await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));
+  await screen.findByText(COPY.acceptRemainingNone);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect((await screen.findByRole('radio', { name: COPY.lightGrey })).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.addShadow }).getAttribute('aria-checked')).toBe('true');
   expect(mocks.author).not.toHaveBeenCalled();
+});
+
+const learning = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-engine-learning]');
+const stubReducedMotion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query,
+  addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+
+it('draws the sample fan converging on the method glyph: tints before previews, light while writing, a check when done', async () => {
+  stubReducedMotion(false);
+  let finish = (_: unknown) => {};
+  mocks.author.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { container } = render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  await screen.findByRole('button', { name: COPY.engineReviewShare });
+  expect(learning(container)?.dataset.engineLearning).toBe('idle');
+  expect(container.querySelectorAll('[data-engine-learning-thumb="tint"]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-engine-learning-line]')).toHaveLength(3);
+  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineReviewShare }));
+  await screen.findByRole('button', { name: COPY.engineConfirm });
+  expect(container.querySelectorAll('[data-engine-learning-thumb="preview"]')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('working'));
+  expect(container.querySelectorAll('[data-engine-learning-light]')).toHaveLength(3);
+  expect(container.querySelector('animateMotion')).not.toBeNull();
+  await act(async () => { finish({ status: 'authored', spend: { calls: 1, actualMicros: 1, unsettledMicros: 0 } }); });
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('done'));
+  expect(container.querySelector('[data-engine-learning-check]')).not.toBeNull();
+  expect(container.querySelector('[data-engine-learning-light]')).toBeNull();
+});
+
+it('shows a warning glyph with dashed lines when the engine fails, and keeps everything still under reduced motion', async () => {
+  stubReducedMotion(true);
+  mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 } });
+  const { container } = render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(learning(container)?.dataset.engineLearning).toBe('failed'));
+  expect(container.querySelector('[data-engine-learning-warn]')).not.toBeNull();
+  for (const line of container.querySelectorAll('[data-engine-learning-line]')) expect(line.getAttribute('stroke-dasharray')).toBe('2 3');
+  expect(container.querySelector('animateMotion, animateTransform')).toBeNull();
+  expect(learning(container)?.getAttribute('aria-hidden')).toBe('true');
 });

@@ -130,7 +130,7 @@ function px(value: number): string {
 }
 
 function degrees(value: number): string {
-  return Math.round(value).toString() + ' deg';
+  return Math.round(value).toString() + '°';
 }
 
 function compactNumber(value: number): string {

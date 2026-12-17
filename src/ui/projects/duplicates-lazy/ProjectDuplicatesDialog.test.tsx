@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives';
-import { ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
+import { DUPLICATES_NARROW_WIDTH_CLASS, DUPLICATES_WIDE_WIDTH_CLASS, ProjectDuplicatesDialog } from './ProjectDuplicatesDialog';
 import type { DuplicatePhoto } from './duplicateGroups';
 import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
 import { scanProjectDuplicates } from './projectDuplicateScan';
@@ -95,4 +95,63 @@ it('preselects only the same-size copy and lets the user opt into removing a siz
   await user.click(variantBox);
   await user.click(screen.getByRole('button', { name: COPY.remove(2) }));
   expect(onRemove).toHaveBeenCalledWith([expect.objectContaining({ id: 'copy' }), expect.objectContaining({ id: 'variant' })]);
+});
+
+it('offers Try Again after a failed check and shows the groups when the retry succeeds', async () => {
+  const keeper = photo('keeper'), copy = photo('copy');
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref] };
+  vi.mocked(scanProjectDuplicates).mockRejectedValueOnce(new Error('read failed'));
+  let finish = (_value: Awaited<ReturnType<typeof scanProjectDuplicates>>) => {};
+  vi.mocked(scanProjectDuplicates).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+
+  const dialog = within(await screen.findByRole('dialog', { name: COPY.title }));
+  expect((await dialog.findByRole('alert')).textContent).toBe(COPY.failed);
+  await user.click(dialog.getByRole('button', { name: COPY.tryAgain }));
+  expect(scanProjectDuplicates).toHaveBeenCalledTimes(2);
+  expect(dialog.queryByRole('alert')).toBeNull();
+  const status = dialog.getByRole('status');
+  expect(status.textContent).toBe(COPY.checking(0, 2));
+  expect(document.activeElement).toBe(status);
+  finish({ groups: [[keeper, copy]], unavailable: 0 });
+  expect(await dialog.findAllByRole('region')).toHaveLength(1);
+  expect(dialog.queryByRole('alert')).toBeNull();
+  expect(dialog.queryByRole('button', { name: COPY.tryAgain })).toBeNull();
+});
+
+it('sets nothing when closing the dialog aborts a check that then fails', async () => {
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [photo('a').ref] };
+  let fail = (_reason: unknown) => {};
+  vi.mocked(scanProjectDuplicates).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { unmount } = render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  await screen.findByRole('dialog', { name: COPY.title });
+  const signal = vi.mocked(scanProjectDuplicates).mock.calls[0][1];
+  unmount();
+  expect(signal.aborted).toBe(true);
+  fail(new DOMException('Aborted', 'AbortError'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(errors).not.toHaveBeenCalled();
+  expect(scanProjectDuplicates).toHaveBeenCalledTimes(1);
+});
+
+it('sizes to its content: narrow for the one-line states, wide only when photo rows show', async () => {
+  const keeper = photo('keeper'), copy = photo('copy');
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref] };
+  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [], unavailable: 0 });
+  const { unmount } = render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const empty = await screen.findByRole('dialog', { name: COPY.title });
+  expect(within(empty).getByText(COPY.subtitle('Catalogue', 2))).toBeTruthy();
+  expect((await within(empty).findByRole('status')).textContent).toBe(COPY.empty);
+  expect(empty.className).toContain(DUPLICATES_NARROW_WIDTH_CLASS);
+  expect(empty.className).not.toContain('1040px');
+  unmount();
+  vi.mocked(scanProjectDuplicates).mockResolvedValueOnce({ groups: [[keeper, copy]], unavailable: 0 });
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const filled = await screen.findByRole('dialog', { name: COPY.title });
+  await within(filled).findByRole('region');
+  expect(filled.className).toContain(DUPLICATES_WIDE_WIDTH_CLASS);
+  expect(within(filled).getAllByRole('button').filter(button => button.className.includes('bg-danger-action'))).toHaveLength(1);
 });

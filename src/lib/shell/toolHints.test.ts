@@ -1,4 +1,3 @@
-import { transformGeometryCopy } from './transformGeometryCopy';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -10,12 +9,13 @@ import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanel
 import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   GRADIENT_TARGET_REQUIRED_HINT,
-  HEAL_TOOL_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
   QUICK_MASK_REFUSED_TOOL_IDS,
   WAND_TOOL_HINT,
   askAreaHintText,
+  healToolHint,
+  transformToolHint,
   toolHintStatusMeta,
   toolHintText,
   toolTooltipMeta,
@@ -43,7 +43,7 @@ describe('toolHintText', () => {
     const maskHint = toolHintText('eraser', { ...rasterContext, editingMask: true });
     expect(maskHint).toContain('paint mask');
     expect(maskHint).toContain('Shift-click');
-    expect(maskHint).toContain('Escape');
+    expect(maskHint).toContain('Esc resets it');
     expect(maskHint).toContain(SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp);
   });
 
@@ -55,26 +55,50 @@ describe('toolHintText', () => {
   // described the gesture stopped at Backspace and Enter.
   it('tells a magnetic lasso user the way out of a half-drawn trace', () => {
     expect(toolHintText('magneticLasso', rasterContext)).toBe(
-      'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes, Esc cancels.',
+      'Click edge-snapping anchors; Backspace undoes one, Enter closes, Esc cancels.',
     );
     expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
   });
 
-  // A marquee drag is not Esc-cancellable, so its hint must not promise it.
-  it('leaves the generic selection hint free of an Esc claim', () => {
-    expect(toolHintText('marquee', rasterContext)).not.toContain('Esc');
+  // Marquee and freehand lasso drags cancel on Esc; wand is a single click, not a cancellable drag.
+  it('states Esc cancellation on marquee and freehand lasso, but leaves wand free of an Esc claim', () => {
+    expect(toolHintText('marquee', rasterContext)).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('marquee', rasterContext)).toContain('Esc cancels');
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'freehand' })).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'ring-assist' })).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
+    expect(toolHintText('lasso', rasterContext)).toBe(
+      'Drag to select, Esc cancels; modes are in the options bar.',
+    );
     expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
+  });
+
+  it('describes click, close, undo, and cancel keys for polygon lasso', () => {
+    const hint = toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon' });
+    expect(hint).toBe(
+      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels.',
+    );
+    expect(hint).toContain('Enter closes');
+    expect(hint).toContain('Backspace');
+    expect(toolHintText('lasso', { ...rasterContext, lassoMode: 'polygon', hasSelection: true })).toBe(
+      'Click points; double-click or Enter closes, Backspace undoes one, Esc cancels. ' + SHORTCUTS.selectNone + ' deselects.',
+    );
   });
 
   it('describes Wand hover and click in both the tooltip and status hint', () => {
     expect(toolTooltipMeta('wand', rasterContext).hint).toBe(WAND_TOOL_HINT);
-    expect(WAND_TOOL_HINT).toMatch(/Hover to preview.*Click to select/);
+    expect(WAND_TOOL_HINT).toMatch(/^Click to select similar pixels; hover to preview/);
     expect(toolHintStatusMeta('wand', { ...rasterContext, hasSelection: true }).label)
-      .toBe(WAND_TOOL_HINT + ' ' + SHORTCUTS.selectNone + ' clears the current selection.');
+      .toBe(WAND_TOOL_HINT + ' ' + SHORTCUTS.selectNone + ' deselects.');
   });
 
   it('explains clone source setup before painting', () => {
-    expect(toolHintText('clone', rasterContext)).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
+    expect(toolHintText('clone', rasterContext)).toBe('Option-click or Set source pins the clone source, then drag to paint pixels.');
   });
 
   it('keeps Gradient honest when its active layer cannot receive pixels', () => {
@@ -87,24 +111,29 @@ describe('toolHintText', () => {
   });
 
   it('describes continuous healing and automatic Spot Heal', () => {
-    expect(toolHintText('heal', rasterContext)).toBe(HEAL_TOOL_HINT);
-    expect(HEAL_TOOL_HINT).toContain('Drag');
-    expect(HEAL_TOOL_HINT).toContain('Spot Heal');
+    expect(toolHintText('heal', rasterContext)).toBe(healToolHint());
+    expect(healToolHint('MacIntel')).toMatch(/^Drag to repair; Spot Healing works up to/);
+    expect(healToolHint('MacIntel')).toContain('Option-click or Set source');
+    expect(healToolHint('Win32')).toContain('Alt-click or Set source');
   });
 
   it('guides effect brushes to raster-layer pixels', () => {
-    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag over layer pixels to apply the effect; [/] changes brush size.');
+    expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to apply the effect; [/] changes brush size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select unlocked raster-layer pixels to use this brush.');
   });
 
+  it('keeps the text tool hint to one clause', () => {
+    expect(toolHintText('text', rasterContext)).toBe('Click to place text');
+  });
+
   it('summarizes move and transform gestures for editable raster layers', () => {
-    expect(toolHintText('move', rasterContext)).toBe('Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
-    expect(toolHintText('transform', rasterContext)).toBe(transformGeometryCopy.scaleHint);
+    expect(toolHintText('move', rasterContext)).toBe('Drag, or nudge with arrows (Shift: 10 px)');
+    expect(toolHintText('transform', rasterContext)).toBe(transformToolHint('scale'));
   });
 
   it('adds a clear-selection hint when a selection exists', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
-      'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
+      'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
     );
   });
 
@@ -120,7 +149,7 @@ describe('toolHintText', () => {
   it('describes the anchor gesture once a vector layer is active', () => {
     const hint = toolHintText('directSelect', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } });
 
-    expect(hint).toContain('Alt-drag');
+    expect(hint).toContain('Option-drag');
     expect(hint).toContain('Arrows');
     expect(hint).not.toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
@@ -132,18 +161,60 @@ describe('toolHintText', () => {
   });
 
   it('covers navigation tools with visible viewport behavior', () => {
-    const zoomHint = toolHintText('zoom', rasterContext);
-    expect(zoomHint).toContain('Alt-click');
-    expect(zoomHint).toContain('Shift-drag');
-    expect(zoomHint).toContain('without changing the selection');
-    expect(zoomHint).toContain('Escape');
-    expect(zoomHint).toContain('keyboard zoom');
+    expect(toolHintText('zoom', rasterContext, 'MacIntel')).toBe('Click to zoom in, Option-click to zoom out, Shift-drag to frame an area; Esc cancels.');
+    expect(toolHintText('zoom', rasterContext, 'Win32')).toBe('Click to zoom in, Alt-click to zoom out, Shift-drag to frame an area; Esc cancels.');
     expect(toolHintText('hand', rasterContext)).toBe('Drag to pan the canvas; Space temporarily pans from most tools.');
   });
 });
 
 // Quick mask changes what a stroke means and removes the marching ants that
 // normally say "here is your selection". The Hint was still describing pixels.
+// The status hint is one line capped at 640 px; a paragraph-long hint cut off
+// mid-sentence at 1280 px. Every idle hint stays short, uses one name for Esc,
+// spells the modifier for the platform and drops touch-only clauses.
+describe('idle hints fit the status line', () => {
+  const idleContexts: Array<[string, ToolHintContext]> = [
+    ['raster', rasterContext],
+    ['selection', { ...rasterContext, hasSelection: true }],
+    ['mask', { ...rasterContext, editingMask: true }],
+    ['vector', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } }],
+    ['distort', { ...rasterContext, transformMode: 'distort' }],
+    ['polygon lasso', { ...rasterContext, lassoMode: 'polygon' }],
+    ['polygon lasso with selection', { ...rasterContext, lassoMode: 'polygon', hasSelection: true }],
+  ];
+  const platforms = ['MacIntel', 'Win32'] as const;
+
+  it('keeps every idle hint for every tool at 100 characters or fewer', () => {
+    let checked = 0;
+    for (const platform of platforms) {
+      for (const tool of TOOL_IDS) {
+        for (const [name, context] of idleContexts) {
+          const hint = toolHintText(tool, context, platform);
+          const label = tool + ' / ' + name + ' / ' + platform + ': ' + hint;
+
+          expect(hint.length, label).toBeLessThanOrEqual(100);
+          expect(hint, label).not.toMatch(/Escape/);
+          expect(hint, label).not.toMatch(/Pinch/i);
+          expect(hint, label).not.toMatch(platform === 'MacIntel' ? /\bAlt\b/ : /\bOption\b/);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe(platforms.length * TOOL_IDS.length * idleContexts.length);
+  });
+
+  it('names the modifier Option on a Mac and Alt elsewhere', () => {
+    expect(toolHintText('picker', rasterContext, 'MacIntel')).toBe('Click to sample the active color target; Option-click samples the opposite one.');
+    expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
+    expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
+    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Alt scales from the centre');
+  });
+
+  it('leads crop with the drag', () => {
+    expect(toolHintText('crop', rasterContext)).toBe('Drag a crop box, then refine its handles; Enter applies, Esc cancels.');
+  });
+});
+
 describe('toolHintText in quick mask', () => {
   const quickMaskContext: ToolHintContext = { ...rasterContext, quickMaskActive: true };
 
@@ -236,7 +307,7 @@ describe('toolTooltipMeta', () => {
   it('combines canonical labels, shortcuts, accessible copy, and contextual hints', () => {
     expect(toolTooltipMeta('clone', rasterContext)).toEqual({
       ariaLabel: 'Clone tool, shortcut S',
-      hint: 'Alt-click or Set source pins the clone source, then drag to paint pixels.',
+      hint: 'Option-click or Set source pins the clone source, then drag to paint pixels.',
       label: 'Clone',
       shortcut: 'S',
     });
@@ -252,23 +323,23 @@ describe('toolTooltipMeta', () => {
 describe('toolHintStatusMeta', () => {
   it('packages the active tool hint for truncated status-bar display', () => {
     expect(toolHintStatusMeta('marquee', { ...rasterContext, hasSelection: true })).toEqual({
-      ariaLabel: 'Tool hint: Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
-      label: 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
-      tooltip: 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
+      ariaLabel: 'Tool hint: Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      label: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
+      tooltip: 'Drag to select, Esc cancels; modes are in the options bar. Cmd+D deselects.',
     });
   });
 });
 
 it('describes the explicit distort mode', () => {
-  expect(toolHintText('transform', { activeLayer: { type: 'raster', locked: false }, editingMask: false, hasDocument: true, hasSelection: false, transformMode: 'distort' })).toBe(transformGeometryCopy.distortHint);
+  expect(toolHintText('transform', { activeLayer: { type: 'raster', locked: false }, editingMask: false, hasDocument: true, hasSelection: false, transformMode: 'distort' })).toBe(transformToolHint('distort'));
 });
 
 describe('toolHintText while Ask marks the photo', () => {
-  const POINT_HINT = 'Click an object or the background to mark it for Ask · Esc to cancel';
-  const BRUSH_HINT = 'Drag to mark an area for Ask · Esc when done';
-  const BRUSH_REFINE_HINT_MAC = 'Drag to add to the area for Ask · hold ⌥ and drag to take away · Esc when done';
-  const DOWNLOAD_HINT = 'Getting the object finder ready for Ask (one time)…';
-  const FINDING_HINT = 'Finding the object you clicked for Ask…';
+  const POINT_HINT = 'Click the subject · Esc cancels';
+  const BRUSH_HINT = 'Drag to mark an area · Esc to finish';
+  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to remove · Esc to finish';
+  const DOWNLOAD_HINT = 'Preparing Point (once)…';
+  const FINDING_HINT = 'Finding the object…';
   // The contexts that send other tools down their own branches; an armed Ask
   // mode outranks every one of them, because the canvas gives Ask the gesture.
   const contexts: Array<[string, ToolHintContext]> = [
@@ -300,8 +371,8 @@ describe('toolHintText while Ask marks the photo', () => {
   it('offers the take-away drag only once an area is marked, spelled per platform', () => {
     expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
     expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
-    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add to the area for Ask · hold Alt and drag to take away · Esc when done');
-    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('hold Alt and drag');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to remove · Esc to finish');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to remove');
     expect(askAreaHintText('point', { hasMark: true }, 'MacIntel')).toBe(POINT_HINT);
     expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'brush', askAreaHasMark: true })).toBe(askAreaHintText('brush', { hasMark: true }));
   });

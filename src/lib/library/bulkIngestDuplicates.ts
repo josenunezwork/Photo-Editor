@@ -72,6 +72,30 @@ function compareCandidateRecency(left: ExistingPhotoCandidate, right: ExistingPh
   return (right.addedAt - left.addedAt) || (right.order - left.order);
 }
 
+/** One file of a desktop folder grant, keyed the way {@link folderFileKey} keys it. */
+export interface FolderFileIdentity { readonly grantId: string; readonly path: string }
+
+/** The duplicate identity of a granted folder file: the same grant and the same relative path. */
+export function folderFileKey(file: FolderFileIdentity): string {
+  return `${file.grantId}\n${file.path}`;
+}
+
+/**
+ * Granted folder files the project already links, unedited: a photo of the same grant and path is
+ * the same file, so it is not imported again. An edited, replaced or kept photo is not a link any
+ * more and does not count. null when there is none.
+ */
+export function buildExistingFolderFileKeys(documents: readonly LibraryDocumentRef[] | null | undefined): ReadonlySet<string> | null {
+  if (!documents) return null;
+  let keys: Set<string> | null = null;
+  for (const doc of documents) {
+    if (doc.source.kind !== 'folder' || doc.replacedSource !== undefined) continue;
+    if (doc.versions !== undefined && doc.versions.length > 0) continue;
+    (keys ??= new Set()).add(folderFileKey(doc.source));
+  }
+  return keys;
+}
+
 export function buildExistingPhotoCandidateIndex(
   documents: readonly LibraryDocumentRef[] | undefined,
 ): ExistingPhotoCandidateIndex | null {
@@ -129,6 +153,7 @@ export function buildExistingPhotoCandidateIndex(
       && (doc.versions === undefined || doc.versions.length === 0)
       && doc.replacedSource === undefined
       && doc.originalHandle === undefined
+      && doc.originalFolder === undefined
       && doc.layerCount === 1
     ) {
       const candidate: ExistingPhotoCandidate = {
@@ -302,6 +327,7 @@ async function isProvingCandidateStillCurrent(
     && (currentDoc.versions === undefined || currentDoc.versions.length === 0)
     && currentDoc.replacedSource === undefined
     && currentDoc.originalHandle === undefined
+    && currentDoc.originalFolder === undefined
     && normalizeExactFileName(currentDoc.title) === normalizedIncomingName
   );
 }
@@ -455,6 +481,7 @@ async function reconcileSidewaysHandle(
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
   const now = Date.now();
   const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
@@ -493,6 +520,7 @@ function holdsSidewaysSnapshot(doc: LibraryDocumentRef, fix: SidewaysRecordFix, 
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
 }
 
@@ -655,6 +683,7 @@ export async function reconcileHandleLayerCount(projectId: string, fix: HandleLa
     && (doc.versions === undefined || doc.versions.length === 0)
     && doc.replacedSource === undefined
     && doc.originalHandle === undefined
+    && doc.originalFolder === undefined
   );
   const now = Date.now();
   const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The adjustment/filter opacity slider is a native History editor, not a display. It began its
+ * The effect strength (opacity) slider is a native History editor, not a display. It began its
  * History transaction on `pointerdown` only, so a keyboard nudge previewed straight into the live
  * document with no open draft: `commitEffectParamChange` found nothing to record and the change
  * became silently un-undoable. These tests drive the real Radix slider and the real editor store,
@@ -14,7 +14,10 @@ import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectOpacityPercent } from '@/lib/effect/effectMeta';
+import { historyIconForCommand } from '@/state/history';
+import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -22,8 +25,8 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
 import { PropertiesPanel } from './PropertiesPanel';
 
-const SLIDER_LABEL = 'Adjustment or filter opacity';
-const PERCENT_LABEL = 'Adjustment or filter opacity percent';
+const SLIDER_LABEL = 'Effect strength';
+const PERCENT_LABEL = 'Effect strength percent';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -53,9 +56,9 @@ const lastHistoryLabel = () => {
   return entries[entries.length - 1]?.label;
 };
 
-function renderOpacityEditor(startingOpacity = 0.5) {
+function renderOpacityEditor(startingOpacity = 0.5, effectType: AdjustmentOpType = 'exposure') {
   useEditorStore.getState().newDocument(40, 30, 'transparent');
-  useEditorStore.getState().addEffectToActiveLayer('exposure');
+  useEditorStore.getState().addEffectToActiveLayer(effectType);
 
   const document = useEditorStore.getState().document!;
   const layerId = document.activeLayerId!;
@@ -110,7 +113,7 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
 
     expect(editor.opacity()).toBeCloseTo(0.51, 5);
     expect(historySize()).toBe(1);
-    expect(lastHistoryLabel()).toBe('Change effect opacity');
+    expect(lastHistoryLabel()).toBe('Change Exposure opacity');
     expect(useEditorStore.getState().effectDraft).toBeNull();
 
     act(() => { useEditorStore.getState().undo(); });
@@ -182,13 +185,31 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     fireEvent.lostPointerCapture(root, { pointerId: 1 });
 
     expect(historySize()).toBe(1);
-    expect(lastHistoryLabel()).toBe('Change effect opacity');
+    expect(lastHistoryLabel()).toBe('Change Exposure opacity');
 
     act(() => { useEditorStore.getState().undo(); });
     expect(editor.opacity()).toBeCloseTo(0.5, 5);
 
     act(() => { useEditorStore.getState().redo(); });
     expect(editor.opacity()).toBeCloseTo(0.7, 5);
+  });
+
+  it('names the effect in the History entry and keeps it under Adjust whatever its name contains', async () => {
+    const editor = renderOpacityEditor(0.5, 'unsharp-mask');
+    const user = userEvent.setup();
+    editor.slider().focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(lastHistoryLabel()).toBe('Change Unsharp Mask opacity');
+    expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
+
+    const percent = screen.getByRole('spinbutton', { name: PERCENT_LABEL });
+    fireEvent.change(percent, { target: { value: '30' } });
+    fireEvent.blur(percent);
+
+    expect(editor.opacity()).toBeCloseTo(0.3, 5);
+    expect(lastHistoryLabel()).toBe('Change Unsharp Mask opacity');
+    expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
   });
 
   it('leaves the adjacent percent field on its own command path without a stray draft', async () => {
@@ -206,5 +227,34 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     expect(effectOpacityPercent(editor.node())).toBe(40);
     expect(historySize()).toBe(1);
     expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
+});
+
+describe('PropertiesPanel 3D LUT editor', () => {
+  it('names the imported LUT read-only and offers no control that could unlink it', async () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    const cube = { title: 'Warm Film', size: 2, domainMin: [0, 0, 0] as const, domainMax: [1, 1, 1] as const, data: new Float32Array(24).fill(0.5) };
+    const asset = await createLutAsset('lut-warm', cube);
+    const before = useEditorStore.getState().document!;
+    expect(useEditorStore.getState().addLutEffect(asset, { documentId: before.id, revision: before.revision, layerId: before.activeLayerId! })).toBe(true);
+    const layerId = before.activeLayerId!;
+    const lutNode = () => useEditorStore.getState().document!.layers.find((layer) => layer.id === layerId)!.effects[0]!;
+    const linked = { ...lutNode().params };
+    expect(linked.assetId).toBe('lut-warm');
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByText('Warm Film')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByText('No imported asset')).toBeNull();
+    expect(screen.queryByText('LUT Asset')).toBeNull();
+    expect(screen.queryByText('LUT Digest')).toBeNull();
+    expect(lutNode().params).toEqual(linked);
   });
 });

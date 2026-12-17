@@ -164,7 +164,7 @@ describe('Inspector effect section header', () => {
     useEditorStore.getState().addEffectToActiveLayer('vibrance');
     renderInspector();
 
-    expect(within(header()).getByText('2 effects')).toBeTruthy();
+    expect(within(header()).getByText('2 adjustments')).toBeTruthy();
     const layerId = useEditorStore.getState().document?.layers.at(-1)?.id ?? '';
 
     act(() => {

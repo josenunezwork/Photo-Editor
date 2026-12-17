@@ -1,4 +1,4 @@
-import { useCallback, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
@@ -69,6 +69,10 @@ function BlendIfBandTrack({
   const range = layer.blendIf?.[band] ?? OPEN_BLEND_IF_RANGE;
   const stops = blendIfRangeToStops(range);
   const pointerGesture = useRef<BlendIfPointerGesture | null>(null);
+  // The stop whose value bubble shows: the one being dragged, else the keyboard-focused one.
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  const bubbleIndex = dragging ?? focused;
 
   const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = pointerGesture.current;
@@ -86,6 +90,7 @@ function BlendIfBandTrack({
     event.preventDefault();
     event.stopPropagation();
     pointerGesture.current = null;
+    setDragging(null);
     if (event.currentTarget.hasPointerCapture(gesture.pointerId)) {
       event.currentTarget.releasePointerCapture(gesture.pointerId);
     }
@@ -174,6 +179,17 @@ function BlendIfBandTrack({
             }}
           />
         </SliderPrimitive.Track>
+        {bubbleIndex === null ? null : (
+          // Decorative echo of the thumb's own aria-valuetext, so it is hidden from assistive tech.
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-full z-10 mb-0.5 -translate-x-1/2 rounded border border-strong bg-elevated px-1 py-px text-[10px] leading-4 tabular-nums text-primary shadow-sm"
+            data-blend-if-bubble={bubbleIndex.toString()}
+            style={{ left: `${((stops[bubbleIndex] as number) / 255 * 100).toString()}%` }}
+          >
+            {stops[bubbleIndex]}
+          </span>
+        )}
         {stops.map((stop, index) => {
           // Pair members occupy adjacent coarse lanes while their visual marks retain one exact x.
           const hitHalf = index % 2 === 0
@@ -184,9 +200,10 @@ function BlendIfBandTrack({
             <SliderPrimitive.Thumb
               aria-label={blendIfStopAriaLabel(band, index)}
               aria-valuetext={stop.toString()}
-              className={`focus-ring relative block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:content-[''] ${hitHalf}`}
+              className={`focus-ring relative block h-5 w-2.5 -translate-y-0 rounded-[3px] border border-strong bg-primary shadow-sm ring-2 ring-[color:var(--bg-inset)] transition-transform duration-150 ease-pro hover:scale-110 active:scale-110 motion-reduce:transition-none [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-11 [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:content-[''] ${hitHalf}`}
               data-blend-if-stop={index.toString()}
               key={`${band}-${index.toString()}`}
+              onBlur={() => setFocused(null)}
               onPointerDown={(event) => {
                 const root = event.currentTarget.closest<HTMLElement>('[data-blend-if-track]');
 
@@ -211,6 +228,7 @@ function BlendIfBandTrack({
                 event.stopPropagation();
                 event.currentTarget.focus({ preventScroll: true });
                 root.setPointerCapture(event.pointerId);
+                setDragging(index);
                 pointerGesture.current = {
                   index,
                   lastValue: stops[index] as number,
@@ -222,6 +240,8 @@ function BlendIfBandTrack({
                 };
               }}
               onKeyDown={(event) => {
+                // A key press (not a mouse focus) is what shows the bubble outside a drag.
+                setFocused(index);
                 if (event.key !== 'Home' && event.key !== 'End') {
                   return;
                 }
@@ -283,8 +303,10 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
   // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
   // command's undo target, so a whole drag collapses to one history entry that returns to the
   // pre-drag state. Model-only edits are explicitly allowed to do this — see
-  // `DocumentMutationOptions.undoDocument`.
-  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  // `DocumentMutationOptions.undoDocument`. `lastDocument` is the document the gesture's own last
+  // tick produced: if History or the document moved on without it (an Ask result or shortcut landed
+  // mid-drag), the retained pre-drag document is stale and must never become an undo target.
+  const gesture = useRef<{ key: string; undoDocument: Document; lastDocument: Document | null } | null>(null);
   const gestureId = useRef(0);
   const blendIf = layer.blendIf ?? DEFAULT_BLEND_IF;
 
@@ -295,24 +317,39 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
       return;
     }
 
-    if (!gesture.current) {
-      const document = useEditorStore.getState().document;
+    const state = useEditorStore.getState();
+    const document = state.document;
 
-      if (!document) {
-        return;
+    if (!document) {
+      gesture.current = null;
+      return;
+    }
+
+    // The same guard the canvas nudge runs carry: once another command tops the undo stack, or the
+    // document is no longer the one this gesture last wrote, end the run and start a fresh one from
+    // the current document so Undo cannot revert the interleaved edit.
+    if (gesture.current) {
+      const topKey = state.history.undoStack.at(-1)?.coalesceKey ?? null;
+      if (topKey !== gesture.current.key || document !== gesture.current.lastDocument) {
+        gesture.current = null;
       }
+    }
 
+    if (!gesture.current) {
       gestureId.current += 1;
       gesture.current = {
         key: blendIfCoalesceKey(layer.id, band, gestureId.current),
         undoDocument: document,
+        lastDocument: null,
       };
     }
 
+    const run = gesture.current;
     setLayerBlendIf(layer.id, next, {
-      coalesceKey: gesture.current.key,
-      undoDocument: gesture.current.undoDocument,
+      coalesceKey: run.key,
+      undoDocument: run.undoDocument,
     });
+    run.lastDocument = useEditorStore.getState().document;
   }, [layer.id, setLayerBlendIf]);
 
   const changeBand = useCallback((band: BlendIfBand, stops: readonly number[]) => {

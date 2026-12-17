@@ -8,6 +8,7 @@ import {
   MAX_SCALED_WHOLE_PHOTO_REQUEST_PIXELS,
   buildWholePhotoChangePlan,
   createWholePhotoStripCompositor,
+  createWholePhotoStripDownsampler,
   renderScaledPreviewWithPlan,
   compositeWholePhotoFullBuffer,
   downsampleWholePhotoRgba,
@@ -426,4 +427,35 @@ it('retains native colour edges under a smooth light transfer in both compositor
   channel.send({ kind: 'pushCompositeStrip', localStripY: 0, stripHeight: docH, buffer: native.buffer });
   const done = channel.send({ kind: 'finishComposite' }) as { buffer: ArrayBuffer };
   expect(new Uint8Array(done.buffer)).toEqual(result);
+});
+
+it('matches full-frame downsampling byte-for-byte across opaque, mixed-alpha, and dy-band strip partitions', () => {
+  const srcW = 149, srcH = 113, dstW = 59, dstH = 43;
+  const rgba = new Uint8Array(srcW * srcH * 4);
+  for (let y = 0; y < srcH; y += 1) {
+    for (let x = 0; x < srcW; x += 1) {
+      const i = (y * srcW + x) * 4;
+      rgba[i] = (x * 19 + y * 7) & 255;
+      rgba[i + 1] = (x * 11 + y * 23) & 255;
+      rgba[i + 2] = (x * 5 + y * 37) & 255;
+      // Top rows fully opaque (lazy accA stays null), middle rows mixed alpha (triggers accA copy), bottom rows opaque + transparent.
+      rgba[i + 3] = y < 40 ? 255 : y < 75 ? ((x + y) % 5 === 0 ? 96 : 255) : y < 95 ? 255 : 0;
+    }
+  }
+  const full = downsampleWholePhotoRgba(rgba, srcW, srcH, dstW, dstH);
+
+  // Stitch 8 non-overlapping dy bands fed in 19-row strips and assert bit-identical output.
+  const bands = 8;
+  const stitched = new Uint8Array(dstW * dstH * 4);
+  for (let b = 0; b < bands; b += 1) {
+    const dy0 = Math.floor((b * dstH) / bands);
+    const dy1 = Math.floor(((b + 1) * dstH) / bands);
+    const ds = createWholePhotoStripDownsampler(srcW, srcH, dstW, dstH, dy0, dy1);
+    for (let y = 0; y < srcH; y += 19) {
+      const sh = Math.min(19, srcH - y);
+      ds.pushStrip(rgba.subarray(y * srcW * 4, (y + sh) * srcW * 4), y, sh);
+    }
+    stitched.set(ds.finish(), dy0 * dstW * 4);
+  }
+  expect(stitched).toEqual(full);
 });

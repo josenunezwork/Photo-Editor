@@ -5,6 +5,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskDecisionSlot, type AskDecisionSlotProps } from './AskDecisionSlot';
 import { ASK_COPY, ASK_DECISION_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
 
 afterEach(cleanup);
 
@@ -222,7 +223,8 @@ describe('Ask single decision and exact review presentation', () => {
     const input = props(checked, { onKeep: vi.fn(async () => { throw new Error('native refusal'); }) });
     render(<AskDecisionSlot {...input} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: ASK_COPY.keep })); });
-    expect(screen.getByText(ASK_COPY.failedAction)).not.toBeNull();
+    expect(screen.getByText(ASK_DRAFT_BAR_COPY.keepFailed)).not.toBeNull();
+    expect(screen.queryByText(ASK_COPY.failedAction)).toBeNull();
     expect((screen.getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
   });
 

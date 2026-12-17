@@ -20,11 +20,31 @@ export const SRGB8_TO_LINEAR: Float64Array = (() => {
   return table;
 })();
 
+const ENCODE_BUCKETS = 65_536;
+let encodeBytes: Uint8Array | undefined;
+
+function encodeLinearExact(linear: number): number {
+  const srgb = linearToSrgb(linear);
+  return Math.min(255, Math.max(0, Math.round(srgb * 255)));
+}
+
+/**
+ * Bracket table over [0, 1): a bucket answers only when both endpoint bytes agree.
+ * The rounded sRGB byte map is monotonic, so every value inside such a bucket has
+ * that byte; boundary buckets fall back to the exact encoder, so output is identical.
+ */
 export function encodeLinear(linear: number): number {
   if (!(linear > 0)) return 0;
   if (linear >= 1) return 255;
-  const srgb = linearToSrgb(linear);
-  return Math.min(255, Math.max(0, Math.round(srgb * 255)));
+  let table = encodeBytes;
+  if (!table) {
+    table = new Uint8Array(ENCODE_BUCKETS + 1);
+    for (let index = 0; index <= ENCODE_BUCKETS; index += 1) table[index] = encodeLinearExact(Math.min(1, index / ENCODE_BUCKETS));
+    encodeBytes = table;
+  }
+  const bucket = (linear * ENCODE_BUCKETS) >>> 0;
+  const lower = table[bucket]!;
+  return lower === table[bucket + 1] ? lower : encodeLinearExact(linear);
 }
 
 export interface CieLab {

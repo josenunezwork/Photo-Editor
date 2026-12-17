@@ -1,3 +1,4 @@
+import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy for the Project Hub's first-screen start path. */
@@ -10,7 +11,7 @@ export const START_SECTION_COPY = Object.freeze({
   folderDescription: 'Each folder becomes a project you can look over and restyle together. To work on one photo with Ask beside it, open a photo instead.',
   openingPhoto: 'Opening your photo…',
   description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
-  manualDescription: 'Adjust light and colour, crop, and build with layers.',
+  manualDescription: 'Adjust light and color, crop, and build with layers.',
   dropFormats: 'Drop a photo anywhere, or several to start a project.',
   dropProjectRegion: 'New project from dropped photos',
   dropProjectAdding: (done: number, total: number, name: string) => `Adding ${done.toString()} of ${countNoun(total, 'photo')} to “${name}”…`,
@@ -21,13 +22,22 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectMore: (count: number) => `+${count.toString()} more`,
   dropProjectStopping: 'Stopping after the current photo…',
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
-  dropProjectStop: 'Stop and keep photos read',
+  dropProjectStop: 'Stop and Keep Photos Added',
   dropProjectQueued: (count: number) => `${countNoun(count, 'drop')} queued`,
-  dropProjectStopAll: 'Stop all',
+  dropProjectStopAll: 'Stop All',
   dropProjectStoppedEmpty: 'Stopped. No photos were added and no project was created.',
   dropProjectLimit: (limit: number, omitted: number) => `One project holds up to ${countNoun(limit, 'photo')}. ${countNoun(omitted, 'photo')} left out. Drop the rest separately to start another project.`,
   dropProjectAdded: (count: number, name: string) => `${countNoun(count, 'photo')} added to “${name}”.`,
-  dropProjectFailed: 'Could not make a project from these photos.',
+  /** The read itself failed: the whole notice, with a next step. */
+  dropProjectFailed: 'Could not make a project from these photos. Your files are unchanged. Try again, or use Import Folder as Project…',
+  /** The first sentence when a cause sentence follows it (storage full, a save that failed). */
+  dropProjectFailedLead: 'Could not make a project from these photos.',
+  /** Nothing could be read: how many files, why, and what to try instead. */
+  dropProjectNoneRead: (count: number, reasons: readonly string[]) => {
+    const why = reasons.length === 0 ? '' : ` (${reasons.slice(0, 2).join('; ')}${reasons.length > 2 ? ', …' : ''})`;
+    const lead = count === 1 ? `This file could not be read${why}.` : `None of these ${countNoun(count, 'file')} could be read${why}.`;
+    return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
+  },
   openInTabs: 'Open in tabs instead',
   sampleHeading: 'Or try a sample',
   sampleDescription: 'Two illustrated scenes to explore.',
@@ -46,3 +56,30 @@ export const START_SECTION_COPY = Object.freeze({
   quickCanvasSummary: '1600 × 1000 transparent',
   moreStartingOptions: 'More starting options',
 });
+
+/** "Import from Photos…" on the desktop app: the label and one short notice per outcome that needs one. */
+export const PHOTOS_IMPORT_COPY = Object.freeze({
+  label: 'Import from Photos…',
+  tooltip: 'Choose photos from your Photos library',
+  denied: 'To import from Photos, allow access in System Settings › Privacy & Security › Photos.',
+  tooLarge: 'Those photos are too large to import together. Choose fewer.',
+  timeout: 'Photos took too long to answer. Try again.',
+  failed: 'Could not import from Photos. Try again.',
+  editorNotReady: 'The editor is still opening. Try again in a moment.',
+});
+
+/**
+ * The notice for an Import from Photos outcome, or null when it needs none: an import shows its own
+ * result, a cancelled pick is silent, and a refused one was never a person's click. `notTaken` is the
+ * surface's own words for a pick it could not take.
+ */
+export function photosImportNotice(status: PhotosImportResult['status'], notTaken: string = PHOTOS_IMPORT_COPY.editorNotReady): string | null {
+  switch (status) {
+    case 'imported': case 'cancelled': case 'refused': return null;
+    case 'not-taken': return notTaken;
+    case 'denied': return PHOTOS_IMPORT_COPY.denied;
+    case 'too-large': return PHOTOS_IMPORT_COPY.tooLarge;
+    case 'timeout': return PHOTOS_IMPORT_COPY.timeout;
+    case 'unavailable': case 'failed': return PHOTOS_IMPORT_COPY.failed;
+  }
+}

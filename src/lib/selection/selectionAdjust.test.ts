@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
+import { createSelectionFromMask, createSelectionFromNormalizedMask, growSelection, shrinkSelection } from '@/model/Selection';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { refinementMask } from './refinementMask';
 import { selectionAdjustSummary } from './selectionAdjust';
 
 const bounds = { h: 40, w: 80, x: 12, y: 10 };
@@ -57,10 +58,18 @@ describe('selectionAdjustSummary', () => {
     expect(selectionAdjustSummary({
       documentHeight: 100,
       documentWidth: 120,
+      kind: 'feather',
+      radius: 8,
+      selectionBounds: bounds,
+    })).toBe('Outer guide 94 × 54 px at x 5, y 3');
+
+    expect(selectionAdjustSummary({
+      documentHeight: 100,
+      documentWidth: 120,
       kind: 'border',
       radius: 8,
       selectionBounds: bounds,
-    })).toBe('Outer guide 96 × 56 px at x 4, y 2');
+    })).toBe('Outer guide 107 × 65 px at x 0, y 0');
   });
 
   it('summarizes zero-radius adjustments as unchanged', () => {
@@ -113,6 +122,76 @@ describe('selectionAdjustSummary', () => {
         }), JSON.stringify({ rect, radius })).toBe(shrunk
           ? dimensionText(shrunk.w, shrunk.h) + ' at x ' + shrunk.x.toString() + ', y ' + shrunk.y.toString()
           : 'May empty the selection');
+      }
+    }
+  });
+
+  it('matches real refinementMask bounds for feather and border across radii and edge positions', () => {
+    const width = 120;
+    const height = 100;
+    const rects = [
+      { x: 40, y: 30, w: 40, h: 30 },
+      { x: 0, y: 0, w: 40, h: 30 },
+      { x: 0, y: 0, w: width, h: height },
+    ];
+    const radii = [1, 3, 8, 10.4, 25];
+
+    for (const rect of rects) {
+      const data = new Float32Array(width * height);
+      for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+        data.fill(1, y * width + rect.x, y * width + rect.x + rect.w);
+      }
+      const source = createSelectionFromMask(width, height, data);
+
+      for (const kind of ['feather', 'border'] as const) {
+        for (const radius of radii) {
+          const refined = refinementMask(source, kind, radius).bounds;
+          const expected = refined
+            ? 'Outer guide ' + dimensionText(refined.w, refined.h) + ' at x ' + refined.x.toString() + ', y ' + refined.y.toString()
+            : 'May empty the selection';
+
+          expect(selectionAdjustSummary({
+            documentHeight: height,
+            documentWidth: width,
+            kind,
+            radius,
+            selectionBounds: source.bounds,
+          }), JSON.stringify({ kind, radius, rect })).toBe(expected);
+        }
+      }
+    }
+  });
+
+  it('matches real border bounds when three edges lie on the document boundary', () => {
+    const width = 120;
+    const height = 100;
+    const rects = [
+      { x: 0, y: 0, w: width, h: 30 },
+      { x: 0, y: 70, w: width, h: 30 },
+      { x: 0, y: 0, w: 40, h: height },
+      { x: 80, y: 0, w: 40, h: height },
+    ];
+
+    for (const rect of rects) {
+      const data = new Float32Array(width * height);
+      for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+        data.fill(1, y * width + rect.x, y * width + rect.x + rect.w);
+      }
+      const source = createSelectionFromMask(width, height, data);
+
+      for (const radius of [1, 8, 25]) {
+        const refined = refinementMask(source, 'border', radius).bounds;
+        const expected = refined
+          ? 'Outer guide ' + dimensionText(refined.w, refined.h) + ' at x ' + refined.x.toString() + ', y ' + refined.y.toString()
+          : 'May empty the selection';
+
+        expect(selectionAdjustSummary({
+          documentHeight: height,
+          documentWidth: width,
+          kind: 'border',
+          radius,
+          selectionBounds: source.bounds,
+        }), JSON.stringify({ radius, rect })).toBe(expected);
       }
     }
   });

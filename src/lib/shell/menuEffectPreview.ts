@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
@@ -34,7 +34,7 @@ export function menuEffectPreviewPreset(
   label: string,
   captureHistogram: () => HistogramData | null | undefined,
 ): OpPreset | null {
-  const node = createAdjustmentNode('type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels');
+  const node = createNewAdjustmentNode('type' in source ? source.type : source.auto === 'white-balance' ? 'channel-mixer' : 'levels');
   if (node.type === '3d-lut') return null;
   if ('auto' in source) {
     const histogram = captureHistogram();

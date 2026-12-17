@@ -596,10 +596,12 @@ describe('batchExportSettings', () => {
       includeExportListCsv: true,
       includeExportAuditCsv: true,
       altTextTemplate: ' {title} on white ',
+      fileAuthor: ' A.  Person ',
+      fileCopyright: ' (c) 2026 Shop ',
     });
     const result = rememberLookExportChoices(draft, previous);
     expect(Object.isFrozen(LOOK_EXPORT_CARRY_FIELDS)).toBe(true);
-    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv', 'altTextTemplate']);
+    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'nameTemplate', 'includeExportListCsv', 'includeExportAuditCsv', 'altTextTemplate', 'fileAuthor', 'fileCopyright']);
     expect(Object.keys(result).filter(key => result[key as keyof BatchExportSettings] !== previous[key as keyof BatchExportSettings]).sort())
       .toEqual([...LOOK_EXPORT_CARRY_FIELDS].sort());
     expect(result).not.toBe(previous);
@@ -612,6 +614,8 @@ describe('batchExportSettings', () => {
       includeExportListCsv: true,
       includeExportAuditCsv: true,
       altTextTemplate: '{title} on white',
+      fileAuthor: 'A. Person',
+      fileCopyright: '(c) 2026 Shop',
     });
   });
 

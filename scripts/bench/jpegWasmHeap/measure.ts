@@ -92,7 +92,7 @@ async function child(arm: Arm, mix: Mix, length: number, cache: string): Promise
   const gc = runInNewContext('gc') as () => void;
   setJpegWasmResetPixels(arm === 'keep' ? Infinity : JPEG_WASM_RESET_PIXELS);
   setJpegWasmLargeFrameView(arm === 'view');
-  delete process.env.GIMPSHOP_JPEG_DECODER;
+  process.env.GIMPSHOP_JPEG_DECODER = 'wasm';
   const order = sequence(length, mix);
   const files: Partial<Record<Size, Uint8Array>> = {};
   for (const size of new Set(order)) files[size] = await syntheticJpeg(size, cache);

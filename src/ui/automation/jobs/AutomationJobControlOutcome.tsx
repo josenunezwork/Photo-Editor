@@ -1,4 +1,6 @@
-import { Loader2, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
+
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import type { AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import {
@@ -55,7 +57,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
         onClick={() => void onCheckSavedState(outcome.jobId, outcome.jobName)}
         type="button"
       >
-        {inspection?.phase === 'pending' ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+        {inspection?.phase === 'pending' ? <BusyMark />
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
         {inspection?.phase === 'pending' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
       </button> : null}

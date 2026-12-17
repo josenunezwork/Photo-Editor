@@ -315,7 +315,7 @@ export function useVectorAnchorGeometryWorkflow(editIsActive?: () => boolean) {
     visit.editTarget = after.activeEditTarget ? new WeakRef(after.activeEditTarget) : null;
     if (!available(visit)) return null;
     const source = snapshot(visit);
-    setReview(previous => previous.visit === visit ? { ...previous, source, message: COPY.applied } : previous);
+    setReview(previous => previous.visit === visit ? { ...previous, source, message: draft.kind === 'anchor' ? COPY.applied : COPY.appliedHandle } : previous);
     return source;
   }, [available, retire]);
 

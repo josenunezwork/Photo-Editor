@@ -142,9 +142,9 @@ describe('sample-only method authoring', () => {
     expect(run.ledger().calls[0]).toMatchObject({ status: 'actual', chargedMicros: conservativeSolCost,
       usage: { inputTokens: 1000, outputTokens: 100, cachedInputTokens: 200, cacheWriteTokens: 100 } });
   });
-  it('preflights the newly available Sol alias and settles its dated snapshot at its own published price', async () => {
+  it.each([[[]], [['gpt-7-sol']]])('preflights the newest priced Sol alias beside unpriced %j and settles its dated snapshot at its own published price', async newer => {
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map(id => ({ id })) });
+      if (String(url).endsWith('/models')) return Response.json({ data: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', ...newer].map(id => ({ id })) });
       expect(JSON.parse(String(init?.body))).toMatchObject({ model: 'gpt-6.2-sol' });
       if (String(url).endsWith('/input_tokens')) return Response.json({ input_tokens: 1000 });
       expect(JSON.parse(String(init?.body))).toMatchObject({ max_output_tokens: 8192, service_tier: 'default', store: false });
@@ -156,6 +156,12 @@ describe('sample-only method authoring', () => {
     expect(upperModelCostMicros('gpt-6.2-sol', 1000, 100)).toBe(3500);
     expect(run.ledger().calls[0]).toMatchObject({ model: 'gpt-6.2-sol-2026-11-17', reservedMicros: 500_000, status: 'actual', chargedMicros: 3250 });
     expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/models', '/v1/responses/input_tokens', '/v1/responses']);
+  });
+  it('sends nothing but the model list when the priced Sol is gone and only an unpriced newer one is listed', async () => {
+    const fetcher = vi.fn(async (_url: string | URL | Request) => Response.json({ data: [{ id: 'gpt-6.1-sol' }, { id: 'gpt-7-sol' }] }));
+    const run = createMethodAuthoringRun(input(), { persist: async () => undefined });
+    await expect(run.call(createOpenAIMethodAuthor({ key: 'test', fetcher }), samples, signal())).rejects.toThrow();
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/models']);
   });
   it('the fifth call refuses without preflight or a new request and reserves no more than $2', async () => {
     const author = { recipient: 'openai' as const, model: 'test', reserveMicros: 400000, dispatch: vi.fn(async () => ({ method: method(), actualMicros: 1000 })) };

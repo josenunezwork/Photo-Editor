@@ -11,6 +11,7 @@ import {
   insertLayer,
   insertionIndexAboveActive,
   isolateLayerVisibilityInDocument,
+  layerCountHistoryLabel,
   layerFillColor,
   moveLayerOneStep,
   moveLayerToSiblingBoundary,
@@ -208,7 +209,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       }
 
       runDocumentCommand(
-        'Duplicate layer',
+        layerCountHistoryLabel('Duplicate', rootIds.length),
         (document) => {
           return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
         },
@@ -272,7 +273,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       let backupsCaptured = false;
 
       runDocumentCommand(
-        'Delete layer',
+        layerCountHistoryLabel('Delete', rootIds.length),
         (current) => removeLayerForest(current, rootIds),
         () => {
           if (!backupsCaptured) {
@@ -484,7 +485,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       });
     },
     toggleGroupCollapsed: (layerId) => {
-      runDocumentCommand('Toggle group', (document) => {
+      const collapsed = findLayerById(get().document?.layers, layerId)?.collapsed;
+      runDocumentCommand(collapsed ? 'Expand group' : 'Collapse group', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
         if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {

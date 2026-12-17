@@ -138,6 +138,94 @@ describe('TEXT_STYLE_PRESETS', () => {
     });
   });
 
+  it('prefers numeric fontWeight over bold in Type Style labels and search terms', () => {
+    const captionPatch = TEXT_STYLE_PRESETS[3]!.patch;
+
+    const heavyMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: false, fontWeight: 800 },
+    });
+    expect(heavyMeta.tooltip).toContain('24 px 800');
+    expect(heavyMeta.tooltip).not.toContain('Regular');
+    expect(heavyMeta.ariaLabel).toContain('24 px 800');
+    expect(heavyMeta.ariaLabel).not.toContain('Regular');
+
+    const heavyItalicMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: false, fontWeight: 800, italic: true },
+    });
+    expect(heavyItalicMeta.tooltip).toContain('24 px 800 italic');
+    expect(heavyItalicMeta.tooltip).not.toContain('Regular');
+
+    const lightMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: true, fontWeight: 300 },
+    });
+    expect(lightMeta.tooltip).toContain('24 px 300');
+    expect(lightMeta.tooltip).not.toContain('Bold');
+    expect(lightMeta.ariaLabel).toContain('24 px 300');
+    expect(lightMeta.ariaLabel).not.toContain('Bold');
+
+    const lightItalicMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: true, fontWeight: 300, italic: true },
+    });
+    expect(lightItalicMeta.tooltip).toContain('24 px 300 italic');
+    expect(lightItalicMeta.tooltip).not.toContain('Bold');
+
+    const explicitBoldMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: false, fontWeight: 700 },
+    });
+    expect(explicitBoldMeta.tooltip).toContain('24 px Bold');
+    expect(explicitBoldMeta.tooltip).not.toContain('Regular');
+    expect(explicitBoldMeta.tooltip).not.toContain('700');
+
+    const explicitRegularMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: true, fontWeight: 400 },
+    });
+    expect(explicitRegularMeta.tooltip).toContain('24 px Regular');
+    expect(explicitRegularMeta.tooltip).not.toContain('Bold');
+    expect(explicitRegularMeta.tooltip).not.toContain('400');
+
+    const explicitItalicMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: true, fontWeight: 400, italic: true },
+    });
+    expect(explicitItalicMeta.tooltip).toContain('24 px Italic');
+    expect(explicitItalicMeta.tooltip).not.toContain('Bold');
+
+    const nonFiniteMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: true, fontWeight: Number.NaN },
+    });
+    expect(nonFiniteMeta.tooltip).toContain('24 px Bold');
+
+    const roundedClampedMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: false, fontWeight: 650.4 },
+    });
+    expect(roundedClampedMeta.tooltip).toContain('24 px 650');
+
+    const clampedHighMeta = textStylePresetButtonMeta({
+      label: 'X',
+      patch: { ...captionPatch, bold: false, fontWeight: 1200 },
+    });
+    expect(clampedHighMeta.tooltip).toContain('24 px 1000');
+
+    const customPresets: TextStylePreset[] = [
+      { id: 'c-heavy', label: 'Heavy', patch: { ...captionPatch, bold: false, fontWeight: 800 } },
+      { id: 'c-semi', label: 'Semibold', patch: { ...captionPatch, bold: false, fontWeight: 600, italic: true } },
+      { id: 'c-light', label: 'Light', patch: { ...captionPatch, bold: true, fontWeight: 300 } },
+      { id: 'c-reg', label: 'Regular Override', patch: { ...captionPatch, bold: true, fontWeight: 400 } },
+    ];
+    expect(filterTextStylePresets(customPresets, '800').map((preset) => preset.label)).toEqual(['Heavy']);
+    expect(filterTextStylePresets(customPresets, '300').map((preset) => preset.label)).toEqual(['Light']);
+    expect(filterTextStylePresets(customPresets, 'bold').map((preset) => preset.label)).toEqual(['Heavy', 'Semibold']);
+    expect(filterTextStylePresets(customPresets, 'regular').map((preset) => preset.label)).toEqual(['Regular Override']);
+  });
+
   it('maps type style patches to text tool insertion options', () => {
     const preset = getTextStylePreset('text-poster');
 
@@ -154,6 +242,18 @@ describe('TEXT_STYLE_PRESETS', () => {
       textLetterSpacing: 0,
       textLineHeight: 0.95,
     });
+
+    const heavyPatch = { ...TEXT_STYLE_PRESETS[3]!.patch, bold: false, fontWeight: 800 };
+    const heavyOptions = textStylePatchToToolOptions(heavyPatch);
+    expect(heavyOptions.textBold).toBe(true);
+    expect(textStylePatchMatchesToolOptions(heavyPatch, heavyOptions, heavyPatch.color)).toBe(true);
+    expect(textStylePatchMatchesToolOptions(heavyPatch, { ...heavyOptions, textBold: false }, heavyPatch.color)).toBe(false);
+
+    const lightPatch = { ...TEXT_STYLE_PRESETS[3]!.patch, bold: true, fontWeight: 300 };
+    const lightOptions = textStylePatchToToolOptions(lightPatch);
+    expect(lightOptions.textBold).toBe(false);
+    expect(textStylePatchMatchesToolOptions(lightPatch, lightOptions, lightPatch.color)).toBe(true);
+    expect(textStylePatchMatchesToolOptions(lightPatch, { ...lightOptions, textBold: true }, lightPatch.color)).toBe(false);
   });
 
   it('matches text tool insertion options only while typography and color stay aligned', () => {

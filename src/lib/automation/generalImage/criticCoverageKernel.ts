@@ -50,6 +50,80 @@ export function sampleResolvedMatteBuffer(
   return 0;
 }
 
+/** 1 = ROI-packed, 2 = full-frame, 0 = neither (reads 0): the layout `sampleResolvedMatteBuffer` picks for an in-frame, in-ROI pixel. */
+function resolvedMatteLayout(buffer: Uint8Array, roi: PixelRect, fullWidth: number, fullHeight: number): 0 | 1 | 2 {
+  const roiLen = roi.width * roi.height;
+  if (buffer.length === roiLen && roiLen > 0) return 1;
+  if (buffer.length === fullWidth * fullHeight) return 2;
+  return 0;
+}
+
+export interface ResolvedMatteMasks {
+  readonly insideAnyMatte: Uint8Array; readonly combinedBand: Uint8Array; readonly layerIndexAt: Int16Array;
+  readonly anyBand: boolean; readonly strongAlpha: readonly Uint8Array[];
+}
+
+/**
+ * Combined matte and band masks, per-pixel layer attribution (last matte wins) and each matte's `alpha >= 128` mask over
+ * its frame-clipped ROI. Equal to sampling every clipped-ROI pixel with `sampleResolvedMatteBuffer`; the layout of alpha and
+ * band is chosen once per buffer and rows are walked with hoisted offsets.
+ */
+export function resolveMatteMasks(
+  mattes: readonly { readonly matte: ResolvedMatte }[],
+  width: number,
+  height: number,
+): ResolvedMatteMasks {
+  const N = width * height;
+  const insideAnyMatte = new Uint8Array(N);
+  const combinedBand = new Uint8Array(N);
+  const layerIndexAt = new Int16Array(N).fill(-1);
+  let anyBand = false;
+  const strongAlpha: Uint8Array[] = [];
+  for (let m = 0; m < mattes.length; m += 1) {
+    const { matte } = mattes[m]!;
+    const { roi, alpha, band } = matte;
+    const x0 = Math.max(0, roi.x);
+    const y0 = Math.max(0, roi.y);
+    const x1 = Math.min(width, roi.x + roi.width);
+    const y1 = Math.min(height, roi.y + roi.height);
+    const rw = Math.max(0, x1 - x0);
+    const active = new Uint8Array(rw * Math.max(0, y1 - y0));
+    strongAlpha.push(active);
+    criticKernelReductionStats.matteAlphaPasses++;
+    criticKernelReductionStats.matteDirectPasses++;
+    const alphaLayout = resolvedMatteLayout(alpha, roi, width, height);
+    const bandLayout = resolvedMatteLayout(band, roi, width, height);
+    // Index = rowOffset + (x - colOrigin): ROI-packed uses `(y - roi.y) * roi.width` and `roi.x`, full-frame `y * width` and 0.
+    const alphaCol = alphaLayout === 1 ? roi.x : 0;
+    const bandCol = bandLayout === 1 ? roi.x : 0;
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * width;
+      if (alphaLayout !== 0) {
+        const off = alphaLayout === 1 ? (y - roi.y) * roi.width : row;
+        const activeRow = (y - y0) * rw;
+        for (let x = x0; x < x1; x += 1) {
+          const a = alpha[off + (x - alphaCol)] ?? 0;
+          if (a > 0) {
+            insideAnyMatte[row + x] = 1;
+            layerIndexAt[row + x] = m;
+            if (a >= 128) active[activeRow + (x - x0)] = 1;
+          }
+        }
+      }
+      if (bandLayout !== 0) {
+        const off = bandLayout === 1 ? (y - roi.y) * roi.width : row;
+        for (let x = x0; x < x1; x += 1) {
+          if ((band[off + (x - bandCol)] ?? 0) > 0) {
+            combinedBand[row + x] = 1;
+            anyBand = true;
+          }
+        }
+      }
+    }
+  }
+  return { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha };
+}
+
 // ── 2. Change atlas and rim sweep ────────────────────────────────────────
 /**
  * Critic coverage for generative candidates (pure, CPU only): a change atlas of every changed component outside the views the
@@ -137,7 +211,7 @@ function tileRects(box: GeneralImageInspectionRect, width: number, height: numbe
  * the sharing. `deltaPasses`: per-pixel before/after delta scans; `peakIntegrals`: summed-area tables built for the
  * peak-box search; `matteAlphaPasses`: per-matte alpha sampling passes.
  */
-export const criticKernelReductionStats = { deltaPasses: 0, peakIntegrals: 0, matteAlphaPasses: 0 };
+export const criticKernelReductionStats = { deltaPasses: 0, peakIntegrals: 0, matteAlphaPasses: 0, matteDirectPasses: 0 };
 
 export function generalImageChangeAtlas(input: Pick<GeneralImageCriticCoverageInput, 'source' | 'candidate' | 'width' | 'height' | 'views'>): Readonly<{ tiles: readonly GeneralImageChangeAtlasTile[]; componentsInViews: number }> {
   const { source, candidate, width, height } = input, N = width * height;
@@ -258,10 +332,13 @@ export function generalImageSubjectRim(source: Uint8Array, width: number, height
 }
 /** Counts for the null-subject rim memo: `computed` Sobel passes, `memoHits` reuses of a verified-equal source. */
 export const subjectRimStats = { computed: 0, memoHits: 0 };
-type NullRimEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array };
-// The `before` raster of a review is the same working source on every review turn of a task, so its null-subject rim
-// is kept per source buffer. A hit needs the same width/height and a byte-equal snapshot: a mutated buffer misses.
-const nullRimMemo = new WeakMap<Uint8Array, NullRimEntry>();
+/** Counts for the control crop's luma edge-energy plane of `before`: `computed` builds, `memoHits` reuses (rule 12). */
+export const controlEnergyStats = { computed: 0, memoHits: 0 };
+type SourceMemoEntry = { width: number; height: number; snapshot: Uint8Array; rim: Uint8Array | null; energy: Float32Array | null };
+// The `before` raster of a review is the same working source on every review turn of a task, so planes derived only
+// from it (the null-subject rim, the control crop's edge energy) are kept per source buffer. A hit needs the same
+// width/height and a byte-equal snapshot: a mutated buffer misses and drops every plane of the old bytes.
+const sourceMemo = new WeakMap<Uint8Array, SourceMemoEntry>();
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   const words = a.length >>> 2;
@@ -274,13 +351,43 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
+function sourceMemoEntry(source: Uint8Array, width: number, height: number): SourceMemoEntry {
+  const cached = sourceMemo.get(source);
+  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) return cached;
+  const entry: SourceMemoEntry = { width, height, snapshot: source.slice(), rim: null, energy: null };
+  sourceMemo.set(source, entry);
+  return entry;
+}
 function nullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
-  const cached = nullRimMemo.get(source);
-  if (cached && cached.width === width && cached.height === height && sameBytes(cached.snapshot, source)) { subjectRimStats.memoHits++; return cached.rim; }
-  const rim = computeNullSubjectRim(source, width, height);
+  const entry = sourceMemoEntry(source, width, height);
+  if (entry.rim) { subjectRimStats.memoHits++; return entry.rim; }
   subjectRimStats.computed++;
-  nullRimMemo.set(source, { width, height, snapshot: source.slice(), rim });
-  return rim;
+  return (entry.rim = computeNullSubjectRim(source, width, height));
+}
+/**
+ * Per pixel of `before`, the control crop's edge energy `|lum - lum(x+1)| + |lum - lum(y+1)|` (Rec. 601 luma) on
+ * interior pixels and 0 on the frame border, stored as the same Float32 value the control-crop pass used to write.
+ * Memoised per verified source buffer; callers must not write to it.
+ */
+function controlEdgeEnergy(before: Uint8Array, width: number, height: number): Float32Array {
+  const entry = sourceMemoEntry(before, width, height);
+  if (entry.energy) { controlEnergyStats.memoHits++; return entry.energy; }
+  controlEnergyStats.computed++;
+  const energy = new Float32Array(width * height);
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = row + x;
+      const o = i * 4;
+      const ox = (i + 1) * 4;
+      const oy = (i + width) * 4;
+      const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
+      const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
+      const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
+      energy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
+    }
+  }
+  return (entry.energy = energy);
 }
 function computeNullSubjectRim(source: Uint8Array, width: number, height: number): Uint8Array {
   const N = width * height;
@@ -1175,7 +1282,11 @@ function findPeakWeightedBox(
   return { roi: clampCropToTile(tight, width, height), score: best };
 }
 
-function findUnchangedTargetComponents(
+/** Counts `findUnchangedTargetComponents` labelling passes (one per supplied matte with a non-empty clipped box). */
+export const unchangedTargetLabelStats = { calls: 0 };
+
+/** Exported for the oracle test only; the ranker is its one caller. */
+export function findUnchangedTargetComponents(
   matte: ResolvedMatte,
   active: Uint8Array,
   delta: Uint8Array,
@@ -1190,59 +1301,87 @@ function findUnchangedTargetComponents(
   const rw = x1 - x0;
   const rh = y1 - y0;
   if (rw < 1 || rh < 1) return [];
+  unchangedTargetLabelStats.calls += 1;
 
   // `active`: the matte's `alpha >= 128` over this clipped box, from the ranker's matte pass.
-  const visited = new Uint8Array(rw * rh);
-  // Each index is pushed once (marked on push), so the stack never exceeds the box.
-  const stack = new Int32Array(rw * rh);
-  const results: RankedCropCandidate[] = [];
-
-  for (let seed = 0; seed < rw * rh; seed += 1) {
-    if (!active[seed] || visited[seed]) continue;
-    visited[seed] = 1;
-    let top = 0;
-    stack[top++] = seed;
-    let area = 0;
-    let changed = 0;
-    let minX = rw;
-    let minY = rh;
-    let maxX = -1;
-    let maxY = -1;
-    while (top > 0) {
-      const idx = stack[--top]!;
-      const ly = Math.floor(idx / rw);
-      const lx = idx - ly * rw;
-      area += 1;
-      if (lx < minX) minX = lx;
-      if (lx > maxX) maxX = lx;
-      if (ly < minY) minY = ly;
-      if (ly > maxY) maxY = ly;
-      if (delta[(y0 + ly) * width + x0 + lx]! >= RANK_STRONG_DELTA) changed += 1;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        const ny = ly + dy;
-        if (ny < 0 || ny >= rh) continue;
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = lx + dx;
-          if (nx < 0 || nx >= rw) continue;
-          const next = ny * rw + nx;
-          if (active[next] && !visited[next]) {
-            visited[next] = 1;
-            stack[top++] = next;
-          }
-        }
+  // 8-connected labelling by row runs + union-find. Unions always keep the smaller run index as root, and runs are
+  // made in raster order, so a component's root is the run holding its first raster pixel: emitting roots in run
+  // order reproduces the flood fill's seed order. Area, changed count and box are order-independent sums.
+  const maxRuns = rh * ((rw + 1) >> 1);
+  const runY = new Int32Array(maxRuns);
+  const runS = new Int32Array(maxRuns);
+  const runE = new Int32Array(maxRuns); // inclusive
+  const parent = new Int32Array(maxRuns);
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r]!;
+    while (parent[i] !== r) { const n = parent[i]!; parent[i] = r; i = n; }
+    return r;
+  };
+  let runs = 0;
+  let prevStart = 0;
+  let prevEnd = 0;
+  for (let ly = 0; ly < rh; ly += 1) {
+    const row = ly * rw;
+    const curStart = runs;
+    let p = prevStart;
+    let lx = 0;
+    while (lx < rw) {
+      if (!active[row + lx]) { lx += 1; continue; }
+      const s = lx;
+      while (lx < rw && active[row + lx]) lx += 1;
+      const e = lx - 1;
+      const r = runs++;
+      runY[r] = ly; runS[r] = s; runE[r] = e; parent[r] = r;
+      // Previous-row runs touching [s-1, e+1] (8-connected); skip those ending before s-1.
+      while (p < prevEnd && runE[p]! < s - 1) p += 1;
+      for (let q = p; q < prevEnd && runS[q]! <= e + 1; q += 1) {
+        const a = find(q);
+        const b = find(r);
+        if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
       }
     }
-    if (area < 16) continue;
-    const changedFraction = changed / area;
+    prevStart = curStart;
+    prevEnd = runs;
+  }
+
+  const area = new Int32Array(runs);
+  const changed = new Int32Array(runs);
+  const minX = new Int32Array(runs).fill(rw);
+  const maxX = new Int32Array(runs).fill(-1);
+  const minY = new Int32Array(runs).fill(rh);
+  const maxY = new Int32Array(runs).fill(-1);
+  for (let r = 0; r < runs; r += 1) {
+    const root = find(r);
+    const s = runS[r]!;
+    const e = runE[r]!;
+    const ly = runY[r]!;
+    area[root] += e - s + 1;
+    const base = (y0 + ly) * width + x0;
+    let c = 0;
+    for (let x = s; x <= e; x += 1) if (delta[base + x]! >= RANK_STRONG_DELTA) c += 1;
+    changed[root] += c;
+    if (s < minX[root]!) minX[root] = s;
+    if (e > maxX[root]!) maxX[root] = e;
+    if (ly < minY[root]!) minY[root] = ly;
+    if (ly > maxY[root]!) maxY[root] = ly;
+  }
+
+  const results: RankedCropCandidate[] = [];
+  for (let r = 0; r < runs; r += 1) {
+    if (parent[r] !== r) continue;
+    const a = area[r]!;
+    if (a < 16) continue;
+    const changedFraction = changed[r]! / a;
     if (changedFraction < RANK_SKIPPED_FRACTION) {
-      const compBox = { x: x0 + minX, y: y0 + minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+      const compBox = { x: x0 + minX[r]!, y: y0 + minY[r]!, width: maxX[r]! - minX[r]! + 1, height: maxY[r]! - minY[r]! + 1 };
       results.push({
         layerId,
         roi: clampCropToTile(compBox, width, height),
         reason: 'unchanged-target',
         tier: 4,
         // Skipped targets get top priority scaled by component area and untouched share.
-        score: area * (1 - changedFraction) * 20,
+        score: a * (1 - changedFraction) * 20,
       });
     }
   }
@@ -1262,27 +1401,8 @@ function findControlCrop(
   const winH = Math.min(height, Math.min(RANK_CONTROL_SIZE, Math.max(RANK_MIN_CROP_SIDE, Math.floor(height / 2))));
   if (winW < 16 || winH < 16) return null;
 
-  const N = width * height;
-  const blocked = new Uint8Array(N);
-  const edgeEnergy = new Float32Array(N);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const i = row + x;
-      if (insideAnyMatte[i] || delta[i]! > 2) {
-        blocked[i] = 1;
-      } else if (x > 0 && y > 0 && x < width - 1 && y < height - 1) {
-        const o = i * 4;
-        const ox = (i + 1) * 4;
-        const oy = (i + width) * 4;
-        const lum = 0.299 * before[o]! + 0.587 * before[o + 1]! + 0.114 * before[o + 2]!;
-        const lx = 0.299 * before[ox]! + 0.587 * before[ox + 1]! + 0.114 * before[ox + 2]!;
-        const ly = 0.299 * before[oy]! + 0.587 * before[oy + 1]! + 0.114 * before[oy + 2]!;
-        edgeEnergy[i] = Math.abs(lum - lx) + Math.abs(lum - ly);
-      }
-    }
-  }
-
+  // Blocked pixels (inside a matte, or changed) count 0 energy; the rest read the memoised plane of `before`.
+  const edgeEnergy = controlEdgeEnergy(before, width, height);
   const stride = width + 1;
   const blockedInt = new Int32Array((width + 1) * (height + 1));
   const energyInt = new Float64Array((width + 1) * (height + 1));
@@ -1292,8 +1412,8 @@ function findControlCrop(
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
-      bRow += blocked[i]!;
-      eRow += edgeEnergy[i]!;
+      if (insideAnyMatte[i] || delta[i]! > 2) bRow += 1;
+      else eRow += edgeEnergy[i]!;
       blockedInt[(y + 1) * stride + x + 1] = blockedInt[y * stride + x + 1]! + bRow;
       energyInt[(y + 1) * stride + x + 1] = energyInt[y * stride + x + 1]! + eRow;
     }
@@ -1571,40 +1691,8 @@ export function rankCropsWithOptions(
   }
 
   // Build combined matte and band masks, plus per-pixel layer attribution.
-  const insideAnyMatte = new Uint8Array(N);
-  const combinedBand = new Uint8Array(N);
-  const layerIndexAt = new Int16Array(N).fill(-1);
-  let anyBand = false;
   // The same pass keeps each matte's `alpha >= 128` mask over its clipped box for the unchanged-target search (step 1).
-  const strongAlpha: Uint8Array[] = [];
-
-  for (let m = 0; m < mattes.length; m += 1) {
-    const { matte } = mattes[m]!;
-    const x0 = Math.max(0, matte.roi.x);
-    const y0 = Math.max(0, matte.roi.y);
-    const x1 = Math.min(width, matte.roi.x + matte.roi.width);
-    const y1 = Math.min(height, matte.roi.y + matte.roi.height);
-    const rw = Math.max(0, x1 - x0);
-    const active = new Uint8Array(rw * Math.max(0, y1 - y0));
-    strongAlpha.push(active);
-    criticKernelReductionStats.matteAlphaPasses++;
-    for (let y = y0; y < y1; y += 1) {
-      const row = y * width;
-      for (let x = x0; x < x1; x += 1) {
-        const a = sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height);
-        const b = sampleResolvedMatteBuffer(matte.band, matte.roi, x, y, width, height);
-        if (a > 0) {
-          insideAnyMatte[row + x] = 1;
-          layerIndexAt[row + x] = m;
-        }
-        if (a >= 128) active[(y - y0) * rw + (x - x0)] = 1;
-        if (b > 0) {
-          combinedBand[row + x] = 1;
-          anyBand = true;
-        }
-      }
-    }
-  }
+  const { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha } = resolveMatteMasks(mattes, width, height);
 
   if (!anyBand) {
     const autoRing = generalImageEditBoundaryRing(

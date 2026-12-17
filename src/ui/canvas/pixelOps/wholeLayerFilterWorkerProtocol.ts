@@ -66,13 +66,68 @@ export interface WholeLayerMatchColorRequest {
   readonly referencePixels: ArrayBuffer;
 }
 
+export interface WholeLayerFilterBandRequest {
+  readonly kind: 'run-band';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly stage: number;
+  readonly bandIndex: number;
+  /** A key of `WHOLE_LAYER_FILTERS`. Resolved against the registry inside the worker. */
+  readonly method: string;
+  readonly params: EditorCommandParameters;
+  /** Full working width of the band. */
+  readonly width: number;
+  /** Height of the haloed input band (including top/bottom halo rows). */
+  readonly height: number;
+  /** First output row inside the band to keep (0..height-1). */
+  readonly trimTop: number;
+  /** Number of output rows to keep (1..height-trimTop). */
+  readonly keepHeight: number;
+  /** Dedicated haloed band buffer, transferred. */
+  readonly pixels: ArrayBuffer;
+}
+
+export interface WholeLayerFilterResampleBandRequest {
+  readonly kind: 'resample-band';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly stage: number;
+  readonly bandIndex: number;
+  /** Full source image width and height (sets the exact bilinear scale). */
+  readonly srcWidth: number;
+  readonly srcHeight: number;
+  /** First full-image source row contained in `pixels`. */
+  readonly srcRowStart: number;
+  /** Number of source rows contained in `pixels`. */
+  readonly srcRowCount: number;
+  /** Full target image width and height. */
+  readonly dstWidth: number;
+  readonly dstHeight: number;
+  /** First full-image target row to compute. */
+  readonly dstRowStart: number;
+  /** Number of target rows to compute. */
+  readonly dstRowCount: number;
+  /** Dedicated source strip buffer, transferred. */
+  readonly pixels: ArrayBuffer;
+}
+
 export type WholeLayerFilterWorkerRequest =
   | WholeLayerFilterRunRequest
+  | WholeLayerFilterBandRequest
+  | WholeLayerFilterResampleBandRequest
   | WholeLayerMatchColorRequest;
 
 export interface WholeLayerFilterWorkerSuccess {
   readonly kind: 'ok';
   readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: ArrayBuffer;
+}
+
+export interface WholeLayerFilterBandSuccess {
+  readonly kind: 'band-ok';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly stage: number;
+  readonly bandIndex: number;
   readonly width: number;
   readonly height: number;
   readonly pixels: ArrayBuffer;
@@ -87,4 +142,8 @@ export interface WholeLayerFilterWorkerFailure {
 
 export type WholeLayerFilterWorkerResponse =
   | WholeLayerFilterWorkerSuccess
+  | WholeLayerFilterBandSuccess
   | WholeLayerFilterWorkerFailure;
+
+/** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
+export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';

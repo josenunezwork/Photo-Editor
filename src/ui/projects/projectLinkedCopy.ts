@@ -33,6 +33,8 @@ export const PROJECT_LINKED_COPY = {
   reviewSaveConflict: 'Review Save Conflict',
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
+  reloadMissing: 'The linked file is gone from its folder. Your editor tab is still available.',
+  reloadNoAccess: 'GIMPshop no longer has access to the linked folder. Your editor tab is still available.',
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
   exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportReadDenied: 'Permission to read the linked original was denied.',

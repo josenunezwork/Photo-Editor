@@ -131,7 +131,7 @@ describe('whole-photo background layer asks the scene for a Tier-1 product befor
     const data = photo(lockers);
     const cell = await t3Cell(data, { lockers: [lockers] });
     expect(cell.reached).toBe(1);
-    expect(cell.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['lockers'] }]);
+    expect(cell.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['lockers'], ifRoom: true }]);
     expect(cell.asked).toEqual(['person', 'lockers']);
     expect(cell.model.getPartsByKind('product').map(part => part.name)).toEqual(['product']);
     expect(iou(kept(cell.out.data, data), lockers)).toBeGreaterThan(0.98);

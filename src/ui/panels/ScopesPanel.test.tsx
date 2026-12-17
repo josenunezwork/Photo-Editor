@@ -215,7 +215,7 @@ describe('ScopesPanel', () => {
       'Composite sample: 4 × 2',
       'Scope output: 256 × 168',
     ].join('\n')));
-    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied scope sample summary.', 'success');
+    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied the scope summary.', 'success');
 
     mocks.copyText.mockRejectedValueOnce({});
     await user.click(copy);
@@ -223,6 +223,25 @@ describe('ScopesPanel', () => {
       'Could not copy scope sample summary.',
       'error',
     ));
+  });
+
+  it('says why the scope is blank when there is no sample, and recovers on a later good sample', async () => {
+    let current = null as typeof sample | null;
+    const capture = vi.fn(() => current);
+    installSampleBridge(capture);
+    render(<ScopesPanel />);
+
+    expect(screen.getByText('Nothing visible to measure. Show a layer to see its scope.')).not.toBeNull();
+    expect(screen.queryByText('Luma waveform — exposure and contrast across the frame.')).toBeNull();
+
+    current = sample;
+    act(() => {
+      const doc = useEditorStore.getState().document!;
+      useEditorStore.setState({ document: { ...doc, revision: doc.revision + 1 } });
+    });
+    await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
+    expect(screen.queryByText('Nothing visible to measure. Show a layer to see its scope.')).toBeNull();
+    expect(screen.getByText('Luma waveform — exposure and contrast across the frame.')).not.toBeNull();
   });
 
   it('replaces the displayed sample when a same-revision document becomes active', () => {

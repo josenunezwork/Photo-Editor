@@ -361,7 +361,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const [activity, setActivity] = useState<
     | { kind: 'keep'; done: number; total: number; stopping: boolean }
-    | { kind: 'undo-all'; done: number; total: number }
+    // `stoppable`: a dialog-less Undo All (Undo the N That Differ) shows its Stop in the footer; the dialog keeps its own.
+    | { kind: 'undo-all'; done: number; total: number; stoppable: boolean; stopping: boolean }
     | { kind: 'undo' }
     | { kind: 'group-resolve'; override: ProjectMethodReviewOverride; done: number; total: number }
     | { kind: 'save-look' }
@@ -398,7 +399,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const stopUndoAll = useRef(false);
   const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
-  const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number> } | null>(null);
+  const [undoAllSummary, setUndoAllSummary] = useState<{ ordinals: readonly number[]; leftKept: ReadonlySet<number>; stopped?: boolean } | null>(null);
   const undoAllSummaryFocus = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (!undoAllSummary || undoAllPhase) return;
@@ -1094,7 +1095,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       setActivity(null);
     }
   };
-  const undoAll = async (ordinals: readonly number[]) => {
+  // `dialog: false` runs without the Undo All Kept dialog (Undo the N That Differ); progress stays in the footer.
+  const undoAll = async (ordinals: readonly number[], { dialog = true }: { readonly dialog?: boolean } = {}) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     reviewMutationInProgress.current = true;
     refreshVersion.current += 1;
@@ -1103,17 +1105,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     setUndoAllSummary(null);
     setShowOnly(null);
     setOperationPins(new Set(ordinals));
-    setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
-    setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
+    if (dialog) setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
+    else setUndoAllPhase(null);
+    setActivity({ kind: 'undo-all', done: 0, total: ordinals.length, stoppable: !dialog, stopping: false });
     const outcomes = new Map<number, ProjectMethodUndoOutcome>();
     const storageDetails = new Map<number, string>();
+    let notTried = 0;
     try {
-      await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, {
+      const report = await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, {
         ...ports, onStorageRefusal: (ordinal, detail) => { storageDetails.set(ordinal, detail); },
       }, {
         shouldStop: () => stopUndoAll.current,
         onProgress: (done, total) => {
-          setActivity({ kind: 'undo-all', done, total });
+          setActivity(current => current?.kind === 'undo-all' ? { ...current, done, total } : current);
           setUndoAllPhase(phase => phase?.kind === 'running' ? { ...phase, done } : phase);
         },
         onResult: async ({ ordinal, outcome }) => {
@@ -1122,6 +1126,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             row.ordinal === ordinal ? { ...row, state: 'undone' } : row));
         },
       }));
+      notTried = report.notTried.length;
     } finally {
       setMessages(current => {
         const next = new Map(current);
@@ -1137,7 +1142,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         for (const ordinal of outcomes.keys()) next.delete(ordinal);
         return next;
       });
-      setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')) });
+      setUndoAllSummary({ ordinals, leftKept: new Set(ordinals.filter(ordinal => outcomes.get(ordinal) !== 'undone')),
+        stopped: !dialog && notTried > 0 });
       setUndoAllPhase(null);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       const latest = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
@@ -1675,6 +1681,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (documentRefId && saved.holds.get(ordinal) !== documentRefId) changeHold(ordinal, documentRefId, true);
     }
   };
+  // Kept tiles Most Different First flagged once the whole Kept section is measured; each goes through the card's own Undo.
+  const differingToUndo = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[]) => {
+    const ranking = differenceRankings.get(state);
+    if (state !== 'kept' || !terminal || !actions || !ranking || ranking.measured < sectionRows.length) return [];
+    const keptRows = new Set(sectionRows.flatMap(row => row.state === 'kept' ? [row.ordinal] : []));
+    return [...ranking.results.keys()].filter(ordinal => keptRows.has(ordinal)).sort((a, b) => a - b);
+  };
   const differenceOf = (state: ProjectMethodResultRow['state'], ordinal: number) => {
     const ranking = differenceRankings.get(state);
     const reason = ranking?.results.get(ordinal)?.reason;
@@ -1692,8 +1705,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
     const differing = storefront?.mostDifferent ? differingToHold(state, sectionRows) : [];
+    const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
+    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button" data-testid="drive-review-storefront-toggle"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
@@ -1718,6 +1732,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {storefront?.mostDifferent ? <span className="text-[11px] text-secondary" data-project-method-difference-status="true" role="status">{differenceStatus(state, sectionRows.length)}</span> : null}
         {storefront?.mostDifferent && differing.length > 0 ? <button className={GHOST} type="button" data-project-method-hold-differing="true"
           disabled={busy} onClick={() => holdDiffering(differing)}>{REVIEW_COPY.holdDiffering(differing.length)}</button> : null}
+        {differingKept.length > 0 ? <button className={GHOST} type="button" data-project-method-undo-differing="true"
+          disabled={busy} onClick={() => void undoAll(differingKept, { dialog: false })}>{REVIEW_COPY.undoDiffering(differingKept.length)}</button> : null}
       </> : null}
     </div>;
   };
@@ -1738,7 +1754,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {inHeader ? null : sectionViewControls(section.state, sectionRows)}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
+      <ul data-testid="drive-review-grid" className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
@@ -1805,7 +1821,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {row.state === 'changed' && terminal && actions && !refusal && !staleLook
                     ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   {row.state === 'changed' && terminal
-                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} disabled={busy}
+                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} data-testid="drive-review-hold" disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
                   {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
@@ -1837,33 +1853,37 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </ul>
     </section>;
   };
+  // One reason for every busy-disabled More item; "press Stop" only when the footer shows a Stop.
+  const disabledReason = !activity ? undefined : activity.kind === 'keep' ? activity.total > 1 ? REVIEW_COPY.busyReason.keep : REVIEW_COPY.busyReason.keepOne
+    : activity.kind === 'undo-all' ? activity.stoppable ? REVIEW_COPY.busyReason.undoAll : REVIEW_COPY.busyReason.undo
+      : activity.kind === 'undo' ? REVIEW_COPY.busyReason.undo : activity.kind === 'group-resolve' ? REVIEW_COPY.busyReason.groupResolve : REVIEW_COPY.busyReason.saveLook;
   const moreItems: ProjectMethodReviewMoreItem[] = [
-    ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy,
+    ...(terminal && unusualOrdinals.size > 0 && !showingUnusual ? [{ key: 'unusual', label: REVIEW_COPY.showUnusual(unusualOrdinals.size), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unusual': 'true' }, onSelect: () => setShowOnly({ kind: 'unusual' }) }] : []),
-    ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy,
+    ...(showKeepAllReady && unseenPassing.length > 0 && !showingUnseen ? [{ key: 'unseen', label: REVIEW_COPY.showUnseen, help: REVIEW_COPY.notYetSeen(unseenPassing.length), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-unseen': 'true' }, onSelect: () => setShowOnly({ kind: 'unseen', ordinals: new Set(unseenPassing) }) }] : []),
-    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy,
+    ...(held.size > 0 && !showingHeld ? [{ key: 'held', label: REVIEW_COPY.showHeld(held.size), disabled: busy, disabledReason,
       hook: { 'data-project-method-show-held': 'true' }, onSelect: () => setShowOnly({ kind: 'held' }) }] : []),
-    ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy,
+    ...(terminal && heldIds.length > 0 && onSelectInProject ? [{ key: 'select-held', label: REVIEW_COPY.selectHeldInProject, disabled: busy, disabledReason,
       hook: { 'data-project-method-select-held': 'true' }, onSelect: () => onSelectInProject(heldIds) }] : []),
-    ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy,
+    ...(terminal && allowRerun && heldIds.length >= 3 && onTryGroupAgain ? [{ key: 'try-held', label: REVIEW_COPY.tryHeldAgain, disabled: busy, disabledReason,
       hook: { 'data-project-method-try-held': 'true' }, onSelect: () => onTryGroupAgain(heldIds) }] : []),
-    ...(terminal && actions && keptOrdinals.length > 0 ? [{ key: 'undo-all-kept', label: COPY.undoAllKept(keptOrdinals.length), disabled: busy,
+    ...(terminal && actions && keptOrdinals.length > 0 ? [{ key: 'undo-all-kept', label: COPY.undoAllKept(keptOrdinals.length), disabled: busy, disabledReason,
       hook: { 'data-project-method-undo-all-kept': 'true' }, onSelect: () => setUndoAllPhase({ kind: 'confirm', count: keptOrdinals.length }) }] : []),
-    ...(terminal && firstNotKeptRef ? [{ key: 'show-result', label: singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult, disabled: busy,
+    ...(terminal && firstNotKeptRef ? [{ key: 'show-result', label: singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult, disabled: busy, disabledReason,
       hook: { 'data-project-method-show-keep-result': 'true' }, onSelect: showKeepResult }] : []),
-    ...(terminal && keptIds.length > 0 && onExportKept && !exportKeptPrimary ? [{ key: 'export-kept', label: COPY.exportKept, disabled: busy,
+    ...(terminal && keptIds.length > 0 && onExportKept && !exportKeptPrimary ? [{ key: 'export-kept', label: COPY.exportKept, disabled: busy, disabledReason,
       hook: { 'data-project-method-export-kept': 'true' }, onSelect: () => onExportKept(keptIds, lookName, hasTransparency) }] : []),
-    ...(terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0) ? [{ key: 'export-reviewed', label: GROUP_DECISION_COPY.exportReviewed, disabled: busy,
+    ...(terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0) ? [{ key: 'export-reviewed', label: GROUP_DECISION_COPY.exportReviewed, disabled: busy, disabledReason,
       hook: { 'data-project-method-export-reviewed': 'true' }, onSelect: () => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency) }] : []),
-    ...(showKeepAgain && showKeepAllReady ? [{ key: 'keep-again', label: COPY.keepAgain(repeatOperations.size), disabled: busy || checkingLookVersion,
+    ...(showKeepAgain && showKeepAllReady ? [{ key: 'keep-again', label: COPY.keepAgain(repeatOperations.size), disabled: busy || checkingLookVersion, disabledReason: disabledReason ?? (checkingLookVersion ? REVIEW_COPY.checkingLookReason : undefined),
       hook: { 'data-project-method-keep-again': 'true' }, onSelect: () => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, undefined) }] : []),
-    ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy,
+    ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy, disabledReason,
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
-    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy,
+    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
-    ...(terminal && preselect.offered ? [contextPreselectMoreItem(preselect, busy)] : []),
-    ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy,
+    ...(terminal && preselect.offered ? [{ ...contextPreselectMoreItem(preselect, busy), disabledReason }] : []),
+    ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
   const sizeMeta = profile ? smallerResultSizes.size > 0
@@ -2059,7 +2079,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                 : activity.override === 'smaller-result'
                   ? COPY.preparingSmallerResults(activity.done, activity.total)
                   : COPY.keepingOwnSize(activity.done, activity.total))
-            : activity.kind === 'undo-all' ? COPY.undoAllProgress(activity.done, activity.total)
+            : activity.kind === 'undo-all' ? activity.stopping ? REVIEW_COPY.undoDifferingStopping : COPY.undoAllProgress(activity.done, activity.total)
               : activity.total === 1 ? COPY.keeping
                 : activity.stopping ? COPY.keepStopping : COPY.keepProgress(activity.done, activity.total)}</span>
           {activity.kind === 'keep' && activity.total > 1 ? <>
@@ -2093,7 +2113,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               {COPY.keepStop}
             </button>
           </> : null}
+          {/* Same flag as the Undo All Kept dialog's Stop: the photo in flight finishes, no further photo is undone. */}
+          {activity.kind === 'undo-all' && activity.stoppable ? <button className={BUTTON} data-project-method-undo-differing-stop="true"
+            disabled={activity.stopping} type="button" onClick={event => {
+              focusReviewStatus(event.currentTarget);
+              stopUndoAll.current = true;
+              setActivity(current => current?.kind === 'undo-all' ? { ...current, stopping: true } : current);
+            }}>{REVIEW_COPY.undoDifferingStop}</button> : null}
         </div> : null}
+        {!activity && undoAllSummary?.stopped ? <p className="text-[12px] tabular-nums text-primary" data-project-method-undo-differing-stopped="true" role="status">
+          {REVIEW_COPY.undoDifferingStopped(putBackCount, undoAllSummary.ordinals.length - putBackCount)}
+        </p> : null}
         {/* One status line, 12 px at full contrast: kept, held and need-a-check read as one sentence. */}
         {terminal ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}

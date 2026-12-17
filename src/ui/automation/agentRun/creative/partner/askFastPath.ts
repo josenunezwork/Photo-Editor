@@ -1,5 +1,6 @@
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -180,6 +181,11 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   const clauses = interpreted.brief.clauses;
   // The lighting point belongs to the native source so the next click can draft directly.
   if (clauses.some(clause => clause.support === 'needs-target' && autoCorrectionKind(clause.wording) === 'colour')) {
+    return { kind: 'admit-first' };
+  }
+  // Only the session measures the photo's tilt. Without it "straighten it" reads as a photo with no line to level by,
+  // which is an answer about a photo nobody has looked at.
+  if (clauses.some(clause => clause.support !== 'executable' && isStraightenRequestV1(clause.wording))) {
     return { kind: 'admit-first' };
   }
   if (

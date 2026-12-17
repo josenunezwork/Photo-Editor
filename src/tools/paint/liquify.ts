@@ -59,6 +59,154 @@ export interface LiquifyPixelRect {
   h: number;
 }
 
+/** A top-down grid-cell rectangle on a {@link LiquifyField}. */
+export interface LiquifyGridRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Combined grid and layer-pixel dirty footprint for a Liquify edit. */
+export interface LiquifyDirtyRegion {
+  gridRect: LiquifyGridRect;
+  pixelRect: LiquifyPixelRect;
+}
+
+export interface LiquifyPathParams {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  layerWidth: number;
+  layerHeight: number;
+  gridScale: number;
+  brushSize: number;
+  strength: number;
+  mode: LiquifyMode;
+}
+
+/** Return the smallest grid rect covering both inputs, or null if both are null. */
+export function unionLiquifyGridRects(
+  a: LiquifyGridRect | null,
+  b: LiquifyGridRect | null,
+): LiquifyGridRect | null {
+  if (!a) return b;
+  if (!b) return a;
+  const x0 = Math.min(a.x, b.x);
+  const y0 = Math.min(a.y, b.y);
+  const x1 = Math.max(a.x + a.w, b.x + b.w);
+  const y1 = Math.max(a.y + a.h, b.y + b.h);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/**
+ * Map a grid-cell rectangle to the top-down layer-pixel rectangle whose
+ * bilinear displacement sample can read any cell inside `gridRect`. Includes
+ * the 1-cell bilinear halo and a 1 px margin for GPU interpolation rounding.
+ */
+export function liquifyGridRectToPixelRect(
+  gridRect: LiquifyGridRect,
+  gridWidth: number,
+  gridHeight: number,
+  layerWidth: number,
+  layerHeight: number,
+): LiquifyPixelRect | null {
+  if (gridWidth <= 0 || gridHeight <= 0 || layerWidth <= 0 || layerHeight <= 0) {
+    return null;
+  }
+  const minX = Math.max(0, Math.floor(gridRect.x));
+  const minY = Math.max(0, Math.floor(gridRect.y));
+  const maxX = Math.min(gridWidth - 1, Math.ceil(gridRect.x + gridRect.w) - 1);
+  const maxY = Math.min(gridHeight - 1, Math.ceil(gridRect.y + gridRect.h) - 1);
+  if (maxX < minX || maxY < minY) {
+    return null;
+  }
+
+  const scaleX = layerWidth / gridWidth;
+  const scaleY = layerHeight / gridHeight;
+  const left = Math.max(0, Math.floor((minX - 0.5) * scaleX - 0.5) - 1);
+  const top = Math.max(0, Math.floor((minY - 0.5) * scaleY - 0.5) - 1);
+  const right = Math.min(layerWidth, Math.ceil((maxX + 1.5) * scaleX - 0.5) + 1);
+  const bottom = Math.min(layerHeight, Math.ceil((maxY + 1.5) * scaleY - 0.5) + 1);
+  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+}
+
+/**
+ * Compute the top-down source pixel rectangle that `warpFragmentShader` can
+ * sample from the backup texture (with `gl.LINEAR` filtering) while shading
+ * `writeRect`. Scans the grid neighborhood contributing to `writeRect` using
+ * the accumulated displacement field so prior-move offsets in overlapping
+ * cells are covered too. Returns `null` when every contributing cell is zero.
+ */
+export function liquifyDisplacementReadRect(
+  data: Float32Array,
+  gridWidth: number,
+  gridHeight: number,
+  layerWidth: number,
+  layerHeight: number,
+  writeRect: LiquifyPixelRect,
+): LiquifyPixelRect | null {
+  if (
+    gridWidth <= 0
+    || gridHeight <= 0
+    || layerWidth <= 0
+    || layerHeight <= 0
+    || writeRect.w <= 0
+    || writeRect.h <= 0
+    || data.length < gridWidth * gridHeight * 2
+  ) {
+    return null;
+  }
+
+  const rx = Math.max(0, Math.min(layerWidth, Math.floor(writeRect.x)));
+  const ry = Math.max(0, Math.min(layerHeight, Math.floor(writeRect.y)));
+  const rRight = Math.max(rx, Math.min(layerWidth, Math.ceil(writeRect.x + writeRect.w)));
+  const rBottom = Math.max(ry, Math.min(layerHeight, Math.ceil(writeRect.y + writeRect.h)));
+  const rw = rRight - rx;
+  const rh = rBottom - ry;
+  if (rw <= 0 || rh <= 0) {
+    return null;
+  }
+
+  const gx0 = Math.max(0, Math.min(gridWidth - 1, Math.floor(((rx + 0.5) * gridWidth) / layerWidth - 0.5)));
+  const gx1 = Math.max(0, Math.min(gridWidth - 1, Math.floor(((rRight - 0.5) * gridWidth) / layerWidth - 0.5) + 1));
+  const gy0 = Math.max(0, Math.min(gridHeight - 1, Math.floor(((ry + 0.5) * gridHeight) / layerHeight - 0.5)));
+  const gy1 = Math.max(0, Math.min(gridHeight - 1, Math.floor(((rBottom - 0.5) * gridHeight) / layerHeight - 0.5) + 1));
+
+  let minDx = 0;
+  let maxDx = 0;
+  let minDy = 0;
+  let maxDy = 0;
+  let hasNonZero = false;
+
+  for (let gy = gy0; gy <= gy1; gy += 1) {
+    const rowBase = gy * gridWidth * 2;
+    for (let gx = gx0; gx <= gx1; gx += 1) {
+      const dx = data[rowBase + gx * 2]!;
+      const dy = data[rowBase + gx * 2 + 1]!;
+      if (dx === 0 && dy === 0) continue;
+      hasNonZero = true;
+      if (dx < minDx) minDx = dx;
+      if (dx > maxDx) maxDx = dx;
+      if (dy < minDy) minDy = dy;
+      if (dy > maxDy) maxDy = dy;
+    }
+  }
+
+  if (!hasNonZero) {
+    return null;
+  }
+
+  const scaleX = layerWidth / gridWidth;
+  const scaleY = layerHeight / gridHeight;
+  const left = Math.max(0, Math.floor(rx + minDx * scaleX) - 1);
+  const top = Math.max(0, Math.floor(ry + minDy * scaleY) - 1);
+  const right = Math.min(layerWidth, Math.ceil(rRight + maxDx * scaleX) + 1);
+  const bottom = Math.min(layerHeight, Math.ceil(rBottom + maxDy * scaleY) + 1);
+  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+}
+
 /**
  * The top-down layer-pixel rectangle the warp shader can change for `field`, or
  * `null` when the field holds no displacement. The shader bilinearly reads the
@@ -84,28 +232,30 @@ export function liquifyFieldPixelBounds(field: LiquifyField, layerWidth: number,
     }
   }
 
-  if (maxX < 0 || layerWidth <= 0 || layerHeight <= 0) {
+  if (maxX < 0) {
     return null;
   }
 
-  const scaleX = layerWidth / width;
-  const scaleY = layerHeight / height;
-  const left = Math.max(0, Math.floor((minX - 0.5) * scaleX - 0.5) - 1);
-  const top = Math.max(0, Math.floor((minY - 0.5) * scaleY - 0.5) - 1);
-  const right = Math.min(layerWidth, Math.ceil((maxX + 1.5) * scaleX - 0.5) + 1);
-  const bottom = Math.min(layerHeight, Math.ceil((maxY + 1.5) * scaleY - 0.5) + 1);
-  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : null;
+  return liquifyGridRectToPixelRect(
+    { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 },
+    width,
+    height,
+    layerWidth,
+    layerHeight,
+  );
 }
 
 /**
- * Accumulate one brush dab into the displacement field. The four modes write a
- * different per-cell offset vector, all weighted by a smooth radial falloff:
+ * Accumulate one brush dab into the displacement field and return the bounding
+ * rectangle of grid cells whose offset changed, or `null` when no cell changed.
+ * The four modes write a different per-cell offset vector, all weighted by a
+ * smooth radial falloff:
  * - push:   shove content along the drag (backward offset = −drag)
  * - grow:   magnify outward from the center (offset toward the center)
  * - shrink: pull inward toward the center (offset away from the center)
  * - twirl:  rotate content around the center (tangential offset)
  */
-export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
+export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): LiquifyGridRect | null {
   const { width, height, data } = field;
 
   // Reject non-finite inputs up front: `NaN <= 0` is false, so a stray NaN would
@@ -118,11 +268,15 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
     !Number.isFinite(dab.radius) ||
     !Number.isFinite(dab.strength)
   ) {
-    return;
+    return null;
   }
 
   if (dab.radius <= 0 || dab.strength <= 0) {
-    return;
+    return null;
+  }
+
+  if (dab.mode === 'push' && dab.dx === 0 && dab.dy === 0) {
+    return null;
   }
 
   const radius = dab.radius;
@@ -132,6 +286,11 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
   const maxY = Math.min(height - 1, Math.ceil(dab.y + radius));
   // Bound accumulated displacement so repeated dabs can't sample wildly out of range.
   const maxOffset = Math.max(width, height);
+
+  let dirtyMinX = width;
+  let dirtyMinY = height;
+  let dirtyMaxX = -1;
+  let dirtyMaxY = -1;
 
   for (let gy = minY; gy <= maxY; gy += 1) {
     for (let gx = minX; gx <= maxX; gx += 1) {
@@ -169,8 +328,10 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
       }
 
       const index = (gy * width + gx) * 2;
-      let nextX = data[index] + contribX;
-      let nextY = data[index + 1] + contribY;
+      const prevX = data[index]!;
+      const prevY = data[index + 1]!;
+      let nextX = prevX + contribX;
+      let nextY = prevY + contribY;
       const magnitude = Math.hypot(nextX, nextY);
 
       if (magnitude > maxOffset) {
@@ -179,8 +340,60 @@ export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
         nextY *= scale;
       }
 
+      if (nextX === prevX && nextY === prevY) {
+        continue;
+      }
+
       data[index] = nextX;
       data[index + 1] = nextY;
+      if (gx < dirtyMinX) dirtyMinX = gx;
+      if (gx > dirtyMaxX) dirtyMaxX = gx;
+      if (gy < dirtyMinY) dirtyMinY = gy;
+      if (gy > dirtyMaxY) dirtyMaxY = gy;
     }
   }
+
+  return dirtyMaxX >= dirtyMinX && dirtyMaxY >= dirtyMinY
+    ? { x: dirtyMinX, y: dirtyMinY, w: dirtyMaxX - dirtyMinX + 1, h: dirtyMaxY - dirtyMinY + 1 }
+    : null;
+}
+
+/**
+ * Step along a Liquify drag segment, accumulate dabs into `field`, and return
+ * the touched grid rect mapped to layer pixels (or `null` if nothing changed).
+ */
+export function applyLiquifyPath(field: LiquifyField, params: LiquifyPathParams): LiquifyDirtyRegion | null {
+  const radiusLayer = Math.max(1, params.brushSize / 2);
+  const deltaX = params.toX - params.fromX;
+  const deltaY = params.toY - params.fromY;
+  const distance = Math.hypot(deltaX, deltaY);
+  const steps = Math.max(1, Math.ceil(distance / Math.max(1, radiusLayer * 0.25)));
+
+  let gridRect = null as LiquifyGridRect | null;
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps;
+    const dabRect = applyLiquifyDab(field, {
+      x: (params.fromX + deltaX * t) * params.gridScale,
+      y: (params.fromY + deltaY * t) * params.gridScale,
+      dx: (deltaX / steps) * params.gridScale,
+      dy: (deltaY / steps) * params.gridScale,
+      radius: radiusLayer * params.gridScale,
+      strength: params.strength,
+      mode: params.mode,
+    });
+    gridRect = unionLiquifyGridRects(gridRect, dabRect);
+  }
+
+  if (!gridRect) {
+    return null;
+  }
+
+  const pixelRect = liquifyGridRectToPixelRect(
+    gridRect,
+    field.width,
+    field.height,
+    params.layerWidth,
+    params.layerHeight,
+  );
+  return pixelRect ? { gridRect, pixelRect } : null;
 }

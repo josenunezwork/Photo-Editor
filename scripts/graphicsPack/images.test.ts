@@ -96,6 +96,16 @@ describe('full-frame delivery geometry and pixel proof', () => {
     expect(Array.from(pixels)).toEqual([255, 255, 255, 255, 254, 255, 254, 255, 187, 187, 255, 255, 255, 255, 255, 255]);
     expect(checkPixels(png({ ...source, data: pixels }), pixels, source, target(2, 2), plan).oracleMaxError).toBe(0);
   });
+  it('shrinks fine detail with clamped linear-light Lanczos-3 and matches the independent oracle', () => {
+    const source = raster(32, 8);
+    source.data.fill(255);
+    for (let y = 0; y < 8; y++) for (let x = 13; x < 20; x++) source.data.set([30, 30, 30, 255], (y * 32 + x) * 4);
+    const delivery = target(8, 2), plan = planFit(source, delivery), pixels = render(source, plan);
+    const row = Array.from({ length: 8 }, (_, x) => pixels[x * 4]);
+    expect(row.slice(3, 5)).toEqual([137, 42]);
+    expect([row[0], row[1], row[6], row[7]]).toEqual([255, 255, 255, 255]);
+    expect(checkPixels(png({ ...source, width: 8, height: 2, data: pixels }), pixels, source, delivery, plan).oracleMaxError).toBe(0);
+  });
   it('withholds upscaling, subpixel panoramas, and excessive scratch/work', () => {
     expect(() => planFit(raster(2, 2), target(3, 3))).toThrow(/upscale/u);
     expect(() => planFit({ format: 'png', width: 8192, height: 1 }, target(32, 4096))).toThrow(/one-pixel/u);

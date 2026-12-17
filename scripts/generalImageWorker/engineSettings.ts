@@ -51,6 +51,8 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
   'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
+  // Engine-only: never reaches the worker (prepareEngineLaunch strips it). `required` (default) or `optional`.
+  'sandbox',
 ] as const);
 export type EngineSettings = Readonly<Partial<Record<(typeof ENGINE_SETTINGS_FLAGS)[number], string>>>;
 
@@ -72,6 +74,7 @@ export function parseEngineSettings(text: string): EngineSettings {
     if (!(ENGINE_SETTINGS_FLAGS as readonly string[]).includes(key)) throw new Error(`The engine settings file has an unknown setting: ${key}.`);
     const entry = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw;
     if (typeof entry !== 'string' || entry.length === 0 || entry.length > 1024 || entry.startsWith('-')) throw new Error(`The engine setting ${key} must be a non-empty value.`);
+    if (key === 'sandbox') sandboxMode(['--sandbox', entry]);
     settings[key] = entry;
   }
   return Object.freeze(settings) as EngineSettings;
@@ -164,6 +167,21 @@ export async function readEngineSettings(path: string): Promise<EngineSettings> 
 export async function writeEngineSettings(path: string, settings: EngineSettings): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
+}
+
+/** `optional` lets the engine start with no container runtime; any value but `required` or `optional` refuses. */
+export function sandboxMode(args: readonly string[]): 'required' | 'optional' {
+  const at = args.indexOf('--sandbox');
+  if (at < 0) return 'required';
+  const value = args[at + 1];
+  if (value !== 'required' && value !== 'optional') throw new Error('The engine setting sandbox must be required or optional.');
+  return value;
+}
+
+/** Whether the container runtime at the configured socket answers. */
+async function runtimeAnswers(args: readonly string[], ports: Pick<EngineDoctorPorts, 'exists' | 'command'>): Promise<boolean> {
+  const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
+  return await ports.exists(socket) && await ports.command('docker', ['--host', `unix://${socket}`, 'version', '--format', '{{.Server.Version}}']).then(() => true, () => false);
 }
 
 function flag(args: readonly string[], name: string): string | null {
@@ -475,8 +493,10 @@ async function checkModelProvider(options: Readonly<{
 export async function engineDoctor(args: readonly string[], ports: EngineDoctorPorts): Promise<EngineCheck[]> {
   const checks: EngineCheck[] = [];
   const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
-  const runtime = await ports.exists(socket) && await ports.command('docker', ['--host', `unix://${socket}`, 'version', '--format', '{{.Server.Version}}']).then(() => true, () => false);
+  const optional = sandboxMode(args) === 'optional';
+  const runtime = await runtimeAnswers(args, ports);
   checks.push(runtime ? { name: 'Container runtime', ok: true, detail: `Reachable at ${socket}.` }
+    : optional ? { name: 'Container runtime', ok: true, detail: 'Not running: the engine starts without its sandbox; programs it writes are refused until the sandbox runs.' }
     : { name: 'Container runtime', ok: false, detail: `Nothing answers at ${socket}.`, fix: 'Start the container runtime (for example: colima start --profile gimpshop-image-agent), or set docker-socket to its socket path.' });
   const image = flag(args, 'docker-image') ?? GENERAL_IMAGE_DOCKER_IMAGE;
   let imageId: string | null = null;
@@ -484,7 +504,8 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     imageId = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(out => out.trim(), () => null);
     checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or set docker-image to an installed sandbox image.' });
   }
-  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), flag(args, 'docker-image'), runtime, imageId, ports));
+  else if (image && optional) checks.push({ name: 'Sandbox image', ok: true, detail: 'Not checked: no container runtime.' });
+  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), flag(args, 'docker-image'), runtime, imageId, ports, optional));
   const sam = (['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const).map(name => [name, flag(args, name)] as const);
   if (sam.every(([, value]) => value === null)) checks.push({ name: 'Object detection', ok: true, detail: 'Not configured: tasks run without detected object regions.' });
   else {
@@ -599,7 +620,24 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
  * docker-image given there is exempt from being replaced by an installed LaMa image (toolkitImageChoice.ts).
  */
 export async function prepareEngineLaunch(args: readonly string[], ports: EngineDoctorPorts, commandLine: readonly string[] = args): Promise<{ args: string[]; checks: EngineCheck[] }> {
+  const optional = sandboxMode(args) === 'optional';
+  // With an optional sandbox and no runtime, make no docker call, and hand the worker no helpers it could not qualify.
+  const noRuntime = optional && !await runtimeAnswers(args, ports);
+  const prepared = await prepareEngineLaunchWithImage(args, ports, commandLine, noRuntime);
+  const withoutSandbox = removeFlag(prepared.args, '--sandbox');
+  const at = withoutSandbox.indexOf('--qualified-python-tools');
+  const argsOut = noRuntime && at >= 0 && withoutSandbox[at + 1] === INSTALLED_PYTHON_TOOLS ? [...withoutSandbox.slice(0, at), ...withoutSandbox.slice(at + 2)] : withoutSandbox;
+  return { args: argsOut, checks: prepared.checks };
+}
+
+function removeFlag(args: readonly string[], name: string): string[] {
+  const at = args.indexOf(name);
+  return at < 0 ? [...args] : [...args.slice(0, at), ...args.slice(at + 2)];
+}
+
+async function prepareEngineLaunchWithImage(args: readonly string[], ports: EngineDoctorPorts, commandLine: readonly string[], noRuntime: boolean): Promise<{ args: string[]; checks: EngineCheck[] }> {
   const tools = flag(args, 'qualified-python-tools');
+  if (noRuntime) return prepareEngineLaunchFor(args, ports);
   // A qualification file pins one image id; switching images under it would silently withdraw the helpers.
   if (tools !== null && tools !== INSTALLED_PYTHON_TOOLS) return prepareEngineLaunchFor(args, ports);
   const configured = flag(args, 'docker-image');
@@ -729,11 +767,12 @@ const dollars = (micros: number): string => new Intl.NumberFormat('en-US', { sty
 const HOST_HELPERS_NOTE = 'Helpers load from host source: restart and re-qualify the engine after helper edits (no sandbox image rebuild required).';
 
 /** Whether a run offers the named helpers (`recolor_to_target`, `add_contact_shadow`, …) to the planner's programs. */
-async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts): Promise<EngineCheck> {
+async function namedHelpersCheck(tools: string | null, image: string | null, runtime: boolean, imageId: string | null, ports: EngineDoctorPorts, optional = false): Promise<EngineCheck> {
   const name = 'Named helpers';
   if (tools === null) return { name, ok: true, detail: 'Not configured: tasks run with the planner’s own programs.' };
   if (tools !== INSTALLED_PYTHON_TOOLS) return await ports.exists(tools) ? { name, ok: true, detail: `Offered when the sandbox image matches ${tools}. ${HOST_HELPERS_NOTE}` }
     : { name, ok: false, detail: `${tools} was not found.`, fix: `Set qualified-python-tools to ${INSTALLED_PYTHON_TOOLS} (with docker-image), or to the path of a qualification file.` };
+  if (!runtime && optional) return { name, ok: true, detail: 'Not offered: the container runtime does not answer, so no sandbox runs them until it does.' };
   if (image === null) return { name, ok: false, detail: `${INSTALLED_PYTHON_TOOLS} needs docker-image.`, fix: 'Set docker-image to the toolkit image the helpers are installed in, or remove qualified-python-tools.' };
   if (!runtime) return { name, ok: false, detail: 'The container runtime does not answer, so the image cannot be read.', fix: 'Start the container runtime first.' };
   if (imageId === null || !qualificationFor(imageId)) return { name, ok: false, detail: `${image} is not in the container runtime, or has no usable image id.`, fix: 'Build or load that image, or remove qualified-python-tools.' };

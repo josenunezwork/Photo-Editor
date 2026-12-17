@@ -1,5 +1,5 @@
 export const EXPORT_ENCODING_COMPARISON_OWNER_COPY = {
-  launch: 'Compare Encodings…',
+  launch: 'Compare Formats…',
   loading: 'Loading encoding comparison…',
   failed: 'Encoding comparison could not load. Ordinary export remains available.',
   retry: 'Retry Comparison',

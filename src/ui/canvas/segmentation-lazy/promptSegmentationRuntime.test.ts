@@ -253,6 +253,8 @@ describe('the object selector runtime', () => {
     // No zoom: the page is never asked.
     await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);
     expect(readSource).not.toHaveBeenCalled();
+    // The zoom source is only built when a window needs it: none was built for a mark that never zooms.
+    expect(runtime.stats.zoomSourceBuilds).toBe(0);
 
     // The 8 x 4 photo's right half is a 4 x 4 crop: output point (30, 10) is its pixel (2, 2), not the 4 x 2 frame's (1, 1).
     plan = true; math.prompts.length = 0;
@@ -260,6 +262,7 @@ describe('the object selector runtime', () => {
     expect(readSource.mock.calls).toEqual([[3072]]);
     expect(math.prompts).toEqual([[{ x: 10, y: 5 }], [{ x: 2, y: 2 }]]);
     expect(runtime.stats).toMatchObject({ sourceUpgrades: 1, zoomEncodes: 1 });
+    expect(runtime.stats.zoomSourceBuilds).toBe(1);
 
     // Asked once per resident photo; a new photo asks again.
     await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output, undefined, readSource);

@@ -53,7 +53,10 @@ export function projectMethodKeepPoolLimits(count: number, capacity: PoolCapacit
   const raised = Number.isFinite(deviceBudget) && headroom !== undefined;
   const available = Math.min(deviceBudget, heapBudget, headroom === undefined ? Infinity : headroom * 0.6);
   const budget = Math.min((raised ? 1.8 : 1.2) * GiB, Number.isFinite(available) ? available : 768 * MiB);
-  const workers = Math.min(count, 4, Math.max(1, Math.floor((capacity.hardwareConcurrency || 4) / 2)));
+  const cores = capacity.hardwareConcurrency || 4;
+  // Two cores stay with the page; never fewer workers than the old half-the-cores rule gave.
+  const cpuCap = Math.max(Math.min(4, Math.floor(cores / 2)), Math.min(16, cores - 2));
+  const workers = Math.min(count, Math.max(1, cpuCap));
   return { workers, window: Math.min(count, 2 * workers), budget };
 }
 
@@ -127,6 +130,8 @@ export function createProjectMethodKeepPool(
   makeWorker = createProjectMethodKeepWorker,
   onReady?: (index: number, result: ProjectMethodKeepWorkResult) => void,
   getReviewRaster?: (request: ProjectMethodKeepWork) => Promise<ProjectMethodKeepWork['reviewRaster']>,
+  /** Reads a folder-linked photo's File (`sourceFolder` items only); null leaves that photo on the editor path. */
+  readSourceFile?: (request: ProjectMethodKeepWork) => Promise<File | null>,
 ): ProjectMethodKeepPreparation {
   const active = new Set<ActiveWorker>();
   const pending = new Map<number, {
@@ -248,14 +253,30 @@ export function createProjectMethodKeepPool(
       };
       worker.onerror = failed;
       worker.onmessageerror = failed;
+      let ready = request;
       const post = (reviewRaster?: ProjectMethodKeepWork['reviewRaster']) => {
         if (stopped || settled) return;
-        try { worker.postMessage(reviewRaster ? { ...request, reviewRaster } : request); } catch { failed(); return; }
+        try { worker.postMessage(reviewRaster ? { ...ready, reviewRaster } : ready); } catch { failed(); return; }
         // The allowance covers the worker's own time, not the wait for the review raster.
         workerSlot.timer = setTimeout(failed, projectMethodKeepDeadlineMs(request.workingBytes));
       };
-      if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
-      else post();
+      const handOff = () => {
+        if (getReviewRaster) void measureProjectMethodTiming('keep.review-handoff', () => getReviewRaster(request), request.ordinal).then(post, () => post());
+        else post();
+      };
+      if (request.sourceFolder && readSourceFile) {
+        // Read only when this photo is posted, so a bulk Keep never holds every folder file at once.
+        void readSourceFile(request).catch(() => null).then(file => {
+          if (stopped || settled) return;
+          if (!file) {
+            finish(null);
+            fill();
+            return;
+          }
+          ready = { ...request, sourceFile: file };
+          handOff();
+        });
+      } else handOff();
     }
   };
 

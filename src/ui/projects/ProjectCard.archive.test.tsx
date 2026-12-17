@@ -120,7 +120,8 @@ describe('Archive Project on a project card', () => {
 
     await user.keyboard('{Enter}');
     const item = await archiveItem();
-    await user.keyboard('{End}');
+    // Archive sits just above the separator and Delete Project…, the last row.
+    await user.keyboard('{End}{ArrowUp}');
     await waitFor(() => expect(document.activeElement).toBe(item));
     await user.keyboard(key);
     await waitFor(() => expect(focusedCard()).toBe('b'));
@@ -287,6 +288,8 @@ describe('Archive Project on a project card', () => {
     await user.click(await archiveItem());
 
     await waitFor(async () => expect((await loadProject(created.id))?.archivedAt).toEqual(expect.any(Number)));
+    // The card's archive offers the same Undo bar as delete.
+    await waitFor(() => expect(useLibraryStore.getState().lastArchivedProjectId).toBe(created.id));
     const archived = await loadProject(created.id);
     expect(archived?.deletedAt).toBeUndefined();
     expect(archived?.documents).toEqual(before?.documents);

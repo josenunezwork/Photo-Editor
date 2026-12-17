@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,6 +10,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type CSSProperties,
+  type Ref,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
@@ -25,7 +27,15 @@ import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { useProjectChanges } from '@/state/projectChangeOrder';
+import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
+import { isGridReviewKey } from '@/ui/projects/useProjectGridInteraction';
+import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
+import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
+import { Checkbox, Tooltip } from '@/ui/primitives';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } from './productFamilies';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
@@ -65,32 +75,18 @@ export interface ProjectProductFamiliesGridProps {
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number) => void;
+  /** See `useProjectGridInteraction`: true while the page is busy only with presses being saved. */
+  readonly savingMarks?: () => boolean;
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
-  readonly onUndo?: () => void;
-  readonly onFamilyUndoChange?: (undo: (() => void) | null) => void;
+  /** Lets the page's one Cmd+Z take back a grouping through this view while it is shown. */
+  readonly undoPort?: Ref<ProductFamilyUndoPort>;
+  /** The page's Undo: it waits for the project's turn, then calls back through `undoPort`. */
+  readonly onUndo: (change: ProjectChange) => void;
+  readonly onUndoFocusLost: () => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
 
-function cloneProductFamilyOverride(value: unknown): LibraryProductFamilyOverride | null {
-  if (!isProductFamilyOverride(value)) return null;
-  return value.kind === 'loose'
-    ? { kind: 'loose' }
-    : { kind: 'family', id: value.id, label: value.label };
-}
-
-function isEditableShortcutTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
-}
-
-function isBlockingOverlayOpen(): boolean {
-  return document.querySelector(
-    '[role="dialog"]:not([data-project-doc-details]):not([data-state="closed"]):not([hidden]), '
-    + '[role="alertdialog"]:not([data-state="closed"]):not([hidden]), '
-    + '[role="menu"]:not([data-state="closed"]):not([hidden])',
-  ) !== null;
-}
 
 function isFamilyDrag(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes(FAMILY_DRAG_MIME);
@@ -127,8 +123,10 @@ export function ProjectProductFamiliesGrid({
   onRenamePhoto,
   onRatePhoto,
   onFlagPhoto,
+  savingMarks,
+  undoPort,
   onUndo,
-  onFamilyUndoChange,
+  onUndoFocusLost,
   onOrderChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
@@ -153,10 +151,7 @@ export function ProjectProductFamiliesGrid({
   const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
-  const [undoReceipt, setUndoReceipt] = useState<{
-    readonly projectId: string;
-    readonly updates: readonly DocumentProductFamilyUpdate[];
-  } | null>(null);
+  const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
   const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
@@ -204,15 +199,18 @@ export function ProjectProductFamiliesGrid({
   const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
   const focusedNode = useRef<HTMLElement | null>(null);
   const savingRef = useRef(false);
+  /** The photo the last Undo put back; its button goes a commit later and hands focus there. */
+  const undonePhotoIdRef = useRef<string | null>(null);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const activeReceipt = undoReceipt?.projectId === projectId ? undoReceipt : null;
+  const newestChange = useProjectChanges(projectId)[0];
+  const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
 
   useEffect(() => {
     setStatusNotice(null);
-    setUndoReceipt(null);
+    setLastChange(null);
     setFocusedPhotoId(null);
     setMenuPhotoId(null);
     setContextPhotoId(null);
@@ -480,22 +478,15 @@ export function ProjectProductFamiliesGrid({
 
   const applyOverrides = async (updates: readonly DocumentProductFamilyUpdate[], restoreFocus = false) => {
     if (working || savingRef.current || updates.length === 0) return;
-    const storedDocs = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId)?.documents;
-    const docLookup = new Map((storedDocs ?? photos).map(doc => [doc.id, doc]));
-    const previousUpdates: DocumentProductFamilyUpdate[] = updates.map(entry => ({
-      refId: entry.refId,
-      productFamily: cloneProductFamilyOverride(
-        (docLookup.get(entry.refId) ?? photos.find(candidate => candidate.id === entry.refId))?.productFamily,
-      ),
-    }));
     const hadFocusInside = restoreFocus || Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
+    undonePhotoIdRef.current = null;
     setSaving(true);
     try {
       const result = await writeProductFamilyUpdates(updates);
       if (result.status === 'changed') {
         if (hadFocusInside) pendingFocusPhotoIdRef.current = updates[updates.length - 1]!.refId;
-        setUndoReceipt({ projectId, updates: previousUpdates });
+        setLastChange(result.receipt ?? null);
         setStatusNotice({ error: false, message: COPY.savedCorrection });
       } else {
         setStatusNotice({ error: true, message: COPY.failedCorrection });
@@ -508,22 +499,17 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
-  const undoLastOverride = async () => {
-    if (working || savingRef.current || !activeReceipt) return;
+  const undoOverride = async (change: ProjectChange) => {
     const hadFocusInside = Boolean(document.activeElement && sectionRef.current?.contains(document.activeElement));
     savingRef.current = true;
+    undonePhotoIdRef.current = change.changes[0]?.id ?? null;
     setSaving(true);
     try {
-      const result = await writeProductFamilyUpdates(activeReceipt.updates);
-      if (result.status === 'changed') {
-        if (hadFocusInside && activeReceipt.updates[0]) {
-          pendingFocusPhotoIdRef.current = activeReceipt.updates[0].refId;
-        }
-        setUndoReceipt(null);
-        setStatusNotice({ error: false, message: COPY.undoneCorrection });
-      } else {
-        setStatusNotice({ error: true, message: COPY.failedCorrection });
+      const message = await undoProjectGridChange(change);
+      if (hadFocusInside && change.changes[0]) {
+        pendingFocusPhotoIdRef.current = change.changes[0].id;
       }
+      setStatusNotice({ error: false, message });
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
     } finally {
@@ -531,41 +517,11 @@ export function ProjectProductFamiliesGrid({
       setSaving(false);
     }
   };
+  useImperativeHandle(undoPort, () => ({ undo: undoOverride }));
 
-  const undoLastOverrideRef = useRef(undoLastOverride);
-  undoLastOverrideRef.current = undoLastOverride;
-
-  useLayoutEffect(() => {
-    if (!onFamilyUndoChange) return undefined;
-    onFamilyUndoChange(activeReceipt ? () => void undoLastOverrideRef.current() : null);
-    return () => onFamilyUndoChange(null);
-  }, [activeReceipt, onFamilyUndoChange]);
-
-  const triggerUndo = () => {
-    if (working || savingRef.current) return;
-    if (onFamilyUndoChange) {
-      onUndo?.();
-    } else if (activeReceipt) {
-      void undoLastOverride();
-    } else {
-      onUndo?.();
-    }
-  };
-  const triggerUndoRef = useRef(triggerUndo);
-  triggerUndoRef.current = triggerUndo;
-
-  useEffect(() => {
-    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
-      if (isEditableShortcutTarget(event.target) || isBlockingOverlayOpen()) return;
-      if (event.target instanceof Node && sectionRef.current?.contains(event.target)) return;
-      event.preventDefault();
-      triggerUndoRef.current();
-    };
-    window.addEventListener('keydown', onWindowKeyDown);
-    return () => window.removeEventListener('keydown', onWindowKeyDown);
-  }, []);
+  // One reason feeds both a refused control's name and its tooltip (see refusedProjectControlCopy).
+  const busyRefusal = working || saving ? PROJECT_BUSY_REFUSAL : null;
+  const makeRefusal = methodsRefusal ?? (working ? PROJECT_BUSY_REFUSAL : null);
 
   const applyOverride = (refId: string, override: LibraryProductFamilyOverride | null, restoreFocus = false) =>
     applyOverrides([{ refId, productFamily: override }], restoreFocus);
@@ -581,10 +537,10 @@ export function ProjectProductFamiliesGrid({
   };
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
-    if (working || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+    const key = event.key;
+    if ((working && !(isGridReviewKey(key) && savingMarks?.())) || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
-    const key = event.key;
     if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
       const index = orderedPhotos.findIndex(candidate => candidate.id === photo.id);
       if (index < 0) return;
@@ -646,8 +602,8 @@ export function ProjectProductFamiliesGrid({
       >
       <div
         className={
-          'group absolute flex shrink-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
-          + (selected ? 'border-accent ring-2 ring-accent' : 'border-border')
+          'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
+          + (selected ? 'ring-2 ring-accent' : '')
         }
         data-product-family-tile={photo.id}
         data-project-doc-flag={flag ?? 'none'}
@@ -712,7 +668,7 @@ export function ProjectProductFamiliesGrid({
         style={{ width: tileSize.width, ...position }}
       >
         <div
-          className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')}
+          className={'relative w-full overflow-hidden rounded-t bg-inset ' + (square ? '' : 'p-1')}
           style={{ height: square ? undefined : tileSize.height, aspectRatio: square ? '1 / 1' : undefined }}
         >
           <button
@@ -730,23 +686,24 @@ export function ProjectProductFamiliesGrid({
             <ProjectGridThumbnail photo={photo} preview={null} projectId={projectId} square={square} />
           </button>
           {selectionMode ? (
-            <input
+            <Checkbox
               aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(photo.title)}
               checked={selected}
-              className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent"
+              className="absolute left-1.5 top-1.5 z-10"
               disabled={working}
+              label=""
               onChange={event => onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, orderedPhotos)}
+              rowClassName="min-h-4"
               tabIndex={accessoryTabIndex}
-              type="checkbox"
             />
           ) : null}
           {flagLabel ? (
             <span
               className={
-                'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[11px] font-semibold text-primary '
+                'pointer-events-none absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary '
                 + (flag === 'pick'
-                  ? 'border-accent bg-accent-surface'
-                  : 'border-danger bg-danger-surface')
+                  ? 'bg-accent-surface'
+                  : 'bg-danger-surface')
               }
               data-project-doc-flag-badge={flag ?? 'none'}
             >
@@ -755,7 +712,7 @@ export function ProjectProductFamiliesGrid({
           ) : null}
           {rating !== null ? (
             <span
-              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
+              className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
               data-project-doc-rating-badge={rating.toString()}
             >
               <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -765,13 +722,15 @@ export function ProjectProductFamiliesGrid({
         </div>
         <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
-          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open ? photo.id : null)}>
+          {/* While a correction saves, the trigger keeps focus and refuses to open; a closed menu cannot save twice. */}
+          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>
             <DropdownMenu.Trigger asChild>
               <button
+                aria-disabled={(saving && !working) || undefined}
                 aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
+                className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                 data-product-family-menu={photo.id}
-                disabled={working || saving}
+                disabled={working}
                 tabIndex={accessoryTabIndex}
                 type="button"
               >
@@ -937,14 +896,6 @@ export function ProjectProductFamiliesGrid({
         event.stopPropagation();
         setDropTargetId(null);
       }}
-      onKeyDown={event => {
-        if (working || saving || event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !isEditableShortcutTarget(event.target)) {
-          event.preventDefault();
-          event.stopPropagation();
-          triggerUndo();
-        }
-      }}
       ref={sectionRef}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
@@ -960,20 +911,23 @@ export function ProjectProductFamiliesGrid({
 
       {statusNotice ? (
         <div
-          className="flex flex-wrap items-center gap-2 rounded border border-border bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
+          className="flex flex-wrap items-center gap-2 rounded bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
           data-product-family-notice="true"
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
-          {!statusNotice.error && activeReceipt ? (
-            <button
-              className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-              data-product-family-undo="true"
-              disabled={working || saving}
-              onClick={() => void undoLastOverride()}
-              type="button"
-            >
-              {COPY.undo}
-            </button>
+          {!statusNotice.error && undoable ? (
+            <Tooltip content={busyRefusal ?? COPY.undo} side="top">
+              <ProjectUndoButton
+                aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
+                busy={busyRefusal !== null}
+                className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                data-product-family-undo="true"
+                onFocusLost={() => { if (undonePhotoIdRef.current) revealPhoto(undonePhotoIdRef.current); else onUndoFocusLost(); }}
+                onUndo={() => onUndo(undoable)}
+              >
+                {COPY.undo}
+              </ProjectUndoButton>
+            </Tooltip>
           ) : null}
         </div>
       ) : null}
@@ -981,7 +935,7 @@ export function ProjectProductFamiliesGrid({
       {projection.flaggedFamilies.length > 0 ? (
         <section
           aria-labelledby="project-families-framing-finding"
-          className="rounded border border-warn-border bg-warn-surface px-3 py-2.5"
+          className="rounded bg-warn-surface px-3 py-2.5"
           data-project-families-finding="same-product-framed-differently"
         >
           <div className="flex flex-wrap items-center gap-2">
@@ -1001,7 +955,7 @@ export function ProjectProductFamiliesGrid({
               >
                 <button
                   aria-label={COPY.jumpToFamilyLabel(family.label)}
-                  className="focus-ring inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
                     if (family.photos[0]) revealPhoto(family.photos[0].id);
@@ -1035,8 +989,8 @@ export function ProjectProductFamiliesGrid({
             <section
               aria-label={family.label}
               className={
-                'rounded border p-3 transition-colors duration-150 ease-pro '
-                + (isDropTarget ? 'border-accent bg-accent-surface' : 'border-border bg-input')
+                'rounded p-3 transition-colors duration-150 ease-pro '
+                + (isDropTarget ? 'bg-accent-surface ring-1 ring-accent' : 'bg-input')
               }
               data-product-family-framed-differently={finding ? 'true' : undefined}
               data-product-family-row={family.id}
@@ -1074,7 +1028,7 @@ export function ProjectProductFamiliesGrid({
                   <span className="numeric text-[11px] text-secondary">{countNoun(family.photos.length, 'photo')}</span>
                   {finding ? (
                     <span
-                      className="inline-flex items-center gap-1 rounded border border-warn-border bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary"
+                      className="inline-flex items-center gap-1 rounded bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary"
                       data-product-family-finding={family.id}
                     >
                       <AlertTriangle aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" />
@@ -1087,44 +1041,52 @@ export function ProjectProductFamiliesGrid({
                     <span className="text-[11px] text-primary">{COPY.dropOnFamilyHint}</span>
                   ) : null}
                   {family.custom && overriddenMembers.length > 0 ? (
-                    <button
-                      aria-label={COPY.groupFamilyAutomaticallyLabel(family.label)}
-                      className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                      data-product-family-group-auto={family.id}
-                      disabled={working || saving}
-                      onClick={() => void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })))}
-                      type="button"
-                    >
-                      {COPY.groupAutomatically}
-                    </button>
+                    <Tooltip content={busyRefusal ?? COPY.groupFamilyAutomaticallyLabel(family.label)} side="top">
+                      <button
+                        aria-disabled={busyRefusal !== null || undefined}
+                        aria-label={refusedProjectControlName(COPY.groupFamilyAutomaticallyLabel(family.label), busyRefusal)}
+                        className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                        data-product-family-group-auto={family.id}
+                        onClick={() => {
+                          if (busyRefusal === null) void applyOverrides(overriddenMembers.map(member => ({ refId: member.id, productFamily: null })));
+                        }}
+                        type="button"
+                      >
+                        {COPY.groupAutomatically}
+                      </button>
+                    </Tooltip>
                   ) : null}
                   {canMakeConsistent ? (
                     finding ? (
-                      <button
-                        aria-disabled={working || methodsRefusal !== null || undefined}
-                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                        className="focus-ring inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[11px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                        data-product-family-make-consistent={family.id}
-                        onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                        }}
-                        type="button"
-                      >
-                        {COPY.makeConsistent}
-                      </button>
+                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
+                        <button
+                          aria-disabled={makeRefusal !== null || undefined}
+                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
+                          className="focus-ring inline-flex min-h-8 items-center rounded bg-action px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          data-product-family-make-consistent={family.id}
+                          onClick={event => {
+                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
+                          }}
+                          type="button"
+                        >
+                          {COPY.makeConsistent}
+                        </button>
+                      </Tooltip>
                     ) : (
-                      <button
-                        aria-disabled={working || methodsRefusal !== null || undefined}
-                        aria-label={COPY.makeFamilyConsistentLabel(family.label)}
-                        className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel-raised px-2.5 text-[11px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
-                        data-product-family-make-consistent={family.id}
-                        onClick={event => {
-                          if (!working && methodsRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
-                        }}
-                        type="button"
-                      >
-                        {COPY.makeConsistent}
-                      </button>
+                      <Tooltip content={makeRefusal ?? COPY.makeFamilyConsistentLabel(family.label)} side="top">
+                        <button
+                          aria-disabled={makeRefusal !== null || undefined}
+                          aria-label={refusedProjectControlName(COPY.makeFamilyConsistentLabel(family.label), makeRefusal)}
+                          className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                          data-product-family-make-consistent={family.id}
+                          onClick={event => {
+                            if (makeRefusal === null) onMakeFamilyConsistent(consistentPhotos, event.currentTarget);
+                          }}
+                          type="button"
+                        >
+                          {COPY.makeConsistent}
+                        </button>
+                      </Tooltip>
                     )
                   ) : null}
                 </div>
@@ -1138,8 +1100,8 @@ export function ProjectProductFamiliesGrid({
           <section
             aria-label={COPY.looseTitle}
             className={
-              'rounded border p-3 transition-colors duration-150 ease-pro '
-              + (dropTargetId === 'loose' ? 'border-accent bg-accent-surface' : 'border-border bg-input')
+              'rounded p-3 transition-colors duration-150 ease-pro '
+              + (dropTargetId === 'loose' ? 'bg-accent-surface ring-1 ring-accent' : 'bg-input')
             }
             data-product-family-loose="true"
             onDragLeave={event => {
@@ -1161,7 +1123,7 @@ export function ProjectProductFamiliesGrid({
               event.stopPropagation();
               setDropTargetId(null);
               const draggedId = readDraggedPhotoId(event, projectId);
-              if (!draggedId) return;
+              if (!draggedId || projection.loose.some(photo => photo.id === draggedId)) return;
               void applyOverride(draggedId, { kind: 'loose' });
             }}
           >
@@ -1171,7 +1133,11 @@ export function ProjectProductFamiliesGrid({
                 <span className="numeric text-[11px] text-secondary">{countNoun(projection.loose.length, 'photo')}</span>
               </div>
               <p className="text-[11px] text-secondary">
-                {dropTargetId === 'loose' ? COPY.dropOnLooseHint : COPY.looseHint}
+                {dropTargetId === 'loose'
+                  ? COPY.dropOnLooseHint
+                  : projection.families.length === 0
+                    ? COPY.looseEmptyHint
+                    : COPY.looseHint}
               </p>
             </div>
             {projection.loose.length > 0 ? (

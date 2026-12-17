@@ -25,6 +25,7 @@ import { recordFix } from './projectMethodFixes';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
+import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
@@ -203,6 +204,44 @@ describe('Project Detail export naming snapshot', () => {
       }
     },
   );
+
+  it('keeps a busy header Export focusable, names why, and refuses the review until work settles', async () => {
+    const { shown } = catalogue();
+    const user = userEvent.setup();
+    type WorkPorts = Parameters<typeof selectionPort.useProjectDocumentSelection>[2];
+    const ports = { current: null as WorkPorts | null };
+    const useSelection = selectionPort.useProjectDocumentSelection;
+    const spy = vi.spyOn(selectionPort, 'useProjectDocumentSelection').mockImplementation((...args) => {
+      ports.current = args[2];
+      return useSelection(...args);
+    });
+    try {
+      renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+      const exportPhotos = document.querySelector<HTMLButtonElement>('[data-project-export-photos]')!;
+      expect(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos })).toBe(exportPhotos);
+      expect(exportPhotos.getAttribute('aria-disabled')).toBeNull();
+
+      // Any document action holds the project busy through the same claim the selection uses.
+      act(() => { expect(ports.current!.claim()).toBe(true); });
+      expect(exportPhotos.disabled).toBe(false);
+      expect(exportPhotos.getAttribute('aria-disabled')).toBe('true');
+      expect(screen.getByRole('button', { name: name => name.endsWith(' — ' + PROJECT_BUSY_REFUSAL) })).toBe(exportPhotos);
+      exportPhotos.focus();
+      expect(document.activeElement).toBe(exportPhotos);
+      await user.click(exportPhotos);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+      expect(screen.queryByRole('dialog', { name: copy.projectTitle })).toBeNull();
+
+      // Settled: the same button opens the review again, so the refusal above was not vacuous.
+      act(() => ports.current!.release());
+      expect(exportPhotos.getAttribute('aria-disabled')).toBeNull();
+      expect(exportPhotos.getAttribute('aria-label')).toBe(PROJECT_DETAIL_COPY.exportPhotos);
+      await user.click(exportPhotos);
+      expect(await screen.findByRole('dialog', { name: copy.projectTitle })).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it('passes a docSort catalogue snapshot for Export Selected', async () => {
     const { shown, catalogueOrder } = catalogue();

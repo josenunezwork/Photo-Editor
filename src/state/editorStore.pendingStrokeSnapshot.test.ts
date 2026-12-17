@@ -50,10 +50,10 @@ const CASES: readonly Case[] = [
   { name: 'duplicateActiveLayer', label: 'Duplicate layer', run: () => state().duplicateActiveLayer() },
   { name: 'addLayerMask', label: 'Add white mask', run: () => state().addLayerMask('white') },
   { name: 'duplicateEffect', label: /^Duplicate /, prepare: withEffect, run: (id) => state().duplicateEffect(id, effectId(id)) },
-  { name: 'setEffectOpacity', label: 'Change effect opacity', prepare: withEffect, run: (id) => state().setEffectOpacity(id, effectId(id), 0.5) },
+  { name: 'setEffectOpacity', label: 'Change Brightness-Contrast opacity', prepare: withEffect, run: (id) => state().setEffectOpacity(id, effectId(id), 0.5) },
   {
     name: 'setEffectsOpacity',
-    label: 'Change effect opacity',
+    label: 'Change Brightness-Contrast opacity',
     prepare: withEffect,
     run: (id) => state().setEffectsOpacity(id, [{ nodeId: effectId(id), opacity: 0.25 }]),
   },

@@ -1,4 +1,5 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ChevronRight, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -15,15 +16,20 @@ import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipient
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
+import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
+import { engineProblemSentence } from './engineProblemCopy';
+import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
 const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring rounded-[8px]`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
 const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-12 items-center justify-center px-3 text-[12px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-/** Ticks draw in Ask's fill hue with Ask's focus outline, never the system blue. */
-const TICK_CLASS = 'min-h-4 min-w-4 shrink-0 accent-[var(--ask-action)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ask-hover)]';
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
@@ -301,8 +307,12 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       limitInputRef.current?.select();
     }
   }, [editingLimit]);
-  const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
-  const modelMissing = worker !== null && !worker.providerReady;
+  // A problem only the person can fix (engineProblem.ts) is said in the footer. Send is withheld only while the engine
+  // has just checked it (a missing tool or key, a stopped sandbox); remembered news is a warning and Send stays on.
+  const engineProblem = useFreshEngineProblem(worker?.engineProblem ?? null);
+  const problemBlocks = generalImageEngineProblemBlocksSend(engineProblem);
+  const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady && !problemBlocks;
+  const modelMissing = worker !== null && !worker.providerReady && !problemBlocks;
   const service = worker?.imageService ?? null;
   const rawServiceName = generalImageServiceName(worker);
   const imageServiceActive = Boolean(allowImageServices && service);
@@ -350,7 +360,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const footerRef = useRef<HTMLElement>(null);
-  const connecting = !connected && !modelMissing;
+  const connecting = !connected && !modelMissing && !problemBlocks;
   const flatSend = connecting || sending;
   const referenceNoun = LOGO_WORD.test(goal) || references.some(ref => LOGO_WORD.test(ref.name)) ? 'logo' : 'reference';
   // Only references the image service will receive sit beside the request; an unticked one stays in its own row.
@@ -498,18 +508,16 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               {service ? (
                 serviceSupportsReferences ? (
                   <div className="grid min-w-0 grid-cols-1 gap-0.5">
-                    <label className="flex min-h-7 min-w-0 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-                      <input
-                        data-general-image-send-reference-toggle={ref.id}
-                        aria-label={COPY.sendReferenceToService(serviceLabel, referenceNoun)}
-                        className={TICK_CLASS}
-                        type="checkbox"
-                        checked={Boolean(allowImageServices && ref.sendToImageService)}
-                        disabled={sending || !allowImageServices}
-                        onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
-                      />
-                      <span className="min-w-0 break-words">{COPY.sendReferenceToService(serviceLabel, referenceNoun)}</span>
-                    </label>
+                    <Checkbox
+                      data-general-image-send-reference-toggle={ref.id}
+                      aria-label={COPY.sendReferenceToService(serviceLabel, referenceNoun)}
+                      rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0"
+                      className="min-w-0"
+                      label={<span className="break-words">{COPY.sendReferenceToService(serviceLabel, referenceNoun)}</span>}
+                      checked={Boolean(allowImageServices && ref.sendToImageService)}
+                      disabled={sending || !allowImageServices}
+                      onChange={event => onToggleReferenceImageService?.(ref.id, event.target.checked)}
+                    />
                     {!allowImageServices ? <p className="pl-6 text-[11px] leading-4 text-secondary">{COPY.turnOnImageServiceForReference}</p>
                       : !ref.sendToImageService ? <p data-general-image-send-reference-unticked-note={ref.id} className="pl-6 text-[11px] leading-4 text-ask">{COPY.referenceNotSent(serviceLabel, referenceNoun)}</p>
                         : null}
@@ -521,17 +529,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             </div>
           ))}
           {canRememberReferencesForProject && onRememberReferencesForProjectChange ? (
-            <label className="flex min-h-7 items-center gap-2 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11">
-              <input
-                data-general-image-send-remember-references="true"
-                className={TICK_CLASS}
-                type="checkbox"
-                checked={rememberReferencesForProject}
-                disabled={sending}
-                onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
-              />
-              <span>{COPY.useForThisProject}</span>
-            </label>
+            <Checkbox
+              data-general-image-send-remember-references="true"
+              rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
+              label={COPY.useForThisProject}
+              checked={rememberReferencesForProject}
+              disabled={sending}
+              onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
+            />
           ) : null}
         </div> : null}
       </div> : null;
@@ -568,17 +573,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <p data-general-image-request="ask" className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{SETUP_COPY.requestQuote(goal)}</p>
       </div>
       {service ? <div data-general-image-send-card-image-service="true" className="grid min-w-0 grid-cols-1 gap-1.5 py-2.5">
-        <label className="flex min-h-7 items-center gap-2 text-[12px] font-medium text-primary [@media(pointer:coarse)]:min-h-11">
-          <input
-            aria-label={SETUP_COPY.imageServiceConsent}
-            className={TICK_CLASS}
-            type="checkbox"
-            checked={allowImageServices}
-            disabled={sending}
-            onChange={event => onAllowImageServicesChange?.(event.target.checked)}
-          />
-          <span className="min-w-0 break-words">{SETUP_COPY.imageServiceConsent}</span>
-        </label>
+        <Checkbox
+          aria-label={SETUP_COPY.imageServiceConsent}
+          rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 font-medium"
+          label={<span className="min-w-0 break-words">{SETUP_COPY.imageServiceConsent}</span>}
+          checked={allowImageServices}
+          disabled={sending}
+          onChange={event => onAllowImageServicesChange?.(event.target.checked)}
+        />
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-6">
           <GeneralImagePaidHoldDisclosure entry="send-card" summary={sendCardPaidDisclosure} className="min-w-0 flex-1 text-[11px] leading-4 text-secondary" />
           {allowImageServices ? <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-secondary" htmlFor={`${id}-image-cost`}>
@@ -673,11 +675,14 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             <p data-general-image-send-service-recipient="true" className="min-w-0 break-words text-secondary">{recipients.imageServiceSentence}</p>
           </div> : null}
         </div>
+      ) : problemBlocks && engineProblem ? (
+        <p role="status" data-general-image-send-engine-problem="blocking" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p>
       ) : modelMissing ? (
         <p role="status" className="grid gap-0.5 text-[12px] leading-4 text-secondary">
           <span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span>
         </p>
       ) : null}
+      {connected && engineProblem ? <p role="status" data-general-image-send-engine-problem="warning" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p> : null}
       {connected && worker.imageProviderRefusal ? <p role="status" className="break-words text-[12px] leading-4 text-primary">
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}
@@ -685,7 +690,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       <div className="grid gap-1">
         <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>
           {flatSend ? <>
-            <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />
+            <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>
             <span>{sending ? COPY.sending : COPY.connecting}</span>
           </> : COPY.sendWithPhoto}
         </button>

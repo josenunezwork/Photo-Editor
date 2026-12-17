@@ -89,7 +89,7 @@ const overlapWith = (mask: Uint8Array | null, ref: Uint8Array) => mask ? mask.re
 describe('whole-where box seed (ag-boxseed)', () => {
   it('a no-noun whole-photo cutout with a partial box sends one boxed query and keeps the object inside the box', async () => {
     const c = await cell(program());
-    expect(c.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['product'], box: T3_BOX }]);
+    expect(c.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['product'], box: T3_BOX, ifRoom: true }]);
     expect(c.seeded).toBe(1);
     expect(c.sent).toBe(1);
     expect(c.boxes).toEqual([{ box: T3_BOX, label: 'product' }]);
@@ -101,13 +101,13 @@ describe('whole-where box seed (ag-boxseed)', () => {
 
   const mainCells: readonly [string, LayerProgram, readonly ScenePartQuery[]][] = [
     ['named noun', program(layer(), 'Cut the bank of lockers out and replace everything around it with pure white.'),
-      [{ kind: 'people-and-products', productPrompts: ['lockers'] }]],
+      [{ kind: 'people-and-products', productPrompts: ['lockers'], ifRoom: true }]],
     ['full-frame box', program(layer(undefined, undefined, { left: 0, top: 0, right: 10_000, bottom: 10_000 })),
-      [{ kind: 'people-and-products', productPrompts: ['product'] }]],
+      [{ kind: 'people-and-products', productPrompts: ['product'], ifRoom: true }]],
     ['box just over the 90% margin', program(layer(undefined, undefined, { left: 0, top: 0, right: 10_000, bottom: 9_100 })),
-      [{ kind: 'people-and-products', productPrompts: ['product'] }]],
+      [{ kind: 'people-and-products', productPrompts: ['product'], ifRoom: true }]],
     ['replace-background (no box params)', program(layer(undefined, 'replace-background')),
-      [{ kind: 'people-and-products', productPrompts: ['product'] }]],
+      [{ kind: 'people-and-products', productPrompts: ['product'], ifRoom: true }]],
     ['non-background op', program(layer(undefined, 'masked-tone')), []],
     ['not-whole where', program(layer({ part: 'backdrop' })), []],
   ];
@@ -123,7 +123,7 @@ describe('whole-where box seed (ag-boxseed)', () => {
   it('the box path falls back to the text query when the box tool is absent or finds nothing', async () => {
     for (const opts of [{ withBox: false }, { boxAnswer: [] }] as const) {
       const c = await cell(program(), opts);
-      expect(c.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['product'], box: T3_BOX }]);
+      expect(c.ensured).toEqual([{ kind: 'people-and-products', productPrompts: ['product'], box: T3_BOX, ifRoom: true }]);
       expect(c.texts).toEqual(['person', 'product']);
       expect(overlapWith(productMask(c.model), DECOY)).toBeGreaterThan(0);
     }

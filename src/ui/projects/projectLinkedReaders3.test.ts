@@ -6,7 +6,7 @@ import type { ProjectPhotoFileCheck } from '@/lib/library/projectPhotoPrepStore'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { learnProjectBrandMarks } from './project-methods-lazy/projectMethodBrandMarks';
-import { flagProjectTriage } from './projectTriageReview';
+import { flagProjectTriage } from './projectTriageActions';
 import { loadOriginalVersionPreview } from './version-review-lazy/originalVersionPreview';
 
 // The three project readers that opened linked files themselves: triage's stale-photo check before a flag change,
@@ -77,8 +77,8 @@ async function settle(run: () => Promise<unknown>): Promise<{ value?: unknown; r
   try { return { value: await run() }; } catch (rejects) { return { rejects }; }
 }
 
-describe('projectTriageReview flagProjectTriage (no read check: every state reads)', () => {
-  it.each(STATES)('%s gives main\'s message through readLinkedFile once', async state => {
+describe('flagProjectTriage (no read check: every state reads)', () => {
+  it.each(STATES)('%s saves, or says the photo could not be read, through readLinkedFile once', async state => {
     const { handle } = fakeHandle(state);
     seam.project = project(photo(handle));
     const change = { createdAt: 1, flag: 'pick' as const,
@@ -86,9 +86,8 @@ describe('projectTriageReview flagProjectTriage (no read check: every state read
     useProjectTriageStore.setState({ view: { projectId: 'project', createdAt: 1, token: {}, phase: 'ready', done: 1, total: 1,
       result: { photos: [{ id: 'photo' }] } as unknown as PhotoTriageResult, offer: change, undo: null, message: null, busy: false } });
     await flagProjectTriage();
-    // main: getFile ran with no check; any rejection fell into the catch.
     const ok = state === 'granted' || state === 'query-denied' || state === 'no-query' || state === 'query-throws';
-    expect(useProjectTriageStore.getState().view?.message).toBe(ok ? PHOTO_TRIAGE_COPY.flagsSaved : PHOTO_TRIAGE_COPY.flagFailed);
+    expect(useProjectTriageStore.getState().view?.message).toBe(ok ? PHOTO_TRIAGE_COPY.flagsSaved : PHOTO_TRIAGE_COPY.flagUnread);
     expect(handle.getFile).toHaveBeenCalledOnce();
     if (state !== 'no-query') expect(handle.queryPermission).not.toHaveBeenCalled();
     expect(seam.calls).toBe(1);

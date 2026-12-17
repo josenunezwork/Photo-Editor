@@ -1,4 +1,5 @@
 import type { AutomationJobCriticId } from '@/lib/automation/project/jobs/types';
+import { ASK_STATUS_COPY as STATUS } from '@/ui/automation/agentRun/creative/partner/activity/askStatusCopy';
 import type { ProjectSeriesReviewCategoryV1 } from './projectSeriesReviewModel';
 
 export const PROJECT_SERIES_REVIEW_COPY = Object.freeze({
@@ -25,14 +26,14 @@ export const PROJECT_SERIES_REVIEW_COPY = Object.freeze({
   updated: 'Your decision was recorded.',
   conflict: 'The saved versions changed since this review. Later work was preserved. Review the refreshed comparison before deciding again.',
   unavailable: 'This decision is unavailable in the current context. No successful change was recorded.',
-  uncertain: 'The decision could not be fully confirmed. Refresh this review to reconcile the saved versions before another action.',
-  recovery: 'A previous review decision still needs attention. Refresh to reconcile the saved versions; another decision is unavailable until it is confirmed.',
+  uncertain: 'Could not confirm your decision. Refresh this review to check the saved versions before doing anything else.',
+  recovery: 'An earlier decision still needs you. Refresh to check the saved versions; you can decide again once it is confirmed.',
   pending: 'No completed change is recorded for this photo. It was still waiting when this series stopped.',
   skipped: 'This photo was skipped. No completed change is recorded for it in this series.',
-  unconfirmed: 'Completion could not be confirmed for this photo. Inspect its saved versions before preparing more work.',
+  unconfirmed: 'This photo may not have finished. Check its saved versions before preparing more work.',
   pendingLabel: 'Waiting when stopped',
   skippedLabel: 'Skipped',
-  unconfirmedLabel: 'Completion unconfirmed',
+  unconfirmedLabel: STATUS.mayNotHaveFinished,
   unknown: 'One or more checks are missing; this result has not been fully measured.',
   target: (ordinal: number) => `Photo ${ordinal + 1}`,
   corrupt: (count: number) => `${count} result ${count === 1 ? 'record could' : 'records could'} not be read. This series is not described as clear.`,

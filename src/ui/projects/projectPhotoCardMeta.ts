@@ -2,10 +2,15 @@ import { formatMegapixels } from '@/lib/library/projectStats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
-type PhotoVersionSources = Pick<LibraryDocumentRef, 'versions' | 'originalHandle'>;
+type PhotoVersionSources = Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder'>;
+
+/** A kept linked original (file handle, or its desktop folder-grant twin) counts as one earlier version. */
+export function hasLinkedOriginal(ref: Pick<LibraryDocumentRef, 'originalHandle' | 'originalFolder'>): boolean {
+  return Boolean(ref.originalHandle || ref.originalFolder);
+}
 
 export function earlierVersionCount(ref: PhotoVersionSources): number {
-  return (ref.versions?.length ?? 0) + (ref.originalHandle ? 1 : 0);
+  return (ref.versions?.length ?? 0) + (hasLinkedOriginal(ref) ? 1 : 0);
 }
 
 /** Matched shop SKU, falling back to the product handle when a list row has no SKU. */

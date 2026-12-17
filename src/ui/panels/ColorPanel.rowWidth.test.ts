@@ -9,8 +9,8 @@
  *   intrinsic width, so the row measured ~340px and drew Copy hex and Copy CSS token past the
  *   viewport. The dock cannot scroll sideways to reach them (`src/index.css:94-103`), so those two
  *   actions did not exist for the user.
- * - The Saved header's seven `shrink-0` icon buttons plus an eyebrow and a capacity badge cannot fit
- *   246px on one line, so the word SAVED was drawn on the extract-palette icon.
+ * - The Saved header's seven `shrink-0` icon buttons plus an eyebrow and a capacity badge could not fit
+ *   246px on one line, so the word SAVED was drawn on the extract-palette icon. Two stay in view now.
  * - The Contrast row's four actions were drawn on the two 12px chips that say which pair the ratio
  *   refers to.
  *
@@ -106,30 +106,42 @@ describe('the HEX row fits the dock it is drawn in', () => {
 
 describe('the Saved palette header fits its card', () => {
   const CONTENT = PANEL_CONTENT - CARD_INSET; // 246
-  const EYEBROW_AND_BADGE = 80; // "SAVED" at 10px plus the bordered 0/24 capacity badge
+  const EYEBROW_AND_BADGE = 80; // "SAVED" at 11px plus the borderless 0/24 capacity badge
   const header = capture(
-    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className="text-\[11px\] text-secondary">Saved<\/div>/,
+    /<div className="([^"]*)">\s*<div className="flex min-w-0 items-center gap-1\.5">\s*<div className=\{DIALOG_SECTION_LABEL_CLASS\}>Saved<\/div>/,
     "the Saved header's row",
   );
   const group = capture(
-    /<div className="([^"]*)">\s*<TooltipIconButton\s+disabled=\{!canExtract\}/,
+    /<div className="([^"]*)">\s*<TooltipIconButton\s+disabled=\{activeSaved\}/,
     "the Saved header's action group",
   );
-  const actions = countButtons(region('>Saved</div>', '{colors.length > 0 ?'), 'TooltipIconButton');
+  const scope = region('>Saved</div>', '{colors.length > 0 ?');
+  // Add swatch, plus the one "More palette actions" menu trigger that holds the rest.
+  const actions = countButtons(scope, 'TooltipIconButton') + [...scope.matchAll(/<Dropdown[\s>]/g)].length;
   const width = actions * smallIconButtonPx() + (actions - 1) * tailwindPx('gap-1');
 
-  it('needs the wrap: the actions alone do not share a line with the eyebrow and the badge', () => {
-    expect(actions).toBe(7);
-    // 220 against the 166 a single line would leave them. Deleting `flex-wrap` puts the eyebrow
-    // back underneath the extract-palette icon.
-    expect(width).toBeGreaterThan(CONTENT - EYEBROW_AND_BADGE);
+  it('keeps two actions in view: Add swatch and the More palette actions menu', () => {
+    expect(actions).toBe(2);
+    expect(scope).toContain('trigger={moreTrigger}');
+    // Seven buttons (220px) did not fit beside the eyebrow and badge and wrapped under them.
+    expect(SOURCE).toContain('label="More palette actions"');
+  });
+
+  it('fits on the eyebrow and badge line without wrapping', () => {
+    // 60 against the 166 left on a single line.
+    expect(width).toBeLessThanOrEqual(CONTENT - EYEBROW_AND_BADGE);
+    // The wrap stays as a safety net, right-aligned by `ml-auto`.
     expect(header).toContain('flex-wrap');
-    // Wrapping alone would left-align the second line; `ml-auto` keeps the group where it was.
     expect(group).toContain('ml-auto');
   });
 
-  it('fits the seven actions on the line they wrap onto', () => {
-    expect(width).toBeLessThanOrEqual(CONTENT);
+  it('keeps the six folded actions as menu items under their old names', () => {
+    for (const label of ['EXTRACTED_PALETTE_WORKFLOW_COPY.launch', 'pasteMeta.label', 'copyMeta.label', 'copyCssTokensMeta.label', 'sortMeta.label', 'clearMeta.label']) {
+      // Extract and Clear open dialogs, so their visible labels may carry a trailing ellipsis
+      // (and Clear only while it can run); the six names themselves must still be the menu labels.
+      const escaped = label.replace(/\./g, '\\.');
+      expect(SOURCE, label).toMatch(new RegExp('label: (?:canClear \\? )?' + escaped));
+    }
   });
 });
 

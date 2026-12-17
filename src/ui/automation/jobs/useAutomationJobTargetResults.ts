@@ -12,6 +12,7 @@ import type {
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { saveTextFile } from '@/lib/export/encode';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import {
@@ -65,6 +66,11 @@ function requestSnapshotDownload(snapshot: AutomationJobTargetResultsSnapshot): 
     return deliveryAttempted ? AUTOMATION_JOB_TARGET_RESULTS_COPY.downloadUnconfirmed
       : AUTOMATION_JOB_TARGET_RESULTS_COPY.preparationFailed;
   }
+}
+
+/** A target photo has an earlier state to compare: a saved version, or a kept linked original (handle or folder grant). */
+export function hasEarlierTargetEdit(ref: Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder'>): boolean {
+  return (ref.versions?.length ?? 0) > 0 || Boolean(ref.originalHandle || ref.originalFolder);
 }
 
 /** Explicit metadata reads and downloads belong to one open Jobs visit and exact request. */
@@ -276,7 +282,7 @@ export function useAutomationJobTargetResults(
         !superseded
         && row?.status === 'succeeded'
         && ref.source.kind === 'snapshot'
-        && ((ref.versions?.length ?? 0) > 0 || Boolean(ref.originalHandle))
+        && hasEarlierTargetEdit(ref)
       ) {
         afterTileId = ref.source.tileDocumentId;
         if ((ref.versions?.length ?? 0) > 0) {

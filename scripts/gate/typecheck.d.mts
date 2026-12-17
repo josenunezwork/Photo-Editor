@@ -14,3 +14,15 @@ export function runTypecheck(options: {
   run?: (binary: string, args: readonly string[], cwd: string) => number;
   log?: (line: string) => void;
 }): { status: number; runs: { project: string; compiler: 'tsgo' | 'tsc'; reason: string; status: number }[] };
+export const DEPENDS: Readonly<Record<string, readonly string[]>>;
+export const SERIAL_ENV: string;
+export function runMode(env: NodeJS.ProcessEnv): 'serial' | 'parallel';
+export function runTypecheckParallel(options: {
+  root: string;
+  projects: readonly string[];
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  start?: (binary: string, args: readonly string[], cwd: string) => Promise<{ status: number; output: string }>;
+  log?: (line: string) => void;
+  write?: (text: string) => void;
+}): Promise<{ status: number; runs: { project: string; compiler: 'tsgo' | 'tsc'; reason: string; status: number }[] }>;

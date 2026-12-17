@@ -127,7 +127,8 @@ describe('mask-paint tile history native storage qualification', () => {
         expect(result.afterStorage).toBe('rgba8');
         expect(result.plan).toBe('tiles');
         expect(result.retainedBytes).toBeGreaterThan(0);
-        expect(result.retainedBytes).toBeLessThan(256 * 256);
+        // Two non-uniform 256x256 canonical masks stay 1-channel mask8-raw while resident (deflate deferred to spill).
+        expect(result.retainedBytes).toBe(2 * 256 * 256);
         expect(result.tileUndoMatchesInitial).toBe(true);
         expect(result.tileRedoMatchesChanged).toBe(true);
         expect(result.undoMatchesInitial).toBe(true);

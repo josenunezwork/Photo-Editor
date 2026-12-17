@@ -1,2 +1,2 @@
-# Build products. colour.wasm is committed (its sha256 is pinned in scripts/marketplaceBatch/decode.ts).
+# Build products. colour.wasm (CLI) and icc_transform.wasm (browser HEIC ICC) are committed with pinned sha256s.
 /target/

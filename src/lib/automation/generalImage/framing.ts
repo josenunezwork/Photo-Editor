@@ -4,7 +4,7 @@ import { applyHomography, invertHomography, quadSignedArea, type Homography } fr
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
 import { openaiEditAdmissible } from './wholePhotoScale';
-import type { LayerFrameExpansion, ReframeSpec } from './layerProgramTypes';
+import type { LayerFrameExpansion, PixelRect, ReframeSpec } from './layerProgramTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from './types';
 
 export const GENERAL_IMAGE_FRAME_PROGRAM_PREFIX = 'frame-photo:';
@@ -157,6 +157,8 @@ export interface GeneralImageFramedServiceInput {
 
 export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
+  /** A mirrored frame flips its source before the frame renders; absent on every unmirrored frame. */
+  readonly mirror?: GeneralImageFrameMirror;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
   /** Local Ask binds the padding choice through Keep without exposing it to the worker. */
@@ -184,6 +186,88 @@ export interface GeneralImageRetainedFrame {
   }>;
 }
 
+/**
+ * Exact index flip applied to the frame's source before it renders. `keepReadable` boxes are pixel rects on
+ * `transform.source`; each keeps its unflipped pixels, moved to its mirrored place, so text still reads.
+ */
+export interface GeneralImageFrameMirror {
+  readonly axis: 'horizontal' | 'vertical';
+  readonly keepReadable: readonly PixelRect[];
+}
+
+export const GENERAL_IMAGE_FRAME_MIRROR_MAX_BOXES = 8;
+
+/** A mirror rides only on a plain or expanded frame whose boxes sit inside its source grid. */
+export function validGeneralImageFrameMirror(frame: GeneralImageRetainedFrame): boolean {
+  const { mirror } = frame;
+  if (mirror === undefined) return true;
+  const { source } = frame.transform;
+  return (mirror.axis === 'horizontal' || mirror.axis === 'vertical') && Array.isArray(mirror.keepReadable)
+    && mirror.keepReadable.length <= GENERAL_IMAGE_FRAME_MIRROR_MAX_BOXES
+    && mirror.keepReadable.every(box => [box.x, box.y, box.width, box.height].every(Number.isSafeInteger)
+      && box.x >= 0 && box.y >= 0 && box.width > 0 && box.height > 0
+      && box.x + box.width <= source.width && box.y + box.height <= source.height)
+    && !frame.transform.perspective && !frame.crop && !frame.resizeSource && !frame.perspectiveFullView
+    && !frame.operationRaster;
+}
+
+/**
+ * Destination-to-source pixel index map of a mirror on a raster of `size`. Boxes scale from `grid` (the frame's
+ * `transform.source`) outward to whole pixels, so an integer-scaled native grid flips exactly as the preview did.
+ */
+export function generalImageFrameMirrorMap(size: Size, mirror: GeneralImageFrameMirror, grid: Size): Uint32Array {
+  const { width, height } = size;
+  const map = new Uint32Array(width * height);
+  const horizontal = mirror.axis === 'horizontal';
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      map[y * width + x] = horizontal ? y * width + (width - 1 - x) : (height - 1 - y) * width + x;
+    }
+  }
+  for (const box of mirror.keepReadable) {
+    const x0 = Math.max(0, Math.floor(box.x * width / grid.width));
+    const y0 = Math.max(0, Math.floor(box.y * height / grid.height));
+    const x1 = Math.min(width, Math.ceil((box.x + box.width) * width / grid.width));
+    const y1 = Math.min(height, Math.ceil((box.y + box.height) * height / grid.height));
+    // The box moves to its mirrored place and keeps its own pixel order.
+    const dx = horizontal ? width - x1 - x0 : 0, dy = horizontal ? 0 : height - y1 - y0;
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) map[(y + dy) * width + x + dx] = y * width + x;
+    }
+  }
+  return map;
+}
+
+/** Flips straight RGBA (alpha kept) through `generalImageFrameMirrorMap`. */
+export function mirrorGeneralImageFrameRgba(
+  raster: Size & { readonly data: Uint8Array }, mirror: GeneralImageFrameMirror, grid: Size,
+): Uint8Array {
+  const map = generalImageFrameMirrorMap(raster, mirror, grid);
+  const out = new Uint8Array(raster.data.length);
+  for (let i = 0; i < map.length; i += 1) {
+    const from = map[i]! * 4, to = i * 4;
+    out[to] = raster.data[from]!;
+    out[to + 1] = raster.data[from + 1]!;
+    out[to + 2] = raster.data[from + 2]!;
+    out[to + 3] = raster.data[from + 3]!;
+  }
+  return out;
+}
+
+/** Moves a source-grid mask to where the mirrored frame puts its pixels. */
+export function mirrorGeneralImageFrameMask(mask: Uint8Array, size: Size, mirror: GeneralImageFrameMirror, grid: Size): Uint8Array {
+  const map = generalImageFrameMirrorMap(size, mirror, grid);
+  return Uint8Array.from(map, from => mask[from]!);
+}
+
+/** Maps a mask on the mirrored grid back to the source pixels it came from (a union where boxes overlap). */
+export function unmirrorGeneralImageFrameMask(mask: Uint8Array, size: Size, mirror: GeneralImageFrameMirror, grid: Size): Uint8Array {
+  const map = generalImageFrameMirrorMap(size, mirror, grid);
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < map.length; i += 1) out[map[i]!] = Math.max(out[map[i]!]!, mask[i]!);
+  return out;
+}
+
 export interface GeneralImageFrameKeep extends GeneralImageRetainedFrame {
   readonly binding: GeneralImageSourceBinding;
   readonly source: GeneralImagePixels;
@@ -205,6 +289,9 @@ export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding
   if (!issuedKeeps.has(keep) || keep.binding !== binding || keep.pixels !== pixels
     || keep.source.rgbaBase64 !== source.rgbaBase64
     || !sameFrameSize(source, keep.transform.source) || !sameFrameSize(pixels, keep.transform.output)) return false;
+  // A mirror rides on the program's frame step; a frame that cannot carry one refuses the Keep.
+  if (keep.mirror !== undefined || keep.operationRaster?.programSteps?.some(step => step.kind === 'frame'
+    && !validGeneralImageFrameMirror(step.frame))) return false;
   const expansion = keep.operationRaster?.programSteps?.find(step => step.kind === 'frame')?.frame.nativeExpansion;
   const requested = keep.requestedSize;
   if (keep.perspectiveFullView) {

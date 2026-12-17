@@ -10,9 +10,10 @@ export const straightenAbstentions = { outOfWindow: 0, weakOtherAxis: 0, noLine:
 
 /**
  * How often `proposeStraighten` partitioned its edges by axis (once per call that reaches voting) and how many
- * passes `scoreLines` made over a step's votes (one per step and axis); tests read them.
+ * passes `scoreLines` made over a step's votes (one per step and axis), how many edges reached the voting loops and
+ * how many window sums `scoreLines` formed; tests read them.
  */
-export const straightenWork = { edgePartitions: 0, lineScans: 0 };
+export const straightenWork = { edgePartitions: 0, lineScans: 0, votedEdges: 0, scannedBins: 0 };
 
 function bestAxisPeak(scores: readonly number[]) {
   let best = 0;
@@ -37,6 +38,8 @@ let grayScratch = new Float32Array(0);
 let edgePixelScratch = new Int32Array(0);
 let votesScratch = new Float32Array(0);
 let lineBinScratch = new Uint8Array(0);
+/** The vote planes the last voting call filled (vertical then horizontal, 121 steps of 2 * radius + 1 bins each). */
+export const straightenVotePlanes = () => votesScratch;
 /** The 31 best window sums of one step, by value (descending) then bin (ascending); see `scoreLines`. */
 const topValues = new Float64Array(31), topBins = new Int32Array(31);
 
@@ -91,11 +94,15 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   // every sum ahead of a pick lies within 7 bins of an earlier pick, at most 15 per pick, so the third pick ranks
   // at most 31st. One pass keeps the first 31 in that order (an equal value never displaces an earlier bin), and
   // the picks are read from them with the same exclusion test.
-  const scoreLines = (votes: Float32Array) => {
+  // Only window sums that can be positive are formed: a bin outside [lo, hi] receives no vote, so a window centred
+  // outside [lo - 1, hi + 1] sums three zeros and the full scan skipped it at `value <= 0`.
+  const scoreLines = (votes: Float32Array, lo: number, hi: number) => {
     straightenWork.lineScans++;
     let count = 0;
-    let previous = votes[1]!, current = votes[2]!;
-    for (let i = 2; i < votes.length - 2; i++) {
+    const start = Math.max(2, lo - 1), end = Math.min(votes.length - 3, hi + 1);
+    if (end >= start) straightenWork.scannedBins += end - start + 1;
+    let previous = votes[start - 1]!, current = votes[start]!;
+    for (let i = start; i <= end; i++) {
       const next = votes[i + 1]!;
       const value = previous + current + next;
       previous = current; current = next;
@@ -128,6 +135,11 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   // cosine is concave) and the horizontal one angles within 90 +- 49 degrees (where it is monotonic), and near
   // either threshold it changes by over 1e-3 per step. So the exact test is applied inward from each end of the
   // range until it passes, and every step between the two passing ends votes.
+  // The bin is `Math.floor(v + .5) | 0`, equal to `Math.round(v)` for every projection voting can form: |v| is at
+  // most the edge's distance from the origin (< 32768, as w, h >= 8 and w * h <= 512 * 512), a half-way v = k + .5
+  // gives k + 1 either way (v + .5 is exact), and v + .5 is exact unless 0 < v < .25 or v sits within 2^-53 below a
+  // half-integer, where the only value whose rounded sum crosses an integer is .5 - 2^-54. The voting test enumerates
+  // every reachable (x, y, step) projection on both axes and finds both forms equal (no reachable v is that value).
   const bins = radius * 2 + 1;
   if (votesScratch.length < 2 * 121 * bins) votesScratch = new Float32Array(2 * 121 * bins);
   else votesScratch.fill(0, 0, 2 * 121 * bins);
@@ -146,8 +158,9 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
     let first = Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, last = Math.min(60, Math.floor(centre + gateSteps) + 2) + 60;
     while (first <= last && !(Math.abs(nx * cosines[first]! + ny * sines[first]!) > .96)) first++;
     while (last > first && !(Math.abs(nx * cosines[last]! + ny * sines[last]!) > .96)) last--;
+    straightenWork.votedEdges++;
     for (let index = first, row = first * bins + radius; index <= last; index++, row += bins) {
-      verticalVotes[row + Math.round(x * cosines[index]! + y * sines[index]!)]! += weight;
+      verticalVotes[row + (Math.floor(x * cosines[index]! + y * sines[index]! + .5) | 0)]! += weight;
     }
   }
   for (let k = 0; k < horizontalCount; k++) {
@@ -157,8 +170,9 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
     let first = Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, last = Math.min(60, Math.floor(centre + gateSteps) + 2) + 60;
     while (first <= last && !(Math.abs(nx * cosines[first]! + ny * sines[first]!) < .28)) first++;
     while (last > first && !(Math.abs(nx * cosines[last]! + ny * sines[last]!) < .28)) last--;
+    straightenWork.votedEdges++;
     for (let index = first, row = first * bins + radius; index <= last; index++, row += bins) {
-      horizontalVotes[row + Math.round(-x * sines[index]! + y * cosines[index]!)]! += weight;
+      horizontalVotes[row + (Math.floor(-x * sines[index]! + y * cosines[index]! + .5) | 0)]! += weight;
     }
   }
   for (let step = -60; step <= 60; step++) {
@@ -166,7 +180,13 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
     const horizontal = horizontalVotes.subarray(index * bins, (index + 1) * bins);
     const vertical = verticalVotes.subarray(index * bins, (index + 1) * bins);
     const prior = Math.exp(-Math.abs(step) / 240);
-    const horizontalLinesAtStep = scoreLines(horizontal), verticalLinesAtStep = scoreLines(vertical);
+    // Every voting edge has x in [2, width - 3] and y in [2, height - 3], so its projection lies between the box's
+    // corner projections; the bins are padded by one for the rounding of v and of these bounds.
+    const c = cosines[index]!, s = sines[index]!, xHigh = width - 3, yHigh = height - 3;
+    const verticalLow = 2 * c + (s >= 0 ? 2 * s : yHigh * s), verticalHigh = xHigh * c + (s >= 0 ? yHigh * s : 2 * s);
+    const horizontalLow = 2 * c - (s >= 0 ? xHigh * s : 2 * s), horizontalHigh = yHigh * c - (s >= 0 ? 2 * s : xHigh * s);
+    const horizontalLinesAtStep = scoreLines(horizontal, radius + Math.floor(horizontalLow) - 1, radius + Math.ceil(horizontalHigh) + 1);
+    const verticalLinesAtStep = scoreLines(vertical, radius + Math.floor(verticalLow) - 1, radius + Math.ceil(verticalHigh) + 1);
     horizontalScores.push(horizontalLinesAtStep.score / width * prior);
     verticalScores.push(verticalLinesAtStep.score / height * prior);
     horizontalLines.push(horizontalLinesAtStep.selected);

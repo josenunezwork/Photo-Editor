@@ -107,6 +107,26 @@ describe('useCompositeExport', () => {
     useEditorStore.setState({ document: null });
   });
 
+  it.each([
+    ['square too large to save', 20_000, 11_585, '11585 × 11585 px'],
+    ['square that fits', 2000, 2000, null],
+  ] as const)('Quick Export handles a stored %s and says when the size was reduced', async (_name, stored, used, reduced) => {
+    useEditorStore.setState({ document: createBlankDocument(30, 20) });
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 30, height: 20, data: new Uint8Array(2400) }) } as unknown as Compositor;
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor }, showToast })));
+    try {
+      await result.current.exportCompositeWithMetadata({
+        format: 'jpeg', quality: 0.9, fileName: 'a.jpg', scale: stored / 30, squareSize: stored, reduceToFit: true,
+      });
+      expect(encode.mock.calls[0]![1]).toMatchObject({ scale: used / 30, squareSize: used });
+      const said = showToast.mock.calls.map(([text]) => String(text)).join('\n');
+      if (reduced) expect(said).toContain(`The size was reduced to ${reduced}`);
+      else expect(said).not.toContain('reduced');
+    } finally { encode.mockRestore(); useEditorStore.setState({ document: null }); }
+  });
+
   it('refuses an interactive export with no engine, toasting the exact sentence and rejecting with it', async () => {
     const showToast = vi.fn();
     const { result } = renderHook(() => useCompositeExport(ports({ showToast })));
@@ -142,6 +162,22 @@ describe('useCompositeExport', () => {
     expect(prepared).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
     expect(reviewedExportsRef.current.size).toBe(0);
+  });
+
+  it('passes on the encoder’s WebP size refusal in its own words, to a recipe and to an agent', async () => {
+    const source = createBlankDocument(30, 20);
+    useEditorStore.setState({ document: source });
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 30, height: 20, data: new Uint8Array(2400) }) } as unknown as Compositor;
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockRejectedValue(new Error(EXPORT_DELIVERY_COPY.webpTooLarge));
+    const showToast = vi.fn();
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor }, showToast })));
+    try {
+      await expect(result.current.exportComposite({ format: 'webp', quality: 0.9 })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
+      expect(showToast).toHaveBeenCalledWith(EXPORT_DELIVERY_COPY.webpTooLarge, 'error');
+      await expect(result.current.prepareReviewedExport({
+        expectedDocument: source, expectedRevision: source.revision, format: 'webp', quality: 0.9, maxBytes: 1_000_000, maxPixels: 1_000_000,
+      })).rejects.toThrow(EXPORT_DELIVERY_COPY.webpTooLarge);
+    } finally { encode.mockRestore(); useEditorStore.setState({ document: null }); }
   });
 
   it('consumes a prepared handle exactly once, and reports the replay as consumed', async () => {

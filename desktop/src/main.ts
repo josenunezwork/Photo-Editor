@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -68,33 +68,231 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true },
 }]);
 
+/** The `app` event the `files` section listens for (the same string as `OPEN_PATHS_EVENT` in sections/files.ts). */
+export const OPEN_PATHS_EVENT = 'gimpshop-open-paths';
+const OPENABLE_EXTENSION = /\.(?:jpe?g|png|webp|tiff?|heic|heif|psd)$/iu;
+const MAX_QUEUED_OPEN_PATHS = 200;
+
+/** The absolute image paths in an argv; flags and relative or other names are ignored. */
+export function pathsFromArgv(args: readonly string[]): string[] {
+  return args.filter(arg => typeof arg === 'string' && !arg.startsWith('-') && nodePath.isAbsolute(arg) && OPENABLE_EXTENSION.test(arg));
+}
+
+export interface OpenPathRouter {
+  /** Paths the OS handed over; held until `attach`, then delivered at once. */
+  push(paths: readonly string[]): void;
+  /** Delivers everything held, then every later push. Called once the sections are loaded. */
+  attach(deliver: (paths: string[]) => void): void;
+}
+
+/** Queues OS-opened paths from before `ready` (and before the sections exist) so none is lost. */
+export function createOpenPathRouter(): OpenPathRouter {
+  let held = [] as string[];
+  let deliver = null as ((paths: string[]) => void) | null;
+  return {
+    push(paths) {
+      const accepted = paths.filter(path => typeof path === 'string' && path.length > 0);
+      if (accepted.length === 0) return;
+      if (deliver !== null) { deliver([...accepted]); return; }
+      held = [...held, ...accepted].slice(0, MAX_QUEUED_OPEN_PATHS);
+    },
+    attach(target) {
+      deliver = target;
+      const pending = held;
+      held = [];
+      if (pending.length > 0) target(pending);
+    },
+  };
+}
+
+export interface OpenEventApp {
+  on(event: 'open-file', listener: (event: { preventDefault: () => void }, path: string) => void): unknown;
+  on(event: 'second-instance', listener: (event: unknown, argv: string[]) => void): unknown;
+}
+
+/** `open-file` must be registered before `ready`, so this runs at module load. */
+export function registerOpenHandlers(target: OpenEventApp, router: OpenPathRouter): void {
+  target.on('open-file', (event, path) => { event.preventDefault(); router.push([path]); });
+  target.on('second-instance', (_event, args) => { router.push(pathsFromArgv(args.slice(1))); });
+}
+
+/** The name in the macOS app menu. Not `app.setName`: that would rename the keychain item `safeStorage` keys use. */
+export const APP_MENU_NAME = 'GIMPshop';
+/** The window event the page listens for (the same string as `OPEN_SETTINGS_EVENT` in src/ui/dialogs/accounts/settingsEntry.ts). */
+export const OPEN_SETTINGS_EVENT = 'gimpshop-open-settings';
+
+/** A fixed script, no input: tells the page to open Preferences on Accounts. */
+export function openSettingsScript(): string {
+  return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
+}
+
+/**
+ * The View menu. Not Electron's `viewMenu` role: that adds Reload (which an unsaved page refuses) and
+ * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
+ * are only in unpackaged builds.
+ */
+export function viewMenu(isPackaged: boolean): MenuItemConstructorOptions {
+  const developer: MenuItemConstructorOptions[] = isPackaged ? [] : [
+    { role: 'reload' },
+    { role: 'toggleDevTools' },
+    { type: 'separator' },
+  ];
+  return { label: 'View', submenu: [...developer, { role: 'togglefullscreen' }] };
+}
+
+/** The app menu: "GIMPshop" with Settings… (Cmd+,), then File, Edit, View and Window. */
+export function appMenuTemplate(openSettings: () => void, isPackaged = true): MenuItemConstructorOptions[] {
+  return [
+    {
+      label: APP_MENU_NAME,
+      submenu: [
+        { label: `About ${APP_MENU_NAME}`, role: 'about' },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { label: `Hide ${APP_MENU_NAME}`, role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { label: `Quit ${APP_MENU_NAME}`, role: 'quit' },
+      ],
+    },
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    viewMenu(isPackaged),
+    { role: 'windowMenu' },
+  ];
+}
+
+const openRouter = createOpenPathRouter();
+
 // Nothing runs for a second instance: it quits before `run()`, so it opens no window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  registerOpenHandlers(app as unknown as OpenEventApp, openRouter);
+  if (!isSmoke) openRouter.push(pathsFromArgv(argv));
   void run();
 }
 
+/** What the person is about to lose unsaved edits to. */
+export type UnloadKind = 'quit' | 'close' | 'reload';
+
+/** The native warning for an unsaved page. Cancel is the default and the Escape answer. */
+export function unsavedChangesMessage(kind: UnloadKind): {
+  type: 'warning'; message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number;
+} {
+  const verb = kind === 'quit' ? 'Quit' : kind === 'close' ? 'Close' : 'Reload';
+  return {
+    type: 'warning',
+    message: 'You have unsaved changes',
+    detail: `If you ${verb.toLowerCase()} now, your unsaved edits are lost.`,
+    buttons: [`${verb} Anyway`, 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
 /**
- * The `before-quit` listener. The first quit that has to wait for the sections to stop hides every
- * window at once (the engine drain can take minutes, and a visible, frozen window looks hung), then
- * quits when every stop has finished. No stop is skipped; a second quit while waiting is ignored.
+ * Asks before an unsaved page is unloaded. The page's `beforeunload` refuses whenever a tab has
+ * unsaved work, and without a `will-prevent-unload` handler Electron cancels the quit, close or
+ * reload silently. `beforeQuit` and `windowClose` record what is being asked for; `willPreventUnload`
+ * shows one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears both marks, so a
+ * later close is asked about as a close.
  */
-export function createBeforeQuitHandler(deps: {
+export function createUnloadGuard(deps: { confirm: (kind: UnloadKind) => boolean }): {
+  beforeQuit: () => void;
+  windowClose: () => void;
+  willPreventUnload: (event: { preventDefault: () => void }) => void;
+} {
+  let quitting = false;
+  let closing = false;
+  return {
+    beforeQuit: () => { quitting = true; },
+    windowClose: () => { closing = true; },
+    willPreventUnload: (event) => {
+      const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
+      closing = false;
+      if (deps.confirm(kind)) { event.preventDefault(); return; }
+      quitting = false;
+    },
+  };
+}
+
+/**
+ * The `will-quit` listener. Electron emits `will-quit` only once every window has agreed to unload
+ * and closed, so a quit the person cancels never gets here: nothing is hidden and nothing stopped.
+ * The first one waits for the sections to stop (the engine drain can take minutes), hiding any
+ * window still open, then exits. No stop is skipped; a second quit while waiting is ignored. The
+ * `stop` it is given is bounded (stopSectionsWithin), so a stop that hangs cannot keep the process alive.
+ *
+ * It ends with `app.exit(0)`, not `app.quit()`. Electron counts the first quit as in progress until
+ * the `will-quit` emit returns, and promise callbacks run inside that emit; a stop that settles there
+ * (sections with nothing to drain) would call `app.quit()` while Electron still ignores it, and then
+ * Electron clears the prevented quit, so the window closed but the process stayed alive. `exit` skips
+ * the quit bookkeeping and emits no second `before-quit` / `will-quit`, so the stops run exactly once.
+ */
+export function createStopThenQuitHandler(deps: {
   stop: () => Promise<void>;
   hideWindows: () => void;
-  quit: () => void;
+  app: { exit: (code: number) => void };
 }): (event: { preventDefault: () => void }) => void {
   let stopping = false;
-  let stopped = false;
   return (event) => {
-    if (stopped) return;
     event.preventDefault();
     if (stopping) return;
     stopping = true;
     deps.hideWindows();
-    void deps.stop().finally(() => { stopped = true; deps.quit(); });
+    void deps.stop().finally(() => { deps.app.exit(0); });
   };
+}
+
+/**
+ * How long a quit waits for one section's `stop` before exiting without it. The engine's stop holds
+ * the app open while its spending ledger drains (ENGINE_DRAIN_WAIT_MS, 135 s, in engineSupervisor.ts;
+ * closing its pipe early could end a draining engine), so it gets that drain plus a 15 s margin, the
+ * same 150 s the page gives a desktop engine stop. Every other section only closes handles and
+ * timers, so 5 s is generous; past it the stop is taken to hang.
+ */
+export const ENGINE_STOP_SETTLE_MS = 150_000;
+export const SECTION_STOP_SETTLE_MS = 5_000;
+
+export function stopSettleBudgetMs(name: string): number {
+  return name === 'engine' ? ENGINE_STOP_SETTLE_MS : SECTION_STOP_SETTLE_MS;
+}
+
+/**
+ * Runs every section's `stop` once, all at the same time, and resolves when each has settled or used
+ * up its budget, so a stop that never settles cannot keep the process alive. A stop that fails counts
+ * as settled. Returns the sections that did not stop in time, after passing each to `onHung`.
+ */
+export async function stopSectionsWithin(
+  loaded: LoadedSections,
+  options: { budgetMs?: (name: string) => number; onHung?: (name: string) => void } = {},
+): Promise<string[]> {
+  const budgetMs = options.budgetMs ?? stopSettleBudgetMs;
+  const hung: string[] = [];
+  await Promise.all(loaded.names.map(async (name) => {
+    const section = loaded.sections.get(name);
+    if (section?.stop === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), budgetMs(name)); });
+    const stopped = (async () => { await section.stop?.(); })().then(() => 'settled' as const, () => 'settled' as const);
+    const outcome = await Promise.race([stopped, timeout]);
+    clearTimeout(timer);
+    if (outcome === 'timeout') hung.push(name);
+  }));
+  const ordered = loaded.names.filter(name => hung.includes(name));
+  for (const name of ordered) options.onHung?.(name);
+  return ordered;
+}
+
+/** The Dock icon was clicked: bring back the app window if it is hidden. */
+export function showHiddenWindow(window: { isDestroyed(): boolean; isVisible(): boolean; show(): void } | null): void {
+  if (window === null || window.isDestroyed() || window.isVisible()) return;
+  window.show();
 }
 
 function sweepSmokeFolders(): void {
@@ -179,11 +377,20 @@ async function run(): Promise<void> {
     handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
   }, route);
 
-  app.on('before-quit', createBeforeQuitHandler({
-    stop: () => stopSections(sections),
+  const unloadGuard = createUnloadGuard({
+    confirm: (kind) => {
+      const options = unsavedChangesMessage(kind);
+      const parent = window !== null && !window.isDestroyed() ? window : null;
+      return (parent === null ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(parent, options)) === 0;
+    },
+  });
+  app.on('before-quit', () => unloadGuard.beforeQuit());
+  app.on('will-quit', createStopThenQuitHandler({
+    stop: async () => { await stopSectionsWithin(sections, { onHung: name => process.stderr.write(`desktop: section ${name} did not stop in time; quitting without it\n`) }); },
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
-    quit: () => app.quit(),
+    app,
   }));
+  app.on('activate', () => showHiddenWindow(window));
   app.on('window-all-closed', () => app.quit());
   app.on('second-instance', () => {
     if (window === null || window.isDestroyed()) return;
@@ -193,6 +400,8 @@ async function run(): Promise<void> {
   });
 
   for (const name of await startSections(sections)) process.stderr.write(`desktop: section ${name} did not start in time\n`);
+  // Paths Finder handed over before the sections existed are delivered now; the `files` section listens.
+  openRouter.attach(paths => { app.emit(OPEN_PATHS_EVENT, paths); });
   const hash = initialHash(sections);
 
   window = new BrowserWindow({
@@ -209,6 +418,14 @@ async function run(): Promise<void> {
     }),
   });
   if (!isSmoke) window.once('ready-to-show', () => window?.show());
+  window.on('close', () => unloadGuard.windowClose());
+  window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(() => {
+    const target = window;
+    if (target === null || target.isDestroyed()) return;
+    target.show();
+    void target.webContents.executeJavaScript(openSettingsScript(), true).catch(() => undefined);
+  }, app.isPackaged)));
 
   if (isSmoke) {
     const win = window;
