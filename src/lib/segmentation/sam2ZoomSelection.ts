@@ -145,21 +145,30 @@ export function zoomSourceFrame<F extends ZoomFrame>(frame: F): ZoomFrame {
   if (scale >= 1) return frame;
   const width = Math.max(1, Math.round(frame.width * scale)), height = Math.max(1, Math.round(frame.height * scale));
   const rgba = new Uint8Array(width * height * 4);
-  const sum = new Float64Array(width * 4), count = new Float64Array(width);
+  // Per-column source spans are fixed for the whole frame; sums are exact integers, so the result is unchanged.
+  const sx0 = new Int32Array(width), xCnt = new Int32Array(width);
+  for (let x = 0; x < width; x++) {
+    const a = Math.floor((x * frame.width) / width), b = Math.max(a + 1, Math.floor(((x + 1) * frame.width) / width));
+    sx0[x] = a; xCnt[x] = b - a;
+  }
+  const sum = new Uint32Array(width * 4);
   for (let y = 0; y < height; y++) {
     const sy0 = Math.floor((y * frame.height) / height), sy1 = Math.max(sy0 + 1, Math.floor(((y + 1) * frame.height) / height));
-    sum.fill(0); count.fill(0);
+    sum.fill(0);
     for (let sy = sy0; sy < sy1; sy++) {
+      const rowBase = sy * frame.width;
       for (let x = 0; x < width; x++) {
-        const sx0 = Math.floor((x * frame.width) / width), sx1 = Math.max(sx0 + 1, Math.floor(((x + 1) * frame.width) / width));
-        let p = (sy * frame.width + sx0) * 4;
-        for (let sx = sx0; sx < sx1; sx++, p += 4) {
-          sum[x * 4] += frame.rgba[p]!; sum[x * 4 + 1] += frame.rgba[p + 1]!; sum[x * 4 + 2] += frame.rgba[p + 2]!; sum[x * 4 + 3] += frame.rgba[p + 3]!;
-        }
-        count[x] += sx1 - sx0;
+        let p = (rowBase + sx0[x]!) * 4, r = 0, g = 0, b = 0, a = 0;
+        for (let k = xCnt[x]!; k > 0; k--, p += 4) { r += frame.rgba[p]!; g += frame.rgba[p + 1]!; b += frame.rgba[p + 2]!; a += frame.rgba[p + 3]!; }
+        const o = x * 4;
+        sum[o] += r; sum[o + 1] += g; sum[o + 2] += b; sum[o + 3] += a;
       }
     }
-    for (let x = 0; x < width; x++) for (let c = 0; c < 4; c++) rgba[(y * width + x) * 4 + c] = Math.round(sum[x * 4 + c]! / count[x]!);
+    const rows = sy1 - sy0;
+    for (let x = 0; x < width; x++) {
+      const n = xCnt[x]! * rows, o = (y * width + x) * 4;
+      for (let c = 0; c < 4; c++) rgba[o + c] = Math.round(sum[x * 4 + c]! / n);
+    }
   }
   return { width, height, rgba };
 }

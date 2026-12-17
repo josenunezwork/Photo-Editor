@@ -1,4 +1,6 @@
 import type { CompositeExportPorts, CompositeExportActions } from './useCompositeExport';
+import { imageExportedCopy } from './layeredExportCopy';
+import { revealSavedFileAction } from './projectSaveCopy';
 
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
@@ -10,11 +12,14 @@ import {
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
-import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
+import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
+import { exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -109,7 +114,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -174,7 +179,9 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           handoffCompleted = true;
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
-          showToast(`Exported ${deepFileName}`, 'success');
+          const revealAction = revealSavedFileAction(deepFileName);
+          if (revealAction) showToast(imageExportedCopy(deepFileName), 'success', revealAction);
+          else showToast(imageExportedCopy(deepFileName), 'success');
           return;
         }
 
@@ -189,11 +196,12 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           return !signal?.aborted && current.document === currentDocument && currentDocument.revision === capturedRevision;
         });
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
-        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
-        const flattenAlpha = background === 'white' || background === 'black';
+        const size: FittedExportSize = reduceToFit
+          ? fitExportSize(pixels.width, pixels.height, { scale, squareSize }, [format]) : { scale, squareSize };
         // The document's authoring density reaches the flat writers here: PDF
         // page geometry, TIFF 282/283/296, BMP pels-per-meter, PNG pHYs, JFIF.
-        const blob = await encodePixelsToBlob(pixels, { format, metadata, metadataPolicy, preset, resize, squareSize, quality, matte, resolution: currentDocument.dpi, scale, flattenAlpha }, true, signal);
+        const options = exportEncodeOptions({ background, format, metadata, metadataPolicy, preset, quality, resize, scale: size.scale, squareSize: size.squareSize }, currentDocument.dpi);
+        const blob = await encodePixelsToBlob(pixels, options, true, signal);
         encodedBytes = blob.size;
         if (signal?.aborted) throw new ExportRefusal(EXPORT_DELIVERY_COPY.canceled);
         assertExportByteLimit(blob.size, maxBytes);
@@ -210,11 +218,17 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
         handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
-        if (typeof URL.createObjectURL === 'function') {
+        // The desktop app saved it to Downloads: offer Finder instead of a preview tab.
+        const finished = size.reducedTo
+          ? EXPORT_DELIVERY_COPY.reducedToFit(imageExportedCopy(fileName), dimensionText(size.reducedTo.width, size.reducedTo.height))
+          : imageExportedCopy(fileName);
+        const revealAction = revealSavedFileAction(fileName);
+        if (revealAction) showToast(finished, 'success', revealAction);
+        else if (typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
-          showToast(`Exported ${fileName}`, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
-        } else showToast(`Exported ${fileName}`, 'success');
+          showToast(finished, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
+        } else showToast(finished, 'success');
       } catch (error) {
         const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
         const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;
@@ -336,8 +350,10 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           receiptStatus: 'prepared' as const,
           width: outputWidth,
         });
-      } catch {
+      } catch (error) {
         if (unpublishedPreviewUrl) URL.revokeObjectURL(unpublishedPreviewUrl);
+        // The caller can act on this one, so it gets the reason instead of a bare "could not be prepared".
+        if (isWebpSizeRefusal(error)) throw error;
         return null;
       }
     };

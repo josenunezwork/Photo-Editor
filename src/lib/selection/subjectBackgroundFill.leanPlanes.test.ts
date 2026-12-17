@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import * as morphology from '@/lib/marketplace/morphology';
 import { estimateStudioSweepField, sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { decontaminateSubjectForeground, encodeLinearFrameFast, setFrameFastPathsForTest } from './subjectBackgroundFill';
+import {
+  decontaminateSubjectForeground, encodeLinearFrameFast, frameRenderHelpersForTest, setFrameFastPathsForTest,
+} from './subjectBackgroundFill';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 // `decontaminateSubjectForeground` holds fewer planes at its peak: the enclosed-backdrop search runs before the output
 // planes exist and reuses its colour-difference plane for its result, the Float32 glass factor exists only when the
 // tone curves or the refractive rim read it, and both distance planes are Int32. Every output must stay the same byte:
 // 200 seeded synthetic frames are compared with a private copy of the function as it was (`referenceDecontaminate`,
-// below the tests). Synthetic pixels only.
+// below the tests), which follows later rule changes. Synthetic pixels only.
 
 vi.mock('@/lib/marketplace/morphology', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/marketplace/morphology')>();
@@ -296,7 +298,8 @@ function referenceDecontaminate(input: {
   readonly preserveOpaqueInterior?: boolean;
   readonly glassBodyOnlyWhenRecognised?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
-  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  let subjectAlpha = input.subjectAlpha;
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
@@ -412,6 +415,14 @@ function referenceDecontaminate(input: {
   let rimLowered: Uint8Array | null = null;
   if (!interiorMatte && !refractiveTrimap) {
     const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
+    const flecks = sweep && !input.sourceHasStraightAlpha
+      ? frameRenderHelpersForTest.findBackdropFlecks(width, height, rgba, subjectAlpha, sweep, targetLin, rimDepth, { x0: 0, x1: width - 1, y0: 0, y1: height - 1 }) : null;
+    if (flecks) {
+      subjectAlpha = subjectAlpha.slice();
+      for (let i = 0; i < n; i += 1) if (flecks[i]) { alpha[i] = 0; if (flecks[i] === 2) subjectAlpha[i] = 0; }
+      rimLowered = flecks;
+    }
+    if (enclosedBackdrop && sweep) subjectAlpha = frameRenderHelpersForTest.openGaps(width, height, rgba, subjectAlpha, alpha, foreground, enclosedBackdrop, glassFactor as unknown as Uint8Array, sweep, targetLin);
     reach = search + Math.ceil(rimDepth);
     const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth);
     const rim: number[] = [], measured: number[] = [];
@@ -425,7 +436,7 @@ function referenceDecontaminate(input: {
         const slot = rim.push(i) - 1;
         measured[slot] = alpha[i]!;
         // The product colour comes from behind the band and the backdrop colour from outside the matte.
-        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0;
+        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0, middle = -1, middleDepth = depthSq[i]!;
         for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
           const [ux, uy] = COMPASS_DIRS[dIdx]!;
           const stepSq = ux * ux + uy * uy;
@@ -436,9 +447,12 @@ function referenceDecontaminate(input: {
             if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
             const j = ny * width + nx, sa = subjectAlpha[j]!;
             if (sa === 255 && depthSq[j]! > rimLimitSq) { if (d < bestCore) { bestCore = d; core = j; } }
+            else if (sa === 255 && d <= rimLimitSq && depthSq[j]! > middleDepth) { middleDepth = depthSq[j]!; middle = j; }
             else if (sa === 0 && d < bestBg) { bestBg = d; bg = j; bgDir = dIdx; }
           }
         }
+        const thin = core < 0;
+        if (thin) core = middle;
         if (core < 0 || (bg < 0 && !sweep)) continue;
         // The first pixel outside a matte is often itself a blend; read the backdrop up to two pixels further out.
         for (let extra = 0; bg >= 0 && extra < 2; extra += 1) {
@@ -465,7 +479,7 @@ function referenceDecontaminate(input: {
         }
         // Backdrop left on a rim cannot be seen against a new background of the same colour, and
         // those photos keep the matte's coverage exactly.
-        if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        if (visible <= RIM_MIN_BACKDROP_CHANGE || (thin && visible < RIM_HALO_MIN_BACKDROP_CHANGE)) continue;
         // A sharpened photo rings: just outside a dark product the backdrop is brighter than itself.
         // That halo is the backdrop, so it gets no coverage, however far it sits off the mix line.
         if (visible >= RIM_HALO_MIN_BACKDROP_CHANGE && contrast > RIM_MIN_CONTRAST && projection < 0 && isBackdropHalo(rgba, i * 4, bgArr)) {
@@ -475,7 +489,8 @@ function referenceDecontaminate(input: {
         if (glass) continue;
         // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
         // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
-        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
+        const limit = visible >= RIM_HALO_MIN_BACKDROP_CHANGE ? Math.max(RIM_MAX_RESIDUAL, (depthSq[i] === 1 ? 0.08 : 0.02) * contrast) : RIM_MAX_RESIDUAL;
+        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= limit) continue;
         measured[slot] = Math.min(measured[slot]!, Math.max(0, Math.min(1, projection / contrast)));
       }
     }
@@ -620,9 +635,7 @@ function referenceDecontaminate(input: {
 }
 
 /** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 
 /**
  * Finds backdrop seen through a gap the outline closed over: a mug's handle, the loop of a strap. Such a patch
@@ -672,7 +685,9 @@ function findEnclosedBackdrop(input: {
     }
   }
   if (!labels) return null;
-  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1), size = new Uint32Array(labels + 1);
+  const productArea = subjectAlpha.reduce((sum, a) => sum + (a >= 200 ? 1 : 0), 0);
+  for (let i = 0; i < tail; i += 1) size[label[queue[i]!]!]! += 1;
   for (let head = 0; head < tail; head += 1) {
     const i = queue[head]!, step = dist[i]!;
     if (step === reach) {
@@ -689,13 +704,14 @@ function findEnclosedBackdrop(input: {
       queue[tail++] = j;
     }
   }
+  const verdict = frameRenderHelpersForTest.judgeBackdropPatches({ w: width, h: height, threshold: sweep.sweepThreshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size });
   const enclosed = new Uint8Array(n);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !ring[l]) continue;
-    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    enclosed[i] = 1;
+    // 3 is a blank plate that may be a gap: kept, so not reported here. 4 is the soft edge of a gap to open.
+    if (!l || dist[i] === 255 || !verdict[l] || verdict[l] === 3) continue;
+    enclosed[i] = dist[i] && verdict[l] === 2 ? 4 : verdict[l]!;
     any = true;
   }
   return any ? enclosed : null;

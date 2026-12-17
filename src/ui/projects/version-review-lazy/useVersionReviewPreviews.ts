@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { loadOriginalVersionPreview } from './originalVersionPreview';
 import { loadProjectDocumentFittedComposite, loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import {
-  admittedVersionReviewBuffer, admittedVersionReviewDimensions, fittedVersionReviewSize,
+  admittedVersionReviewBuffer, admittedVersionReviewDimensions, fittedVersionReviewSize, isOriginalVersionSource,
   VERSION_REVIEW_PREVIEW_EDGE,
   type VersionReviewBodyProps, type VersionReviewChoice, type VersionReviewMetadata, type VersionReviewPreview,
   type VersionReviewSource,
@@ -54,7 +54,7 @@ async function readPreview(source: VersionReviewSource, canvas: HTMLCanvasElemen
   let metadata: VersionReviewMetadata | null;
   let original: Awaited<ReturnType<typeof loadOriginalVersionPreview>> = null;
   try {
-    if (source.originalHandle) {
+    if (isOriginalVersionSource(source)) {
       original = await loadOriginalVersionPreview(source);
       metadata = original ? { width: original.sourceWidth, height: original.sourceHeight, fidelity: 'original' } : null;
     } else metadata = await readMetadata(source);

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, Palette, Trash2 } from 'lucide-react';
 import {
   brandKitFileName,
   deleteBrandKit,
@@ -15,14 +16,21 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { ConfirmDialog, Dialog } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { PRIMARY, SECONDARY as BUTTON } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
-const SECTION = 'grid gap-3 rounded border border-border bg-panel p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary';
+// Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
+const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline';
+const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+/** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
+const BUTTON = 'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const KEEP_CURRENT = '__keep__';
+/** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
+type FocusReturn = { readonly kitId: string } | 'new';
 
 interface BrandKitsDialogProps {
   readonly open: boolean;
@@ -83,7 +91,7 @@ function readFileText(file: Blob): Promise<string> {
 function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
   if (!swatches.length) return null;
   return <span className="flex items-center gap-1" data-brand-kit-swatches="true">
-    {swatches.map(swatch => <span aria-label={swatch} className="h-3.5 w-3.5 rounded-full border border-border" key={swatch}
+    {swatches.map(swatch => <span aria-label={swatch} className="h-4 w-4 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
       role="img" style={{ backgroundColor: swatch }} />)}
   </span>;
 }
@@ -102,6 +110,24 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const fileInput = useRef<HTMLInputElement>(null);
   const looksRequest = useRef<AbortController | null>(null);
   const live = useRef(true);
+  // Bumped whenever the form opens or closes: a save that lands after that belongs to a form no longer shown.
+  const formToken = useRef(0);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const newKitButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const lookSelect = useRef<HTMLSelectElement>(null);
+  // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
+  const focusLooksOnLoad = useRef(false);
+  const list = useRef<HTMLDivElement>(null);
+  const focusReturn = useRef<FocusReturn | null>(null);
+  // Read by the dialog once its content has mounted: the name field when the form is open, else the
+  // first kit's Edit button, else New Brand Kit…, so focus never starts on the close button.
+  const initialFocus = useRef({
+    get current(): HTMLElement | null {
+      return nameInput.current ?? list.current?.querySelector<HTMLElement>('[data-brand-kit-edit]') ?? newKitButton.current;
+    },
+  }).current;
+  const unreadableId = useId();
 
   useEffect(() => {
     live.current = true;
@@ -110,8 +136,45 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   useEffect(() => {
     if (open) setState(readBrandKits(store));
   }, [open, store]);
+  // A status line belongs to the visit that made it: reopening starts clean.
+  useEffect(() => {
+    if (!open) return;
+    setMessage(null);
+    setError(null);
+  }, [open]);
 
   const refresh = () => setState(readBrandKits(store));
+  const kits = state.status === 'ok' ? state.kits : [];
+  const writable = state.status === 'ok';
+  // Refused, not disabled: the buttons stay in the tab order and read out why from the alert above.
+  const refused = writable ? {} : { 'aria-disabled': true, 'aria-describedby': unreadableId };
+
+  const formOpen = form !== null;
+  useEffect(() => {
+    if (!focusLooksOnLoad.current || (looks === null && !looksFailed)) return;
+    focusLooksOnLoad.current = false;
+    (looks === null ? saveButton.current : lookSelect.current)?.focus();
+  }, [looks, looksFailed]);
+  useEffect(() => {
+    if (formOpen) nameInput.current?.focus();
+  }, [formOpen]);
+  // After every commit: a pending return lands once the form has closed and the list shows again.
+  useEffect(() => {
+    const target = focusReturn.current;
+    if (!target || formOpen || deleting) return;
+    focusReturn.current = null;
+    const row = target === 'new' ? null
+      : [...(list.current?.querySelectorAll<HTMLElement>('[data-brand-kit-id]') ?? [])].find(item => item.dataset.brandKitId === target.kitId);
+    const edit = row?.querySelector<HTMLButtonElement>('[data-brand-kit-edit]');
+    (edit ?? newKitButton.current)?.focus();
+  });
+
+  const closeForm = () => {
+    formToken.current += 1;
+    focusReturn.current = form?.editing ? { kitId: form.editing.id } : 'new';
+    setForm(null);
+    setError(null);
+  };
 
   const loadLooks = () => {
     looksRequest.current?.abort();
@@ -128,8 +191,10 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   };
 
   const startForm = (editing: BrandKitV1 | null) => {
+    if (!writable) return;
     setError(null);
     setMessage(null);
+    formToken.current += 1;
     setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '' });
     loadLooks();
   };
@@ -149,22 +214,29 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
       if (!look) { setError(COPY.errors.look); return; }
       setBusy(true);
+      const token = formToken.current;
       try {
         const { serializeProjectLookFile } = await loadLookShare();
         lookText = await serializeProjectLookFile({ name: look.name }, { version: look.version, proof: look.proof });
       } catch {
-        if (live.current) { setBusy(false); setError(COPY.errors.lookUnreadable); }
+        if (live.current) {
+          setBusy(false);
+          setError(COPY.errors.lookUnreadable);
+          // Save stays focusable while busy; if focus still left it, put it back beside the reason.
+          const active = document.activeElement;
+          if (!active || active === document.body) saveButton.current?.focus();
+        }
         return;
       }
       if (!live.current) return;
       setBusy(false);
+      if (token !== formToken.current) return;
       lookName = look.name;
     }
     const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText };
     const result = saveBrandKit(input, store);
     if (result.status !== 'saved') { setError(result.status === 'invalid' ? COPY.errors.lookUnreadable : writeError(result)); return; }
-    setForm(null);
-    setError(null);
+    closeForm();
     setMessage(COPY.saved(result.kit.name));
     refresh();
   };
@@ -186,6 +258,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     const parsed = parseBrandKitFile(text);
     if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError(COPY.errors.fileInvalid); return; }
     if (!live.current) return;
+    const current = readBrandKits(store);
+    const name = parsed.name.replace(/\s+/g, ' ').trim();
+    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText)) {
+      setError(COPY.errors.duplicate(name));
+      return;
+    }
     const result = saveBrandKit(parsed, store);
     if (result.status !== 'saved') { setError(writeError(result)); return; }
     setMessage(COPY.imported(result.kit.name));
@@ -195,54 +273,67 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const confirmDelete = () => {
     if (!deleting) return;
     const result = deleteBrandKit(deleting.id, store);
-    if (result.status !== 'deleted' && result.status !== 'missing') throw new Error(writeError(result));
+    if (result.status !== 'deleted' && result.status !== 'missing') throw new ConfirmDialogRefusal(writeError(result));
+    const index = kits.findIndex(kit => kit.id === deleting.id);
+    const left = kits.filter(kit => kit.id !== deleting.id);
+    const next = left[Math.min(Math.max(index, 0), left.length - 1)];
+    focusReturn.current = next ? { kitId: next.id } : 'new';
     setMessage(COPY.deleted(deleting.name));
     refresh();
   };
 
-  const kits = state.status === 'ok' ? state.kits : [];
-  const writable = state.status === 'ok';
+  // While the look is prepared the save has already read the form, so the fields hold still until it lands.
+  const editForm = (patch: Partial<FormState>) => { if (form && !busy) setForm({ ...form, ...patch }); };
 
-  const formView = form ? <form aria-labelledby="brand-kit-form-title" className={SECTION} data-brand-kit-form="true"
+  const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true"
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.nameLabel}
-      <input className={INPUT} maxLength={60} onChange={event => setForm({ ...form, name: event.currentTarget.value })} value={form.name} />
+      <input className={INPUT} maxLength={60} readOnly={busy} ref={nameInput} onChange={event => editForm({ name: event.currentTarget.value })} value={form.name} />
     </label>
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.lookFieldLabel}
-      <select className={INPUT} disabled={looks === null && !form.editing}
-        onChange={event => setForm({ ...form, lookKey: event.currentTarget.value })} value={form.lookKey}>
-        {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
-          : <option value="">{COPY.chooseLook}</option>}
-        {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
-      </select>
+      <span className="relative flex">
+        <select className={`${INPUT} appearance-none pr-7 disabled:opacity-50`} ref={lookSelect} disabled={busy || (looks === null && !form.editing)}
+          onChange={event => editForm({ lookKey: event.currentTarget.value })} value={form.lookKey}>
+          {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
+            : <option value="">{COPY.chooseLook}</option>}
+          {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
+        </select>
+        <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+      </span>
     </label>
-    {looksFailed ? <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
+    {looksFailed ? <div className="flex flex-wrap items-center gap-2">
+      <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
+      <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
+    </div>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p>
         : !looks.length && !form.editing ? <p className="text-[12px] text-secondary" role="status">{COPY.noLooks}</p> : null}
     <label className="grid gap-1 text-[12px] text-secondary">
       {COPY.swatchesLabel}
-      <input className={INPUT} onChange={event => setForm({ ...form, swatches: event.currentTarget.value })}
+      <input className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
         placeholder="#ffffff, #f4f3ef" value={form.swatches} />
-      <span className="text-[11px]">{COPY.swatchesHint}</span>
+      <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
     </label>
+    {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
+    <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
     <div className="flex flex-wrap justify-end gap-2">
-      <button className={BUTTON} onClick={() => { setForm(null); setError(null); }} type="button">{COPY.cancel}</button>
-      <button className={PRIMARY} disabled={busy} type="submit">{busy ? COPY.saving : COPY.save}</button>
+      {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
+      <button aria-disabled={busy || undefined} className={GHOST} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
+      <button aria-disabled={busy || undefined} className={PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
     </div>
   </form> : null;
 
   return <>
-    <Dialog description={COPY.description} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+    <Dialog description={COPY.description} dismissable={!busy} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
       <div className="grid gap-3" data-brand-kits-dialog="true">
-        {state.status === 'unreadable' ? <p className="text-[12px] text-primary" role="alert">{COPY.unreadable}</p> : null}
+        {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
-        {error ? <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[12px] text-primary" role="alert">{error}</p> : null}
+        {error ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error}</p> : null}
         {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
-        {formView ?? <>
-          {state.status === 'ok' && !kits.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
+        {formView ?? <div className="grid gap-3" ref={list}>
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
             {kits.map(kit => <li className={`${SECTION} grid-cols-[1fr_auto] items-center`} data-brand-kit-id={kit.id} key={kit.id}>
               <div className="grid min-w-0 gap-1">
@@ -253,22 +344,22 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
                 </span>
               </div>
               <div className="flex flex-wrap justify-end gap-2">
-                <button aria-label={`${COPY.edit} ${kit.name}`} className={BUTTON} disabled={!writable} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
-                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={BUTTON} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
-                <button aria-label={`${COPY.delete} ${kit.name}`} className={BUTTON} disabled={!writable} onClick={() => setDeleting(kit)} type="button">{COPY.delete}</button>
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={BUTTON} data-brand-kit-edit="true" {...refused} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={GHOST} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
+                <button aria-label={`${COPY.delete} ${kit.name}`} className={GHOST} {...refused} onClick={() => { if (writable) setDeleting(kit); }} type="button">{COPY.delete}</button>
               </div>
             </li>)}
           </ul> : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <button className={BUTTON} disabled={!writable} onClick={() => { if (fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
-            <button className={PRIMARY} disabled={!writable} onClick={() => startForm(null)} type="button">{COPY.newKit}</button>
+            <button className={BUTTON} {...refused} onClick={() => { if (writable && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+            <button className={PRIMARY} {...refused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
           </div>
-        </>}
+        </div>}
         <input accept=".json,application/json" className="sr-only" data-brand-kit-file-input="true"
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
       </div>
     </Dialog>
-    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm}
+    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
       onConfirm={confirmDelete} onOpenChange={next => { if (!next) setDeleting(null); }} open={deleting !== null} title={COPY.deleteTitle} />
   </>;
 }

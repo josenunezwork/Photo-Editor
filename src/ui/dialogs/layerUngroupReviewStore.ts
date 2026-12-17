@@ -7,6 +7,7 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
+import { percentText } from '@/lib/shell/copyFormat';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import { normalizeSelectedLayerIds } from '@/state/layerStateHelpers';
 import type { Command, HistoryState } from '@/state/history';
@@ -101,6 +102,13 @@ function pathFor(document: Document, layer: Layer): string {
   }
   return COPY.path(parts);
 }
+// Matches LayerTransformFields.normalizedDegrees; inlined so this boot-chunk store does not pull a React component into entry/boot.
+function normalizedDegrees(degrees: number): number {
+  if (!Number.isFinite(degrees)) return 0;
+  const turned = ((degrees % 360) + 360) % 360;
+  const value = turned > 180 ? turned - 360 : turned;
+  return Math.abs(value) < 1e-9 ? 0 : value;
+}
 function impactFor(document: Document, group: Layer): Impact {
   const projected = projectLayerUngroup(document, group.id);
   const children = new Set(document.layers.filter((layer) => layer.parentId === group.id).map((layer) => layer.id));
@@ -109,11 +117,11 @@ function impactFor(document: Document, group: Layer): Impact {
   if (group.hasMask) settings.push(COPY.mask + ' — ' + (group.maskEnabled ? COPY.enabled : COPY.disabled));
   group.effects.forEach((effect) => settings.push(COPY.effect(hasOp(effect.type) ? getOpDefinition(effect.type).label : effect.type, effect.enabled)));
   group.styles.forEach((style) => settings.push(COPY.effect(LAYER_STYLE_LABELS[style.type] ?? style.type, style.enabled)));
-  if (group.opacity !== 1) settings.push(COPY.opacity + ': ' + (group.opacity * 100).toString() + '%');
+  if (group.opacity !== 1) settings.push(COPY.opacity + ': ' + percentText(group.opacity));
   if (group.blendMode !== 'pass-through') settings.push(COPY.blend + ': ' + (blendModeOptionGroupsForLayerType('group').flatMap((entry) => entry.options).find((entry) => entry.value === group.blendMode)?.label ?? group.blendMode));
   if (!group.visible) settings.push(COPY.visibility + ': ' + COPY.hidden);
   if (group.offset.x !== 0 || group.offset.y !== 0 || group.rotation !== 0 || group.size.w !== document.width || group.size.h !== document.height) {
-    settings.push(COPY.transformValue(group.offset.x, group.offset.y, group.size.w, group.size.h, group.rotation));
+    settings.push(COPY.transformValue(group.offset.x, group.offset.y, group.size.w, group.size.h, normalizedDegrees(group.rotation * 180 / Math.PI)));
   }
   if (!isDefaultBlendIf(group.blendIf)) settings.push(COPY.blendIf);
   if (group.clipToBelow) settings.push(COPY.clipping + ': ' + COPY.on);

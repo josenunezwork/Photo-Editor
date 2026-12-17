@@ -10,12 +10,13 @@ function manifest(): ProjectArchiveManifest {
     { id: 'linked', title: 'Original', width: 8, height: 6, layerCount: 1, addedAt: 1,
       sourceKind: 'handle', entry: 'original.png' }], excluded: [{ title: 'Remote', reason: 'Unavailable' }] };
 }
-describe('bounded detached archive receipts', () => {
-  it('names the actual archive file extension in the backup action', () => {
+describe('bounded detached backup receipts', () => {
+  it('names the actual backup file extension in the backup action', () => {
     const filename = projectArchiveReceiptFilename(manifest());
     const extension = filename.slice(filename.lastIndexOf('.'));
-    expect(PROJECT_DETAIL_COPY.backupProject).toContain(`(${extension})`);
-    expect(PROJECT_DETAIL_COPY.backupProjectName).toContain(`(${extension})`);
+    expect(PROJECT_DETAIL_COPY.backupProject).toBe('Back Up Project…');
+    expect(extension).toBe('.gimpshoproj');
+    expect(PROJECT_DETAIL_COPY.backupProjectName).toBe('Back Up Project');
   });
 
   it('captures native totals and scalar detail independently of subsequent manifest mutation', () => {

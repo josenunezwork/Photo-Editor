@@ -1,51 +1,26 @@
-import { embeddedSourceBytes } from '@/model/EmbeddedSource';
 import type { Document } from '@/model/Document';
-import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
-import { embeddedColorProfileRetainedBytes } from '@/lib/image/documentColorSettings';
-import { layerSourceSize } from '@/model/Layer';
+import { estimateDocumentRetainedBytes, type DocumentSaveDestination } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
-import { documentLutAssetBytes } from '@/model/LutAsset';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
-const RGBA16F_BYTES_PER_PIXEL = 8;
 /**
- * Layer masks use RGBA8 GPU textures in `ResourceManager.createMaskTexture`
- * and the allocation branch of `ResourceManager.uploadMaskData`: four
- * unsigned-byte channels per texel, matching the engine's RGBA8 accounting.
- * The *selection* is deliberately not counted with this constant: its
- * authoritative copy is a CPU `Float32Array`, and `selectionRetainedBytes`
- * reads its retained backing allocation directly.
+ * Status-bar Memory figure. The document share is `estimateDocumentRetainedBytes`
+ * (the tab-capture estimate: source textures, masks with their colour carrier,
+ * the effected-layer cache, selection, ICC profile, LUTs, embedded sources), so
+ * the two figures the app shows for one document cannot drift apart again. The
+ * selection is lifted from its view length to its retained backing allocation,
+ * then history is added with the live selection it shares charged once.
  */
-const MASK_BYTES_PER_PIXEL = 4;
-
 export function estimateDocumentMemoryBytes(document: Document | null, history?: HistoryState): number {
   if (!document) {
     return 0;
   }
 
-  let bytes = 0;
-
-  for (const layer of document.layers) {
-    const sourceSize = layerSourceSize(layer);
-
-    if (layer.type === 'raster') {
-      bytes += sourceSize.w * sourceSize.h * RGBA16F_BYTES_PER_PIXEL;
-    }
-
-    if (layer.hasMask) {
-      bytes += sourceSize.w * sourceSize.h * MASK_BYTES_PER_PIXEL;
-    }
-  }
-
-  bytes += selectionRetainedBytes(document.selection);
-  // The embedded ICC profile is a CPU payload the document owns for its whole
-  // life, admitted at up to MAX_EMBEDDED_ICC_PROFILE_BYTES. Charged at its
-  // retained backing allocation, not its view length — a Uint8Array pins its
-  // whole ArrayBuffer.
-  bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
-  bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
+  const selection = document.selection;
+  const bytes = estimateDocumentRetainedBytes(document)
+    + (selection ? Math.max(0, selectionRetainedBytes(selection) - selection.data.byteLength) : 0);
 
   if (!history) return bytes;
   // History's union already bills the live mask when a command's Redo endpoint holds it.
@@ -167,7 +142,7 @@ export function documentStatusCopyText(
   return [
     'Document: ' + document.name,
     'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection),
-    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + document.dpi.toString() + ' dpi',
+    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
     'Memory: ' + formatBytes(estimateDocumentMemoryBytes(document, history)),
@@ -198,7 +173,7 @@ export function documentSaveStatusMeta(
     return {
       ariaLabel: 'Document save state: No document',
       label,
-      tooltip: 'No document open - create or open a document before saving',
+      tooltip: 'No document open · create or open a document before saving',
     };
   }
 
@@ -215,7 +190,7 @@ export function documentSaveStatusMeta(
   return {
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,
     label,
-    tooltip: label + ' - ' + projectDetail,
+    tooltip: label + ' · ' + projectDetail,
   };
 }
 
@@ -233,7 +208,7 @@ export function documentStructureStatusMeta(document: Document | null): Document
   return {
     ariaLabel: 'Document structure: ' + label,
     label,
-    tooltip: 'Document structure - ' + label,
+    tooltip: 'Document structure · ' + label,
   };
 }
 
@@ -255,6 +230,12 @@ export function documentMemoryStatusMeta(document: Document | null, history?: Hi
   };
 }
 
+/** Whole number when within 0.05 of one, else one decimal (72.009 -> "72", 72.4 -> "72.4"). */
+export function formatDpi(dpi: number): string {
+  const rounded = Math.round(dpi);
+  return Math.abs(dpi - rounded) < 0.05 ? rounded.toString() : dpi.toFixed(1);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) {
     return '0 B';
@@ -264,7 +245,8 @@ export function formatBytes(bytes: number): string {
   let value = bytes;
   let unitIndex = 0;
 
-  while (value >= 1024 && unitIndex < units.length - 1) {
+  // Round before choosing the unit so 1,048,500 bytes reads "1.0 MB", never "1024 KB".
+  while (Math.round(value) >= 1024 && unitIndex < units.length - 1) {
     value /= 1024;
     unitIndex += 1;
   }

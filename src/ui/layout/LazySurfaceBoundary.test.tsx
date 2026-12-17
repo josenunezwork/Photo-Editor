@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { render as renderReact } from '@testing-library/react';
-import { retryableSurface, LazySurfaceBoundary } from './LazySurfaceBoundary';
+import { retryableSurface, LazySurfaceBoundary, SeparateSuspense } from './LazySurfaceBoundary';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
@@ -91,7 +91,7 @@ describe('retryable lazy surfaces', () => {
     fireEvent.click(button);
     expect(checkpoint).toHaveBeenCalledTimes(2);
     expect(reload).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: COPY.saving })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: COPY.saving }).getAttribute('aria-disabled')).toBe('true');
     settle({ ok: success, saved: success ? 1 : 0, failed: success ? [] : ['Portrait'] });
     if (success) await waitFor(() => expect(reload).toHaveBeenCalledOnce());
     else {
@@ -187,5 +187,24 @@ describe('retryable lazy surfaces', () => {
     expect(screen.getByText('Ready tools')).toBeTruthy();
     expect(screen.queryByText('Skeleton fallback')).toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('surfaces mounted together', () => {
+  const ready = () => retryableSurface<{ open: boolean }>(async () => ({ default: ({ open }) => open ? <p>Ready dialog</p> : null }), 'Ready');
+
+  it('opens one while another is still downloading', async () => {
+    const Ready = ready();
+    const Held = retryableSurface<{ open: boolean }>(() => new Promise(() => {}), 'Held');
+    render(<SeparateSuspense><Held open={false} />{null}<Ready open /></SeparateSuspense>);
+    expect(await screen.findByText('Ready dialog')).toBeTruthy();
+  });
+
+  it('opens one when another could not load, and says nothing about the closed one', async () => {
+    const Ready = ready();
+    const Failed = retryableSurface<{ open: boolean }>(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module')), 'Failed');
+    render(<SeparateSuspense><Failed open={false} /><Ready open /></SeparateSuspense>);
+    expect(await screen.findByText('Ready dialog')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

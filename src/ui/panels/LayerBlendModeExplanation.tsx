@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useState } from 'react';
 
 import { Tooltip } from '@/ui/primitives';
@@ -17,7 +18,7 @@ export function LayerBlendModeExplanation({ layer }: { readonly layer: Layer | n
       open={open} onOpenChange={setOpen}>
       <button aria-label={explanation} className="focus-ring flex h-6 w-6 items-center justify-center rounded text-left hover:text-primary [@media(pointer:coarse)]:h-11"
         onClick={(event) => { event.preventDefault(); setOpen(true); }} type="button">
-        <span aria-hidden="true">ⓘ</span>
+        <Info aria-hidden="true" className="h-3.5 w-3.5" />
         <span className="sr-only">{removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}</span>
       </button>
     </Tooltip>

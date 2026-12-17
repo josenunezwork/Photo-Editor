@@ -108,15 +108,26 @@ a **Review Recovery Checkpoints** button appears there. It is hidden while the n
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
-**Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
-it, or press its one button, **Open File**. Dropping or pasting a photo on the Start screen always
-opens it as a visible document tab, even if other documents are already open. Below it is one row
-of **New Canvas**, **Paste Image** and **Open Sample Document**. On browsers with a directory
-picker, **Import Folder as Project…** is visible on Start. It adds up to 5,000 supported files
-from six folder levels to one project, without opening each photo in a tab. **More starting options**
-holds **Open Folder in Tabs** (or **Select Multiple Images** without a directory picker),
-**Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours
-and the canvas presets. The disclosure is closed by default in both workspaces and
+**Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
+two buttons: **Import Folder as Project…** and **Try Sample Photos**. Import Folder as Project adds
+up to 5,000 supported files from six folder levels to one project, without opening each photo in a
+tab. Try Sample Photos draws six product photos on this device and makes them into a project, so
+you can try the project flow without your own photos. Below them is one row: **Open File**,
+**Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
+Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
+and **Try Sample Photos** joins that row after **New Project**.
+
+Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
+photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
+visible document tab, even if other documents are already open.
+
+Start offers two more samples, and neither makes a project. **Or try a sample** shows two illustrated
+scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
+**Open Sample Document** opens a layered demo document in the editor.
+
+**More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
+directory picker), **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
+the sample tours and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
@@ -158,7 +169,7 @@ behaviour to expect:
   first time in a new session. If remembered read access cannot be used, an informational
   notice names the file and asks you to choose it again in the file picker. The notice
   is also retained in notification history.
-- **Safari and Firefox** cannot persist file handles, so the card reads **Pick *name*
+- **Safari and Firefox** cannot persist file handles, so the card reads **Choose *name*
   again** and reopens the file picker. Nothing is disabled; the browser's security model
   requires you to re-select the file.
 
@@ -314,7 +325,7 @@ actions; an item that cannot run now says why on a line under its name:
 | Item | Notes |
 |---|---|
 | **Add “*document*”** | Captures the document open in the editor into this project. Unavailable when nothing is open: *"Open or create a document before adding it."* |
-| **Add files…** | File picker; adds without opening tabs. |
+| **Add Photos…** | File picker; adds without opening tabs. |
 | **Add folder…** | Chromium only; the line states the bound (*"Add up to 200 images from a folder"*). Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser."* |
 | **Export project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents (*"Add a document before exporting this project"*) and while an export is running. |
 | **Rename Project** | Puts the cursor in the title field. |
@@ -326,7 +337,7 @@ nothing.
 
 **The filter row.** Under the title row, one row holds the document filter, **Filters**, the
 *"N of M documents shown"* count, **Cull** (the full-screen review lightbox, shown when documents are
-shown), **Sort** and **Select Documents**. The selection toolbar appears below it once you are
+shown), **Sort** and **Select**. The selection toolbar appears below it once you are
 selecting.
 
 **Renaming.** The submitted name stays visible and read-only while saving. If the result cannot
@@ -349,9 +360,9 @@ copy in your account"* — checked by default. If the cloud delete fails, the er
 and the local delete is not performed, so you are never left with an orphaned cloud copy.
 
 **AI & Automation** opens the project-first automation workspace. It is disabled while files are
-still being added, with the reason *"Finish adding files before automating this project."*
+still being added, with the reason *"Finish adding photos before automating this project."*
 
-**An empty project** shows *"Add Files, Add Folder, or drop supported images here."* with
+**An empty project** shows *"Add Photos, Add Folder, or drop supported images here."* with
 the second line *"You can also use Add Current Document."*
 
 ## Adding files to a project
@@ -360,7 +371,7 @@ Adding files to a project **never opens a document tab**. Every file lands as a 
 document, the editor stays where it is, and the GPU compositor is not touched. Three ways
 in:
 
-- **Add files…** — the file picker; select one or many supported images.
+- **Add Photos…** — the file picker; select one or many supported images.
 - **Add folder…** — up to 200 supported images from a folder, descending one level of
   sub-folders. Chromium only. The tooltip states the bound, and a folder with more images adds
   the first 200 and says so: *Added the first 200 images from that folder. Add the rest in
@@ -460,7 +471,7 @@ The tile's action row offers:
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
 tiles even when a filter hides its tile. If opening is refused or cannot finish, the same area
-keeps the outcome with **Retry** and **Dismiss**. Retry first confirms that the tile, version or
+keeps the outcome with **Retry Open** and **Dismiss**. Retry Open first confirms that the tile, version or
 file reference is still available; it does not silently substitute a different source.
 
 ### Recovering missing sources
@@ -551,7 +562,7 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 ### Work with a chosen set
 
-Choose **Select Documents**, then use tile checkboxes or **Select Shown**. Sorting and filtering
+Choose **Select**, then use tile checkboxes or **Select Shown**. Sorting and filtering
 retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.

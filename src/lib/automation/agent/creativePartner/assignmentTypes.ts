@@ -186,7 +186,7 @@ export interface CreativeAssignmentInputContextV1 {
  * with a fresh photo that their draft was full.
  */
 export type CreativeAssignmentRefusalV1 =
-  | 'invalid-input' | 'unsupported' | 'mark-removal-not-isolated' | 'needs-source' | 'needs-target' | 'needs-clarification'
+  | 'invalid-input' | 'unsupported' | 'mark-removal-not-isolated' | 'mask-hides-photo' | 'turn-hides-backdrop' | 'needs-source' | 'needs-target' | 'needs-clarification'
   | 'stale-source' | 'stale-attempt' | 'stale-frame' | 'stale-region' | 'stale-context'
   | 'ownership-changed' | 'proof-unavailable' | 'capacity' | 'clause-budget' | 'cancelled' | 'busy'
   | 'permission-required' | 'allowance-exhausted' | 'provider-unavailable'

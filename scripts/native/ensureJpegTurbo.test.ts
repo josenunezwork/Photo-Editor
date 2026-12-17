@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -145,5 +145,40 @@ describe('ensureJpegTurbo main()', () => {
     expect(child.status).toBe(0);
     expect(child.stdout).toBe('');
     expect(child.stderr).toBe('');
+  });
+});
+
+describe('package.json postinstall', () => {
+  const repoRoot = resolve(__dirname, '../..');
+  const postinstall = (JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts.postinstall;
+  const runIn = (cwd: string, script: string) => spawnSync('sh', ['-c', script], { cwd, encoding: 'utf8', env: { ...process.env, CI: '', GIMPSHOP_SKIP_NATIVE: '' } });
+
+  it('exits 0 and prints nothing where only package.json exists (fleet node_modules cache)', () => {
+    copyFileSync(join(repoRoot, 'package.json'), join(dir, 'package.json'));
+    const child = runIn(dir, postinstall);
+    expect(child.stderr).toBe('');
+    expect(child.stdout).toBe('');
+    expect(child.status).toBe(0);
+  });
+
+  it('in a repo-shaped dir it still reaches ensureJpegTurbo.mjs: same single line as running the script directly', () => {
+    copyFileSync(join(repoRoot, 'package.json'), join(dir, 'package.json'));
+    mkdirSync(join(dir, 'scripts/native'), { recursive: true });
+    copyFileSync(join(__dirname, 'ensureJpegTurbo.mjs'), join(dir, 'scripts/native/ensureJpegTurbo.mjs'));
+    // A fake add-on that does not load, and no build.sh: the real script logs one probe/skip/build-failed line, never builds.
+    mkdirSync(join(dir, '.tmp/native'), { recursive: true });
+    writeFileSync(join(dir, '.tmp/native/turbo_decode.node'), 'not a shared library');
+    const viaPostinstall = runIn(dir, postinstall);
+    const direct = runIn(dir, 'node scripts/native/ensureJpegTurbo.mjs');
+    expect(viaPostinstall.status).toBe(0);
+    const lines = (viaPostinstall.stdout + viaPostinstall.stderr).trim().split('\n');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^native:jpeg-turbo: /);
+    expect(viaPostinstall.stdout + viaPostinstall.stderr).toBe(direct.stdout + direct.stderr);
+  });
+
+  it('native:jpeg-turbo still runs the script directly', () => {
+    const scripts = (JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
+    expect(scripts['native:jpeg-turbo']).toBe('node scripts/native/ensureJpegTurbo.mjs');
   });
 });

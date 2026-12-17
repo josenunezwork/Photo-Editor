@@ -362,19 +362,21 @@ describe('commandPaletteEmptyState', () => {
     expect(commandPaletteEmptyState('   ')).toBeNull();
   });
 
-  it('names the failed query', () => {
+  it('names the failed query using commands wording', () => {
     const state = commandPaletteEmptyState('zzz');
     expect(state?.title).toBe('No matching commands');
-    expect(state?.body).toContain('zzz');
+    expect(state?.body).toBe('No commands match “zzz”. Clear the search to browse all commands.');
+    expect(state?.body).not.toMatch(/\bactions?\b/i);
     expect(state?.actionLabel).toBe('Clear search');
   });
 
-  it('uses outcome-oriented no-result guidance in Essentials', () => {
+  it('uses outcome-oriented no-result guidance in Essentials without saying actions', () => {
     expect(commandPaletteEmptyState('  mystery edit  ', 'essentials')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No actions match “mystery edit”. Try “remove object”, “brighten photo”, or “export for web”.',
+      body: 'No commands match “mystery edit”. Try “remove object”, “brighten photo”, or “export for web”.',
       title: 'No matching commands',
     });
+    expect(commandPaletteEmptyState('zzz', 'essentials')?.body).not.toContain('actions');
   });
 });
 
@@ -390,20 +392,18 @@ describe('commandPaletteSuggestedQueries', () => {
       { ariaLabel: 'Find commands to crop or reframe a photo', label: 'Crop', query: 'crop photo' },
       { ariaLabel: 'Find commands to add a headline or text', label: 'Add text', query: 'add headline' },
       { ariaLabel: 'Find commands to export for the web', label: 'Export', query: 'export for web' },
-      { ariaLabel: 'Find handoff commands', label: 'Handoff', query: 'handoff' },
     ]);
   });
 
-  it('keeps the dense taxonomy starter searches in Pro', () => {
+  it('leads Pro starter searches with photo tasks', () => {
     expect(commandPaletteSuggestedQueries(240, 'pro')).toEqual([
-      { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
-      { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
+      { ariaLabel: 'Search command palette for adjustment commands', label: 'Adjust', query: 'adjust' },
+      { ariaLabel: 'Search command palette for selection commands', label: 'Select', query: 'select' },
       { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
-      { ariaLabel: 'Search command palette for panel and workspace commands', label: 'Panels', query: 'panel' },
+      { ariaLabel: 'Search command palette for filter commands', label: 'Filters', query: 'filter' },
+      { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
       { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
-      { ariaLabel: 'Search command palette for color commands', label: 'Color', query: 'color' },
-      { ariaLabel: 'Search command palette for effects and presets', label: 'Effects', query: 'effect preset' },
-      { ariaLabel: 'Search command palette for benchmark and performance commands', label: 'Benchmark', query: 'benchmark' },
+      { ariaLabel: 'Search command palette for export commands', label: 'Export', query: 'export' },
     ]);
   });
 
@@ -464,24 +464,33 @@ describe('commandPaletteSuggestedQueryItems', () => {
         resultCount: 1,
         resultLabel: '1 command',
       },
-      {
-        ariaLabel: 'Find handoff commands, 1 command',
-        label: 'Handoff',
-        query: 'handoff',
-        resultCount: 1,
-        resultLabel: '1 command',
-      },
     ]);
+  });
+
+  it('returns results for every Pro starter chip', () => {
+    const commands: PaletteCommand[] = [
+      command({ id: 'image:levels', title: 'Adjust Levels', group: 'Image' }),
+      command({ id: 'select:all', title: 'Select All', group: 'Select' }),
+      command({ id: 'layer:new', title: 'New Layer', group: 'Layer' }),
+      command({ id: 'filter:blur', title: 'Gaussian Blur', group: 'Filters', keywords: 'filter' }),
+      command({ id: 'layer:text', title: 'Add Text Layer', group: 'Layer' }),
+      command({ id: 'view:zoom', title: 'Zoom In', group: 'View' }),
+      command({ id: 'file:export', title: 'Quick Export PNG', group: 'File' }),
+    ];
+    const items = commandPaletteSuggestedQueryItems(commands, 'pro');
+
+    expect(items.map((item) => item.label)).toEqual(['Adjust', 'Select', 'Layers', 'Filters', 'Text', 'View', 'Export']);
+    expect(items.every((item) => item.resultCount > 0)).toBe(true);
   });
 
   it('hides starter searches that would not return any command', () => {
     expect(commandPaletteSuggestedQueryItems([
-      command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', keywords: 'handoff workspace packet' }),
+      command({ id: 'tool:crop', title: 'Crop', group: 'Tools', keywords: 'crop photo' }),
     ], 'essentials')).toEqual([
       {
-        ariaLabel: 'Find handoff commands, 1 command',
-        label: 'Handoff',
-        query: 'handoff',
+        ariaLabel: 'Find commands to crop or reframe a photo, 1 command',
+        label: 'Crop',
+        query: 'crop photo',
         resultCount: 1,
         resultLabel: '1 command',
       },
@@ -1154,5 +1163,16 @@ describe('unique command destinations', () => {
   });
   it('does not combine unrelated actions that happen to have the same title', () => {
     expect(uniquePaletteActions([command({ id: 'a', title: 'Same', group: 'Edit' }), command({ id: 'b', title: 'Same', group: 'Tools' })])).toHaveLength(2);
+  });
+});
+
+describe('rankPaletteCommands whitespace', () => {
+  const layer = [command({ id: 'a', title: 'New Layer', group: 'Layer' })];
+  it('treats repeated spaces and tabs in the query as one space', () => {
+    for (const query of ['new  layer', 'new\tlayer', '  new \t layer  ']) {
+      const top = rankPaletteCommands(layer, query)[0];
+      expect(top?.command.id).toBe('a');
+      expect(top?.exactTitle).toBe(true);
+    }
   });
 });

@@ -1,3 +1,71 @@
-export function projectSaveTabChangedReason(fileName: string, destination: 'on-disk' | 'downloaded'): string {
-  return `${destination === 'on-disk' ? 'Saved on disk' : 'Requested a browser download for'} “${fileName}”, but the tab changed during save. Review the editor before saving again.`;
+import { countNoun } from '@/lib/shell/copyFormat';
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+
+/**
+ * True in the desktop app, where a download is saved straight into the Downloads folder with no dialog,
+ * so save and export words can say where the file went. A browser owns its downloads, so the web keeps
+ * its "check your downloads" wording. Tests the capability (a host offering any desktop section), never
+ * the platform name.
+ */
+export function savesGoStraightToDownloads(host: PlatformHost = getPlatformHost()): boolean {
+  return Object.entries(host).some(([section, value]) => section !== 'window' && value !== null);
 }
+
+export function projectSaveTabChangedReason(fileName: string, destination: 'on-disk' | 'downloaded'): string {
+  const lead = destination === 'on-disk' ? 'Saved on disk'
+    : savesGoStraightToDownloads() ? 'Saved to Downloads' : 'Requested a browser download for';
+  return `${lead} “${fileName}”, but the tab changed during save. Review the editor before saving again.`;
+}
+
+/** The finish line after Save Project File sends the file as a download. */
+export function projectSaveDownloadedCopy(fileName: string): string {
+  return savesGoStraightToDownloads()
+    ? `Saved ${fileName} to Downloads.`
+    : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`;
+}
+
+export const SHOW_IN_FINDER_LABEL = 'Show in Finder';
+
+/**
+ * The "Show in Finder" toast action for a file just saved to Downloads, only when the host offers a
+ * reveal (the desktop app); undefined on the web, so the toast carries no action. The host is asked by
+ * file name only: it reveals a file it saved itself in this session, or does nothing.
+ */
+export function revealSavedFileAction(
+  fileName: string,
+  host: PlatformHost = getPlatformHost(),
+): { readonly label: string; readonly run: () => void } | undefined {
+  const reveal = host.files?.reveal;
+  if (typeof reveal !== 'function') return undefined;
+  return {
+    label: SHOW_IN_FINDER_LABEL,
+    run: () => { void reveal({ name: fileName }).catch(() => undefined); },
+  };
+}
+
+/** Capacity refusals from the Library snapshot gate; the button name matches the dialog's confirm label. */
+export const SNAPSHOT_CAPACITY_COPY = {
+  offerFlattened: 'This editable snapshot is too large for this device. Choose Save Flattened to continue.',
+  /** Read per use: the desktop app has no browser to blame. */
+  storageUnavailable(host: PlatformHost = getPlatformHost()): string {
+    return savesGoStraightToDownloads(host)
+      ? 'Library snapshot storage is unavailable right now. Restart the app and try again.'
+      : 'Library snapshot storage is unavailable in this browser.';
+  },
+};
+
+const lostMasks = (names: readonly string[]): string => names.length === 1
+  ? `The mask on “${names[0]!}” was lost` : `The masks on ${countNoun(names.length, 'layer')} were lost`;
+
+const unreadMasks = (names: readonly string[]): string => names.length === 1
+  ? `The mask on “${names[0]!}” couldn’t be read` : `The masks on ${countNoun(names.length, 'layer')} couldn’t be read`;
+
+export const MISSING_MASK_COPY = {
+  noticed: (names: readonly string[]): string => `${lostMasks(names)}.`,
+  older: (names: readonly string[]): string => names.length === 1 ? `${lostMasks(names)}. An earlier version was put back, so check it.`
+    : `${lostMasks(names)}. Earlier versions were put back, so check them.`,
+  unreadSaved: (names: readonly string[]): string => `${unreadMasks(names)}, so the file was saved without ${names.length === 1 ? 'it. Try again, or delete the mask' : 'them. Try again, or delete the masks'}.`,
+  unreadGeometry: (names: readonly string[]): string => `${unreadMasks(names)}, so nothing was changed. Try again, or delete the ${names.length === 1 ? 'mask' : 'masks'}.`,
+  unreadRestored: (names: readonly string[]): string => `${unreadMasks(names)}, so ${names.length === 1 ? 'it isn’t' : 'they aren’t'} shown. The recovery copy was kept.`,
+  saved: (names: readonly string[]): string => `${lostMasks(names)}, so the file was saved without ${names.length === 1 ? 'it' : 'them'}.`,
+};

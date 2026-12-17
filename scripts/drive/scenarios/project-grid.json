@@ -1,0 +1,15 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "project-grid",
+  "description": "The built-in Sample products project open on its photo grid, every thumbnail painted and settled.",
+  "allowNetwork": "models",
+  "steps": [
+    { "step": "seed", "seed": "sampleProject" },
+    { "step": "goto", "screen": "project" },
+    { "step": "wait", "anchor": "project-detail" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "still" },
+    { "step": "shot", "name": "project-grid" }
+  ]
+}

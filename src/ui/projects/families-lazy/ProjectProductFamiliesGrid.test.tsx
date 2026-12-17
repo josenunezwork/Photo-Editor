@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-import { Profiler } from 'react';
+import { Profiler, useRef, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordedWrite } from '@/state/projectChangeOrder';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
-import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
+import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
+import { ProjectProductFamiliesGrid as FamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import * as windowGeometry from './productFamilyWindow';
 import { groupProductFamilies } from './productFamilies';
@@ -27,18 +31,36 @@ vi.mock('./projectFamilyScan', () => ({
   scanProjectFamilyShapes: vi.fn(),
 }));
 
+/** The grid on a page whose Undo goes straight back to it. */
+function ProjectProductFamiliesGrid(props: Omit<ComponentProps<typeof FamiliesGrid>, 'onUndo' | 'onUndoFocusLost'>) {
+  const port = useRef<ProductFamilyUndoPort>(null);
+  return <FamiliesGrid onUndo={change => void port.current!.undo(change)} onUndoFocusLost={() => undefined} undoPort={port} {...props} />;
+}
+
 const setDocumentProductFamilyMock = vi.fn();
 const setDocumentsProductFamilyMock = vi.fn();
+const undoProjectChangeMock = vi.fn();
+type Grouping = LibraryDocumentRef['productFamily'] | null;
+/** Records the change, as the store does when a grouping lands. */
+async function grouped(updates: readonly { refId: string; productFamily: Grouping }[]) {
+  const receipt: ProjectChange = { projectId: 'proj', createdAt: 1, field: 'productFamily',
+    changes: updates.map(({ refId, productFamily }) => ({ id: refId, before: null, after: productFamily ?? null })) };
+  await recordedWrite('proj', async () => null, () => receipt);
+  return { status: 'changed', receipt };
+}
 
 beforeEach(() => {
   setDocumentProductFamilyMock.mockReset();
-  setDocumentProductFamilyMock.mockResolvedValue({ status: 'changed' });
+  setDocumentProductFamilyMock.mockImplementation(async (_id: string, refId: string, productFamily: Grouping) => grouped([{ refId, productFamily }]));
   setDocumentsProductFamilyMock.mockReset();
-  setDocumentsProductFamilyMock.mockResolvedValue({ status: 'changed' });
+  setDocumentsProductFamilyMock.mockImplementation(async (_id: string, updates: Parameters<typeof grouped>[0]) => grouped(updates));
+  undoProjectChangeMock.mockReset();
+  undoProjectChangeMock.mockImplementation(async (change: ProjectChange) => ({ status: 'done', restored: change.changes.length, changedSince: 0, missing: 0 }));
   useLibraryStore.setState({
     hubSearchHitRefId: null,
     setDocumentProductFamily: setDocumentProductFamilyMock,
     setDocumentsProductFamily: setDocumentsProductFamilyMock,
+    undoProjectChange: undoProjectChangeMock,
   });
 });
 
@@ -314,6 +336,72 @@ it('persists Not This Product from the tile menu, reaches Move to… by keyboard
   expect(outerDropSpy).not.toHaveBeenCalled();
 });
 
+it('ignores a drop of an already-ungrouped photo on Not grouped, but still ungroups a grouped photo dropped there', async () => {
+  const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
+  const doorGreen = makePhoto('d2', '28-custom-door-engraving-green.jpg');
+  const doorBlack = makePhoto('d3', '31-custom-door-engraving-black.jpg');
+  const lockerGray = makePhoto('l1', '01-61362GY-A_f1.jpg', 320, 320);
+  const lockerTan = makePhoto('l2', '02-62362TN-A_f.jpg', 320, 320);
+  const looseScene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
+  const photos = [doorSilver, doorGreen, doorBlack, lockerGray, lockerTan, looseScene];
+  const consistentShape = makeShape(0.75, 0.5);
+  vi.mocked(cachedProductShape).mockReturnValue(undefined);
+  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map(photos.map(photo => [photo.id, photo.id === 's1' ? null : consistentShape])));
+  setDocumentProductFamilyMock.mockClear();
+
+  render(
+    <ProjectProductFamiliesGrid
+      methodsRefusal={null}
+      onActivatePhoto={vi.fn()}
+      onMakeFamilyConsistent={vi.fn()}
+      onOpenPhoto={vi.fn()}
+      onQuickLookPhoto={vi.fn()}
+      onRenamePhoto={vi.fn()}
+      onToggleCheckPhoto={vi.fn()}
+      photos={photos}
+      projectId="proj"
+      selectedIds={new Set()}
+      selectionMode={false}
+      square={true}
+      tileSize={{ width: 168, height: 168 }}
+      working={false}
+    />,
+  );
+
+  await waitFor(() => {
+    expect(document.querySelector('[data-product-family-loose="true"] [data-product-family-tile="s1"]')).not.toBeNull();
+  });
+  const looseSection = document.querySelector<HTMLElement>('[data-product-family-loose="true"]')!;
+  const makeTransfer = () => {
+    const store = new Map<string, string>();
+    return {
+      effectAllowed: 'all',
+      dropEffect: 'move',
+      get types() { return [...store.keys()]; },
+      setData: (type: string, value: string) => { store.set(type, value); },
+      getData: (type: string) => store.get(type) ?? '',
+    };
+  };
+
+  const looseTile = document.querySelector<HTMLElement>('[data-product-family-tile="s1"]')!;
+  const looseTransfer = makeTransfer();
+  fireEvent.dragStart(looseTile, { dataTransfer: looseTransfer });
+  fireEvent.dragOver(looseSection, { dataTransfer: looseTransfer });
+  fireEvent.drop(looseSection, { dataTransfer: looseTransfer });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  expect(screen.queryByText(/grouping updated/i)).toBeNull();
+
+  const groupedTile = document.querySelector<HTMLElement>('[data-product-family-tile="d1"]')!;
+  const groupedTransfer = makeTransfer();
+  fireEvent.dragStart(groupedTile, { dataTransfer: groupedTransfer });
+  fireEvent.dragOver(looseSection, { dataTransfer: groupedTransfer });
+  fireEvent.drop(looseSection, { dataTransfer: groupedTransfer });
+  await waitFor(() => {
+    expect(setDocumentProductFamilyMock).toHaveBeenCalledWith('proj', 'd1', { kind: 'loose' });
+  });
+});
+
 it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', async () => {
   const matchedLocker: LibraryDocumentRef = {
     ...makePhoto('l1', '01-61362GY-A_f1.jpg', 1000, 1000),
@@ -434,7 +522,7 @@ it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces fa
   expect((await screen.findByRole('alert')).textContent).toBe(COPY.failedCorrection);
 });
 
-it('shows a toast line with Undo after family overrides and restores exact prior overrides on click or Cmd+Z', async () => {
+it('shows a toast line with Undo after family overrides and takes back exactly the change it saved', async () => {
   const doorSilver = makePhoto('d1', '01-custom-door-engraving-silver.jpg');
   const doorBlack: LibraryDocumentRef = {
     ...makePhoto('d2', '31-custom-door-engraving-black.jpg'),
@@ -473,17 +561,17 @@ it('shows a toast line with Undo after family overrides and restores exact prior
     />,
   );
 
-  // Pull out a photo with no prior override -> Undo restores `null` via the single-photo guarded write.
+  // Pull out one photo.
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorSilver.title) }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
   expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undo }));
-  expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', null);
-  expect(screen.getByText(COPY.undoneCorrection)).toBeTruthy();
+  expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'd1', before: null, after: { kind: 'loose' } }] }));
+  expect(await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
 
-  // Pair a photo that had `{ kind: 'loose' }` with one that had no override -> Cmd+Z restores both in one batch write.
+  // Pair two photos -> Undo takes both back in one write.
   screen.getByRole('button', { name: PROJECT_GRID_COPY.details(loosePriorOverride.title) }).focus();
   await user.keyboard('{Enter}');
   (await screen.findByRole('menuitem', { name: COPY.moveTo })).focus();
@@ -492,14 +580,11 @@ it('shows a toast line with Undo after family overrides and restores exact prior
   expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: COPY.undo })).toBeTruthy();
 
-  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  await user.click(screen.getByRole('button', { name: COPY.undo }));
   await waitFor(() => {
-    expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(2);
+    expect(undoProjectChangeMock).toHaveBeenCalledTimes(2);
   });
-  expect(setDocumentsProductFamilyMock).toHaveBeenLastCalledWith('proj', [
-    { refId: 'u2', productFamily: null },
-    { refId: 'u1', productFamily: { kind: 'loose' } },
-  ]);
+  expect((undoProjectChangeMock.mock.lastCall![0] as ProjectChange).changes.map(change => change.id)).toEqual(['u2', 'u1']);
 });
 
 it('shows Group Automatically only for overridden photos and custom families, clearing back to null', async () => {
@@ -852,9 +937,10 @@ describe('famwindow', () => {
     expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'destination', label: 'Destination' });
     await waitFor(() => expect(fixture.container.querySelector('[data-product-family-undo]')).toBeTruthy());
     fireEvent.click(fixture.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'window', label: 'Window' });
-    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(undoProjectChangeMock).toHaveBeenCalledTimes(1));
+    expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'w0', before: null,
+      after: { kind: 'family', id: 'destination', label: 'Destination' } }] }));
+    expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(fixture.photos)).toBe(before);
   });
 
@@ -980,8 +1066,9 @@ describe('famwindow', () => {
     f.reveal('w0');
     expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
     fireEvent.click(f.container.querySelector('[data-product-family-undo]')!);
-    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
-    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', null);
+    await waitFor(() => expect(undoProjectChangeMock).toHaveBeenCalledTimes(1));
+    expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'w0', before: null,
+      after: { kind: 'family', id: 'destination', label: 'Destination' } }] }));
   });
 
   it.each(['pointermove', 'drop', 'dragend'])('j3 flushes from window %s when the source dragend is missing', async kind => {
@@ -1034,4 +1121,89 @@ describe('famwindow', () => {
     expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
   });
 
+});
+
+describe('refusal reasons', () => {
+  function doorFamilyPhotos(): LibraryDocumentRef[] {
+    const shapes = new Map<string, ProductShapeSignature | null>([
+      ['d1', makeShape(0.62, 0.5)],
+      ['d2', makeShape(0.63, 0.5)],
+      ['d3', makeShape(0.84, 0.57)],
+    ]);
+    vi.mocked(cachedProductShape).mockReturnValue(undefined);
+    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(shapes);
+    return [
+      makePhoto('d1', '01-custom-door-engraving-silver.jpg'),
+      makePhoto('d2', '28-custom-door-engraving-green.jpg'),
+      makePhoto('d3', '31-custom-door-engraving-black.jpg'),
+    ];
+  }
+
+  function renderGrid(photos: readonly LibraryDocumentRef[], props: { working?: boolean; methodsRefusal?: string | null; onMake?: () => void }) {
+    return render(
+      <ProjectProductFamiliesGrid
+        methodsRefusal={props.methodsRefusal ?? null}
+        onActivatePhoto={vi.fn()}
+        onMakeFamilyConsistent={props.onMake ?? vi.fn()}
+        onOpenPhoto={vi.fn()}
+        onQuickLookPhoto={vi.fn()}
+        onRenamePhoto={vi.fn()}
+        onToggleCheckPhoto={vi.fn()}
+        photos={photos}
+        projectId="proj"
+        selectedIds={new Set()}
+        selectionMode={false}
+        square={false}
+        tileSize={{ width: 168, height: 140 }}
+        working={props.working ?? false}
+      />,
+    );
+  }
+
+  it('names Make These Consistent with its visible words first', async () => {
+    renderGrid(doorFamilyPhotos(), {});
+    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
+    const make = within(screen.getByRole('region', { name: 'Door Engraving' })).getByRole('button', { name: /^Make These Consistent/u });
+    expect(make.getAttribute('aria-label')).toBe(COPY.makeFamilyConsistentLabel('Door Engraving'));
+    expect(make.getAttribute('aria-label')?.startsWith(COPY.makeConsistent.replace('…', ''))).toBe(true);
+  });
+
+  it('shows why Make These Consistent is refused in its name and tooltip', async () => {
+    const reason = 'Add at least 3 photos to use Looks';
+    const onMake = vi.fn();
+    const user = userEvent.setup();
+    renderGrid(doorFamilyPhotos(), { methodsRefusal: reason, onMake });
+    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
+    const make = screen.getByRole('button', { name: name => name.startsWith('Make These Consistent') && name.endsWith(' — ' + reason) });
+    expect(make.getAttribute('aria-disabled')).toBe('true');
+    act(() => make.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
+    await user.click(make);
+    expect(onMake).not.toHaveBeenCalled();
+  });
+
+  it('keeps Group Automatically focusable but refused while another action finishes', async () => {
+    const customA: LibraryDocumentRef = {
+      ...makePhoto('c1', '67-band-room-installation.jpg', 1800, 1200),
+      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+    };
+    const customB: LibraryDocumentRef = {
+      ...makePhoto('c2', '70-club-house-corridor.jpg', 1800, 1200),
+      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
+    };
+    vi.mocked(cachedProductShape).mockReturnValue(null);
+    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
+    const user = userEvent.setup();
+    renderGrid([customA, customB], { working: true });
+    const group = within(screen.getByRole('region', { name: 'Custom Pair' }))
+      .getByRole('button', { name: name => name.startsWith(COPY.groupFamilyAutomaticallyLabel('Custom Pair')) && name.endsWith(' — Unavailable while another action finishes') });
+    expect((group as HTMLButtonElement).disabled).toBe(false);
+    expect(group.getAttribute('aria-disabled')).toBe('true');
+    act(() => group.focus());
+    expect(document.activeElement).toBe(group);
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Unavailable while another action finishes');
+    await user.click(group);
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
 });

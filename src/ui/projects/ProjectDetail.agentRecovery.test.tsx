@@ -13,6 +13,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
 
 vi.mock('./SyncControls', () => ({
@@ -94,13 +95,13 @@ describe('Project Detail saved recovery', () => {
   it('requires confirmation before deleting the saved project and navigates back only after deletion', async () => {
     const user = userEvent.setup();
     const onBack = mount();
-    await chooseProjectOption(user, 'Delete project');
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
     let dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     expect(dialog.textContent).toContain('Portrait project');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await loadProjectStrict(project.id)).toEqual(project);
     expect(onBack).not.toHaveBeenCalled();
-    await chooseProjectOption(user, 'Delete project');
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
     dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
     await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
@@ -115,7 +116,7 @@ describe('Project Detail saved recovery', () => {
     await chooseProjectOption(user, PROJECT_DETAIL_COPY.backupProjectName);
     let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
-    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
     expect(within(delivery).queryByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.request })).toBeNull();
     await user.click(within(delivery).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.close }));
 
@@ -123,11 +124,11 @@ describe('Project Detail saved recovery', () => {
     const details = await screen.findByRole('dialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.title });
     const excluded = await within(details).findByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.excluded });
     expect(excluded.textContent).toContain('Portrait');
-    expect(excluded.textContent).toContain('Its pixels are not on this device.');
+    expect(excluded.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.excludedPixels);
     expect(details.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.detached);
     await user.click(within(details).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.exportAgain }));
     delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
-    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
     expect(await loadProjectStrict(project.id)).toEqual(project);
   });
 

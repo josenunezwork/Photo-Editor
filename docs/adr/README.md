@@ -275,3 +275,25 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0266 | [A faster, exact JPEG decoder for the CLI and Method pipelines](0266-a-faster-exact-jpeg-decoder-for-the-cli-and-method-pipelines.md) |
 | 0267 | [Draft ADR: the person's own AI command-line tools as an Ask planner/critic source on the desktop](0267-draft-adr-the-person-s-own-ai-command-line-tools-as-an-ask.md) |
 | 0268 | [Draft: a watched (hot) folder on desktop](0268-draft-a-watched-hot-folder-on-desktop.md) |
+| 0269 | [Draft: desktop project photos linked by folder grant](0269-draft-desktop-project-photos-linked-by-folder-grant.md) |
+| 0270 | [Draft: the engine may start without its sandbox (`sandbox: optional`)](0270-draft-the-engine-may-start-without-its-sandbox-sandbox.md) |
+| 0271 | [ADR — Draft: Recorded Automations (record an edit once, repeat it on other photos)](0271-adr-draft-recorded-automations-record-an-edit-once-repeat-it.md) |
+| 0272 | [Draft ADR: bridge channels for accounts, key hint and test, and engine setup](0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md) |
+| 0273 | [Draft ADR: the desktop app ships the image engine](0273-draft-adr-the-desktop-app-ships-the-image-engine.md) |
+| 0274 | [Draft ADR: the desktop shell's accounts section, key hint and $0 key test](0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md) |
+| 0275 | [Draft ADR: a recorded automation may ask the person's own model to decide its undecided steps](0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) |
+| 0276 | [Draft ADR: what the bundled image engine is set up with (planner, keys, sandbox, native models)](0276-draft-adr-what-the-bundled-image-engine-is-set-up-with.md) |
+| 0277 | [Draft ADR: the desktop Accounts dialog](0277-draft-adr-the-desktop-accounts-dialog.md) |
+| 0278 | [Draft ADR: Enter applies in Create Shape Selection and Edit Anchor](0278-draft-adr-enter-applies-in-create-shape-selection-and-edit.md) |
+| 0279 | [Draft ADR: a new request starts after Stop without Continue](0279-draft-adr-a-new-request-starts-after-stop-without-continue.md) |
+| 0280 | [Draft — What a background change takes back from the subject matte](0280-draft-what-a-background-change-takes-back-from-the-subject.md) |
+| 0281 | [A newer model or one model's price change no longer stops the engine](0281-a-newer-model-or-one-model-s-price-change-no-longer-stops.md) |
+| 0282 | [Content-Aware Fill and Smooth Fill finish at full size](0282-content-aware-fill-and-smooth-fill-finish-at-full-size.md) |
+| 0283 | [Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3](0283-draft-adr-prepare-image-sizes-and-marketplace-export-use.md) |
+| 0284 | [Draft ADR: noise reduction works on the photo's own pixels](0284-draft-adr-noise-reduction-works-on-the-photo-s-own-pixels.md) |
+| 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |
+| 0286 | [ADR — Draft — Sharpen and Clarity draw no coloured or dark outlines](0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) |
+| 0287 | [What works offline the first time, decided file by file](0287-what-works-offline-the-first-time-decided-file-by-file.md) |
+| 0288 | [Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and can follow a lifted shadow](0288-draft-adr-mb-pasteback-a-paid-removal-s-paste-zone-travels.md) |
+| 0289 | [ADR — Draft — A look asked for on an open crop or turn joins it, keeps to its area through the frame, and adds the white faces the flood missed](0289-adr-draft-a-look-asked-for-on-an-open-crop-or-turn-joins-it.md) |
+| 0290 | [ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) |

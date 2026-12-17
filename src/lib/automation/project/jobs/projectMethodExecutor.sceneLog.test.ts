@@ -97,11 +97,14 @@ describe('project run shadow scene log (released photos)', () => {
     const engineArgs = async (ports: Partial<ProjectMethodExecutionPorts>) => {
       const { runLocalMethod } = await import('@/lib/automation/generalImage/methodLocalRunner');
       const spy = vi.mocked(runLocalMethod);
-      spy.mockClear();
       const s = await setup();
+      // Cleared after setup: its sample proof runs three engine calls concurrently, in an order set by digest timing,
+      // and none of them is the run's. The run's own calls are serial, so their order is compared as is.
+      spy.mockClear();
       const fetchSpy = vi.spyOn(globalThis, 'fetch' as never);
       await run(s, ports);
       expect(fetchSpy).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledTimes(TOTAL);
       return { s, calls: spy.mock.calls.map(call => methodJobJson([call[0], call[2], call.length,
         { identity: call[1].identity, width: call[1].width, height: call[1].height, revision: call[1].revision, evidence: call[1].evidence?.route ?? null }])) };
     };

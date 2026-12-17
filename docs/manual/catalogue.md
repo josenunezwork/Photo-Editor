@@ -307,7 +307,7 @@ Set `GIMPSHOP_PREPARE_CONCURRENCY=1` (any 1–8) to pin the automatic count, for
 scheduler gives the run one browser slot; an explicit `--concurrency` still wins. The pool never
 exceeds the number of photos needing that pass. The log shows the resolved session count and
 `requested auto` when no flag was given. On the 142 development photos, 4 sessions took Prepare
-from 269.6 s to 123.4 s with byte-identical candidates and the same release decisions.
+from 269.6 s to 123.4 s with byte-identical outputs and the same release decisions.
 
 On the development batches, one session peaked at 4.96 GiB of aggregate resident memory for
 43 mailbox photos and 5.66 GiB for 99 locker photos. With `--concurrency 2`, those peaks rose to

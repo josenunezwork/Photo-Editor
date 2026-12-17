@@ -36,7 +36,7 @@ describe('projectDeletionFocusTarget', () => {
 describe('the Library load-failure pane', () => {
   it('says which storage failure it hit', () => {
     expect(PROJECTS_SECTION_COPY.loadErrorBody('unavailable')).toBe(
-      'Library storage is unavailable. Enable browser storage and try again.',
+      'This browser isn’t letting Projects store anything on this device. Allow site data for this page in your browser settings (private windows block it), then try again.',
     );
     expect(PROJECTS_SECTION_COPY.loadErrorBody('blocked')).toBe(
       'Another GIMPshop Web tab has the library database open. Close that tab, then try again.',

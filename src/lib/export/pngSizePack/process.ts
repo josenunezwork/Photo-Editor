@@ -1,3 +1,4 @@
+import { encodePngWasm, PNG_WASM_PACK_MODE } from '@/lib/export/pngWasmEncode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { decodeSource } from './admission';
@@ -35,7 +36,8 @@ export async function processPack(request: RunRequest, send: (reply: WorkerReply
         totalWork += plan.work;
         const alpha = new Float32Array(source.width * source.height).fill(1);
         const rgba = resampleComposite({ foreground: source, alpha, transform: plan.transform }).rgba;
-        const encoded = encodeRgba8Png({ width: row.target.width, height: row.target.height, data: rgba });
+        const raster = { width: row.target.width, height: row.target.height, data: rgba };
+        const encoded = await encodePngWasm(rgba, raster.width, raster.height, PNG_WASM_PACK_MODE) ?? encodeRgba8Png(raster);
         if (encoded.byteLength > reservation) throw new Error('retained-memory-limit');
         const bytes = new Uint8Array(encoded);
         const hash = await hashBytes(bytes);

@@ -1,3 +1,5 @@
+import { savesGoStraightToDownloads } from './projectSaveCopy';
+
 export const DOCUMENT_IO_ERROR_COPY = {
   openTab: 'The editor could not open that. The file may be empty or damaged. Your open work and your files are unchanged.',
   switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
@@ -11,7 +13,12 @@ export const DOCUMENT_IO_ERROR_COPY = {
   largePhotoshop: 'This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy.',
   prepareSave: 'The editor could not prepare the save. Your edits are still open. Review the document and try again.',
   save: 'The save could not be confirmed. Your edits are still open. Check the destination before trying again.',
-  downloadUnconfirmed: 'The browser download could not be confirmed. Your edits are still open. Check your downloads before saving again.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get downloadUnconfirmed(): string {
+    return savesGoStraightToDownloads()
+      ? 'The save to Downloads could not be confirmed. Your edits are still open. Check your Downloads folder before saving again.'
+      : 'The browser download could not be confirmed. Your edits are still open. Check your downloads before saving again.';
+  },
   savedCleanup: 'The editor could not finish updating the tab after the save attempt. Your edits are still open. Check the destination before trying again.',
   openLibrary: 'The saved project document could not open. The saved copy is unchanged. Try again or open another version.',
   readLibrary: 'The editor could not read your saved projects. Your project files are unchanged. Reload and try again.',

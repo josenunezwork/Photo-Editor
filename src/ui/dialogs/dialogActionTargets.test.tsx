@@ -199,6 +199,6 @@ describe('dialog actions reach the 44px floor on every device', () => {
     // half a tablet at desktop width depends on.
     render(<CloseDocumentDialog request={{ canSave: true, resolve: vi.fn(), title: 'Untitled' }} />);
 
-    expectPressableByEveryHand(['Cancel', 'Save and Close', 'Close without saving']);
+    expectPressableByEveryHand(['Cancel', 'Save and Close', 'Close Without Saving']);
   });
 });

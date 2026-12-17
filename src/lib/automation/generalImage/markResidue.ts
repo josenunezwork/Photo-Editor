@@ -177,3 +177,69 @@ export function settleMarkResidue(
     remaining: again.pixels >= MIN_RESIDUE_PIXELS ? again.mask : null,
   };
 }
+
+/** A finding's box in pixels. */
+export interface ResidueBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/** A draft pixel is ink when its chroma projects onto the ink's at this share of the ink's strength. */
+export const UNMASKED_RESIDUE_SHARE = 0.5;
+/** Residue within this city-block distance of the matte is a ring's reach; farther out is not. */
+export const UNMASKED_RESIDUE_NEAR_PX = 4;
+
+/**
+ * Ink the draft still shows outside the matte, inside a finding's box. `measureMarkResidue` counts
+ * only the grounded core, but on live removals the ink the critic named lay outside the matte, mostly
+ * more than a ring's reach away. Measure only: `mask` is 1 within UNMASKED_RESIDUE_NEAR_PX of the
+ * matte, 2 beyond it, 0 elsewhere. Null unless the core is chromatic lettering.
+ */
+export function measureUnmaskedMarkResidue(
+  source: ResidueRaster,
+  draft: ResidueRaster,
+  core: Uint8Array,
+  box: ResidueBox,
+  /** The area the removal wrote; the core when omitted. */
+  matte: Uint8Array = core,
+  share = UNMASKED_RESIDUE_SHARE,
+): Readonly<{ ink: [number, number]; pixels: number; near: number; far: number; mask: Uint8Array }> | null {
+  const ink = measureInkChroma(source, core);
+  if (!ink) return null;
+  const { width, height } = draft;
+  const inkLength = Math.hypot(ink[0], ink[1]);
+  const mask = new Uint8Array(core.length);
+  const left = Math.max(0, Math.floor(box.x)), top = Math.max(0, Math.floor(box.y));
+  const right = Math.min(width, Math.ceil(box.x + box.width)), bottom = Math.min(height, Math.ceil(box.y + box.height));
+  if (right <= left || bottom <= top) return { ink, pixels: 0, near: 0, far: 0, mask };
+  // City-block distance to the matte, up to the near band, over the box grown by that band: a
+  // shortest path never leaves the rectangle spanned by its ends, so matte farther out cannot reach.
+  const reach = UNMASKED_RESIDUE_NEAR_PX;
+  const gl = Math.max(0, left - reach), gt = Math.max(0, top - reach);
+  const gw = Math.min(width, right + reach) - gl, gh = Math.min(height, bottom + reach) - gt;
+  const distance = new Uint8Array(gw * gh).fill(255);
+  let front: number[] = [];
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    if (!matte[(gt + y) * width + gl + x]) continue;
+    distance[y * gw + x] = 0;
+    front.push(y * gw + x);
+  }
+  for (let d = 1; d <= reach && front.length; d++) {
+    const next: number[] = [];
+    for (const q of front) {
+      const x = q % gw, y = (q - x) / gw;
+      for (const n of [x > 0 ? q - 1 : -1, x < gw - 1 ? q + 1 : -1, y > 0 ? q - gw : -1, y < gh - 1 ? q + gw : -1]) {
+        if (n < 0 || distance[n] !== 255) continue;
+        distance[n] = d;
+        next.push(n);
+      }
+    }
+    front = next;
+  }
+  let near = 0, far = 0;
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    const p = y * width + x;
+    if (matte[p]) continue;
+    const [r, b] = chroma(draft.data, p * 4);
+    if ((r * ink[0] + b * ink[1]) / inkLength < share * inkLength) continue;
+    if (distance[(y - gt) * gw + x - gl]! <= reach) { mask[p] = 1; near++; } else { mask[p] = 2; far++; }
+  }
+  return { ink, pixels: near + far, near, far, mask };
+}

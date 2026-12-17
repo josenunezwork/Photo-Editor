@@ -24,7 +24,8 @@ async function fixture() {
   const document = { id: 'published-document', revision: 7 } as Document;
   const owner = { tabId: 'published-tab', document: new WeakRef(document), epoch: 3 };
   const capture = { binding: { documentId: document.id, revision: document.revision, generation: 4 }, asset: { ...encodeGeneralImagePixels(1, 1, bytes)!, id: 'source', name: 'Source', role: 'source' as const }, sourceKey: 'checked-source' };
-  const ports: CollectionLearningOpenPorts = { open: vi.fn(async (_file, before, allowed, published) => { await before(); if (!allowed()) return false; published(owner); return true; }), capture: vi.fn().mockResolvedValue(capture), ownerIsCurrent: vi.fn(() => true), generationIsCurrent: vi.fn(() => true) };
+  // The editor holds its published document for as long as its tab remains current; the owner itself holds it weakly.
+  const ports: CollectionLearningOpenPorts = { open: vi.fn(async (_file, before, allowed, published) => { await before(); if (!allowed()) return false; published(owner); return true; }), capture: vi.fn().mockResolvedValue(capture), ownerIsCurrent: vi.fn(published => published.document?.deref() === document), generationIsCurrent: vi.fn(() => true) };
   return { input, registry, request, owner, capture, ports, invalidateDraft: () => { draftCurrent = false; } };
 }
 

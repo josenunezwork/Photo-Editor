@@ -182,6 +182,16 @@ describe('handleSourceDocCount', () => {
     expect(handleSourceDocCount(project)).toBe(2);
   });
 
+  it('counts folder-linked photos, which sync also never uploads', () => {
+    const project = makeProject({
+      documents: [
+        makeRef({ id: 'f', source: { kind: 'folder', grantId: 'fedcba9876543210fedcba9876543210', path: 'a.jpg' } }),
+        makeRef({ id: 's', source: { kind: 'snapshot', tileDocumentId: 't' } }),
+      ],
+    });
+    expect(handleSourceDocCount(project)).toBe(1);
+  });
+
   it('is zero for an empty project', () => {
     expect(handleSourceDocCount(makeProject())).toBe(0);
   });

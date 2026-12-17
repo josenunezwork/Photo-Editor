@@ -50,17 +50,15 @@ function setup() {
 const history = () => useEditorStore.getState().history.undoStack;
 
 describe('PropertiesPanel effect edit safety', () => {
-  it('previews a parameter keyboard gesture, commits once, and restores exact values on undo and redo', () => {
+  it('commits one keyboard step as one history entry, and restores exact values on undo and redo', () => {
     const fixture = setup();
     const slider = screen.getByRole('slider', { name: 'Vibrance' });
     const original = fixture.effect(fixture.vibranceId).params.vibrance;
     slider.focus();
+    expect(history()).toHaveLength(0);
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    fireEvent.keyDown(slider, { key: 'ArrowRight', repeat: true });
     const changed = fixture.effect(fixture.vibranceId).params.vibrance;
     expect(changed).not.toBe(original);
-    expect(history()).toHaveLength(0);
-    fireEvent.keyUp(slider, { key: 'ArrowRight' });
     expect(history()).toHaveLength(1);
     expect(history()[0]?.label).toBe('Vibrance: Vibrance');
     expect(fixture.effect(fixture.brightnessId).params.brightness).toBe(0);
@@ -70,34 +68,44 @@ describe('PropertiesPanel effect edit safety', () => {
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(changed);
   });
 
-  it('cancels a live parameter preview with Escape without creating history', () => {
+  it('cancels a live drag preview with Escape without creating history', () => {
+    class TestPointerEvent extends MouseEvent {
+      pointerId: number;
+      constructor(type: string, init: MouseEventInit & { pointerId?: number } = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+    }
+    vi.stubGlobal('PointerEvent', TestPointerEvent);
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
     const fixture = setup();
     const slider = screen.getByRole('slider', { name: 'Vibrance' });
     const original = fixture.effect(fixture.vibranceId).params.vibrance;
-    slider.focus();
-    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.pointerDown(slider, { pointerId: 1, button: 0, clientX: 100 });
+    fireEvent.pointerMove(slider, { pointerId: 1, clientX: 140 });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).not.toBe(original);
-    fireEvent.keyDown(slider, { key: 'Escape' });
-    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(original);
     expect(history()).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 
   it('discards an uncommitted numeric value on Escape without changing the document or history', () => {
     const fixture = setup();
-    const input = screen.getByRole('spinbutton', { name: 'Vibrance value' }) as HTMLInputElement;
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Vibrance' }), { key: 'Enter' });
+    const input = screen.getByLabelText('Vibrance value') as HTMLInputElement;
     input.focus();
     fireEvent.change(input, { target: { value: '0.8' } });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
     fireEvent.keyDown(input, { key: 'Escape' });
     fireEvent.blur(input);
-    expect(input.value).toBe('0');
+    expect(screen.queryByLabelText('Vibrance value')).toBeNull();
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
     expect(history()).toHaveLength(0);
   });
   it('commits a typed effect value on Enter as one reversible change', () => {
     const fixture = setup();
-    const input = screen.getByRole('spinbutton', { name: 'Vibrance value' }) as HTMLInputElement;
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Vibrance' }), { key: 'Enter' });
+    const input = screen.getByLabelText('Vibrance value') as HTMLInputElement;
     input.focus();
     fireEvent.change(input, { target: { value: '0.35' } });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);

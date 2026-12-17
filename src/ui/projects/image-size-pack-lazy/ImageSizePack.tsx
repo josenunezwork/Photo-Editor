@@ -5,12 +5,31 @@ import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
+import { ImagePlus, Images, Plus, X } from 'lucide-react';
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Switch } from '@/ui/primitives/Switch';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
-const button = 'focus-ring min-h-11 rounded border border-border px-3 text-xs text-primary hover:bg-hover disabled:opacity-40';
-const input = 'focus-ring min-h-11 w-full min-w-0 rounded border border-control bg-input px-2 text-sm text-primary';
-const primary = `${button} border-action-border bg-action text-white hover:bg-action-hover`;
+const secondary = 'focus-ring min-h-8 rounded bg-control-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+const button = secondary;
+const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
+const primary = DIALOG_SUBMIT_BUTTON_CLASS;
+
+/** The size's shape at a glance: a box with the target's aspect ratio and its W × H. */
+function AspectBox({ width, height }: { width: number; height: number }) {
+  const valid = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
+  const scale = valid ? 44 / Math.max(width, height) : 0;
+  return <div aria-hidden="true" className="flex w-14 shrink-0 flex-col items-center gap-1 pt-1">
+    <div className="flex h-12 w-12 items-center justify-center">
+      {valid ? <div className="rounded-[3px] border-[1.5px] border-accent bg-accent-surface" style={{ width: Math.max(4, Math.round(width * scale)), height: Math.max(4, Math.round(height * scale)) }} />
+        : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
+    </div>
+    <span className="text-center text-[10px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
+  </div>;
+}
 const initialTargets: TargetDraft[] = [{ name: 'Square', width: '600', height: '600' }];
 
 export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfaceProps) {
@@ -25,6 +44,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const resultsViewport = useRef<HTMLDivElement>(null);
   const previewStage = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
+  const [dragging, setDragging] = useState(false);
   const [visits, setVisits] = useState<Record<string, { fit?: true; native?: true }>>({});
   const [selected, setSelected] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +103,11 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     onClose();
   };
   useLayoutEffect(() => { registerClose(requestClose); return () => registerClose(null); });
+  const choose = (next: File[]) => {
+    if (!next.length) return;
+    revoke(); setSrgb(false); setFiles(next);
+    if (next.length > LIMITS.sources) setNotice(COPY.countLimit);
+  };
   const editTarget = (index: number, patch: Partial<TargetDraft>) => { revoke(); setTargets(list => list.map((t, i) => i === index ? { ...t, ...patch } : t)); };
   const selectedRows = selectedOutputs(state, selected);
   const ready = readyRows(state);
@@ -100,7 +125,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     if (checked) keys.add(outputKey(row)); else keys.delete(outputKey(row));
     setSelected({ binding: resultBinding(state)!, keys: [...keys] });
   };
+  const blocked = !files.length ? COPY.needFiles : files.length > LIMITS.sources ? COPY.countLimit : !srgb ? COPY.needSrgb : '';
   const prepare = () => {
+    if (blocked) return;
     if (delivery.current || session.current?.state.running) return;
     const invalidIndex = errors.findIndex(error => Object.keys(error).length > 0);
     revoke(); setReceipt(null);
@@ -162,33 +189,44 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   // The owner's surface widens to the results layout once there is something to prepare; until then the empty
   // results column is not drawn.
   const expanded = files.length > 0 || state.outcomes.length > 0;
-  return <div data-image-size-pack-expanded={expanded || undefined} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-xs text-primary">
-    <p className="shrink-0 text-secondary">{COPY.intro}</p>
+  return <div data-image-size-pack-expanded={expanded || undefined} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-[12px] text-primary">
     <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
-      <section className="min-w-0 space-y-3 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
-        <fieldset disabled={locked} className="min-w-0 space-y-3">
-          <button className={button} type="button" onClick={() => fileInput.current?.click()}>{files.length ? COPY.replace : COPY.choose}</button>
+      <section className="min-w-0 space-y-4 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
+        <fieldset disabled={locked} className="min-w-0 space-y-4">
           <input hidden disabled={locked} tabIndex={-1} aria-label={COPY.choose} ref={fileInput} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple onChange={event => {
-            const next = Array.from(event.target.files ?? []); event.target.value = ''; if (!next.length) return;
-            revoke(); setSrgb(false); setFiles(next);
-            if (next.length > LIMITS.sources) setNotice(COPY.countLimit);
+            const next = Array.from(event.target.files ?? []); event.target.value = ''; choose(next);
           }} />
-          <details><summary className="focus-ring cursor-pointer py-2">{COPY.sourceDetails} · {COPY.files(files.length)}</summary>
-            <ul className="max-h-28 overflow-auto text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
-          </details>
-          <details><summary className="focus-ring cursor-pointer py-2">{COPY.formatDetails}</summary><p className="leading-5 text-secondary">{COPY.scope}</p></details>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />{COPY.srgb}</label>
-          <h3 className="font-medium">{COPY.targets}</h3>
-          {targets.map((target, index) => <fieldset key={index} className="grid grid-cols-2 gap-2 rounded border border-border p-2">
-            {(['name', 'width', 'height'] as TargetField[]).map(field => <label className={field === 'name' ? 'col-span-2 block' : 'block'} key={field}>{COPY[field]}
-              <input id={`size-${index}-${field}`} className={input} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
-                aria-invalid={!!errors[index]![field]} aria-describedby={errors[index]![field] ? `error-${index}-${field}` : undefined}
-                onChange={e => editTarget(index, { [field]: e.target.value })} />
-              {errors[index]![field] ? <span id={`error-${index}-${field}`} className="mt-1 block text-secondary">{COPY.targetErrors[errors[index]![field]!]}</span> : null}
-            </label>)}
-            {targets.length > 1 ? <button type="button" className={button} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}>{COPY.remove}</button> : null}
-          </fieldset>)}
-          <button type="button" className={button} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}>{COPY.add}</button>
+          <div data-image-size-pack-drop-zone="" className={`rounded-floating border border-dashed transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}
+            onDragOver={event => { if (locked || !event.dataTransfer?.types.includes('Files')) return; event.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={event => { event.preventDefault(); setDragging(false); if (!locked) choose(Array.from(event.dataTransfer?.files ?? []).filter(file => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name))); }}>
+            {files.length ? <div className="flex items-center gap-3 p-3">
+              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><Images className="h-4 w-4" /></span>
+              <span className="mr-auto text-[13px] font-medium tabular-nums">{COPY.files(files.length)}</span>
+              <button className={`${secondary} whitespace-nowrap`} type="button" onClick={() => fileInput.current?.click()}>{COPY.replace}</button>
+            </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
+          </div>
+          {files.length ? <DialogDetails summary={<>{COPY.sourceDetails} · {COPY.files(files.length)}</>}>
+            <ul className="max-h-28 overflow-auto text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
+          </DialogDetails> : null}
+          <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
+          <div className="space-y-2">
+            <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.targets}</h3>
+            {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3 shadow-[inset_0_0_0_1px_var(--hairline)]">
+              <AspectBox width={Number(target.width)} height={Number(target.height)} />
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                {(['name', 'width', 'height'] as TargetField[]).map(field => <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
+                  <input id={`size-${index}-${field}`} className={`${input} ${field === 'name' ? '' : 'text-right tabular-nums'}`} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
+                    aria-invalid={!!errors[index]![field]} aria-describedby={errors[index]![field] ? `error-${index}-${field}` : undefined}
+                    onChange={e => editTarget(index, { [field]: e.target.value })} />
+                  {errors[index]![field] ? <span id={`error-${index}-${field}`} className="mt-1 block text-danger">{COPY.targetErrors[errors[index]![field]!]}</span> : null}
+                </label>)}
+              </div>
+              {targets.length > 1 ? <button type="button" className="focus-ring absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded text-muted hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" aria-label={COPY.removeSize(index)} onClick={() => { revoke(); setTargets(list => list.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+            </fieldset>)}
+            <button type="button" className={`${secondary} inline-flex items-center gap-1.5`} disabled={targets.length >= LIMITS.targets} onClick={() => { revoke(); setTargets(list => [...list, { name: '', width: '', height: '' }]); }}><Plus aria-hidden="true" className="h-3.5 w-3.5" />{COPY.add}</button>
+          </div>
+          <DialogDetails summary={COPY.formatDetails}><p className="text-[11px] leading-5 text-muted">{COPY.scope}</p></DialogDetails>
         </fieldset>
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
@@ -197,7 +235,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           {state.outcomes.map(row => <li key={row.id} className="rounded border border-border p-2">
             <p className="break-words">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
             {row.state === 'ready' ? <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2"><input type="checkbox" aria-label={COPY.selectOutput(row.filename!)} disabled={locked || !ready.includes(row)} checked={selectedRows.includes(row)} onChange={event => toggle(row, event.target.checked)} /><span className="break-all">{row.filename}</span></label>
+<Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<span className="break-all">{row.filename}</span>} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-11" />
               <button className={`${button} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -214,8 +252,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </ul> : null}
         {active && preview && preview.bytes === active.bytes ? <>
           <div className="flex flex-wrap gap-2">
-            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
-            <button className={`${button} aria-pressed:border-accent aria-pressed:bg-active`} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
+            <button className={`${button} aria-pressed:bg-accent-surface aria-pressed:text-accent`} type="button" aria-pressed={mode === 'fit'} onClick={() => { setMode('fit'); setInspection(n => n + 1); }}>{COPY.fit}</button>
+            <button className={`${button} aria-pressed:bg-accent-surface aria-pressed:text-accent`} type="button" aria-pressed={mode === 'native'} onClick={() => { setMode('native'); setInspection(n => n + 1); }}>{COPY.native}</button>
           </div>
           <p className="break-all text-secondary">{active.filename}</p>
           <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded border border-border bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
@@ -236,7 +274,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </div> : null}
       </section>
     </div>
-    <footer className="shrink-0 space-y-2 border-t border-border pt-2" aria-label={COPY.delivery}>
+    <footer className="shrink-0 space-y-2 rounded-floating bg-dialog-footer p-3 text-[12px] shadow-[inset_0_0_0_1px_var(--hairline)]" aria-label={COPY.delivery}>
       <div role="status" aria-live="polite" className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2"><p>{state.outcomes.length ? COPY.progress(done, state.outcomes.length) : COPY.empty}</p>
           {state.outcomes.length && !locked ? <button className={button} onClick={() => { results.current?.scrollIntoView({ block: 'start' }); results.current?.focus({ preventScroll: true }); }}>{COPY.viewResults}</button> : null}
@@ -255,13 +293,14 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </> : null}
       <div className="flex flex-wrap justify-end gap-2">
         {locked ? <button className={button} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
-          <button type="button" className={settled ? button : primary} disabled={!files.length || files.length > LIMITS.sources || !srgb} onClick={prepare}>{COPY.prepare}</button>
+          <button type="button" className={`${settled ? button : primary} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
             {directorySupported ? <button className={primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('directory')}>{COPY.directory}</button> : null}
             <button className={directorySupported ? button : primary} type="button" disabled={!selectedRows.length} onClick={() => startDelivery('zip')}>{COPY.zip}</button>
           </> : null}
         </>}
       </div>
+      {!locked && blocked ? <p id="size-pack-prepare-why" className="text-right text-secondary">{blocked}</p> : null}
       {!locked && state.outcomes.length ? <p className="text-secondary">{COPY.zipFact}</p> : null}
     </footer>
   </div>;

@@ -17,7 +17,7 @@ export const LAYER_MASK_REVIEW_COPY = {
   undo: 'Use History to find the mask action or undo it.',
   retired: 'The editor context changed. This decision has expired. Review the current mask before confirming.',
   notSubmitted: 'This decision was not submitted. Review the current mask before confirming again.',
-  unavailable: 'The original layer is not the current eligible target. Close this review and choose a mask in Layers.',
+  unavailable: 'The original layer is not the layer you can review now. Close this review and choose a mask in Layers.',
   dispatching: 'The mask action has been submitted.',
   published: 'The mask action was recorded in History. Review the result on the canvas.',
   publishedWithError: 'The mask action was recorded in History, but an additional update failed. The result is uncertain; review the canvas and History before continuing.',

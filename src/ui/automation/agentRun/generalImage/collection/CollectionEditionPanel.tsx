@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Select } from '@/ui/primitives/Select';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import type { CollectionEdition, CollectionEditionSlot, CollectionEditionTaskLink, CollectionEditionSubsetLink } from '@/lib/automation/generalImage/collection/collectionEditionTypes';
 import type { CollectionEditionDeliverySummary } from '@/lib/automation/generalImage/collection/collectionEditionDeliveryActions';
 import type { CollectionEditionPixelRecovery } from '@/lib/automation/generalImage/collection/collectionEditionPixels';
@@ -25,6 +27,7 @@ interface Props {
 }
 
 /** Edition membership and recorded review evidence remain separate from checked file delivery. */
+const NONE = '__none__';
 export function CollectionEditionPanel(props: Readonly<Props>) {
   const { edition, busy, disabled } = props;
   const [page, setPage] = useState(0);
@@ -38,7 +41,9 @@ export function CollectionEditionPanel(props: Readonly<Props>) {
   return <section aria-label={COPY.title} aria-busy={busy} className="grid gap-2 rounded border border-border p-2">
     <h4 className="font-medium">{COPY.title}</h4><p className="text-secondary">{COPY.meaning}</p>
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={locked || props.workflowLocked} onClick={props.onCreate}>{COPY.create}</button>{busy ? <button type="button" className={button} disabled={disabled} onClick={props.onStop}>{COPY.stop}</button> : null}</div>
-    {props.editions.length ? <label className="grid gap-1">{COPY.edition}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2" disabled={locked || props.workflowLocked} value={edition?.contentDigest ?? ''} onChange={event => { const next = props.editions.find(value => value.contentDigest === event.target.value); if (next) props.onSelect(next); }}><option value="">{COPY.selectEdition}</option>{props.editions.map(value => <option key={value.contentDigest} value={value.contentDigest}>{COPY.editionOption(value.editionId, value.revision, value.state)}</option>)}</select></label> : <p className="text-secondary">{COPY.empty}</p>}
+    {props.editions.length ? <div className="grid gap-1">{COPY.edition}<Select label={COPY.edition} className="min-h-11" disabled={locked || props.workflowLocked} value={edition?.contentDigest ?? NONE}
+      options={[{ value: NONE, label: COPY.selectEdition }, ...props.editions.map(value => ({ value: value.contentDigest, label: COPY.editionOption(value.editionId, value.revision, value.state) }))]}
+      onChange={digest => { const next = props.editions.find(value => value.contentDigest === digest); if (next) props.onSelect(next); }} /></div> : <p className="text-secondary">{COPY.empty}</p>}
     {edition ? <>
       {props.recovery.length ? <section aria-label={COPY.recovery} className="grid gap-2"><h5>{COPY.recovery}</h5><p className="text-secondary">{COPY.recoveryMeaning}</p>{props.recovery.map(row => <div key={row.reservationId} className="grid gap-1 rounded border border-border p-2"><p>{COPY.reservation(row.width, row.height, row.reservedBytes)}</p>{row.artifact ? <p className="text-secondary">{row.referenced ? COPY.retainedLinked : COPY.retainedUnlinked}</p> : row.recoverable ? <button type="button" className={`${button} w-fit`} disabled={locked} onClick={() => props.onCancelReservation(row.reservationId)}>{COPY.cancelReservation}</button> : <p className="text-secondary">{COPY.reservationActive}</p>}</div>)}</section> : null}
       {props.taskLinks.length || props.subsetLinks.length ? <section aria-label={COPY.links} className="grid gap-2"><h5>{COPY.links}</h5><p className="text-secondary">{COPY.linkMeaning}</p>{props.taskLinks.map(link => <p key={link.linkId}>{COPY.taskLink(link.status)}</p>)}{props.subsetLinks.map(link => <div key={link.linkId} className="grid gap-1"><p>{COPY.subsetLink(link.status)}</p>{link.status === 'admission-pending' || link.status === 'admission-uncertain' ? <button type="button" className={`${button} w-fit`} disabled={locked} onClick={() => props.onCheckAdmission(link)}>{COPY.checkAdmission}</button> : <button type="button" className={`${button} w-fit`} disabled={locked} onClick={() => props.onOpenBatch(link)}>{COPY.openBatch}</button>}</div>)}</section> : null}
@@ -49,7 +54,7 @@ export function CollectionEditionPanel(props: Readonly<Props>) {
         <div className="grid gap-1 text-secondary">{slot.reviews.length ? slot.reviews.map(review => <p key={review.reviewId}>{COPY.review(COPY.scopes[review.scope], COPY.verdicts[review.verdict])}</p>) : <p>{COPY.noReviews}</p>}</div>
         {slot.artifact ? <>
           <p className="text-secondary">{COPY.artifact(slot.artifact.identity.width, slot.artifact.identity.height)}</p><label className="grid gap-1">{COPY.chooseExact}<input type="file" accept="image/png" disabled={locked} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) props.onAttach(slot, file); }} /><span className="text-secondary">{COPY.exactMeaning}</span></label>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" disabled={locked || edition.state !== 'frozen'} checked={selected.includes(slot.memberId)} onChange={event => setSelected(previous => event.target.checked ? [...previous, slot.memberId] : previous.filter(id => id !== slot.memberId))} />{COPY.select(slot.label)}</label>
+          <Checkbox rowClassName="min-h-11" disabled={locked || edition.state !== 'frozen'} checked={selected.includes(slot.memberId)} onChange={event => setSelected(previous => event.target.checked ? [...previous, slot.memberId] : previous.filter(id => id !== slot.memberId))} label={COPY.select(slot.label)} />
           <button type="button" className={`${button} w-fit`} disabled={locked || props.workflowLocked || !props.canRepair} onClick={() => props.onRepair(slot)}>{COPY.repair}</button>
           <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={locked || !props.artifactDestinationReady} onClick={() => props.onArtifactDeliver(slot)}>{COPY.artifactDeliver}</button><button type="button" className={button} disabled={locked || !props.artifactDestinationReady} onClick={() => props.onArtifactReconcile(slot)}>{COPY.artifactReconcile}</button></div>
           {props.artifactOutcome?.memberId === slot.memberId && props.artifactOutcome.artifactId === slot.artifact.identity.artifactId ? <p role="status">{props.artifactOutcome.status === 'written' ? COPY.artifactWritten : COPY.artifactUncertain} {props.artifactOutcome.released ? COPY.pixelsReleased : COPY.pixelsRetained}</p> : null}

@@ -9,6 +9,7 @@ import {
   encodeSelectionMask8,
   existingSelectionHistoryEndpoint,
   selectionHistoryEndpoint,
+  selectionMask8ExpectedLength,
 } from './selectionMask8';
 
 const WIDTH = 300;
@@ -51,7 +52,7 @@ describe('8-bit selection snapshots', () => {
     const decoded = decodeSelectionMask8(snapshot);
 
     expect(snapshot.bytes).toBeInstanceOf(Uint8Array);
-    expect(snapshot.bytes.length).toBe(WIDTH * HEIGHT);
+    expect(snapshot.bytes.length).toBe(selectionMask8ExpectedLength(snapshot));
     expect(decoded.id).not.toBe(selection.id);
     expect(decoded.data).not.toBe(selection.data);
     expect([decoded.width, decoded.height, decoded.feather]).toEqual([selection.width, selection.height, selection.feather]);
@@ -66,7 +67,7 @@ describe('8-bit selection snapshots', () => {
     expect(Array.from(buildSelectionBlockSummary(WIDTH, HEIGHT, decoded.data, decoded.bounds).states))
       .toEqual(Array.from(getSelectionBlockSummary(selection)!.states));
     // The canvas draws the same bytes from the original and from the decoded mask.
-    expect(Array.from(snapshot.bytes)).toEqual(Array.from(maskToR8(selection.data)));
+    expect(Array.from(maskToR8(decoded.data))).toEqual(Array.from(maskToR8(selection.data)));
     expect(Array.from(maskToR8(decoded.data))).toEqual(Array.from(maskToR8(selection.data)));
   });
 
@@ -97,7 +98,8 @@ describe('selection history endpoints', () => {
     endpoint.trackBilledCommand(billed);
     expect(endpoint.compact()).toBe(true);
     expect(endpoint.compacted).toBe(true);
-    expect(endpoint.retainedBuffer()!.byteLength).toBe(WIDTH * HEIGHT);
+    expect(endpoint.retainedBuffer()!.byteLength).toBe(
+      selectionMask8ExpectedLength({ width: WIDTH, height: HEIGHT, storage: endpoint.snapshotStorage }));
     // The command billed before compaction now bills the snapshot instead of the Float32 mask.
     expect(billed.retainedSelectionBuffers[0]).toEqual(endpoint.retainedBuffer());
     // Still strongly held by this test, so identity is preserved and nothing is decoded.

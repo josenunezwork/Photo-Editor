@@ -6,6 +6,7 @@ import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } fr
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
+import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { readAskPhotoEditMemory, rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
@@ -82,6 +83,17 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         } : item) };
         return postimage;
       }
+      if (target.source.kind === 'folder') {
+        // `originalHandle`'s twin: the folder link moves into `originalFolder` so Undo can restore it.
+        const { grantId, path } = target.source;
+        const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
+        postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
+          ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+          originalFolder: { grantId, path }, thumbnail, storageBytes: saved.estimatedBytes,
+          width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision,
+        } : item) };
+        return postimage;
+      }
       const next = { ...saved, thumbnail, width: document.width, height: document.height,
         layerCount: document.layers.length, revision: document.revision };
       const plan = planCapacitySafeProjectDocumentVersionV1(fresh, ref.id, next, createId('library-doc-version'), now, MAX_DOCUMENT_VERSIONS);
@@ -110,6 +122,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   const installed = result.project.documents.find(item => item.id === ref.id)!;
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
+  askToKeepProjectsAfterSave();
   return installed;
 }
 

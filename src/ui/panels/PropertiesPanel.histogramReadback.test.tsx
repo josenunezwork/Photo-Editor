@@ -31,7 +31,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
 import { PropertiesPanel } from './PropertiesPanel';
 
-const SLIDER_LABEL = 'Adjustment or filter opacity';
+const SLIDER_LABEL = 'Effect strength';
 
 /** Distinguishable captures: the Nth readback is the only one that reads `N` samples. */
 function histogramWithSampleCount(sampleCount: number): HistogramData {

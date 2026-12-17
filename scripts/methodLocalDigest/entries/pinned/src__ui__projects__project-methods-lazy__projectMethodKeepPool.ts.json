@@ -1,4 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts",
-  "sha256": "65d5dc8ba02e6f2b36bd145e93aa637f835b6dbced954f9ce3dfca77f4583a46"
+  "sha256": "f66a69227da99d4b7a070d5755eaf76dbecb90039aa3b73d03eff52df58bcaa6",
+  "reason": "pf-poolcaps: Only the number of workers a batch or Keep run may start changes (CPU cap now cores - 2, ceiling 16, memory budgets unchanged); each worker runs the same method code on one photo, so no saved Look's output or holds change."
 }

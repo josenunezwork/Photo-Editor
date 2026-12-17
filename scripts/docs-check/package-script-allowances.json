@@ -96,6 +96,12 @@
       "from": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_MCP=1&& vite --host 127.0.0.1",
       "to": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_MCP=1&& node node_modules/vite/bin/vite.js --host 127.0.0.1",
       "reason": "desk-vitebin: vite and rolldown-vite both declare a vite bin, so node_modules/.bin/vite can be rolldown-vite (which ships application source in the maps); scripts that run Vite name it by package path, like scripts/gate/build.mjs and desktop/scripts/packagePlan.mjs."
+    },
+    {
+      "script": "build",
+      "from": "tsc -b && node node_modules/vite/bin/vite.js build",
+      "to": "node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build",
+      "reason": "pf-tsgo: the release build's typecheck stage runs through scripts/gate/typecheck.mjs (tsgo with the tsc fallback), about 32 s to 3.6 s."
     }
   ]
 }

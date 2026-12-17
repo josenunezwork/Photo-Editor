@@ -11,8 +11,8 @@ export const LAYER_BLEND_MODE_WORKFLOW_COPY = {
   unavailable: 'Remove adjustment layers from the selection before changing blend mode',
   label: (count: number) => `Blend mode for ${countNoun(count, 'selected layer')}`,
   tooltip: (count: number) => `Preview and apply one blend mode to ${countNoun(count, 'selected layer')}`,
-  retired: 'Blend exploration ended because the selection or editing context changed. Open the menu again to review the current selection.',
-  refused: 'Blend exploration is unavailable while another edit or preview is active. Finish it before opening this menu again.',
+  retired: 'The selection changed. Open the menu again.',
+  refused: 'Finish the current edit or preview first.',
   uncertain: 'The blend change could not be confirmed. Inspect Layers and History before making another edit.',
 } as const;
 

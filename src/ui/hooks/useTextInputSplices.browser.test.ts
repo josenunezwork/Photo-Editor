@@ -10,11 +10,11 @@ describe('native textarea splice bridge', () => {
   beforeAll(async () => {
     host = await startModuleBrowser();
     ({ browser, url: origin } = host);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await host?.close();
-  });
+  }, 60_000);
 
   async function mountProbe(page: Page): Promise<void> {
     await page.goto(origin);

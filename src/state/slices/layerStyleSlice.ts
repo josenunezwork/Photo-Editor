@@ -60,13 +60,31 @@ export interface LayerStyleSlicePorts<State extends LayerStyleSliceState> {
   ) => void;
 }
 
+/** Param names whose panel label is not the capitalised name (mirrors the Properties panel's specs). */
+const LAYER_STYLE_PARAM_LABELS: Readonly<Record<string, string>> = {
+  highlightColor: 'Highlight',
+  shadowColor: 'Shadow',
+  color1: 'Color 1',
+  color2: 'Color 2',
+};
+
+export function layerStyleParamLabel(param: string): string {
+  return LAYER_STYLE_PARAM_LABELS[param] ?? (param.charAt(0).toUpperCase() + param.slice(1));
+}
+
 export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports: LayerStyleSlicePorts<State>): LayerStyleSlice {
   const { get, commitDocumentChange } = ports;
+  /** The active layer's style with this id, read before the commit so its History row can name it. */
+  const activeStyle = (styleId: string) => {
+    const document = get().document;
+    const layer = document ? activeLayerOf(document) : null;
+    return layer?.styles.find((style) => style.id === styleId) ?? null;
+  };
 
   return {
     addLayerStyle: (type) => {
       const style = createLayerStyle(type);
-      commitDocumentChange('Add layer style', (document) => {
+      commitDocumentChange('Add ' + LAYER_STYLE_LABELS[type], (document) => {
         const layer = activeLayerOf(document);
 
         if (!layer || layer.type === 'group') {
@@ -77,7 +95,9 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
       });
     },
     toggleLayerStyle: (styleId) => {
-      commitDocumentChange('Toggle layer style', (document) => {
+      const style = activeStyle(styleId);
+      const label = style ? (style.enabled ? 'Hide ' : 'Show ') + LAYER_STYLE_LABELS[style.type] : 'Toggle layer style';
+      commitDocumentChange(label, (document) => {
         const layer = activeLayerOf(document);
 
         if (!layer) {
@@ -102,8 +122,9 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
       );
     },
     setLayerStyleParam: (styleId, param, value, options) => {
+      const style = activeStyle(styleId);
       commitDocumentChange(
-        'Change layer style',
+        style ? LAYER_STYLE_LABELS[style.type] + ' ' + layerStyleParamLabel(param) : 'Change layer style',
         (document) => {
           const layer = activeLayerOf(document);
 
@@ -136,7 +157,8 @@ export function createLayerStyleSlice<State extends LayerStyleSliceState>(ports:
       commitDocumentChange(label, (doc) => resetLayerStyleParamsValue(doc, layerId, styleId));
     },
     deleteLayerStyle: (styleId) => {
-      commitDocumentChange('Delete layer style', (document) => {
+      const style = activeStyle(styleId);
+      commitDocumentChange(style ? 'Delete ' + LAYER_STYLE_LABELS[style.type] : 'Delete layer style', (document) => {
         const layer = activeLayerOf(document);
 
         if (!layer) {

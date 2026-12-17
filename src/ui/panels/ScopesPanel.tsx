@@ -61,6 +61,7 @@ export function ScopesPanel() {
     mode: ScopeMode;
     meta: ScopeSampleMeta;
   } | null>(null);
+  const [noSample, setNoSample] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasOwnerRef = useRef({ documentId, bridge });
   const renderedSampleOwnerRef = useRef<{ documentId: string; bridge: LayerResourceBridge; mode: ScopeMode } | null>(null);
@@ -75,6 +76,7 @@ export function ScopesPanel() {
     canvasOwnerRef.current = { documentId, bridge };
     renderedSampleOwnerRef.current = null;
     setSample(null);
+    setNoSample(false);
     const canvas = canvasRef.current;
     canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   }, [bridge, documentId]);
@@ -91,6 +93,7 @@ export function ScopesPanel() {
     if (!context || !bridge || !documentId) {
       renderedSampleOwnerRef.current = null;
       setSample(null);
+      setNoSample(false);
       return undefined;
     }
 
@@ -124,6 +127,7 @@ export function ScopesPanel() {
       if (!sample || sample.width === 0 || sample.height === 0) {
         renderedSampleOwnerRef.current = null;
         setSample(null);
+        setNoSample(true);
         context.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
@@ -139,6 +143,7 @@ export function ScopesPanel() {
       imageData.data.set(image.data);
       context.putImageData(imageData, 0, 0);
       renderedSampleOwnerRef.current = { documentId, bridge, mode };
+      setNoSample(false);
       setSample({
         documentId,
         bridge,
@@ -166,7 +171,7 @@ export function ScopesPanel() {
 
     void copyTextToClipboard(sampleMeta.summaryText)
       .then(() => {
-        if (ownerIsCurrent()) actions?.showToast('Copied scope sample summary.', 'success');
+        if (ownerIsCurrent()) actions?.showToast('Copied the scope summary.', 'success');
       })
       .catch((error: unknown) => {
         if (ownerIsCurrent()) {
@@ -180,7 +185,18 @@ export function ScopesPanel() {
       <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
       <div className="overflow-hidden rounded border border-border bg-canvas">
         {hasDocument ? (
-          <canvas aria-label={MODE_CAPTIONS[mode]} className="block h-auto w-full" ref={canvasRef} />
+          <>
+            <canvas
+              aria-label={MODE_CAPTIONS[mode]}
+              className={noSample ? 'hidden' : 'block h-auto w-full'}
+              ref={canvasRef}
+            />
+            {noSample ? (
+              <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-on-canvas">
+                Nothing visible to measure. Show a layer to see its scope.
+              </div>
+            ) : null}
+          </>
         ) : (
           <div className="flex h-32 items-center justify-center px-3 text-center text-[11px] text-on-canvas">
             Open a document to read its waveform, parade, and vectorscope.
@@ -217,7 +233,7 @@ export function ScopesPanel() {
           />
         </div>
       ) : null}
-      {hasDocument ? <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p> : null}
+      {hasDocument && !noSample ? <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p> : null}
     </div>
   );
 }

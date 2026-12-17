@@ -1,4 +1,5 @@
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
+import { Select } from '@/ui/primitives/Select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -490,9 +491,9 @@ export function AgentProjectBriefEditor({
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
-          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          aria-disabled={draftBusy || closePending || undefined}
+          className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-project-brief-clear="true"
-          disabled={draftBusy || closePending}
           onClick={() => void clearBrief()}
           type="button"
         >
@@ -547,19 +548,17 @@ export function AgentProjectBriefEditor({
         <div className="mt-3 grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
           <label className="text-[11px] text-secondary">
             <span className="font-medium text-primary">Outcome</span>
-            <select
-              aria-label="Project decision verdict"
-              className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+            <Select
+              className="mt-1 min-h-11 w-full"
+              label="Project decision verdict"
               disabled={decisionBusy || closePending}
-              onChange={(event) => {
+              onChange={(next) => {
                 if (!closeRequest.current)
-                  setDecisionVerdict(event.currentTarget.value as LibraryProjectDecisionV1['verdict']);
+                  setDecisionVerdict(next as LibraryProjectDecisionV1['verdict']);
               }}
+              options={[{ value: 'kept', label: 'Kept' }, { value: 'undone', label: 'Undone' }]}
               value={decisionVerdict}
-            >
-              <option value="kept">Kept</option>
-              <option value="undone">Undone</option>
-            </select>
+            />
           </label>
           <label className="text-[11px] text-secondary">
             <span className="flex items-center justify-between gap-2">
@@ -587,7 +586,6 @@ export function AgentProjectBriefEditor({
               (!decisionNote.trim() || decisionBusy || closePending ? 'cursor-not-allowed opacity-50' : '')
             }
             data-project-decision-record="true"
-            disabled={closePending}
             onClick={() => void recordDecision()}
             type="button"
           >
@@ -600,8 +598,7 @@ export function AgentProjectBriefEditor({
           <button
             aria-busy={closePending}
             aria-disabled={closePending || draftBusy || decisionBusy || editedDraftUnsaveable}
-            className={close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
-            disabled={draftBusy || decisionBusy}
+            className={`${close.className ?? 'focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => void closeBrief()}
             type="button"
           >

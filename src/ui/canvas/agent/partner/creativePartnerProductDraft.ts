@@ -13,10 +13,10 @@ import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutou
 import { decontaminateSubjectForeground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
-import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import type { HistoryState } from '@/state/history';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import type { SubjectFrameRenderContextV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
+import type { CreativePartnerKeepGuardV1 } from '@/ui/canvas/agent/creativePartnerKeepGuard';
 
 const PREVIEW_EDGE = 896;
 const WHITE = [255, 255, 255] as const;
@@ -358,28 +358,23 @@ export async function prepareCreativePartnerProductPreviewV1(input: ProductRende
 
 export async function commitCreativePartnerProductDraftV1(input: ProductRenderInput & Readonly<{
   graph: CreativeAssignmentGraphV1;
-  history: HistoryState;
-  bridge: LayerResourceBridge;
+  guard: CreativePartnerKeepGuardV1;
 }>) {
-  const { sourceDocument, compiledDocument, renderer, context, edits, signal, graph, history, bridge } = input;
+  const { sourceDocument, compiledDocument, renderer, context, edits, signal, graph, guard } = input;
   const refused = (reason: 'cancelled' | 'stale-source' | 'publication-refused') => ({ code: 'refused' as const, reason });
-  const current = () => {
-    const state = useEditorStore.getState();
-    return state.document === sourceDocument && state.history === history && state.resourceBridge === bridge && !renderer.isContextLost();
-  };
   if (signal.aborted) return refused('cancelled');
-  if (!current()) return refused('stale-source');
+  if (!guard.current()) return refused('stale-source');
   const base = productRaster(sourceDocument);
   const matte = base && await context.getWorking(signal);
   const source = matte && await readProductSource(sourceDocument, renderer, matte, signal);
   if (signal.aborted) return refused('cancelled');
-  if (!current()) return refused('stale-source');
+  if (!guard.current()) return refused('stale-source');
   if (!base || !source) return refused('publication-refused');
 
   const separate = Boolean(edits.frame || edits.backdrop);
   const alphaFromMatte = source.sourceAlphaCutout ? null : await context.getFullAlpha(signal);
   if (signal.aborted) return refused('cancelled');
-  if (!current()) return refused('stale-source');
+  if (!guard.current()) return refused('stale-source');
   const full = separate || source.sourceAlphaCutout ? renderer.readLayerPixelsSrgb(base) : {
     width: sourceDocument.width, height: sourceDocument.height, data: new Uint8Array(0),
   };
@@ -388,7 +383,7 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
     ? Uint8Array.from({ length: full.width * full.height }, (_, i) => full.data[i * 4 + 3]!)
     : alphaFromMatte;
   if (signal.aborted) return refused('cancelled');
-  if (!current()) return refused('stale-source');
+  if (!guard.current()) return refused('stale-source');
   if (!alpha || alpha.length !== full.width * full.height) return refused('publication-refused');
   const prepared = buildProductDraft(sourceDocument, compiledDocument, { ...full, alpha }, source, edits);
   if (!prepared) return refused('publication-refused');
@@ -401,19 +396,19 @@ export async function commitCreativePartnerProductDraftV1(input: ProductRenderIn
   try { install(); } catch {
     return resources.every(({ layer }) => renderer.layerResourceAbsent(layer.id)) ? refused('publication-refused') : { code: 'uncertain' as const };
   }
-  if (signal.aborted || !current()) {
+  if (signal.aborted || !guard.current()) {
     remove();
     return refused(signal.aborted ? 'cancelled' : 'stale-source');
   }
   let witness;
   try {
-    witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(
       creativeAssignmentHistoryLabelV1(graph), sourceDocument, prepared.document, install, remove, [],
       resources.reduce((bytes, resource) => bytes + resource.pixels.byteLength, 0),
       { fitViewportOnAspectChange: true },
-    );
+    ));
   } catch {
-    if (!current()) return { code: 'uncertain' as const };
+    if (!guard.current()) return { code: 'uncertain' as const };
     remove();
     return refused('publication-refused');
   }

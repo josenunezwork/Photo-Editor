@@ -167,11 +167,19 @@ async function readIdbSpill(spillId: string): Promise<Uint8Array | null> {
       tx.oncomplete = () => {
         db.close();
         if (value instanceof Uint8Array) {
-          resolve(new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)));
+          resolve(
+            value.byteOffset === 0 && value.byteLength === value.buffer.byteLength
+              ? value
+              : new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)),
+          );
         } else if (value instanceof ArrayBuffer) {
-          resolve(new Uint8Array(value.slice(0)));
+          resolve(new Uint8Array(value));
         } else if (ArrayBuffer.isView(value)) {
-          resolve(new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)));
+          resolve(
+            value.byteOffset === 0 && value.byteLength === value.buffer.byteLength
+              ? new Uint8Array(value.buffer)
+              : new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)),
+          );
         } else {
           resolve(null);
         }

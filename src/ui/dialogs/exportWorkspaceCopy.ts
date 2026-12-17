@@ -3,13 +3,14 @@ import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ExportWorkspacePreset } from '@/lib/export/workspace';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const EXPORT_WORKSPACE_COPY = {
   batchOptions: 'Batch and File Limits',
   sourceOptions: 'Source and Color',
   presetOptions: 'Saved Presets',
   colorBoundary: 'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
-  queueTitle: 'Responsive size queue',
+  queueTitle: 'Sizes',
   queueLabel: 'Queued export sizes',
   includeAll: 'Include All',
   includeAllHint: 'Include every prepared size in the next export',
@@ -21,9 +22,9 @@ export const EXPORT_WORKSPACE_COPY = {
   keepOne: 'Keep at least one export size',
   removeSize: 'Remove this export size',
   deepLock: '16-bit TIFF locks the size queue',
-  deepNative: '16-bit TIFF exports at the native document size',
-  deepQueue: '16-bit TIFF exports one native-size file and keeps your 8-bit queue for presets.',
-  linkedDimensions: 'Width and height stay linked to the selected export scope.',
+  deepNative: '16-bit TIFF exports at the full document size',
+  deepQueue: '16-bit TIFF exports one full-size file and keeps your 8-bit sizes for presets.',
+  linkedDimensions: 'Width and height stay in proportion.',
   unavailable: 'Unavailable',
   dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
   dimensionsNoDocument: 'Open or create a document to configure export dimensions',
@@ -32,8 +33,8 @@ export const EXPORT_WORKSPACE_COPY = {
   previewFailed: 'The export preview could not open. Your photo is unchanged. Choose Try Again to refresh the preview.',
   duplicateScale: 'Each queued export must use a different scale.',
   duplicateName: 'Each queued export must resolve to a unique file name.',
-  invalidPreset: 'Fix the retained size queue before saving this preset.',
-  invalidDeliveryPreset: 'Choose at least one retained size and at most ' + countNoun(8, 'selected file') + ', with supported formats and a valid byte limit, before saving this preset.',
+  invalidPreset: 'Fix the size list before saving this preset.',
+  invalidDeliveryPreset: 'Choose at least one size and at most ' + countNoun(8, 'selected file') + ', with supported formats and a valid byte limit, before saving this preset.',
   unavailableDeliveryPreset: 'This preset’s complete delivery settings are invalid or its format is unavailable. The current settings were kept.',
   presetTitle: 'Saved preset',
   presetEmpty: 'Name and save these settings below to reuse them',
@@ -45,45 +46,51 @@ export const EXPORT_WORKSPACE_COPY = {
   replacementStale: 'Preset settings changed. Save again to review the replacement.',
   nameRequired: 'Enter a preset name before saving.',
   capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
-  presetExclusions: 'Presets store scope, formats, matte, quality, backdrop, each size with its suffix and inclusion, and the byte limit, but not file names, metadata, bit depth or absolute widths. They apply as 8-bit; older presets use only the primary format, every size and no limit.',
-  savedDelivery: 'Saved delivery settings',
+  presetExclusions: 'Presets keep formats, sizes, background, quality and file-size limit, not file names or author details.',
+  savedDelivery: 'What this preset exports',
   replacementDelivery: 'Replacement delivery settings',
   deliveryIncluded: 'Included',
   deliveryExcluded: 'Not included',
-  retainedQueue: 'Retained 8-bit queue saved with this preset',
-  retainedRepair: 'Switch to 8-bit to repair this queue. The native 16-bit export remains available.',
+  retainedQueue: '8-bit sizes saved with this preset',
+  retainedRepair: 'Switch to 8-bit to fix these sizes. The full-size 16-bit export still works.',
   exportPending: 'Wait for the current export to finish',
   queueEmpty: 'Queue at least one export file',
   settingsTitle: 'Next export settings',
   settingsHint: 'Changes here apply to your next export, not the one running.',
   manifestTitle: 'Export details',
-  manifestHint: 'Each selected file with its reviewed source, settings and outcome.',
-  manifestDetails: 'Revised continuation changes only unfinished files; requested and omitted files keep their earlier settings. Unselected sizes are outside this run, and a source change stops the next file from starting.',
+  manifestHint: 'Each file with its photo, settings and what happened.',
+  manifestDetails: 'New settings change only the files not yet exported; requested and skipped files keep their earlier settings. Sizes you did not pick are left out, and a source change stops the next file from starting.',
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
   unconfirmed: 'Download request unconfirmed',
   notRequested: 'Not requested',
   waiting: 'Waiting',
-  uncertainHint: 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',
+  /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */
+  get uncertainHint(): string {
+    return savesGoStraightToDownloads()
+      ? 'Check your Downloads folder before choosing a retry. This file may already have been saved; retrying can save a duplicate.'
+      : 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.';
+  },
   retryFile: 'Retry This File',
   omitFile: 'Continue Without This File',
   retryChosen: 'Selected for retry',
-  omitChosen: 'Omitted by you · delivery remains unconfirmed',
+  omitChosen: 'Skipped by you · delivery still unconfirmed',
   earlierUnconfirmed: 'An earlier download request remains unconfirmed.',
   latestAttempt: 'Latest attempt',
-  chooseRecovery: 'Choose whether to retry or omit each file with an unconfirmed request.',
-  decisionHint: 'These choices prepare the remaining list. Use the export action below to request those files. Revised settings require omission of unconfirmed requests.',
-  nothingRemaining: 'No files remain in this selected subset. You can close these details or use Restart Selected.',
-  remainingHint: 'Export Remaining uses only the selected subset captured for this run, with its reviewed source and settings. Requested and omitted files are excluded.',
-  changedHint: 'Export settings or file inclusion changed. Restart Selected uses the current selected subset, settings, and reviewed source.',
+  chooseRecovery: 'Choose whether to retry or skip each file with an unconfirmed request.',
+  decisionHint: 'These choices prepare the remaining list. Use the export action below to request those files. New settings mean skipping every file with an unconfirmed request.',
+  nothingRemaining: 'No files are left from the files you picked. You can close these details or use Restart Selected.',
+  remainingHint: 'Export Remaining uses only the files you picked for this run, with the reviewed source and settings. Requested and skipped files are left out.',
+  changedHint: 'Export settings or file inclusion changed. Restart Selected uses the files you picked now, the current settings and the reviewed source.',
   restart: 'Restart Selected',
   remaining: 'Export Remaining',
   restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
-  planned: 'Planned dimensions',
+  planned: 'Size',
+  privacySimple: 'Location and camera details are always removed. Switch to Pro to add an author or copyright.',
   scale: 'Scale %',
   width: 'Width',
   height: 'Height',
@@ -94,8 +101,8 @@ export const exportQueueEditLabel = (index: number, width: number | null, height
 export const exportQueueIncludeLabel = (index: number, width: number | null, height: number | null) =>
   'Include export size ' + (index + 1).toString() + ', ' + (width && height ? dimensionText(width, height) : EXPORT_WORKSPACE_COPY.unavailable);
 export const exportSelectedCount = (selected: number, queued: number) =>
-  countNoun(selected, 'selected file') + ' / ' + countNoun(queued, 'queued file');
-export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'Selected File');
+  selected === queued ? countNoun(queued, 'file') : selected.toString() + ' of ' + countNoun(queued, 'file');
+export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'File');
 export const exportSelectedFileSummary = (selected: number, queued: number, fileName: string | null) =>
   exportSelectedCount(selected, queued) + (selected === 1 && fileName ? ' · ' + fileName : '');
 // The simple form with one file says only its name and **Export Image**; any other count, or the full form, keeps the counts.
@@ -119,30 +126,36 @@ export const exportSettingSummary = (scope: string, format: ExportFormat, backgr
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
   return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document')
     + ' · ' + summary.encodingText + (bitDepth ? ' · ' + bitDepth.toString() + '-bit' : '')
-    + ' · Matte: ' + background;
+    + ' · Background: ' + background;
 };
 export const exportPresetDeliveryFormatSummary = (preset: ExportWorkspacePreset) => {
   const delivery = exportPresetDelivery(preset);
   const formats = [preset.format, ...delivery.companions].map((format) => format === 'webp' ? 'WebP' : format.toUpperCase());
-  return 'Delivery formats: ' + formats.join(', ') + ' · Authored matte: ' + delivery.authoredBackground;
+  return formats.join(' + ') + ' · ' + delivery.authoredBackground + ' background';
 };
 export const exportPresetDeliveryCountSummary = (preset: ExportWorkspacePreset) => {
   const delivery = exportPresetDelivery(preset);
   const included = delivery.included.filter(Boolean).length;
-  return countNoun(included, 'selected size') + ' / ' + countNoun(preset.sizes.length, 'retained size')
-    + ' · ' + countNoun(included * (delivery.companions.length + 1), 'selected file');
+  return included.toString() + ' of ' + countNoun(preset.sizes.length, 'size')
+    + ' · ' + countNoun(included * (delivery.companions.length + 1), 'file');
 };
 export const exportPresetDeliveryLimitSummary = (preset: ExportWorkspacePreset) => {
   const maxBytes = exportPresetDelivery(preset).maxBytes;
-  return maxBytes === null ? 'Per-file byte limit: Unlimited' : 'Per-file byte limit: ' + countNoun(maxBytes, 'byte');
+  return maxBytes === null ? 'No file-size limit' : 'Files up to ' + countNoun(maxBytes, 'byte');
 };
-export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'Automatic suffix');
+export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'automatic file name ending');
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
+
+/** Follows the note that names the new size. */
+export const exportSizesMerged = (count: number) => countNoun(count, 'size') + ' came out the same, so they are now one.';
+
+/** Why a ready-made scale is not offered: this photo would be too large to save. */
+export const exportScaleOverLimit = (percent: string) => 'This photo can be exported at up to ' + percent + '.';
 
 export const exportActionLabel = (label: string, reason: string | null) => reason ? label + ' — ' + reason : label;
 
 export const exportRecoveryChoiceLabel = (label: string, fileName: string) => label + ' · “' + fileName + '”';
 export const exportRecoveryAnnouncement = (fileName: string, decision: 'retry' | 'omit') => decision === 'retry'
   ? '“' + fileName + '” is selected for retry with unchanged settings. Use Export Remaining to request it; a duplicate may download.'
-  : '“' + fileName + '” is omitted. Its delivery remains unconfirmed. Other selected files wait for the export action below.';
+  : '“' + fileName + '” is skipped. Its delivery is still unconfirmed. Other selected files wait for the export action below.';

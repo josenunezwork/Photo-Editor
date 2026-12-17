@@ -65,6 +65,19 @@ const TEST_EDITOR_COMMANDS: readonly EditorCommandSource[] = [{
   keywords: 'status inspect',
   run: inspectCommandRun,
   title: 'Inspect Test State',
+}, {
+  disabledReason: "Rotated layers can't be cropped; reset the rotation first",
+  enabled: false,
+  group: 'View',
+  id: 'refused',
+  run: () => { throw new Error('A disabled command ran'); },
+  title: 'Refused',
+}, {
+  enabled: true,
+  group: 'View',
+  id: 'broken',
+  run: () => { throw new Error('GL_INTERNAL_DETAIL'); },
+  title: 'Broken',
 }];
 
 function RegisteredAutomationPanel() {
@@ -174,6 +187,20 @@ describe('AutomationPanel read-only Agent Commands', () => {
     expect(showToast).toHaveBeenCalledWith(feedback.message, 'info');
     expect(showToast).not.toHaveBeenCalledWith(expect.any(String), 'success');
     expect(inspectCommandRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a command was refused, and keeps an unexpected failure generic', async () => {
+    const showToast = vi.fn();
+    canvasMock.current = { showToast } as unknown as CanvasActions;
+    renderPanel();
+    const reason = "Rotated layers can't be cropped; reset the rotation first";
+    const refused = await runCommandForError({ command: 'run-editor-command', payload: { id: 'editor.refused' } });
+    expect(refused).toContain(reason);
+    expect(refused).not.toContain('command-disabled');
+    expect(showToast).toHaveBeenLastCalledWith(reason, 'error');
+    const broken = await runCommandForError({ command: 'run-editor-command', payload: { id: 'editor.broken' } });
+    expect(broken).not.toContain('GL_INTERNAL_DETAIL');
+    expect(broken).not.toContain(reason);
   });
 
   it('sweeps catalog, prompt, status, brief, task-pack, and recipe-validation results', async () => {

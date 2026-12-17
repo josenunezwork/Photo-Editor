@@ -1,4 +1,5 @@
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Brush, Layers, MemoryStick, Move, SquareDashed, type LucideIcon } from 'lucide-react';
 
 import {
   useEditorStore,
@@ -6,7 +7,7 @@ import {
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
+import { documentMemoryStatusMeta, formatDpi, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -24,6 +25,7 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -128,9 +130,8 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
 
 /**
  * Every Pro and Essentials status field renders through here, and every one of
- * them states a full sentence — 'Selection
- * bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1' — beside an
- * abbreviated readout.
+ * them states a full sentence beside an abbreviated readout (the selection
+ * field's, for one, gives its bounds and its share of the canvas).
  *
  * That sentence must never be an `aria-label` on a bare `<span>`. A span with
  * no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming: the browser
@@ -152,8 +153,11 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
  * surfaces at `tablet1024touch`. Positioning the
  * host makes it the containing block, so its own clipping applies and the
  * invisible sentence stops widening the page.
+ *
+ * `icon` names what a bare value is ("128 MB" is memory, not file size). It is
+ * decoration only: aria-hidden, and the spoken sentence and tooltip are unchanged.
  */
-function StatusValue({ className, compactLabel, meta }: { className?: string; compactLabel?: string; meta: StatusBarMeta }) {
+function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?: string; compactLabel?: string; icon?: LucideIcon; meta: StatusBarMeta }) {
   const descriptionId = useId();
   const hostRef = useRef<HTMLSpanElement>(null);
   const fullLabelRef = useRef<HTMLSpanElement>(null);
@@ -183,6 +187,7 @@ function StatusValue({ className, compactLabel, meta }: { className?: string; co
             <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
           </span>
         ) : null}
+        {Icon ? <Icon aria-hidden="true" className="mr-1 inline-block shrink-0 align-[-2px]" size={14} /> : null}
         <span aria-hidden="true">{compact && compactLabel ? <LayerName name={compactLabel} /> : meta.label}</span>
         <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
@@ -228,6 +233,41 @@ function StatusBarCursorField() {
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
     </span>
   );
+}
+
+const PASTE_SHORTCUT = shortcutDisplayLabel('Cmd+V');
+
+/**
+ * Inserts the viewer's keyboard shortcuts into the shared no-document hint from
+ * `toolHints.ts`, keeping one source sentence so the empty bar cannot drift.
+ */
+function noDocumentHintWithShortcuts(baseHint: string): string {
+  const open = shortcutGlyphLabel(SHORTCUTS.open);
+  const paste = shortcutGlyphLabel(PASTE_SHORTCUT);
+  const create = shortcutGlyphLabel(SHORTCUTS.newDocument);
+  return baseHint
+    .replace(/\bOpen\b/, `Open (${open})`)
+    .replace(/\bpaste\b/, `paste (${paste})`)
+    .replace(/\bcreate\b/, `create (${create})`);
+}
+
+function documentSizeStatusMeta(width: number, height: number): StatusBarMeta {
+  const label = dimensionText(width, height);
+  return {
+    ariaLabel: 'Image size: ' + label,
+    label,
+    tooltip: 'Image size — change with Image › Image Size (' + shortcutGlyphLabel(SHORTCUTS.imageSize) + ')',
+  };
+}
+
+function documentResolutionStatusMeta(dpi: number): StatusBarMeta {
+  const label = formatDpi(dpi) + ' dpi';
+  return {
+    ariaLabel: 'Print resolution: ' + label,
+    label,
+    // Image › Image Size edits pixel dimensions only, not DPI; describe where DPI comes from rather than pointing there.
+    tooltip: 'Print resolution — set when creating or opening the document; saved with exported files',
+  };
 }
 
 export function StatusBar() {
@@ -276,16 +316,13 @@ export function StatusBar() {
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
-  // An armed Ask Point or Brush takes the Hint field's place in the same box, so
-  // the row does not move; it returns to the tool's hint when Ask goes idle.
-  const askAreaHint = useAskAreaHint();
-  // An accent dot marks the one hint that is not the tool's own: Ask has the canvas.
-  const askAreaDot = askAreaHint.askAreaToolMode === 'idle'
-    ? null
-    : <span aria-hidden="true" className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-ask-area-hint-dot="" />;
+  // An armed Ask Point or Brush has its one hint in the tool options bar, so the
+  // status bar says nothing here (the field keeps its place, so the row does not
+  // move) rather than repeat it or describe a tool the canvas is not using.
+  const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const hintMeta = toolHintStatusMeta(activeTool, {
-    ...askAreaHint,
     transformMode,
+    lassoMode: toolOptions.lassoMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,
@@ -293,6 +330,7 @@ export function StatusBar() {
     quickMaskActive,
     pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed) }),
   });
+  const hintValue = askAreaArmed ? null : <StatusValue className="truncate text-secondary" meta={hintMeta} />;
 
   if (!document) {
     return (
@@ -305,7 +343,7 @@ export function StatusBar() {
         <span className="shrink-0 font-medium text-secondary">No document</span>
         <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border" />
         <span className="min-w-0 flex-1 truncate text-muted">
-          Open, paste, or create a document to start editing.
+          {noDocumentHintWithShortcuts(hintMeta.label)}
         </span>
       </footer>
     );
@@ -332,7 +370,7 @@ export function StatusBar() {
         </span>
         <AutosaveProtectionIndicator />
         <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
-          {askAreaDot}<StatusValue className="truncate text-secondary" meta={hintMeta} />
+          {hintValue}
         </div>
         {hasSelection ? (
           <span className={'hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex ' + FACT_DOT}>
@@ -376,22 +414,22 @@ export function StatusBar() {
           (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
           like every other field; the 640 px cap hands the surplus back. */}
       <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center ' + FACT_DOT}>
-        {askAreaDot}<StatusValue className="truncate text-secondary" meta={hintMeta} />
+        {hintValue}
       </span>
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />
-      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>
-      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}>{document.dpi.toString() + ' dpi'}</span>
-      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} /></span>
+      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentResolutionStatusMeta(document.dpi)} /></span>
+      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue icon={Layers} meta={documentStructureMeta} /></span>
+      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={MemoryStick} meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
         <StatusValue compactLabel={activeLayer?.name} meta={layerMeta} />
       </span>
       {activeLayer || quickMaskActive ? (
-        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={targetMeta} /></span>
+        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={quickMaskActive || editingMask ? SquareDashed : Brush} meta={targetMeta} /></span>
       ) : null}
       {layerGeometryMeta ? (
         <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center ' + FACT_DOT}>
-          <StatusValue meta={layerGeometryMeta} />
+          <StatusValue icon={Move} meta={layerGeometryMeta} />
         </span>
       ) : null}
       {activeTool === 'picker' ? (

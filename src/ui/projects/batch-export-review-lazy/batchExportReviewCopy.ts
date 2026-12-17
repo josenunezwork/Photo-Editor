@@ -5,7 +5,7 @@ import type {
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
-import type { NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
+import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
@@ -34,7 +34,16 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     changed: (name: string) => `${name} (changed)`,
     save: 'Save as Preset…',
     update: 'Update',
-    remove: 'Remove',
+    updateLabel: (name: string) => `Update preset ${name}`,
+    updateUnchanged: 'No changes to save',
+    // Delete destroys: the stored preset is gone from this device, so it asks first and says what it did.
+    delete: 'Delete Preset',
+    deleteLabel: (name: string) => `Delete preset ${name}`,
+    deleteConfirmBody: (name: string) => `${name} will be deleted from this device. Exports already saved are not affected.`,
+    deleteConfirm: 'Delete Preset',
+    deleteConfirmLabel: (name: string) => `Confirm delete preset ${name}`,
+    deleteCancel: 'Keep Preset',
+    deleted: (name: string) => `Deleted preset ${name}.`,
     nameLabel: 'Preset name',
     nameSave: 'Save',
     nameCancel: 'Cancel',
@@ -42,7 +51,34 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       empty: 'Type a name for the preset.',
       'too-long': 'Use 40 characters or fewer.',
       duplicate: 'A preset with that name already exists. Use another name.',
-      full: 'You can keep up to 24 presets. Remove one first.',
+      full: 'You can keep up to 24 presets. Delete one first.',
+    },
+    several: {
+      open: 'Export with Several Presets…',
+      close: 'Hide Several Presets',
+      legend: 'Presets to export with',
+      help: 'Each preset saves its own copy of the photos, in a folder named after the preset.',
+      needTwo: 'Tick two or more presets to export with several at once.',
+      chosen: (count: number) => `${count} presets ticked. Export saves one folder for each.`,
+      downloadsRefused: 'Several presets need a folder or a ZIP, so each preset gets its own folder.',
+      confirm: (photos: number, presets: number) => `Export ${countNoun(photos, 'Photo', 'Photos')} × ${presets} Presets`,
+      templateProblem: (preset: string, problem: string) => `${preset}: ${problem}`,
+      /** Finishing a several-preset export after presets it used were deleted: which are gone, and what runs instead. */
+      resumeGone: (gone: readonly string[], several: boolean) => `${gone.join(', ')} ${gone.length === 1 ? 'was' : 'were'} deleted since this export started, so ${several
+        ? (gone.length === 1 ? 'it is' : 'they are') + ' left out.'
+        : 'this finishes as one export with the settings below.'}`,
+      /** One preset's photos still over its file-size limit, after the several-preset summary. */
+      overCap: (preset: string, overCapSummary: string) => `In ${preset}, ${overCapSummary}`,
+      progress: (index: number, total: number, preset: string) => `Preset ${index} of ${total}: ${preset}`,
+      summary: (
+        results: readonly { readonly presetName: string; readonly status: 'completed' | 'stopped' | 'failed' | 'not-run'; readonly exported: number }[],
+        zipNotSaved: boolean,
+      ) => [
+        ...(zipNotSaved ? ['The ZIP was not saved.'] : []),
+        ...results.map(result => result.status === 'not-run' ? `${result.presetName}: not run`
+          : result.status === 'failed' ? `${result.presetName}: could not finish`
+            : `${result.presetName}: ${countNoun(result.exported, 'photo')} exported${result.status === 'stopped' ? ', then stopped' : ''}`),
+      ].join(' · '),
     },
   },
   scopeLabel: 'Photos to include',
@@ -53,8 +89,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     : `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
-    const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : 'Nothing extra';
-    return conflict ? `${conflict} · ${extra}` : extra;
+    const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';
+    const clash = conflict ? `If a name is taken: ${conflict.charAt(0).toLowerCase() + conflict.slice(1)}` : '';
+    return [clash, extra].filter(Boolean).join(' · ') || 'Nothing extra';
   },
   keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
@@ -93,7 +130,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   } satisfies Record<BatchExportFormat, string>,
   longEdgeLabel: 'Size',
   longEdgePresets: {
-    full: 'Full size (native dimensions)',
+    full: 'Full size',
     '4096': '4096 px long edge',
     '2048': '2048 px long edge (web & catalogue)',
     '1600': '1600 px long edge',
@@ -114,7 +151,29 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   },
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
-  losslessNote: 'PNG exports lossless pixels without compression loss.',
+  losslessNote: 'PNG keeps every pixel exactly.',
+  fileSize: {
+    label: 'Keep each file under (KB)',
+    placeholder: 'No limit',
+    help: 'Lowers quality, then size (never below 1000 px on the short side). Photos that still don’t fit are listed when the export ends.',
+    pngNote: 'PNG is lossless, so its file size cannot be limited. Choose JPEG or WebP to set a limit.',
+    invalid: 'Enter a whole number of KB from 1 to 100,000, or leave it empty for no limit.',
+    /** The end-of-export line naming photos that could not meet the limit. */
+    overCapSummary: (names: readonly string[], capKb: number) => {
+      const shown = names.slice(0, 5).map(name => `“${name}”`);
+      const more = names.length - shown.length;
+      const list = more > 0 ? `${shown.join(', ')} and ${countNoun(more, 'other')}` : shown.join(', ');
+      return `${countNoun(names.length, 'photo is', 'photos are')} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
+    },
+  },
+  fileMetadata: {
+    authorLabel: 'Author in each file',
+    copyrightLabel: 'Copyright in each file',
+    placeholder: 'None',
+    help: 'Written into every JPEG and PNG. Nothing else from the original photos is kept.',
+    webpNote: 'WebP files carry no author or copyright. Choose JPEG or PNG to include them.',
+    altTextNote: 'Alt text, when set, is also written into each JPEG and PNG as its description.',
+  },
   backgroundLabel: 'Background',
   backgrounds: {
     auto: 'Automatic',
@@ -165,6 +224,25 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     sizesUnknown: (count: number) =>
       `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no known size for {width} and {height}. Remove them from the name pattern.`,
   },
+  folderTemplate: {
+    label: 'Subfolder (optional)',
+    placeholder: 'For example {sku}',
+    insertLabel: 'Insert into subfolder',
+    help: 'Puts each photo in a subfolder named from these parts, one level deep. Leave it empty to keep every file together.',
+    firstPaths: 'First files',
+    downloadsRefused: 'Downloads (not with a subfolder)',
+    problem: (error: FolderTemplateError) => {
+      switch (error.kind) {
+        case 'empty': return 'Type a subfolder pattern, or leave the field empty.';
+        case 'too-long': return 'Use 120 characters or fewer.';
+        case 'unclosed-brace': return 'Each { needs a matching }.';
+        case 'unknown-token': return `${error.token} isn’t a part you can use. Choose one from Insert.`;
+        case 'folder-token': return `${error.token} can’t name a subfolder, because each photo would get its own. Use {sku}, {project}, {look} or {title}.`;
+        case 'nested': return 'Subfolders go one level deep. Remove the / or \\.';
+      }
+    },
+    emptyFolder: (title: string) => `“${title}” would get an empty subfolder name. Add text or another part.`,
+  },
   skuNamingHelp: 'Uses the matched SKU and CSV Image Position. Position 1 gets the plain SKU, and later positions add their number.',
   missingSkuPositions: (count: number) => `Missing CSV image positions for ${countNoun(count, 'product')}`,
   skuPositionGapsFor: (sku: string, gaps: readonly { first: number; last: number }[]) =>
@@ -178,7 +256,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   includeExportAuditLabel: 'Also write an export audit (CSV)',
-  includeExportAuditHelp: 'Lists photos in this export review, including photos that were not exported. The file stays on this device and is not a release approval.',
+  includeExportAuditHelp: 'Lists every photo in this review, including any not exported. It stays on this device and is not a release approval.',
   prefixLabel: 'Custom prefix',
   prefixPlaceholder: 'Enter a filename prefix…',
   suffixLabel: 'Filename suffix (optional)',
@@ -203,6 +281,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   folderWriteUnavailable: 'This browser could not open the file for writing.',
   folderInvalidName: (name: string) => `“${name}” can’t be used as a file name in a folder.`,
   folderTargetIsFolder: (name: string) => `A folder named “${name}” is already there, so the photo was not saved.`,
+  folderSubfolderIsFile: (name: string) => `A file named “${name}” is already there, so its subfolder could not be made.`,
   skippedExisting: (name: string) => `“${name}” was already in the folder, so it was left alone.`,
   conflictLabel: 'If a file is already in the folder',
   conflictPolicies: {
@@ -211,9 +290,9 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     replace: 'Replace it',
   } satisfies Record<BatchExportConflictPolicy, string>,
   conflictReplaceWarning: 'Replace overwrites files with the same name in the folder you pick. This choice is not remembered.',
-  couldNotDecode: (detail: string) => detail ? `Could not read the image pixels. ${detail}` : 'Could not read the image pixels.',
-  linkedCompositeMissing: 'The linked document has no saved composite.',
-  zipWriteFailed: 'The ZIP could not recover from a write failure.',
+  couldNotDecode: 'This photo could not be read. Open it in the editor to check the file.',
+  linkedCompositeMissing: 'The linked file has no saved flattened image.',
+  zipWriteFailed: 'The ZIP could not be finished. Try again.',
   zipFileNameTooLong: 'The filename is too long for the ZIP.',
   zipStorageUnavailable: 'This browser could not open temporary storage for the ZIP. Check site storage permissions and try again.',
 

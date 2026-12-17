@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// UX13 C3: the finder explained its keys in a 24-word sentence above the list.
-// The keys now sit in one short visible line, and the full sentence is the
-// search field's accessible description, so a screen reader still hears every
-// key and no fact is dropped.
+// Open Documents key help and empty-count copy:
+// - The keys appear once as a single short visible line that also serves as
+//   the search field's accessible description (no second sr-only copy).
+// - When no documents are open, the count line says "No open documents" once
+//   (never "0 documents shown of 0", and not echoed a second time in status).
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
@@ -28,6 +29,33 @@ afterEach(cleanup);
 const tab: DocumentTabSummary = { id: 'a', kind: 'document', title: 'Layered sample project', dirty: true, memoryBytes: 1024 };
 
 describe('Open Documents key help', () => {
+  it('keeps focus on Review Tabs to Close while a switch is busy and says why it waits', async () => {
+    const onReview = vi.fn();
+    const props = { activeTabId: 'a', onActivate: vi.fn(async () => true), onReviewTabsToClose: onReview, open: true, showTrigger: false, tabs: [tab] };
+    const { rerender } = render(<TooltipProvider><DocumentNavigator busy={false} {...props} /></TooltipProvider>);
+    const review = await screen.findByRole('button', { name: copy.reviewTabsToClose });
+    expect(review.getAttribute('aria-disabled')).toBeNull();
+    act(() => review.focus());
+    rerender(<TooltipProvider><DocumentNavigator busy {...props} /></TooltipProvider>);
+    expect(document.activeElement).toBe(review);
+    expect(review.getAttribute('aria-disabled')).toBe('true');
+    expect((review as HTMLButtonElement).disabled).toBe(false);
+    const reason = document.getElementById(review.getAttribute('aria-describedby') ?? '');
+    expect(reason?.textContent).toBe(copy.reviewTabsWaiting);
+    act(() => review.click());
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
+  it('says Review Tabs to Close needs an open document', async () => {
+    const onReview = vi.fn();
+    render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} onReviewTabsToClose={onReview} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+    const review = await screen.findByRole('button', { name: copy.reviewTabsToClose });
+    expect(review.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(review.getAttribute('aria-describedby') ?? '')?.textContent).toBe(copy.reviewTabsNoDocuments);
+    act(() => review.click());
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
   it('retires a pending activation on close and starts the next visit with fresh filters', async () => {
     const user = userEvent.setup();
     let current = () => false;
@@ -51,19 +79,91 @@ describe('Open Documents key help', () => {
     expect((freshSearch as HTMLInputElement).value).toBe('');
   });
 
-  it('shows the keys in one short line and keeps the full sentence as the field description', async () => {
+  it('shows the keys once as both the visible line and the search field description', async () => {
     render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
 
     const search = await screen.findByRole('combobox', { name: copy.search });
     const description = document.getElementById(search.getAttribute('aria-describedby') ?? '');
 
-    expect(description?.textContent).toBe(copy.keyboardHint);
-    expect(description?.className).toContain('sr-only');
-    // One line a person reads, not a second copy a screen reader hears.
     const short = screen.getByText(copy.keyboardHintShort);
-    expect(short.getAttribute('aria-hidden')).toBe('true');
+    expect(description).toBe(short);
+    expect(short.getAttribute('aria-hidden')).toBeNull();
+    expect(short.className).not.toContain('sr-only');
+    expect(screen.getAllByText(copy.keyboardHintShort)).toHaveLength(1);
+    expect(screen.queryByText(copy.keyboardHint)).toBeNull();
     expect(copy.keyboardHintShort.split(/\s+/u).length).toBeLessThanOrEqual(12);
-    // The long sentence is printed nowhere a person reads it.
-    expect(screen.getAllByText(copy.keyboardHint)).toEqual([description]);
+  });
+
+  it('puts the count in the header, filters with All and Unsaved, and closes from the filled Done in the footer', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={vi.fn(async () => true)} onOpenChange={onOpenChange} open
+      onReviewRecovery={vi.fn()} onReviewTabsToClose={vi.fn()} showTrigger={false} tabs={[tab, { ...tab, id: 'b', title: 'Clean one', dirty: false }]} /></TooltipProvider>);
+
+    await screen.findByRole('combobox', { name: copy.search });
+    expect(screen.getByText(copy.resultCount(2, 2, 1, false))).toBeTruthy();
+    expect(screen.getByRole('radio', { name: copy.filterAll }).getAttribute('data-state')).toBe('on');
+    await user.click(screen.getByRole('radio', { name: copy.unsaved }));
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    const done = screen.getByRole('button', { name: copy.done });
+    expect(done.className).toMatch(/bg-action/u);
+    expect(screen.getByRole('button', { name: copy.reviewTabsToClose }).className).not.toMatch(/bg-action/u);
+    expect(screen.getByRole('button', { name: copy.reviewTabsToClose }).textContent).not.toContain('...');
+    await user.click(done);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('shows "No open documents" once and omits "0 documents shown" when no documents are open', async () => {
+    render(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={vi.fn(async () => true)} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+
+    await screen.findByRole('combobox', { name: copy.search });
+    // Wait past ANNOUNCEMENT_SETTLE_MS (350 ms) to verify the status live region does not repeat the count.
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    });
+
+    expect(screen.getAllByText('No open documents')).toHaveLength(1);
+    expect(screen.queryByText(/0 documents shown/i)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getAllByText(copy.keyboardHintShort)).toHaveLength(1);
+    expect(screen.queryByText(copy.keyboardHint)).toBeNull();
+  });
+
+  it('keeps the filtered count when documents are open and still announces lost selection if the last document closes', async () => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn(async () => true);
+    const { rerender } = render(<TooltipProvider><DocumentNavigator activeTabId="a" busy={false} onActivate={onActivate} open showTrigger={false} tabs={[tab]} /></TooltipProvider>);
+
+    const search = await screen.findByRole('combobox', { name: copy.search });
+    await user.type(search, 'no-such-document');
+
+    expect(screen.getByText(copy.resultCount(0, 1, 1, true))).toBeTruthy();
+    expect(screen.getByText(copy.empty)).toBeTruthy();
+    expect(screen.queryByText('No open documents')).toBeNull();
+
+    await user.clear(search);
+    expect(screen.getByRole('option')).toBeTruthy();
+
+    rerender(<TooltipProvider><DocumentNavigator activeTabId={null} busy={false} onActivate={onActivate} open showTrigger={false} tabs={[]} /></TooltipProvider>);
+
+    expect(screen.getAllByText('No open documents')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe(copy.selectionLost);
+  });
+
+  it('spells the jump keys for one platform, never both at once', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get');
+    try {
+      platform.mockReturnValue('MacIntel');
+      expect(copy.keyboardHintShort).toBe('↑ ↓ inspect · Enter switch · ⌘Home/End first or last');
+      expect(copy.keyboardHint).toContain('Command with Home or End');
+      platform.mockReturnValue('Win32');
+      expect(copy.keyboardHintShort).toBe('↑ ↓ inspect · Enter switch · Ctrl+Home/End first or last');
+      expect(copy.keyboardHint).toContain('Ctrl with Home or End');
+      for (const text of [copy.keyboardHint, copy.keyboardHintShort]) {
+        expect(text).not.toMatch(/Ctrl or|Ctrl\/⌘/u);
+      }
+    } finally {
+      platform.mockRestore();
+    }
   });
 });

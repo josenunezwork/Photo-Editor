@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
-import { IconButton, iconButtonClassName, type IconButtonProps } from './IconButton';
+import { IconButton, type IconButtonProps } from './IconButton';
 import { Tooltip } from './Tooltip';
 
 interface TooltipIconButtonProps extends IconButtonProps {
@@ -24,30 +24,26 @@ export function TooltipIconButton({
   tooltip,
   ...props
 }: TooltipIconButtonProps) {
-  if (disabled) {
-    return (
-      <Tooltip content={tooltip} side={side}>
-        <span
-          aria-disabled="true"
-          aria-label={label}
-          aria-pressed={active}
-          className={iconButtonClassName({
-            active: active ?? false,
-            className: clsx('cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:bg-transparent', className),
-            size,
-          })}
-          role="button"
-          tabIndex={0}
-        >
-          {children}
-        </span>
-      </Tooltip>
-    );
-  }
+  // One element in both states. Swapping to a different element when the button turned
+  // disabled unmounted a focused button and dropped focus to the page (Save active color,
+  // Clear recent). A disabled button stays focusable with aria-disabled, so its tooltip
+  // still opens. As the old stand-in did, it takes none of the caller's other props: no
+  // handlers (so no action runs) and no data attributes, which callers use to find the
+  // enabled control to move focus to (GradientRampWidget, ColorPanel saved picks).
+  const buttonProps = disabled ? { 'aria-disabled': 'true' as const } : props;
 
   return (
     <Tooltip content={tooltip} side={side}>
-      <IconButton active={active} className={className} disabled={disabled} label={label} size={size} {...props}>
+      <IconButton
+        active={active}
+        className={clsx(
+          disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:bg-transparent',
+          className,
+        )}
+        label={label}
+        size={size}
+        {...buttonProps}
+      >
         {children}
       </IconButton>
     </Tooltip>

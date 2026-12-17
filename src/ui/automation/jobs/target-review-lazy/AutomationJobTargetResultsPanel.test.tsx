@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { targetReviewFilterLabel } from './targetReviewCopy';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -137,7 +138,7 @@ it('renders a before/after results grid, flags failures visually, and opens a la
   const slider = within(compareDialog as HTMLElement).getByRole('slider', {
     name: COPY.splitSliderLabel,
   });
-  fireEvent.change(slider, { target: { value: '25' } });
+  for (let step = 0; step < 25; step += 1) fireEvent.keyDown(slider, { key: 'ArrowLeft' });
   const clip = compareDialog?.querySelector('[data-batch-compare-before-clip]') as HTMLElement | null;
   expect(clip?.style.clipPath).toContain('75.00%');
 
@@ -295,7 +296,7 @@ it('opens skipped photos immediately and retains the selected filter when invest
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.all }));
   await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
-  expect((await screen.findByRole('combobox', { name: TARGET_REVIEW_COPY.filter }) as HTMLSelectElement).value).toBe('all');
+  expect((await screen.findByRole('combobox', { name: TARGET_REVIEW_COPY.filter })).textContent).toContain(targetReviewFilterLabel('all'));
   expect(screen.getByText('Changed photo')).toBeTruthy();
 });
 

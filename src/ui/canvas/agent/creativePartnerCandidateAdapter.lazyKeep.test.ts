@@ -11,7 +11,7 @@ import type { CreativeAssignmentAttemptV1 } from '@/lib/automation/agent/creativ
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 
-// The lazy Keep module (the `agent-ask-draft` chunk) fails to load, as an offline or stale deployment would.
+// The Keep module fails to load.
 vi.mock('./creativePartnerKeepCommits', () => { throw new Error('Failed to fetch dynamically imported module'); });
 vi.mock('@/lib/automation/agent/creative/creativePartnerNativeKeep', () => { throw new Error('Failed to fetch dynamically imported module'); });
 

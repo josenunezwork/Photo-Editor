@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
+import { BATCH_EXPORT_PRESETS_STORAGE_KEY, writeBatchExportPresets, type BatchExportPreset } from '@/lib/library/batchExportPresets';
+import {
+  BATCH_EXPORT_SETTINGS_STORAGE_KEY,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
+  type BatchExportSettings,
+} from '@/lib/library/batchExportSettings';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+import { runConfiguredBatchExport, type ConfiguredBatchExportInput } from './batchExportDelivery';
+import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
+import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const photos: LibraryDocumentRef[] = Array.from({ length: 2 }, (_, index) => ({
+  id: `p${index}`, title: `p${index}.png`, width: 3000, height: 2000, layerCount: 1, thumbnail: null, addedAt: 1,
+  source: { kind: 'snapshot', tileDocumentId: `tile-${index}` },
+}));
+const directory = { kind: 'directory', name: 'Out' } as unknown as FileSystemDirectoryHandle;
+const SEVERAL = COPY.presets.several;
+const site: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048', namingPattern: 'project-seq' };
+const marketplace: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: 'square', customLongEdgePx: 1600 };
+const presets: BatchExportPreset[] = [
+  { id: 'site', name: 'Site', settings: site },
+  { id: 'market', name: 'Market/Place', settings: marketplace },
+  { id: 'third', name: 'Third', settings: DEFAULT_BATCH_EXPORT_SETTINGS },
+];
+
+const where = () => screen.getByRole('combobox', { name: COPY.whereLabel });
+const primary = () => document.querySelector<HTMLButtonElement>('[data-batch-export-confirm]')!;
+
+function show() {
+  const onConfirm = vi.fn<(review: ConfirmedBatchExportReview) => void>();
+  render(
+    <ProjectBatchExportReviewDialog
+      documents={photos} scope="Selected" lookStates={new Map()} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />,
+    { wrapper: TooltipPrimitive.Provider },
+  );
+  return onConfirm;
+}
+
+async function tick(user: User, ...names: string[]) {
+  await user.click(screen.getByRole('button', { name: SEVERAL.open }));
+  for (const name of names) await user.click(screen.getByRole('checkbox', { name }));
+}
+
+/** The production path after the dialog: ProjectDetail hands the confirmed review to runConfiguredBatchExport. */
+async function exportReview(review: ConfirmedBatchExportReview) {
+  const runBatch = vi.fn<ConfiguredBatchExportInput['runBatch']>(async (_project, _scope, refs) => ({
+    summary: { total: refs.length, succeeded: refs.length, failed: [] }, processed: refs.length, termination: 'completed',
+    unrequested: 0, current: () => true,
+  }));
+  const settled = vi.fn();
+  await runConfiguredBatchExport({
+    project: { id: 'shop', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: photos },
+    scope: review.scope, refs: review.documents, names: review.names, settings: review.settings,
+    destination: review.destination.kind === 'folder'
+      ? { kind: 'folder', directory: { getDirectoryHandle: async () => directory } as unknown as FileSystemDirectoryHandle }
+      : review.destination,
+    ...(review.presetRuns ? { presetRuns: review.presetRuns, onPresetsSettled: settled } : {}),
+    resolveDocumentFile: async () => null, runBatch, request: { current: () => true },
+  });
+  return { runBatch, settled };
+}
+
+beforeEach(() => {
+  window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  writeBatchExportPresets(presets);
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+  vi.stubGlobal('showDirectoryPicker', vi.fn(async () => directory));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
+  window.localStorage.removeItem(BATCH_EXPORT_PRESETS_STORAGE_KEY);
+});
+
+describe('export dialog: several presets', () => {
+  it('runs one export per ticked preset, each planned with its own settings and folder', async () => {
+    const user = userEvent.setup();
+    const onConfirm = show();
+    await tick(user, 'Site', 'Market/Place');
+    expect(screen.getByText(SEVERAL.chosen(2))).toBeTruthy();
+    // Two photos would go to Downloads; several presets need a folder or a ZIP, so the ZIP is chosen.
+    expect(where().textContent).toContain(COPY.whereOptions.zip);
+    await user.click(where());
+    const downloads = await screen.findByRole('option', { name: SEVERAL.downloadsRefused });
+    expect(downloads.getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+    expect(primary().textContent).toBe(SEVERAL.confirm(2, 2));
+    await user.click(primary());
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    const review = onConfirm.mock.calls[0]![0];
+    expect(review.destination).toEqual({ kind: 'zip' });
+    expect(review.presetRuns?.map(run => [run.presetName, run.folderName])).toEqual([['Site', 'Site'], ['Market/Place', 'Market_Place']]);
+    expect(review.presetRuns?.[0]?.settings).toEqual({ ...site, sourceChoice: 'edited' });
+    expect(review.presetRuns?.[0]?.names).toEqual(planConfiguredBatchExportNames(photos, 'Catalogue', site));
+    expect(review.presetRuns?.[1]?.names.map(entry => entry.fileName)).toEqual(['p0.png', 'p1.png']);
+
+    const { runBatch, settled } = await exportReview(review);
+    // Counter: the dialog's Export reaches the single-preset export once per ticked preset.
+    expect(runBatch).toHaveBeenCalledTimes(2);
+    expect(runBatch.mock.calls.map(call => call[1])).toEqual([SEVERAL.progress(1, 2, 'Site'), SEVERAL.progress(2, 2, 'Market/Place')]);
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it('with one preset ticked exports exactly as without the checklist', async () => {
+    const user = userEvent.setup();
+    const plain = show();
+    await user.click(primary());
+    await vi.waitFor(() => expect(plain).toHaveBeenCalledTimes(1));
+    const ordinary = plain.mock.calls[0]![0];
+    cleanup();
+
+    const onConfirm = show();
+    await tick(user, 'Site');
+    expect(screen.getByText(SEVERAL.needTwo)).toBeTruthy();
+    expect(primary().textContent).toBe(COPY.confirm(2));
+    await user.click(primary());
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    const review = onConfirm.mock.calls[0]![0];
+    expect(review).toEqual(ordinary);
+    expect(review.presetRuns).toBeUndefined();
+    const { runBatch } = await exportReview(review);
+    expect(runBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('hiding the checklist clears the ticks, and a folder export sends every ticked preset', async () => {
+    const user = userEvent.setup();
+    const onConfirm = show();
+    await tick(user, 'Site', 'Third');
+    await user.click(screen.getByRole('button', { name: SEVERAL.close }));
+    expect(primary().textContent).toBe(COPY.confirm(2));
+    await tick(user, 'Site', 'Third');
+    await user.click(where());
+    await user.click(await screen.findByRole('option', { name: COPY.whereOptions.folder }));
+    await user.click(primary());
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    const review = onConfirm.mock.calls[0]![0];
+    expect(review.destination).toEqual({ kind: 'folder', directory });
+    expect(review.presetRuns?.map(run => run.folderName)).toEqual(['Site', 'Third']);
+    const { runBatch } = await exportReview(review);
+    expect(runBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not offer the checklist with fewer than two saved presets', () => {
+    writeBatchExportPresets(presets.slice(0, 1));
+    show();
+    expect(screen.queryByRole('button', { name: SEVERAL.open })).toBeNull();
+  });
+});

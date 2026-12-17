@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -263,6 +264,13 @@ async function selectValue(
   label: string,
   value: string,
 ) {
+  // Format is a set of choice cards; a card's name starts with the format's label.
+  if (label === 'Export format') {
+    const name = EXPORT_IMAGE_COPY.formatNames[value as keyof typeof EXPORT_IMAGE_COPY.formatNames];
+    await user.click(within(screen.getByRole('radiogroup', { name: EXPORT_IMAGE_COPY.formatLabel }))
+      .getByRole('radio', { name: new RegExp(`^${name}`, 'u') }));
+    return;
+  }
   await user.selectOptions(screen.getByRole('combobox', { name: label }), value);
 }
 
@@ -377,17 +385,17 @@ describe('Export delivery safety across changing settings and recovery', () => {
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
     let release!: (blob: Blob) => void;
     const pending = new Promise<Blob>((resolve) => { release = resolve; });
-    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     const view = renderExportDialog();
-    await waitFor(() => expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:first'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:first'));
+    encodeMocks.encodePixelsToBlob.mockReturnValueOnce(pending);
     await selectValue(user, 'Export format', 'jpeg');
-    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenCalledTimes(2));
     expect(revokeUrl).toHaveBeenCalledWith('blob:first');
     await selectValue(user, 'Export format', 'png');
-    await waitFor(() => expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:latest'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest'));
     await act(async () => { release(new Blob(['late'], { type: 'image/jpeg' })); await pending; });
     expect(createUrl).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('img', { name: /encoded export preview/i }).getAttribute('src')).toBe('blob:latest');
+    expect(screen.getByRole('img', { name: 'Campaign preview' }).getAttribute('src')).toBe('blob:latest');
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith('blob:latest');
   });

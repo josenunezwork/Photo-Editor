@@ -10,8 +10,8 @@ describe('subject-safe Gaussian native sampling', () => {
     host = await startModuleBrowserServer();
     try { browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }
     catch (error) { await host.server.close(); throw error; }
-  });
-  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } });
+  }, 60_000);
+  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } }, 60_000);
   it.each([false, true])('excludes feather and subject samples and matches all-ones legacy (RGBA8=%s)', async fallback => {
     const page = await browser.newPage();
     try {

@@ -109,6 +109,20 @@ describe('manual layer duplication', () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 
+  it('offers Undo for a multi-layer duplicate, which removes every copy', () => {
+    const { source } = setup();
+    const others = [createRasterLayer({ name: 'Second', width: 8, height: 8 }), createRasterLayer({ name: 'Third', width: 8, height: 8 })];
+    const before = useEditorStore.getState().document!;
+    act(() => useEditorStore.getState().setDocument({ ...before, layers: [...before.layers, ...others] }));
+    const document = useEditorStore.getState().document!;
+    act(() => useEditorStore.setState({ selectedLayerIds: [source.id, ...others.map((layer) => layer.id)] }));
+    act(() => requestLayerDuplicate());
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Duplicate 3 layers');
+    expect(useEditorStore.getState().document?.layers).toHaveLength(6);
+    act(() => toastUndo().run());
+    expect(useEditorStore.getState().document).toBe(document);
+  });
+
   it('routes panel and shortcut requests through the same immediate action', () => {
     const { result } = setup();
     act(() => requestLayerDuplicate());

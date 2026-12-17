@@ -13,6 +13,8 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import { clsx } from 'clsx';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
 import { Tooltip } from './Tooltip';
 import {
   selectDisabledTriggerLabel,
@@ -26,7 +28,13 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export type SelectOption = SelectMetaOption & { disabled?: boolean };
+export type SelectOption = SelectMetaOption & {
+  disabled?: boolean;
+  /** The full text for a hover tooltip, when the label is shortened. */
+  title?: string;
+  /** A key chord shown right-aligned in muted text, in the same glyphs the menus use. Display only; it binds nothing. */
+  shortcut?: string;
+};
 
 export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
 
@@ -41,6 +49,8 @@ interface SelectProps {
   groups?: SelectOptionGroup[];
   label: string;
   className?: string;
+  /** Extra classes for the portaled listbox, e.g. `!z-[70]` inside a surface stacked above z-50. */
+  contentClassName?: string;
   disabled?: boolean;
   disabledTooltip?: ReactNode;
   onChange?: (value: string) => void;
@@ -60,6 +70,12 @@ interface SelectProps {
    * would have to guess which element they got.
    */
   triggerRef?: Ref<HTMLButtonElement>;
+  /** The trigger's native `title`, for a caller whose shown label truncates and wants the full text on hover. */
+  triggerTitle?: string;
+  /** The id of a line that explains this control; it joins the trigger's `aria-describedby`. */
+  describedBy?: string;
+  /** Marks the trigger `aria-invalid`, for a field a form refuses. */
+  invalid?: boolean;
 }
 
 export function Select({
@@ -68,6 +84,7 @@ export function Select({
   groups = [],
   label,
   className,
+  contentClassName,
   disabled = false,
   disabledTooltip,
   onChange,
@@ -77,6 +94,9 @@ export function Select({
   preview,
   tooltip,
   triggerRef,
+  triggerTitle,
+  describedBy,
+  invalid = false,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -171,6 +191,18 @@ export function Select({
   // option's label itself.
   const [itemsMounted, setItemsMounted] = useState(open === true);
   const showItems = itemsMounted || open === true;
+  // Inside a form Radix also renders a hidden native <select> whose options come from the mounted items. Until the
+  // list first opens it has none, so a value set by code (a preset) makes it echo a change event carrying some other
+  // value, which reverted Export Image's Format and read as "Modified settings". With no items mounted no person can
+  // pick anything, so any change reported then is that echo. The echo also fires after the list has opened, when code
+  // selects an option added in the same render or a value the list does not offer; it then carries ''. Radix items
+  // cannot have an empty value, so an empty change is always that echo unless a caller really offers ''.
+  const showItemsRef = useRef(showItems);
+  showItemsRef.current = showItems;
+  const offersEmptyRef = useRef(false);
+  offersEmptyRef.current =
+    options.some((option) => option.value === '') ||
+    groups.some((group) => group.options.some((option) => option.value === ''));
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -187,6 +219,8 @@ export function Select({
 
   const handleValueChange = useCallback(
     (nextValue: string) => {
+      if (!showItemsRef.current) return;
+      if (nextValue === '' && !offersEmptyRef.current) return;
       clearPreview();
       onChange?.(nextValue);
     },
@@ -219,8 +253,9 @@ export function Select({
 
   const hasGroups = groups.length > 0;
   const triggerClassName = clsx(
-    'control-field focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-control bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
-    disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
+    // dialog-language.md "Controls": a filled field with no border; hover lifts the fill, focus draws the accent ring.
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover data-[state=open]:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-control-fill data-[placeholder]:text-muted',
+    disabled && 'cursor-not-allowed opacity-40 hover:bg-control-fill',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -233,40 +268,28 @@ export function Select({
     </span>
   ) : null;
 
-  if (disabled && disabledTooltipContent) {
-    const displayLabel = selectDisplayLabel(value, options, groups);
-
-    return (
-      <>
-        {previewDescription}
-        <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-          <span
-            aria-describedby={previewEnabled ? previewDescriptionId : undefined}
-            aria-disabled="true"
-            aria-label={selectDisabledTriggerLabel(label, displayLabel)}
-            className={triggerClassName}
-            role="button"
-            tabIndex={0}
-          >
-            <span className="min-w-0 truncate">{displayLabel}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className="h-3.5 w-3.5 shrink-0 text-muted"
-            />
-          </span>
-        </Tooltip>
-      </>
-    );
-  }
-
+  // One trigger in both states. Swapping to a stand-in element (or setting native
+  // `disabled`, which blurs) when the select turned disabled dropped a focused trigger's
+  // focus to the page: Tab to Blend mode, Alt+] onto an adjustment layer, and focus was
+  // gone. A disabled trigger stays mounted and focusable with aria-disabled, keeps the
+  // caller's triggerRef, and refuses to open.
+  const triggerLabel = disabled && disabledTooltipContent
+    ? selectDisabledTriggerLabel(label, selectDisplayLabel(value, options, groups))
+    : label;
   const trigger = (
     <SelectPrimitive.Trigger
       ref={triggerRef}
-      aria-describedby={previewEnabled ? previewDescriptionId : undefined}
-      aria-label={label}
+      aria-describedby={[describedBy, previewEnabled ? previewDescriptionId : undefined].filter(Boolean).join(' ') || undefined}
+      aria-disabled={disabled ? 'true' : undefined}
+      aria-invalid={invalid ? true : undefined}
+      aria-label={triggerLabel}
       className={triggerClassName}
-      disabled={disabled}
+      onClick={disabled ? preventSelectOpen : undefined}
       onKeyDown={(event) => {
+        if (disabled && SELECT_OPEN_KEYS.has(event.key)) {
+          event.preventDefault();
+          return;
+        }
         // Skip Radix's closed typeahead so a tool key can bubble without also changing the value.
         if (event.currentTarget.getAttribute('aria-expanded') === 'false'
           && event.key.length === 1 && event.key !== ' '
@@ -275,14 +298,20 @@ export function Select({
         }
       }}
       onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
+      onPointerDown={disabled ? preventSelectOpen : undefined}
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
+      title={triggerTitle}
     >
       <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
+  // The Tooltip wrapper stays whenever either tooltip exists, so turning disabled never
+  // re-parents (and so remounts) the trigger; a state with no tooltip text keeps it shut.
+  const triggerTooltip = disabled ? disabledTooltipContent : tooltip;
+  const hasTooltipWrapper = Boolean(tooltip) || Boolean(disabledTooltip);
 
   const previewFooterLabel = previewEnabled
     ? selectPreviewFooterLabel(previewValue, value, options, groups)
@@ -295,16 +324,14 @@ export function Select({
     <>
       {previewDescription}
       <SelectPrimitive.Root
-        disabled={disabled}
+        disabled={false}
         open={open}
         onOpenChange={handleOpenChange}
-        onValueChange={
-          disabled ? undefined : previewEnabled ? handleValueChange : onChange
-        }
+        onValueChange={disabled ? undefined : handleValueChange}
         value={value}
       >
-        {tooltip ? (
-          <Tooltip content={tooltip} side={tooltipSide}>
+        {hasTooltipWrapper ? (
+          <Tooltip content={triggerTooltip} open={triggerTooltip ? undefined : false} side={tooltipSide}>
             {trigger}
           </Tooltip>
         ) : (
@@ -328,7 +355,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className="z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined
@@ -392,6 +419,14 @@ export function Select({
   );
 }
 
+// The keys Radix's trigger opens the list on.
+const SELECT_OPEN_KEYS = new Set([' ', 'Enter', 'ArrowUp', 'ArrowDown']);
+
+/** Radix composes the trigger's handlers and skips its own when the event is default-prevented. */
+function preventSelectOpen(event: { preventDefault: () => void }) {
+  event.preventDefault();
+}
+
 function SelectItem({
   onFocus,
   option,
@@ -401,15 +436,20 @@ function SelectItem({
 }) {
   return (
     <SelectPrimitive.Item
+      aria-label={option.ariaLabel}
+      // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
+      {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
+      title={option.title}
       value={option.value}
     >
       <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
         <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
       </SelectPrimitive.ItemIndicator>
       <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+      {option.shortcut ? <span aria-hidden="true" className="numeric shrink-0 text-right text-[11px] text-muted" data-select-shortcut="true">{shortcutGlyphLabel(option.shortcut)}</span> : null}
     </SelectPrimitive.Item>
   );
 }

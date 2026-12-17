@@ -33,6 +33,11 @@ const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|
 const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|__gimpshop\/mcp|gimpshop-local-ai-nonce/;
 const SUPABASE_BROWSER_MODULE = /(?:^|[/\\])node_modules[/\\]@supabase[/\\]/i;
 const HOSTED_ONLY_CHUNK = /^(?:HostedAccessGateImpl|hosted-vendor)-.+\.(?:js|map)$/i;
+// The test-only agent driver (src/driver) installs itself on `window` under this name, a
+// property no minifier renames. A default production build folds its import away, so the
+// string must be absent; only the fleet's driver build sets GIMPSHOP_DRIVER_DIST=1, and a
+// hosted artifact may never carry it, override or not.
+const AGENT_DRIVER_GLOBAL = /__gimpshopDriver/;
 
 function textArtifacts(directory: string): string[] {
   if (!existsSync(directory)) return [];
@@ -96,9 +101,11 @@ function sourceMapPrivacyState(content: string): SourceMapPrivacyState {
 export interface PrivacyInspection {
   readonly dist: string;
   readonly mode: CspBuildMode;
+  /** A driver build (`GIMPSHOP_DRIVER_DIST=1`) may carry the agent driver; never honoured in hosted mode. */
+  readonly allowDriver?: boolean;
 }
 
-export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): readonly string[] {
+export function inspectClientPrivacyDist({ dist, mode, allowDriver = false }: PrivacyInspection): readonly string[] {
   const errors: string[] = [];
   if (!existsSync(dist)) return [`Build artifact directory is missing: ${dist}`];
 
@@ -136,6 +143,9 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     }
     if (LOCAL_COMPANION_BROWSER_SEAM.test(content)) {
       errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);
+    }
+    if ((mode === 'hosted' || !allowDriver) && AGENT_DRIVER_GLOBAL.test(content)) {
+      errors.push(`Shipped artifact contains the test-only agent driver: ${relative(dist, artifact)}`);
     }
     if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
       || SUPABASE_BROWSER_MODULE.test(content))) {
@@ -179,6 +189,7 @@ if (isEntryModule(import.meta.url)) {
   const inspection: PrivacyInspection = {
     dist: resolve(root, process.env.GIMPSHOP_PRIVACY_DIST ?? 'dist'),
     mode: requestedMode(),
+    allowDriver: process.env.GIMPSHOP_DRIVER_DIST === '1',
   };
   const errors = inspectClientPrivacyDist(inspection);
   if (errors.length > 0) {

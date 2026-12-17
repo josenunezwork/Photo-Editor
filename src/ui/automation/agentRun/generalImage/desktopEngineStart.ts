@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
-import type { DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
+import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 // Starts and restarts the engine a desktop shell supervises, from the engine panel's Start and Restart buttons only.
@@ -20,13 +20,17 @@ export interface DesktopEngineView {
   readonly stopping: boolean;
   /** The last restart's stop step failed or timed out; the engine was not started again. */
   readonly stopFailed: boolean;
+  /** The shell's engine setup (runtime, sandbox, planner); null until it answers, or on a shell without `engine.setup`. */
+  readonly setup: DesktopEngineSetup | null;
 }
 
 /** A person's click on the Start button: the browser event, or React's wrapper of it. */
 export interface PersonClick { readonly type: string }
 
 export const DESKTOP_ENGINE_COPY = Object.freeze({
-  'not-configured': 'This app isn’t set up to start the image engine yet.',
+  'not-configured': 'This app’s image engine is missing. Reinstall GIMPshop.',
+  // A development build that runs the engine from a repository checkout (`engine.setup` runtime `repo`) keeps the old help.
+  devNotConfigured: 'This app isn’t set up to start the image engine yet.',
   notConfiguredWhere: 'Put a desktop.json file naming the engine’s folder in the app’s data folder (Library/Application Support/GIMPshop Desktop on a Mac), then start the engine.',
   stopped: 'The image engine is stopped.',
   starting: 'Starting the image engine…',
@@ -44,6 +48,8 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   restartConfirm: 'Stop Run and Restart',
   stopping: 'Stopping the image engine…',
   stopFailed: 'The image engine didn’t stop. Try again, or quit and reopen the app.',
+  needsAccount: 'The image engine needs an AI tool or an API key to plan with.',
+  setUpAccounts: 'Set up accounts…',
 });
 
 /** How long a restart waits for the engine to report stopped: above the shell's own 135-second drain wait. */
@@ -53,7 +59,7 @@ export const DESKTOP_ENGINE_STOP_TIMEOUT_MS = 150_000;
 // and the start that follows says so).
 const STOPPED_STATES: ReadonlySet<DesktopEngineState> = new Set(['stopped', 'failed', 'not-configured', 'port-busy']);
 
-const INITIAL: DesktopEngineView = Object.freeze({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+const INITIAL: DesktopEngineView = Object.freeze({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
 
 export interface DesktopEngineStartDeps {
   readonly engine: () => PlatformEngineSection | null;
@@ -91,9 +97,21 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
     } finally { pairing = false; }
   };
 
+  // Read-only: what the engine is set up with. A failed or missing `engine.setup` keeps the last answer.
+  const readSetup = async () => {
+    const engine = deps.engine();
+    if (!engine || typeof engine.setup !== 'function') return;
+    try {
+      const reply = await engine.setup({});
+      if (reply.ok) publish({ setup: reply.value });
+    } catch { /* The next state change asks again. */ }
+  };
+
   // Pairing follows a click only: `pending` is set by `start` and nowhere else.
   const settle = (state: DesktopEngineState) => {
+    const changed = state !== view.state;
     publish({ state });
+    if (changed) void readSetup();
     onStopped?.(state);
     if (!view.pending) return;
     const engine = deps.engine();
@@ -108,10 +126,13 @@ export function createDesktopEngineStart(deps: DesktopEngineStartDeps) {
       const reply = await engine.status({});
       if (reply.ok) publish({ state: reply.value.state });
     } catch { /* The next change event or click brings the state. */ }
+    await readSetup();
   };
 
   return {
     get: (): DesktopEngineView => view,
+    /** Asks the shell for the engine setup again, after the Accounts dialog may have changed it. */
+    refreshSetup: (): Promise<void> => readSetup(),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       if (listeners.size === 1) {

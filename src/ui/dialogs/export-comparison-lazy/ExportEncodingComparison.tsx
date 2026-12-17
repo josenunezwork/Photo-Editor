@@ -1,9 +1,12 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { DialogDetails, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingComparisonOwner';
 import { EXPORT_ENCODING_COMPARISON_COPY as COPY, exportEncodingByteDifference, exportEncodingDescription } from './exportEncodingComparisonCopy';
 import { exportEncodingFitsComparison, releaseHeldExportEncoding, type HeldExportEncoding } from './exportEncodingComparisonModel';
+
+const QUIET_ACTION_CLASS = 'focus-ring min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
 /** One owned URL keeps one settled encoding; current-preview URL replacement cannot dispose the reference. */
 export function ExportEncodingComparison({ binding, publication, publicationNotice, isCurrent, restoreSettings, exporting, backdropStyle, ownerRef, children }: ExportEncodingComparisonProps) {
@@ -80,38 +83,43 @@ export function ExportEncodingComparison({ binding, publication, publicationNoti
     <div className="relative h-[400px] shrink-0" style={backdropStyle}>
       <div className="absolute inset-0 flex min-h-0 flex-col" style={held && view === 'reference' ? { visibility: 'hidden' } : undefined}>{children}</div>
       {held && view === 'reference' ? <div className="absolute inset-0 grid place-items-center overflow-hidden p-5">
-        {displayFailed ? <p className="rounded border border-danger bg-panel p-3 text-[11px] text-secondary" role="alert">{COPY.displayFailed}</p>
+        {displayFailed ? <p className="rounded-floating bg-control-fill p-3 text-[12px] text-secondary shadow-[inset_0_0_0_1.5px_var(--danger)]" role="alert">{COPY.displayFailed}</p>
           : <img alt={COPY.reference + ' · ' + exportEncodingDescription(held.asset)} className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
             draggable={false} onError={() => setDisplayFailed(true)} src={held.url} />}
       </div> : null}
     </div>
-    <section aria-label={COPY.title} className="space-y-2 border-t border-border bg-panel px-3 py-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="border-t border-border bg-panel px-3 py-3">
+    <section aria-label={COPY.title} className="space-y-2.5 rounded-floating bg-control-fill p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h3>
         <span className="contents" ref={viewControlsRef}>
           <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: COPY.waiting }]}
             label={COPY.title} onValueChange={setView} value={held ? view : 'current'} />
         </span>
-        <button aria-disabled={holdReason !== null} className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+      </div>
+      <div className="-mx-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+        <button aria-disabled={holdReason !== null} className={QUIET_ACTION_CLASS}
           onClick={hold} ref={holdButtonRef} title={holdReason ?? undefined} type="button">{held ? COPY.replace : COPY.hold}</button>
         {held ? <span className="contents" ref={referenceActionsRef}>
-          <button aria-disabled={exporting} className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+          <button aria-disabled={exporting} className={QUIET_ACTION_CLASS}
             onClick={() => {
               if (exporting || referenceRef.current !== held || held.asset.binding !== binding) return;
               setNotice(restoreSettings(held.asset) ? COPY.restored : COPY.restoreRefused);
               setView('current');
             }} type="button">{COPY.restore}</button>
-          <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+          <button className={QUIET_ACTION_CLASS}
             onClick={clear} type="button">{COPY.clear}</button>
         </span> : null}
       </div>
-      <div className="space-y-1 break-words text-[11px] leading-4 text-secondary">
-        <p>{COPY.current}: {current ? exportEncodingDescription(current) : COPY.currentPending}</p>
-        {held ? <p>{COPY.reference}: {exportEncodingDescription(held.asset)}</p> : null}
-        {held && current ? <p>{exportEncodingByteDifference(current, held.asset)}</p> : null}
-        {holdReason ? <p aria-atomic="true" role="status">{holdReason}</p> : null}
-        <p>{COPY.disclaimer}</p>
-        <p aria-atomic="true" role="status">{notice}</p>
-      </div>
+      <dl className="space-y-1.5 break-words text-[12px] leading-4">
+        <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">{COPY.current}</dt><dd className="min-w-0 text-primary">{current ? exportEncodingDescription(current) : COPY.currentPending}</dd></div>
+        {held ? <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">{COPY.reference}</dt><dd className="min-w-0 text-primary">{exportEncodingDescription(held.asset)}</dd></div> : null}
+        {held && current ? <div className="flex gap-2"><dt className="w-[72px] shrink-0 text-muted">Difference</dt><dd className="min-w-0 text-primary">{exportEncodingByteDifference(current, held.asset)}</dd></div> : null}
+      </dl>
+      {holdReason ? <p aria-atomic="true" className="text-[12px] leading-4 text-secondary" role="status">{holdReason}</p> : null}
+      <p aria-atomic="true" className="empty:hidden text-[12px] leading-4 text-secondary" role="status">{notice}</p>
+      <DialogDetails summary="About this comparison"><p className="text-[12px] leading-4 text-secondary">{COPY.disclaimer}</p></DialogDetails>
     </section>
+    </div>
   </>;
 }

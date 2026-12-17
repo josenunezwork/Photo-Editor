@@ -175,6 +175,24 @@ describe('exact Agent whole-document geometry command', () => {
     expect(fake.restoreInputs[0]!.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
   });
 
+  it('undoes and redoes every step when one geometry edit follows another', async () => {
+    useEditorStore.getState().setDocument(fixture());
+    const fake = harness();
+    const bytes = [cloneBundle(fake.live())];
+    for (const operation of ['flip-horizontal', 'rotate-90-cw'] as const) {
+      const document = useEditorStore.getState().document!;
+      expect(await executeAgentDocumentGeometryCommand({ operation }, {
+        expectedDocument: document, expectedRevision: document.revision, adapter: fake.adapter, gate: gate(),
+      })).toMatchObject({ code: 'committed' });
+      bytes.push(cloneBundle(fake.live()));
+    }
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      for (const depth of [1, 0]) { useEditorStore.getState().undo(); expect(fake.live()).toEqual(bytes[depth]); }
+      for (const depth of [1, 2]) { useEditorStore.getState().redo(); expect(fake.live()).toEqual(bytes[depth]); }
+    }
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+  });
+
   it('refuses selections, non-raster-editable geometry, active edits, and capacity before a resource write', async () => {
     const cases: Array<{
       code: 'selection-active' | 'target-incompatible' | 'capability-unavailable';

@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+import { Eye } from 'lucide-react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { activeLayerOf } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import {
+  wholeLayerFilterCoverage,
+  type WholeLayerFilterCoverage,
+} from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 import {
@@ -15,10 +23,18 @@ const REFINE_DEBOUNCE_MS = 90;
 
 type PreviewTier = 'draft' | 'refined';
 
+interface PreviewFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray | Uint8Array;
+}
+
 interface SampleTierBuffers {
   readonly sourceLongEdge: number;
   readonly draft: { readonly width: number; readonly height: number; readonly data: Uint8Array };
   readonly refined: { readonly width: number; readonly height: number; readonly data: Uint8Array };
+  readonly draftCoverage: WholeLayerFilterCoverage;
+  readonly refinedCoverage: WholeLayerFilterCoverage;
 }
 
 interface QueuedPreviewJob {
@@ -77,15 +93,18 @@ export function PhotoActionPreviewHost({
   actionsRef.current = actions;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const buffersRef = useRef<SampleTierBuffers | null>(null);
+  const filteredFrameRef = useRef<PreviewFrame | null>(null);
   const hostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
   const hostPromiseRef = useRef<Promise<WholeLayerFilterWorkerHost | null> | null>(null);
   const pumpingRef = useRef(false);
   const disposedRef = useRef(false);
   const readyRef = useRef(false);
+  const comparingOriginalRef = useRef(false);
   const refineTimerRef = useRef<number | null>(null);
   const queuedJobRef = useRef<QueuedPreviewJob | null>(null);
 
   const [hasSample, setHasSample] = useState(false);
+  const [comparingOriginal, setComparingOriginal] = useState(false);
   const [previewState, setPreviewState] = useState<{
     ready: boolean;
     seq: number;
@@ -95,6 +114,25 @@ export function PhotoActionPreviewHost({
     seq: 0,
     tier: 'pending',
   });
+
+  const showOriginal = () => {
+    if (comparingOriginalRef.current) return;
+    const original = buffersRef.current?.refined ?? buffersRef.current?.draft;
+    if (!original) return;
+    comparingOriginalRef.current = true;
+    setComparingOriginal(true);
+    paintPreviewPixels(canvasRef.current, original.width, original.height, original.data);
+  };
+
+  const showFiltered = () => {
+    if (!comparingOriginalRef.current) return;
+    comparingOriginalRef.current = false;
+    setComparingOriginal(false);
+    const frame = filteredFrameRef.current ?? buffersRef.current?.refined ?? buffersRef.current?.draft;
+    if (frame) {
+      paintPreviewPixels(canvasRef.current, frame.width, frame.height, frame.data);
+    }
+  };
 
   const pumpQueueRef = useRef<() => void>(() => undefined);
   pumpQueueRef.current = () => {
@@ -137,6 +175,7 @@ export function PhotoActionPreviewHost({
         return;
       }
       const source = nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.draft;
+      const coverage = nextJob.tier === 'refined' ? latestBuffers.refinedCoverage : latestBuffers.draftCoverage;
       const previewEdge = Math.max(source.width, source.height);
       const scaledParams = scalePhotoActionPreviewParams(
         nextJob.method,
@@ -150,6 +189,7 @@ export function PhotoActionPreviewHost({
         source.data.byteOffset + source.data.byteLength,
       ));
       const outcome = await host.run({
+        coverage,
         identity,
         method: nextJob.method,
         params: scaledParams,
@@ -162,7 +202,14 @@ export function PhotoActionPreviewHost({
 
       if (outcome.kind === 'ok') {
         readyRef.current = true;
-        paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
+        filteredFrameRef.current = {
+          width: outcome.width,
+          height: outcome.height,
+          data: outcome.data,
+        };
+        if (!comparingOriginalRef.current) {
+          paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
+        }
         setPreviewState((prev) => ({
           ready: true,
           seq: prev.seq + 1,
@@ -182,6 +229,9 @@ export function PhotoActionPreviewHost({
   useEffect(() => {
     disposedRef.current = false;
     readyRef.current = false;
+    filteredFrameRef.current = null;
+    comparingOriginalRef.current = false;
+    setComparingOriginal(false);
     const sampled = actionsRef.current?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
     if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
       buffersRef.current = null;
@@ -194,10 +244,26 @@ export function PhotoActionPreviewHost({
       data: sampled.pixels.data,
     };
     const draft = downsamplePreviewRgba(refined, DRAFT_MAX_EDGE);
+    const currentDocument = useEditorStore.getState().document;
+    const activeLayer = activeLayerOf(currentDocument);
+    const selection = currentDocument?.selection ?? null;
+    const coverageForTier = (tier: { readonly width: number; readonly height: number }): WholeLayerFilterCoverage => (
+      activeLayer && activeLayer.type === 'raster'
+        ? wholeLayerFilterCoverage(
+            method,
+            'selection',
+            { ...activeLayer, sourceSize: { w: tier.width, h: tier.height } },
+            tier,
+            selection,
+          )
+        : 'whole'
+    );
     buffersRef.current = {
       sourceLongEdge: Math.max(sampled.sourceWidth, sampled.sourceHeight),
       draft,
       refined,
+      draftCoverage: coverageForTier(draft),
+      refinedCoverage: coverageForTier(refined),
     };
     setHasSample(true);
     setPreviewState({ ready: false, seq: 0, tier: 'pending' });
@@ -205,6 +271,16 @@ export function PhotoActionPreviewHost({
       paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
     }
   }, [method]);
+
+  // The canvas only mounts once `hasSample` is true, so the sampling effect's
+  // own paint finds no canvas on the first visit. Paint the unfiltered draft
+  // here, right after the canvas mounts, unless a worker result already landed.
+  useLayoutEffect(() => {
+    if (!hasSample || readyRef.current) return;
+    const draft = buffersRef.current?.draft;
+    if (!draft) return;
+    paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+  }, [hasSample]);
 
   // Schedule immediate draft update + debounced 640 px refine whenever values change.
   useEffect(() => {
@@ -252,18 +328,56 @@ export function PhotoActionPreviewHost({
 
   return (
     <div
-      className="overflow-hidden rounded border border-border bg-[color-mix(in_srgb,var(--bg-canvas)_80%,transparent)]"
+      className="relative overflow-hidden rounded-floating bg-dialog-footer ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
       <canvas
         aria-label={`${label} live preview`}
-        className="block h-32 w-full object-contain"
+        className="block h-44 w-full object-contain"
         data-photo-action-preview="true"
         data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
         data-photo-action-preview-seq={previewState.seq.toString()}
         data-photo-action-preview-tier={previewState.tier}
         ref={canvasRef}
       />
+      {previewState.ready ? (
+        <button
+          aria-label="Hold to compare original"
+          aria-pressed={comparingOriginal}
+          className={
+            'focus-ring absolute bottom-2 right-2 inline-flex h-6 select-none items-center gap-1 rounded-full px-2.5 text-[11px] font-medium backdrop-blur-sm transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
+            (comparingOriginal
+              ? 'bg-action text-white shadow-sm'
+              : 'bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] text-primary shadow-sm ring-1 ring-inset ring-hairline hover:bg-elevated')
+          }
+          data-photo-action-preview-compare={comparingOriginal ? 'original' : 'filtered'}
+          onBlur={showFiltered}
+          onKeyDown={(event) => {
+            if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+              event.preventDefault();
+              showOriginal();
+            }
+          }}
+          onKeyUp={(event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              showFiltered();
+            }
+          }}
+          onLostPointerCapture={showFiltered}
+          onPointerCancel={showFiltered}
+          onPointerDown={(event) => {
+            if (event.button > 0) return;
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            showOriginal();
+          }}
+          onPointerUp={showFiltered}
+          type="button"
+        >
+          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+          <span>{comparingOriginal ? 'Original' : 'Hold for original'}</span>
+        </button>
+      ) : null}
     </div>
   );
 }

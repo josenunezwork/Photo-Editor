@@ -111,6 +111,14 @@ describe('exportSummary', () => {
     });
   });
 
+  it('labels scale with the same two-decimal rule as the queue', () => {
+    const base = { background: 'white' as const, format: 'png' as const, quality: 1, sourceHeight: 300, sourceWidth: 300 };
+    expect(exportSummary({ ...base, scale: 1.004 }).scaleText).not.toBe('100% scale');
+    expect(exportSummary({ ...base, scale: 1.004 }).scaleText).toBe('100.4% scale');
+    expect(exportSummary({ ...base, scale: 0.3333 }).scaleText).toBe('33.33% scale');
+    expect(exportSummary({ ...base, scale: 1 }).scaleText).toBe('Native size');
+  });
+
   it('summarizes AVIF matte flattening and quality', () => {
     expect(exportSummary({
       background: 'transparent',

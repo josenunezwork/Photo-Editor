@@ -1,3 +1,4 @@
+import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
@@ -71,6 +72,8 @@ export function compileAskSetDocument(before: Document, look: KeptAskLook, opera
     const node = mapCreativeAssignmentTreatmentV1(operation, crypto.randomUUID());
     if (!node) throw new Error(ASK_SET_COPY.unsupported);
     scaleCreativeAssignmentNodeV1(node, look.sourceLongEdge / 1500);
+    // A kept Ask look lives for the session only, so every set edit is a new edit: the op's newer rules apply.
+    node.params = withNewOpVersionedParams(node.type, node.params);
     return node;
   });
   const layer = createAdjustmentLayer({ name: look.name, width: before.width, height: before.height, effects });

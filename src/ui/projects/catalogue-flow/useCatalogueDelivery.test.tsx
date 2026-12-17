@@ -70,3 +70,14 @@ it('updates when a later export lands', () => {
   act(() => deliver(documents, {}));
   expect(result.current?.changed).toEqual([]);
 });
+
+it('does not count rejects the one-click export left out on purpose as changed', () => {
+  const documents = refs(4).map((ref, index) => index % 2 ? { ...ref, flag: 'reject' as const } : ref);
+  const exported = documents.filter(ref => ref.flag !== 'reject');
+  deliver(exported, { total: 2, requested: 2 });
+  expect(changedIds(documents)).toEqual([]);
+  // A left-out photo that is no longer a reject is new again, so Export changed offers it.
+  const unRejected = documents.map((ref, index) => index === 1 ? refs(4)[1]! : ref);
+  expect(changedIds(unRejected)).toEqual(['photo-1']);
+});
+

@@ -228,6 +228,9 @@ function syncableSource(source: LibraryDocumentRef['source']): SyncableProjectDo
       return { kind: 'snapshot' };
     case 'handle':
       return { kind: 'handle' };
+    case 'folder':
+      // A desktop folder file is a device file too: no grant id or path leaves the device.
+      return { kind: 'handle' };
     case 'placeholder':
       // A placeholder remembers the remote kind so a round-trip cannot rewrite a
       // snapshot into a device-file (or vice-versa).
@@ -237,8 +240,11 @@ function syncableSource(source: LibraryDocumentRef['source']): SyncableProjectDo
   }
 }
 
-/** Adapts a local {@link LibraryProject} to the outbound {@link SyncableProject}. */
-function toSyncableProject(project: LibraryProject): SyncableProject {
+/**
+ * Adapts a local {@link LibraryProject} to the outbound {@link SyncableProject}: an explicit
+ * allowlist, so local-only fields (`folderSource`, `originalFolder`, `versions`) never travel.
+ */
+export function toSyncableProject(project: LibraryProject): SyncableProject {
   const documents: SyncableProjectDocument[] = project.documents.map((doc) => ({
     id: doc.id,
     title: doc.title,

@@ -2,16 +2,17 @@ import { useState } from 'react';
 
 import {
   CreditCard,
-  LoaderCircle,
   LogOut,
   ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export function HostedAccountButton() {
   const hosted = useHostedAccess();
@@ -19,6 +20,13 @@ export function HostedAccountButton() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [understandsLocalFiles, setUnderstandsLocalFiles] = useState(false);
+  // The gate exposes one shared error for billing and deletion. Each surface
+  // records the error present when it opens and only alerts a different one,
+  // so a stale failure from the other surface is not shown as this one's.
+  // State, not a ref: clearing it must re-render even when the gate re-raises
+  // an identical string (its own setState would bail out).
+  const [accountStaleError, setAccountStaleError] = useState<string | null>(null);
+  const [deleteStaleError, setDeleteStaleError] = useState<string | null>(null);
   if (!hosted.enabled || !hosted.grant) return null;
 
   const paid = hosted.grant.access === 'paid';
@@ -26,8 +34,11 @@ export function HostedAccountButton() {
     hosted.userEmail
     && confirmationEmail.trim().toLowerCase() === hosted.userEmail.trim().toLowerCase(),
   );
+  const accountError = hosted.error !== accountStaleError ? hosted.error : null;
+  const deleteError = hosted.error !== deleteStaleError ? hosted.error : null;
   const confirmDeletion = async () => {
     if (!emailMatches || !understandsLocalFiles) return;
+    setDeleteStaleError(null);
     if (await hosted.deleteAccount(confirmationEmail)) setDeleteOpen(false);
   };
   return (
@@ -35,7 +46,10 @@ export function HostedAccountButton() {
       <button
         aria-label={`Hosted account. ${paid ? 'Pro subscriber' : 'Free seat'}.`}
         className="focus-ring mr-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setAccountStaleError(hosted.error);
+          setOpen(true);
+        }}
         type="button"
       >
         {paid ? <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-accent" /> : <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-accent" />}
@@ -54,14 +68,17 @@ export function HostedAccountButton() {
           </div>
           <span className="rounded-full bg-accent-muted px-2 py-1 text-[10px] font-semibold text-accent-hover">{paid ? 'PAID' : 'FREE'}</span>
         </div>
-        {hosted.error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
+        {accountError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{accountError}</p> : null}
         <button
           className="focus-ring mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[11px] font-semibold text-white hover:bg-action-hover disabled:opacity-60"
           disabled={hosted.billingBusy !== null}
-          onClick={() => void (paid ? hosted.openBillingPortal() : hosted.startCheckout())}
+          onClick={() => {
+            setAccountStaleError(null);
+            void (paid ? hosted.openBillingPortal() : hosted.startCheckout());
+          }}
           type="button"
         >
-          {hosted.billingBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
+          {hosted.billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
           {paid ? 'Manage subscription' : 'Review Pro options'}
         </button>
         {!paid ? <p className="mt-2 text-[10px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
@@ -73,6 +90,7 @@ export function HostedAccountButton() {
               setOpen(false);
               setConfirmationEmail('');
               setUnderstandsLocalFiles(false);
+              setDeleteStaleError(hosted.error);
               setDeleteOpen(true);
             }}
             type="button"
@@ -113,24 +131,22 @@ export function HostedAccountButton() {
           type="email"
           value={confirmationEmail}
         />
-        <label className="mt-3 flex cursor-pointer items-start gap-2 text-[10px] leading-4 text-secondary">
-          <input
-            checked={understandsLocalFiles}
-            className="mt-0.5"
-            disabled={hosted.deleteBusy}
-            onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
-            type="checkbox"
-          />
-          I understand local-only documents are not deleted automatically and will remain on this browser.
-        </label>
-        {hosted.error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
+        <Checkbox
+          checked={understandsLocalFiles}
+          className="mt-3 w-full"
+          disabled={hosted.deleteBusy}
+          label="I understand local-only documents are not deleted automatically and will remain on this browser."
+          onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
+          rowClassName="items-start text-[10px] leading-4 text-secondary [&>input]:mt-0.5"
+        />
+        {deleteError ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{deleteError}</p> : null}
         <button
           className="focus-ring-danger mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action ring-1 ring-inset ring-danger px-3 text-[11px] font-semibold text-white hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
           onClick={() => void confirmDeletion()}
           type="button"
         >
-          {hosted.deleteBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
+          {hosted.deleteBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
           {hosted.deleteBusy ? 'Deleting hosted account…' : 'Permanently delete hosted account'}
         </button>
       </Dialog>

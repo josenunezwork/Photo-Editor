@@ -145,6 +145,13 @@ describe('searchLibrary', () => {
   });
 });
 
+describe('searchLibrary recent kind matching', () => {
+  it('does not match a recent row on a mid-word substring of its kind', () => {
+    const entries: RecentFileEntry[] = [{ id: 'export:final.webp', name: 'final.webp', kind: 'export', timestamp: 1 }];
+    expect(searchLibrary([], 'port', entries)).toEqual([]);
+  });
+});
+
 describe('searchLibraryPage', () => {
   it('reports the full match total alongside the capped page', () => {
     const projects = Array.from({ length: 30 }, (_, i) =>

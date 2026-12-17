@@ -2,8 +2,6 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_MOVE_COPY = {
   title: 'Move Layer',
-  atTop: 'Already at the top of this stack',
-  atBottom: 'Already at the bottom of this stack',
   selectedTitle: 'Move Selected Layers',
   openTooltip: 'Move Layer — choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
@@ -16,11 +14,14 @@ export const LAYER_MOVE_COPY = {
   above: 'Above',
   below: 'Below',
   inside: 'Inside Group',
+  cancel: 'Cancel',
   submit: 'Move',
   noResults: 'No destinations match this search.',
   movingDestination: 'A moving layer or its descendant cannot be the destination',
   groupRequired: 'Choose a group for Inside Group',
   chooseDestination: 'Choose a destination before moving.',
+  noGroup: 'This stack has no group to move into.',
+  hiddenBySearch: 'Your destination is hidden by the search. Clear it to move.',
   retired: 'The layer context changed. Review the current stack before choosing a new destination.',
   noChange: 'The layers are already in this position. No move was applied.',
   applied: 'The move was applied. You can reverse it with Undo.',
@@ -35,6 +36,13 @@ export function layerMoveTitle(count: number): string {
 
 export function layerMoveSelectionText(count: number): string {
   return 'Moving ' + countNoun(count, 'selected layer');
+}
+
+export function layerMoveSubtitle(count: number, layerName?: string | null, documentName?: string | null): string {
+  const effectiveCount = Math.max(count, 1);
+  const base = layerMoveSelectionText(effectiveCount);
+  const subject = effectiveCount === 1 ? layerName?.trim() : documentName?.trim();
+  return subject ? `${base} · ${subject}` : base;
 }
 
 export function layerMovePathPart(name: string, ordinal: number): string {

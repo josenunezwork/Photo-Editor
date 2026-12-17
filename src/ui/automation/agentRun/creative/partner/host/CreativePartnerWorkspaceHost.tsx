@@ -16,6 +16,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
+import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
 import { readAskHoldWhyAnswer } from '@/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices';
@@ -96,6 +97,7 @@ import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/act
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
@@ -344,8 +346,21 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   useLibraryStore(state => state.hubProjectId);
   const project = currentAskProject();
   const projectKey = project ? askProjectConversationKey(project.id, project.createdAt) : null;
-  const projectConversation = useAskProjectConversation(projectKey);
-  const [storageFailed, setStorageFailed] = useState(false);
+  const conversation = useAskProjectConversation(projectKey);
+  const [storageFlag, setStorageFlag] = useState<AskProjectStorageFlag>(ASK_PROJECT_STORAGE_CLEAR);
+  const storageFailed = askProjectStorageFailed(storageFlag, projectKey);
+  // Every project-thread write, here and in the workspace below, records its save result for its own project.
+  const conversationUpdate = conversation.update;
+  const updateProjectThread = useCallback((next: Parameters<typeof conversationUpdate>[0]) => {
+    const saved = conversationUpdate(next);
+    setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, saved));
+    return saved;
+  }, [conversationUpdate, projectKey]);
+  const projectConversation: ReturnType<typeof useAskProjectConversation> = { messages: conversation.messages, update: updateProjectThread, clear: () => {
+    const cleared = conversation.clear();
+    setStorageFlag(flag => recordAskProjectStorage(flag, projectKey, cleared));
+    return cleared;
+  } };
   const [exportPlan, setExportPlan] = useState<AskProjectExportPlan | null>(null);
   const planId = useRef(0);
   const requestProjectExport = (text: string): AskMessage | null => {
@@ -355,7 +370,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     const photos = askProjectExportPhotos(request, current.documents, projectPhotoSelection(current.id));
     const reply = photos.length ? ASK_PROJECT_COPY.plan(photos.length, request.preset) : ASK_PROJECT_COPY.empty;
     const message: AskMessage = { id: `ask-project-${Date.now()}-${++planId.current}`, role: 'user', text, reply, replyDrafted: false, photoIds: photos.map(ref => ref.id) };
-    if (!projectConversation.update(messages => [...messages, message])) setStorageFailed(true);
+    projectConversation.update(messages => [...messages, message]);
     setExportPlan(photos.length ? { id: planId.current, project: current, request, photos } : null);
     return message;
   };
@@ -364,7 +379,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const rules = mapProjectBriefRules(project?.brief);
   const projectControls = project && (projectThreadVisible || project.brief) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">{projectThreadVisible ? <span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span> : null}
-      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setStorageFailed(!projectConversation.clear()); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
+      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { projectConversation.clear(); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="w-fit rounded-full border border-border px-2 py-1">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
@@ -411,7 +426,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const inlineSetReviewOpen = inlineSetReview && askSet.view.open && !enginePanelOpen;
   return <div className="flex h-full min-h-0 flex-col" onKeyDown={stepAskSetTiles}>
     {exportPlan && project && exportPlan.project.id === project.id && actions ? <div className="max-h-[45%] shrink-0 overflow-y-auto p-2"><Suspense fallback={null}><AskProjectExport key={exportPlan.id} plan={exportPlan} actions={actions} active={activeProjectExport(props)} onReply={(text, ids) => {
-      if (!projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }])) setStorageFailed(true);
+      projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }]);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
     <div className={inlineSetReviewOpen ? 'min-h-0 h-[42%] shrink-0 overflow-hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
@@ -779,8 +794,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setPeekRequested(next);
   }, []);
   const replacementRefusal = (): string | null => {
-    const execution = sessionRef.current?.client.getView().execution;
-    if (execution === 'stopping' || execution === 'stopped') return ASK_DRAFT_REPLACEMENT_COPY.stopped;
     const refusal = requestDraftRefusal();
     if (refusal && refusal !== 'unsent-words') return refusal === 'composing' ? ASK_DRAFT_REPLACEMENT_COPY.composing
       : refusal === 'checking-source' ? ASK_DRAFT_REPLACEMENT_COPY.checking
@@ -1220,6 +1233,45 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
+  const stopCount = useRef(0);
+  const returnToBox = (text: string) => {
+    publishDraft({ text: [text, draftRef.current.text].filter(Boolean).join('\n'), context: sessionRef.current?.client.getView().inputContext ?? null });
+    setAskWorkspaceComposerOccupied(true);
+  };
+  /**
+   * Words that had not started go back in the box. A request cut short leaves the remembered requests, so the photo's
+   * draft is rebuilt from what made it; one whose draft was already on the photo stays.
+   */
+  const settleStoppedRequests = (live: CreativePartnerCanvasSessionV1, queued: string | null) => {
+    if (restoringRef.current) {
+      conversation.pending = []; conversation.candidate = []; conversation.sequence = []; conversation.interrupted = null;
+      return;
+    }
+    if (queued !== null) {
+      conversation.pending = conversation.pending.slice(0, -1);
+      conversation.candidate = conversation.candidate.slice(0, -1);
+      setMessages(current => {
+        const last = current.at(-1);
+        return last?.role === 'user' && last.text === queued && last.reply === undefined ? current.slice(0, -1) : current;
+      });
+      returnToBox(queued);
+    }
+    const after = live.client.getView();
+    if (after.currentDraft && after.currentDraft.intentRevision === after.inputContext?.intentRevision) {
+      conversation.sequence = [...conversation.candidate];
+      conversation.interrupted = null;
+      return;
+    }
+    const unfinished = conversation.candidate.length - conversation.sequence.length;
+    if (unfinished <= 0) {
+      // Withdrawing words that had only waited leaves the request already cut short as it was.
+      if (queued === null) conversation.interrupted = null;
+      return;
+    }
+    conversation.interrupted = { candidate: conversation.candidate, pending: conversation.pending };
+    conversation.candidate = [...conversation.sequence];
+    conversation.pending = conversation.pending.slice(0, -unfinished);
+  };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
     conversation.generation++;
     conversation.strength = null;
@@ -1246,6 +1298,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const document = expectedDocument ?? useEditorStore.getState().document;
     if (!live || !document || useEditorStore.getState().document !== document || checkingRef.current) return false;
     checkingRef.current = true;
+    // Stop takes the quick preview off the photo, which can end this read of it. What ends that way is not a failure
+    // of the photo or of the words, so nothing is said about either.
+    const stopsBefore = stopCount.current;
     draftReplacement.retireReview();
     setChecking(true);
     setFailure(null); setSubjectSourceFailure(null);
@@ -1256,9 +1311,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         await new Promise<void>(resolve => setTimeout(resolve, 25));
       }
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
-      const result = await live.admitSource(document);
+      const result = await live.admitSource(document, () => stopCount.current === stopsBefore);
       if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== document) return false;
       if (result.code !== 'admitted') {
+        if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
             ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
@@ -1271,7 +1327,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       admittedDocument.current = document;
       publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
-    } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
+    } catch { if (mounted.current && stopCount.current === stopsBefore) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
   // An editor selection marks the area to change and leaves the photo as it was. Without this, a selection made
@@ -1345,11 +1401,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     conversation.candidate = [];
     settledUndoCursor.current = useEditorStore.getState().history;
     const receipt = settled.payload;
+    const stopsBefore = stopCount.current;
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
       if (!mounted.current || useEditorStore.getState().document !== preimage) return;
       void admitSource(followUpText ?? undefined, preimage).then(admitted => {
         if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (stopCount.current !== stopsBefore) {
+          if (followUpText) returnToBox(followUpText);
+          return;
+        }
         if (followUpText) {
           setUndone(false);
           if (!live) return;
@@ -1499,7 +1560,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const stopFirstRequest = () => {
     const held = acknowledgedRef.current;
-    if (!held || !initialRequest.cancel()) return;
+    if (!held) {
+      // The request was handed over since the screen last drew, so this Stop is for the run it became.
+      const live = sessionRef.current;
+      if (live && isAssignmentStageActiveV1(live.client.getView().execution)) onInput({ type: 'stop' });
+      return;
+    }
+    if (!initialRequest.cancel()) return;
+    stopCount.current++;
     clearPendingInitialPreview();
     settleFirstRequest(held.request, 'returned');
     if (composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });
@@ -1701,6 +1769,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     const generation = initialRequest.captureDraftGeneration();
     const dismissingView = input.type === 'dismiss-preview' ? live.client.getView() : null;
+    const queued = input.type === 'stop' ? live.client.getView().successor?.text ?? null : null;
+    if (input.type === 'stop') {
+      stopCount.current++;
+      const armed = getAskAreaRawState().pendingRequest;
+      if (armed && !isEngineAskAreaRequest(armed.key)) cancelAskAreaPendingRequest(armed.key);
+    }
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
@@ -1711,13 +1785,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.pending = [];
       conversation.candidate = [];
       conversation.sequence = [];
+      conversation.interrupted = null;
       conversation.draftLook = null;
       setMessages(current => settleAskMessages(current, 'discard'));
     }
     if (input.type === 'stop' && result.code === 'accepted') {
-      conversation.pending = [];
+      settleStoppedRequests(live, queued);
       conversation.draftLook = null;
       live.demonstration.retireStagingForStop();
+    }
+    if (input.type === 'continue' && result.code === 'accepted' && conversation.interrupted) {
+      ({ candidate: conversation.candidate, pending: conversation.pending } = conversation.interrupted);
+      conversation.interrupted = null;
     }
     if (result.code === 'accepted' && input.type === 'continue' && notice?.session === live && sessionRef.current === live) {
       setFailure(current => current === notice ? null : current);
@@ -2361,9 +2440,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const lookName = keepingView.brief?.originalText ?? '';
     const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
+    const stopsBefore = stopCount.current;
     const outcome = await live.keep(review);
-    if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-    else if (outcome.code === 'committed') {
+    if (outcome.code === 'refused') {
+      // A Keep the person stopped has not failed; Keep is offered again.
+      if (stopCount.current === stopsBefore) setFailure(ASK_REFUSAL_COPY[outcome.reason]);
+    } else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;

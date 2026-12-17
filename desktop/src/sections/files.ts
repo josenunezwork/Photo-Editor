@@ -10,6 +10,12 @@
 // - `dragOut`: the person's own export bytes go to a private `mkdtemp` folder (mode 0700, a random name,
 //   the file mode 0600) and `webContents.startDrag` starts the native drag. The folder is removed when
 //   the app quits (and stale ones from a crashed run are swept at start). Nothing leaves the device.
+// - `reveal`: "Show in Finder" after a save. Saves are browser-style downloads that main's download
+//   policy (windowPolicy.ts) places in Downloads, so this section listens to the session's
+//   `will-download` too and records each download's save path when it completes. The renderer names a
+//   file by its name only; main reveals the newest recorded path with that name, waiting a moment for a
+//   download of that name still in progress, and answers `not-found` for anything else. A path from
+//   the renderer is never accepted, and the list holds only this run's completed downloads.
 //
 // A refusal never carries a path or an error text: an unreadable, oversized, special or unsupported file
 // is skipped, and the queue and the reply stay within the contract's counts and byte cap.
@@ -19,7 +25,7 @@ import * as nodeFs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, nativeImage } from 'electron';
+import { app, nativeImage, session, shell } from 'electron';
 
 import {
   DESKTOP_MAX_OPENED_FILES,
@@ -50,6 +56,98 @@ export interface FilesDeps {
   /** The folder drag-out folders are made in. */
   readonly tempRoot: () => string;
   readonly maxFileBytes: number;
+}
+
+/** Most completed downloads remembered for `files.reveal`; the oldest drops out first. */
+export const MAX_REMEMBERED_SAVES = 64;
+/** How long `files.reveal` waits for a download of that name that is still in progress. */
+export const REVEAL_WAIT_MS = 15_000;
+
+/** The part of Electron's `DownloadItem` the reveal list reads. */
+export interface RevealDownloadItem {
+  getFilename(): string;
+  getSavePath(): string;
+  once(event: 'done', listener: (event: unknown, state: string) => void): unknown;
+}
+
+export interface RevealDeps {
+  /** Subscribes to every download the app's session starts; returns an unsubscribe. */
+  readonly onDownload: (listener: (item: RevealDownloadItem) => void) => () => void;
+  readonly showItemInFolder: (absolute: string) => void;
+  readonly fileExists: (absolute: string) => boolean;
+  readonly revealWaitMs: number;
+}
+
+interface SavedDownload { readonly name: string; readonly path: string }
+
+/**
+ * The downloads this run saved, for `files.reveal`. Only main adds to it (from `will-download`), and a
+ * lookup by name answers one of those recorded paths or null; a renderer-supplied path never enters.
+ */
+export function createSavedDownloads(deps: Pick<RevealDeps, 'fileExists' | 'revealWaitMs'>) {
+  const saved: SavedDownload[] = [];
+  const pending = new Map<string, Set<() => void>>();
+  let pendingCount = new Map<string, number>();
+
+  const settle = (name: string): void => {
+    const count = (pendingCount.get(name) ?? 1) - 1;
+    if (count > 0) pendingCount.set(name, count); else pendingCount.delete(name);
+    const waiters = pending.get(name);
+    if (waiters !== undefined && count <= 0) {
+      pending.delete(name);
+      for (const wake of waiters) wake();
+    }
+  };
+
+  const track = (item: RevealDownloadItem): void => {
+    let name: string;
+    try { name = item.getFilename(); } catch { return; }
+    if (typeof name !== 'string' || name === '') return;
+    pendingCount.set(name, (pendingCount.get(name) ?? 0) + 1);
+    item.once('done', (_event, state) => {
+      try {
+        if (state === 'completed') {
+          const path = item.getSavePath();
+          if (typeof path === 'string' && nodePath.isAbsolute(path)) {
+            for (const label of new Set([name, nodePath.basename(path)])) saved.push({ name: label, path });
+            while (saved.length > MAX_REMEMBERED_SAVES) saved.shift();
+          }
+        }
+      } catch { /* An item that cannot answer its path is not remembered. */ }
+      settle(name);
+    });
+  };
+
+  const newest = (name: string): string | null => {
+    for (let index = saved.length - 1; index >= 0; index -= 1) {
+      const entry = saved[index]!;
+      if (entry.name === name) return deps.fileExists(entry.path) ? entry.path : null;
+    }
+    return null;
+  };
+
+  /** The recorded path for `name`, waiting up to `revealWaitMs` for one still downloading; else null. */
+  const find = async (name: string): Promise<string | null> => {
+    if ((pendingCount.get(name) ?? 0) > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => { waiters.delete(wake); resolve(); }, deps.revealWaitMs);
+        const wake = () => { clearTimeout(timer); resolve(); };
+        const waiters = pending.get(name) ?? new Set<() => void>();
+        waiters.add(wake);
+        pending.set(name, waiters);
+      });
+    }
+    return newest(name);
+  };
+
+  const clear = (): void => {
+    saved.length = 0;
+    for (const waiters of pending.values()) for (const wake of waiters) wake();
+    pending.clear();
+    pendingCount = new Map();
+  };
+
+  return { track, find, clear };
 }
 
 export function hasOpenableExtension(name: string): boolean {
@@ -87,8 +185,18 @@ export async function readOpenedFile(path: string, maxBytes: number): Promise<De
 // A 1x1 transparent PNG: the drag icon when the bytes are not a picture Electron can decode.
 const FALLBACK_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-function realDeps(context: SectionContext): FilesDeps {
+function realDeps(context: SectionContext): FilesDeps & RevealDeps {
   return {
+    onDownload: (listener) => {
+      const appSession = (session as Partial<typeof session> | undefined)?.defaultSession;
+      if (appSession === undefined || appSession === null) return () => undefined;
+      const wrapped = (_event: unknown, item: RevealDownloadItem) => { listener(item); };
+      appSession.on('will-download', wrapped as never);
+      return () => { appSession.removeListener('will-download', wrapped as never); };
+    },
+    showItemInFolder: absolute => shell.showItemInFolder(absolute),
+    fileExists: (absolute) => { try { return statSync(absolute).isFile(); } catch { return false; } },
+    revealWaitMs: REVEAL_WAIT_MS,
     onOpenPaths: (listener) => {
       const wrapped = (paths: unknown) => { if (Array.isArray(paths)) listener(paths.filter((p): p is string => typeof p === 'string')); };
       app.on(OPEN_PATHS_EVENT as never, wrapped as never);
@@ -108,8 +216,10 @@ function realDeps(context: SectionContext): FilesDeps {
   };
 }
 
-export function createSection(context: SectionContext, injected?: Partial<FilesDeps>): DesktopSection {
-  const deps: FilesDeps = { ...realDeps(context), ...injected };
+export function createSection(context: SectionContext, injected?: Partial<FilesDeps & RevealDeps>): DesktopSection {
+  const deps: FilesDeps & RevealDeps = { ...realDeps(context), ...injected };
+  const savedDownloads = createSavedDownloads(deps);
+  let stopDownloads = null as (() => void) | null;
   const queue: DesktopNamedFile[] = [];
   let queuedBytes = 0;
   const dragFolders = new Set<string>();
@@ -162,6 +272,16 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
         }
         return { files };
       },
+      'files.reveal': async ({ name }) => {
+        const path = await savedDownloads.find(name);
+        if (path === null) throw new DesktopSectionError('not-found');
+        try {
+          deps.showItemInFolder(path);
+        } catch {
+          throw new DesktopSectionError('unavailable');
+        }
+        return null;
+      },
       'files.dragOut': ({ name, bytes }) => {
         let folder = null as string | null;
         try {
@@ -179,11 +299,15 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
     },
     start: () => {
       sweepStale();
+      try { stopDownloads = deps.onDownload(item => { savedDownloads.track(item); }); } catch { stopDownloads = null; }
       unsubscribe = deps.onOpenPaths((paths) => { chain = chain.then(() => accept(paths)).catch(() => undefined); });
     },
     stop: async () => {
       unsubscribe?.();
       unsubscribe = null;
+      stopDownloads?.();
+      stopDownloads = null;
+      savedDownloads.clear();
       await chain;
       removeFolders();
     },

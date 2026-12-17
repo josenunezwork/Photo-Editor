@@ -59,6 +59,7 @@ export function createCreativePartnerProviderHostV1(options: Readonly<{
           && context.workEpoch === attempt.workEpoch && context.intentRevision === attempt.intentRevision
           && equal(view.source, attempt.source);
       },
+      recipientIsCurrent: (to, model) => to === provider && model === AGENT_BROWSER_PROVIDER_MODELS_V1[provider],
       contextIsCurrent: context => options.isCurrent() && (options.contextIsCurrent ? options.contextIsCurrent(context)
         : context === null && options.getAssignment().brief?.context == null),
     },

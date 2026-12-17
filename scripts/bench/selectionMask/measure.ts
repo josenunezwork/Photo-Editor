@@ -147,3 +147,66 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.length ? sorted[Math.floor(sorted.length / 2)]! : 0;
 }
+
+// ── 4. Store session (w-sel8-deep): `select A, paint x3, select B, paint x3, select C` on the active tab ──
+// Run with --store (and --paint resource|document|both). Counts which Float32 masks history still keeps after the
+// sequence and how many bytes the selections retain, then times Undo back through every step (decode latency).
+if (process.argv.includes('--store')) await measureStoreSession();
+
+async function measureStoreSession(): Promise<void> {
+  const { useEditorStore } = await import('@/state/editorStore');
+  const { createHistoryState } = await import('@/state/history');
+  const { createDocument } = await import('@/model/Document');
+  const { createRasterLayer } = await import('@/model/Layer');
+  const paintKind = arg('paint', 'both');
+  const store = () => useEditorStore.getState();
+  const settle = async () => {
+    for (let pass = 0; pass < 6; pass += 1) { gc?.(); await new Promise((resolve) => setTimeout(resolve, 1)); }
+  };
+  const runs: Array<{ retainedMB: number; float32Kept: number; billedMB: number; undoMs: number[] }> = [];
+  for (let run = 0; run < 3; run += 1) {
+    useEditorStore.setState({ document: null, history: createHistoryState() });
+    await settle();
+    const layer = createRasterLayer({ height, name: 'Base', width });
+    useEditorStore.setState({
+      document: createDocument({ activeLayerId: layer.id, height, layers: [layer], name: 'Bench', width }),
+      activeLayerId: layer.id, selectedLayerIds: [layer.id], history: createHistoryState(120, 8 * 1024 * MB),
+      historyThumbnailCaptureTarget: null, dirty: false,
+    });
+    await settle();
+    const base = process.memoryUsage().arrayBuffers;
+    let paints = 0;
+    const paint = () => {
+      paints += 1;
+      const kind = paintKind === 'both' ? (paints % 2 ? 'resource' : 'document') : paintKind;
+      if (kind === 'resource') store().commitCompletedResourceCommand('Brush', () => {}, () => {});
+      else store().addGuide('vertical', paints * 10);
+    };
+    const masks: Array<WeakRef<ArrayBufferLike>> = [];
+    const select = (label: string, at: number) => {
+      store().setSelectionDirect(rasterizeEllipse(
+        { x: width * at, y: height * at, w: width * 0.5, h: height * 0.5 }, { width, height, antialias: true }), label);
+      masks.push(new WeakRef(store().document!.selection!.data.buffer));
+    };
+    select('Select A', 0.1); paint(); paint(); paint();
+    select('Select B', 0.2); paint(); paint(); paint();
+    select('Select C', 0.3);
+    await settle();
+    const retainedMB = (process.memoryUsage().arrayBuffers - base) / MB;
+    const float32Kept = masks.slice(0, -1).filter((ref) => ref.deref() !== undefined).length;
+    const billedMB = store().history.estimatedMemoryBytes / MB;
+    const undoMs: number[] = [];
+    while (store().history.undoStack.length > 0) {
+      const t0 = performance.now();
+      store().undo();
+      void store().document?.selection?.data.length;
+      undoMs.push(performance.now() - t0);
+    }
+    runs.push({ retainedMB, float32Kept, billedMB, undoMs });
+  }
+  const pick = (f: (r: typeof runs[number]) => number) => median(runs.map(f));
+  console.log(`store session (paint=${paintKind}) at ${(width * height / 1e6).toFixed(1)} MP, median of ${runs.length}:`
+    + ` retained selection bytes ${pick((r) => r.retainedMB).toFixed(0)} MB, history billed ${pick((r) => r.billedMB).toFixed(0)} MB,`
+    + ` non-live Float32 masks kept ${pick((r) => r.float32Kept)} of 2`);
+  console.log(`undo latency per step (median of runs; steps newest first): ${runs[0]!.undoMs.map((_, i) => pick((r) => r.undoMs[i]!).toFixed(1)).join(' / ')} ms`);
+}

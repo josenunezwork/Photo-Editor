@@ -33,9 +33,9 @@ describe('paid pipeline dry run', () => {
     }
     expect(byName.get('two-marks-mask')?.sentImages).toBe(2);
     expect(byName.get('two-marks-mask')?.transport).toBeUndefined();
-    // The structured brief's keep-list reaches the wire whole; the finding fallback stays a surface clause.
-    expect(byName.get('cable-clean')?.instruction).toContain('where the cable was, and the ceramic bowl left intact');
-    expect(byName.get('cable-no-trace-brief')?.instruction).toContain('continuing unbroken where the white cable was');
+    // The structured brief's keep-list reaches the wire whole, and the older finding-shaped brief still names the target.
+    expect(byName.get('cable-clean')?.instruction).toContain('remove the cable, together with any shadow, leaving the ceramic bowl untouched.');
+    expect(byName.get('cable-no-trace-brief')?.instruction).toContain('remove the white cable, together with any shadow.');
   });
 
   it('composes the accepted replies inside the zone only and refuses the reframed one', () => {

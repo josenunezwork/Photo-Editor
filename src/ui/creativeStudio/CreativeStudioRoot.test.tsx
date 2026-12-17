@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
 import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
 import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
@@ -795,6 +796,29 @@ describe('CreativeStudioRoot', () => {
     expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:second.webp');
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:second.webp');
+  });
+
+  it('changes a reference role through the kit Select and passes the chosen role to preview generation', async () => {
+    const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    stubReferenceImageDecoding();
+    const actions = makeStudioActions();
+    const user = userEvent.setup();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
+    await user.upload(referenceInput(), [webpFile('first.webp')]);
+    await screen.findByRole('img', { name: 'Reference preview: first.webp' });
+    const roleSelect = screen.getByRole('combobox', { name: 'Role for first.webp' });
+    expect(roleSelect.textContent).toContain('Mood');
+    chooseSelectOption(roleSelect, 'Palette');
+    expect(roleSelect.textContent).toContain('Palette');
+    await user.click(screen.getAllByRole('button', { name: 'Directions' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await waitFor(() => expect(actions.createCreativeStudioReview).toHaveBeenCalledOnce());
+    const call = (actions.createCreativeStudioReview as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+    expect(call?.references?.references?.[0]?.role).toBe('palette');
   });
 });
 

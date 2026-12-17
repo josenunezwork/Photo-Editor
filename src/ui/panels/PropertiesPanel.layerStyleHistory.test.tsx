@@ -20,7 +20,11 @@ import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
 } from '@/lib/shell/panelDock';
-import { useEditorStore } from '@/state/editorStore';
+import {
+  documentMatchesHistoryCheckpoint,
+  registerPendingRasterCommit,
+  useEditorStore,
+} from '@/state/editorStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
@@ -140,6 +144,287 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
+function shadowColor(): string {
+  const value = styleParams().color;
+  return typeof value === 'string' ? value : '';
+}
+
+function colorInput(): HTMLElement {
+  return screen.getByRole('button', { name: 'Drop Shadow Color' });
+}
+
+/** The in-app picker reports every tick of a drag; the hex field stands in for the drag. Opens the picker if needed. */
+function pickTicks(swatch: HTMLElement, values: readonly string[]): void {
+  if (swatch.getAttribute('aria-expanded') !== 'true') fireEvent.click(swatch);
+  const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+  for (const value of values) {
+    fireEvent.change(hex, { target: { value } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+  }
+}
+
+/** Closing the picker is what ends a pick (the old native `change` or blur). */
+function closePicker(swatch: HTMLElement): void {
+  if (swatch.getAttribute('aria-expanded') === 'true') fireEvent.click(swatch);
+}
+
+describe('Inspector layer-style colour history', () => {
+  it('collapses one colour picker drag into a single undoable entry', () => {
+    renderInspectorWithDropShadow();
+    expect(shadowColor()).toBe('#000000');
+
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000', '#330000']);
+    closePicker(input);
+
+    expect(shadowColor()).toBe('#330000');
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('starts a new entry after the picker closes and reopens', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000']);
+    closePicker(input);
+    pickTicks(colorInput(), ['#003300']);
+
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('starts a new entry after the picker closes', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000', '#220000']);
+    closePicker(input);
+    pickTicks(colorInput(), ['#000044']);
+
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+  });
+
+  it('a last tick before closing joins the same entry, then closing ends it', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    pickTicks(input, ['#550000']);
+    closePicker(input);
+    expect(shadowColor()).toBe('#550000');
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+
+    pickTicks(colorInput(), ['#000066']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#550000');
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('refuses colour ticks while a canvas text draft is open', () => {
+    const hasInlineTextDraft = vi.fn(() => true);
+    const showToast = vi.fn();
+    renderInspectorWithDropShadow({ hasInlineTextDraft, showToast });
+    const before = useEditorStore.getState();
+    pickTicks(colorInput(), ['#110000', '#220000']);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+
+    hasInlineTextDraft.mockReturnValue(false);
+    pickTicks(colorInput(), ['#330000', '#440000']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toBe(before.document);
+  });
+});
+
+/**
+ * An open colour gesture must never reuse its pre-pick document once anything else has touched
+ * History: the next tick would push an entry whose undo silently reverts (or resurrects) that edit.
+ */
+describe('Inspector layer-style colour gesture vs interleaved history', () => {
+  function opacity(): number {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.opacity;
+  }
+  function styleCount(): number {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.styles.length;
+  }
+  function styleId(): string {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.styles[0]!.id;
+  }
+
+  it('undo of a tick after an unrelated layer edit keeps that edit', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000', '#220000']);
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    pickTicks(colorInput(), ['#330000']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#220000');
+    expect(opacity()).toBe(0.25);
+  });
+
+  it('undo mid-gesture then more ticks does not resurrect the undone edits', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().undo());
+    pickTicks(colorInput(), ['#440000']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(opacity()).toBe(1);
+  });
+
+  it('undo of a tick after an interleaved Distance edit keeps the Distance', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().setLayerStyleParam(styleId(), 'distance', 42));
+    pickTicks(colorInput(), ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(42);
+    expect(shadowColor()).toBe('#110000');
+  });
+
+  it('undo of a tick after an interleaved addLayerStyle keeps the added style', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().addLayerStyle('stroke'));
+    expect(styleCount()).toBe(2);
+    pickTicks(colorInput(), ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(styleCount()).toBe(2);
+    expect(shadowColor()).toBe('#110000');
+  });
+
+  it('a closing change after undo cannot leave the stale gesture open', () => {
+    renderInspectorWithDropShadow();
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    act(() => useEditorStore.getState().undo());
+    act(() => useEditorStore.getState().setLayerStyleParam(styleId(), 'distance', 24));
+    closePicker(input);
+    pickTicks(input, ['#220000']);
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(24);
+    expect(shadowColor()).toBe('#000000');
+  });
+
+  it('a tick after clearHistory or a same-document reload starts from the current document', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    act(() => useEditorStore.getState().clearHistory());
+    pickTicks(colorInput(), ['#220000']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color']);
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#110000');
+
+    pickTicks(colorInput(), ['#330000']);
+    const reloaded = structuredClone(useEditorStore.getState().document!);
+    reloaded.layers.find((l) => l.id === reloaded.activeLayerId)!.opacity = 0.5;
+    act(() => useEditorStore.getState().setDocument(reloaded));
+    pickTicks(colorInput(), ['#440000']);
+    act(() => useEditorStore.getState().undo());
+    expect(opacity()).toBe(0.5);
+    expect(shadowColor()).toBe('#330000');
+  });
+});
+
+/**
+ * A raster commit still pending (async PBO readback) when a colour tick lands is flushed onto
+ * History inside the tick's command. The tick's undo must stop at the post-flush document, never
+ * at the pre-flush one, or a single Undo silently deletes the flushed stroke (agy-neon round 2).
+ */
+describe('Inspector layer-style colour gesture vs pending raster commits', () => {
+  function activeLayerName(): string {
+    const s = useEditorStore.getState();
+    return s.document!.layers.find((l) => l.id === s.document!.activeLayerId)!.name;
+  }
+
+  it('undo of the first tick keeps a raster commit flushed by that tick', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    let flushedDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerName(layerId, 'Stroke');
+      flushedDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(colorInput(), ['#110000']);
+    } finally {
+      unregister();
+    }
+
+    expect(flushedDoc).not.toBeNull();
+    expect(activeLayerName()).toBe('Stroke');
+    expect(shadowColor()).toBe('#110000');
+    expect(styleHistoryLabels()).toEqual(['Rename layer', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(activeLayerName()).toBe('Stroke');
+    expect(useEditorStore.getState().document).toBe(flushedDoc);
+  });
+
+  it('undo of the first tick keeps a flushed brush-stroke checkpoint', () => {
+    renderInspectorWithDropShadow();
+    let postStrokeDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Brush stroke', () => {}, () => {});
+      postStrokeDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(colorInput(), ['#110000']);
+    } finally {
+      unregister();
+    }
+
+    expect(postStrokeDoc).not.toBeNull();
+    expect(styleHistoryLabels()).toEqual(['Brush stroke', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(shadowColor()).toBe('#000000');
+    expect(documentMatchesHistoryCheckpoint(useEditorStore.getState().document, postStrokeDoc)).toBe(true);
+    expect(useEditorStore.getState().document).toBe(postStrokeDoc);
+  });
+
+  it('a raster commit queued mid-gesture ends the gesture: one undo reverts only the second tick', () => {
+    renderInspectorWithDropShadow();
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    const input = colorInput();
+    pickTicks(input, ['#110000']);
+    expect(shadowColor()).toBe('#110000');
+
+    let flushedDoc = null as ReturnType<typeof useEditorStore.getState>['document'];
+    const unregister = registerPendingRasterCommit(() => {
+      useEditorStore.getState().setLayerName(layerId, 'Stroke');
+      flushedDoc = useEditorStore.getState().document;
+    });
+    try {
+      pickTicks(input, ['#220000']);
+    } finally {
+      unregister();
+    }
+
+    expect(flushedDoc).not.toBeNull();
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Color', 'Rename layer', 'Drop Shadow Color']);
+
+    act(() => useEditorStore.getState().undo());
+    expect(activeLayerName()).toBe('Stroke');
+    expect(shadowColor()).toBe('#110000');
+    expect(useEditorStore.getState().document).toBe(flushedDoc);
+  });
+});
+
 describe('Inspector layer-style slider history', () => {
   it('guards the Add picker and parameter gestures while a canvas text draft is open', () => {
     const hasInlineTextDraft = vi.fn(() => true);
@@ -167,7 +452,7 @@ describe('Inspector layer-style slider history', () => {
     scrub(readout, [8, 16]);
     addStyle();
     expect(distance()).toBe(12);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Add layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Add Stroke']);
     act(() => useEditorStore.getState().undo());
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().document).toBe(before.document);
@@ -243,7 +528,7 @@ describe('Inspector layer-style slider history', () => {
 
     // Eight pointer-moves, eight distinct values, one history entry.
     expect(distance()).toBe(24);
-    expect(styleHistoryLabels()).toEqual(['Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance']);
 
     // Undo reaches the pre-drag look, not the penultimate step.
     act(() => {
@@ -266,7 +551,7 @@ describe('Inspector layer-style slider history', () => {
     scrub(second, [8, 16, 32]);
 
     expect(distance()).toBe(22);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
 
     // The second drag's undo returns to where the first drag left off.
     act(() => {
@@ -289,7 +574,7 @@ describe('Inspector layer-style slider history', () => {
     stubPointerCapture(readout);
     scrub(readout, [8, 16, 32]);
 
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
     act(() => useEditorStore.getState().undo());
     expect(distance()).toBe(afterFirst);
     act(() => useEditorStore.getState().undo());
@@ -302,27 +587,27 @@ describe('Inspector layer-style slider history', () => {
     const angle = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Angle' });
 
     fireEvent.focus(opacity);
-    fireEvent.change(opacity, { target: { value: '0.37' } });
+    fireEvent.change(opacity, { target: { value: '37' } });
     expect(styleParams().opacity).not.toBe(0.37);
     expect(styleHistoryLabels()).toEqual([]);
     fireEvent.blur(opacity);
     expect(styleParams().opacity).toBe(0.37);
-    expect(styleHistoryLabels()).toEqual(['Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Opacity']);
 
     angle.focus();
     fireEvent.change(angle, { target: { value: '-45' } });
     expect(styleParams().angle).not.toBe(-45);
     fireEvent.keyDown(angle, { key: 'Enter' });
     expect(styleParams().angle).toBe(-45);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Opacity', 'Drop Shadow Angle']);
 
     opacity.focus();
-    fireEvent.change(opacity, { target: { value: '0.72' } });
+    fireEvent.change(opacity, { target: { value: '72' } });
     fireEvent.keyDown(opacity, { key: 'Escape' });
     expect(styleParams().opacity).toBe(0.37);
     expect(styleHistoryLabels()).toHaveLength(2);
     fireEvent.focus(opacity);
-    fireEvent.change(opacity, { target: { value: '0.37' } });
+    fireEvent.change(opacity, { target: { value: '37' } });
     fireEvent.blur(opacity);
     expect(styleHistoryLabels()).toHaveLength(2);
   });
@@ -338,6 +623,6 @@ describe('Inspector layer-style slider history', () => {
     fireEvent.doubleClick(scrubReadout('Distance'));
 
     expect(distance()).toBe(8);
-    expect(styleHistoryLabels()).toEqual(['Change layer style', 'Change layer style']);
+    expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
   });
 });

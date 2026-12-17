@@ -44,7 +44,7 @@ describe('Ask selection decision', () => {
     const input = fixture('available', 'refused');
     render(<AskSelectedAreaAction {...input} />);
     fireEvent.click(screen.getByRole('button'));
-    await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(input.accept).toHaveBeenCalled()); await waitFor(() => expect(screen.getByRole('button').hasAttribute('aria-disabled')).toBe(false));
     expect(input.onInput).not.toHaveBeenCalled();
   });
   it('drops an acceptance after its session changes', async () => {
@@ -53,7 +53,7 @@ describe('Ask selection decision', () => {
     input.accept.mockImplementation(async () => { current = false; return { code: 'accepted', region: input.region }; });
     render(<AskSelectedAreaAction {...input} isCurrent={() => current} />);
     fireEvent.click(screen.getByRole('button'));
-    await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+    await waitFor(() => expect(input.accept).toHaveBeenCalled()); await waitFor(() => expect(screen.getByRole('button').hasAttribute('aria-disabled')).toBe(false));
     expect(input.onInput).not.toHaveBeenCalled();
   });
 });
@@ -63,7 +63,7 @@ it('does not dispatch acceptance without a fresh input context', async () => {
   input.session.client.getView = () => ({ ...input.view, inputContext: null });
   render(<AskSelectedAreaAction {...input} />);
   fireEvent.click(screen.getByRole('button'));
-  await waitFor(() => expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false));
+  await waitFor(() => expect(input.accept).toHaveBeenCalled()); await waitFor(() => expect(screen.getByRole('button').hasAttribute('aria-disabled')).toBe(false));
   expect(input.accept).toHaveBeenCalledOnce();
   expect(input.onInput).not.toHaveBeenCalled();
 });
@@ -76,5 +76,87 @@ describe('Ask selection decision beside the area chip', () => {
     render(<AskSelectedAreaAction {...input} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.keepToSelectedArea })).toBeNull();
     act(() => useEditorStore.setState({ document: null }));
+  });
+});
+
+describe('Ask selection refusals are spoken', () => {
+  const lines: Array<[string, string]> = [
+    ['busy', 'Ask is busy; try again in a moment.'],
+    ['capacity', 'The selection is too large for Ask here.'],
+    ['stale-frame', 'The selection changed; try again.'],
+    ['stale-region', 'The selection changed; try again.'],
+    ['needs-target', 'The selection changed; try again.'],
+    ['something-new', "Couldn't use the selection. Try again."],
+  ];
+  it.each(lines)('shows a line for %s and clears on the next click', async (code, line) => {
+    const input = fixture('available', code);
+    render(<AskSelectedAreaAction {...input} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect((await screen.findByRole('status')).textContent).toBe(line);
+    expect(input.onInput).not.toHaveBeenCalled();
+    input.accept.mockImplementation(async () => ({ code: 'accepted', region: input.region }));
+    fireEvent.click(screen.getByRole('button'));
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  });
+  it('turns a rejected acceptance into the fallback line', async () => {
+    const input = fixture();
+    input.accept.mockImplementation(async () => { throw new Error('boom'); });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    render(<AskSelectedAreaAction {...input} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect((await screen.findByRole('status')).textContent).toBe("Couldn't use the selection. Try again.");
+    await new Promise((r) => setTimeout(r, 10));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(input.onInput).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask selection decision keeps keyboard focus', () => {
+  it('keeps the button focused and inert while the acceptance is pending', async () => {
+    const input = fixture();
+    let resolve = null as ((v: { code: string; region: { regionId: string } }) => void) | null;
+    input.accept.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    render(<AskSelectedAreaAction {...input} />);
+    const button = screen.getByRole('button', { name: ASK_COPY.keepToSelectedArea });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'));
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(input.accept).toHaveBeenCalledOnce();
+    await act(async () => { resolve!({ code: 'busy', region: input.region }); });
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+  });
+  it('keeps focus on the button and links it to the refusal line', async () => {
+    const input = fixture('available', 'capacity');
+    render(<AskSelectedAreaAction {...input} />);
+    const button = screen.getByRole('button');
+    button.focus();
+    fireEvent.click(button);
+    const line = await screen.findByRole('status');
+    expect(document.activeElement).toBe(button);
+    expect(line.id).not.toBe('');
+    expect(button.getAttribute('aria-describedby')).toBe(line.id);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+  });
+  it('keeps focus on the button when the acceptance rejects', async () => {
+    const input = fixture();
+    input.accept.mockImplementation(async () => { throw new Error('boom'); });
+    render(<AskSelectedAreaAction {...input} />);
+    const button = screen.getByRole('button');
+    button.focus();
+    fireEvent.click(button);
+    const line = await screen.findByRole('status');
+    expect(line.textContent).toBe("Couldn't use the selection. Try again.");
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-describedby')).toBe(line.id);
+  });
+  it('does not describe the button by a line that is not shown', () => {
+    const input = fixture();
+    render(<AskSelectedAreaAction {...input} />);
+    expect(screen.getByRole('button').hasAttribute('aria-describedby')).toBe(false);
   });
 });

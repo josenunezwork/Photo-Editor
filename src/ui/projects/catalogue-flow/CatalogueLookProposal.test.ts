@@ -10,13 +10,21 @@ it('names the photos\' own size instead of a bare large number', () => {
   expect(lookSummary(settings)).toBe('White background · 4000 × 3000 px · 25% margin');
 });
 
-it('says the look in plain words, with no pixels or percentages', () => {
+it('says the look in a word or two per part, with no pixels or percentages', () => {
   const square = { ...settings, margin: 0.075, size: { width: 2000, height: 2000 } };
-  expect(plainLookSummary(square)).toBe('White background · Square · Product fills most of the frame');
-  expect(plainLookSummary(settings, true)).toBe('White background · Landscape (sample size) · Product with plenty of room around it');
-  expect(plainLookSummary({ ...settings, size: { width: 1024, height: 1536 } }, true)).toBe('White background · Portrait (sample size) · Product with plenty of room around it');
-  expect(plainLookSummary({ ...settings, margin: 0.15 })).toBe('White background · Landscape · Product with room around it');
-  expect(plainLookSummary({ ...square, shadow: 'add' })).toBe('White background · Square · Product fills most of the frame · soft shadow');
+  expect(plainLookSummary(square)).toBe('White · Square · Tight framing');
+  expect(plainLookSummary(settings)).toBe('White · Landscape · Roomy framing');
+  expect(plainLookSummary({ ...settings, size: { width: 1024, height: 1536 } })).toBe('White · Portrait · Roomy framing');
+  expect(plainLookSummary({ ...settings, margin: 0.15 })).toBe('White · Landscape · Medium framing');
+  expect(plainLookSummary({ ...square, shadow: 'add' })).toBe('White · Square · Tight framing · soft shadow');
+});
+
+it('keeps the status lines short and counts the photos it found a product in', () => {
+  expect(COPY.marginWidened(21)).toBe('Margin 21%, so nothing is enlarged');
+  expect(COPY.tooFew(0)).toBe('Found a product in no photos. Use Change… to pick samples.');
+  expect(COPY.tooFew(1)).toBe('Found a product in only 1 photo. Use Change… to pick samples.');
+  expect(COPY.tooFew(2)).toBe('Found a product in only 2 photos. Use Change… to pick samples.');
+  expect(COPY.afterQueued('Vase')).toBe('Vase after, waiting');
 });
 
 it('keeps the reassurance out of the panel (the band says it once)', () => {

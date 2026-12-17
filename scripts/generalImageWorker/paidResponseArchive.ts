@@ -199,6 +199,7 @@ async function archiveReplayRequest(directory: string, request: GeneralImageServ
       source: await writePlane(directory, 'replay-source.png', request.source),
       mask: await writePlane(directory, 'replay-mask.png', request.mask),
       softZone: await writePlane(directory, 'replay-soft-zone.png', request.softZone),
+      ...(request.pasteZone ? { pasteZone: request.pasteZone } : {}),
       prompt: request.prompt, patchKind: request.patchKind ?? null, cropOnly: request.cropOnly === true,
       targetRects: request.targetRects ?? null,
     };

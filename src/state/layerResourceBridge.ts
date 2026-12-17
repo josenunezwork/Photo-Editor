@@ -3,7 +3,7 @@
 // mask and snapshot those changes need is reached through this interface, resolved afresh from
 // `resourceBridge` on each history invocation so a restored GL context owns redo and undo.
 // Types only: nothing here runs.
-import type { DrawableKind } from '@/engine/Compositor';
+import type { DisplacementWarpDirtyRegion, DrawableKind } from '@/engine/Compositor';
 import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
 import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
@@ -96,6 +96,7 @@ export interface LayerResourceBridge {
   /** Checked copy/restore used by transactional raster mutations. */
   copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
   restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  /** Also takes a new size. The layer's mask is dropped unless the size stays the same. */
   replaceLayer: (sourceId: string, targetId: string) => void;
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
@@ -152,6 +153,8 @@ export interface LayerResourceBridge {
     coverage: Uint8Array | null,
     color: readonly [number, number, number, number],
     erase: boolean,
+    /** Scales the coverage; 1 when omitted. */
+    opacity?: number,
   ) => boolean;
   beginSelectionEditDifference?: (
     layerId: string,
@@ -192,7 +195,14 @@ export interface LayerResourceBridge {
     opacity: number,
     replace?: boolean,
   ) => boolean;
-  applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
+  applyDisplacementWarp: (
+    layerId: string,
+    backupId: string,
+    gridWidth: number,
+    gridHeight: number,
+    displacement: Float32Array,
+    dirty?: DisplacementWarpDirtyRegion | null,
+  ) => void;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,

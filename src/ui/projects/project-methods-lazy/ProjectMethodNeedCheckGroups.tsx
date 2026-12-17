@@ -59,6 +59,7 @@ import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { useRovingResultSection } from './useRovingResultSection';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
@@ -68,6 +69,18 @@ import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMe
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Types and Thumbnails      — Decision types, shared classes, and the original thumbnail.
+//   2. Point Cutout Picker       — Click the product to cut it out again.
+//   3. Group Inputs and Helpers  — The component’s inputs, keep-size eligibility, and card focus.
+//   4. Group State and Decisions — Groups, ticks, fixes, undo, stepping, and downloads.
+//   5. Masks and Capabilities    — Margin scans, saved capabilities, and card mask previews.
+//   6. Cards and Layout          — One photo’s card and the rendered groups.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Types and Thumbnails ──────────────────────────────────────────────────────────────────────
 
 interface DecisionContext {
   readonly project: LibraryProject;
@@ -151,6 +164,8 @@ export function OriginalThumbnail({ photo, title, label }: {
     </span>
   );
 }
+
+// ── 2. Point Cutout Picker ───────────────────────────────────────────────────────────────────────
 
 const CENTER_POINT: ProductCutoutPoint = { x: 0.5, y: 0.5 };
 const POINT_STEP = 0.05;
@@ -262,6 +277,8 @@ function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, read
   </>;
 }
 
+// ── 3. Group Inputs and Helpers ──────────────────────────────────────────────────────────────────
+
 export interface ProjectMethodNeedCheckGroupsProps {
   readonly jobId: string;
   readonly project: LibraryProject;
@@ -341,6 +358,8 @@ export function focusProjectMethodResultCard(card: HTMLElement): void {
   card.scrollIntoView?.({ block: 'nearest' });
 }
 
+// ── 4. Group State and Decisions ─────────────────────────────────────────────────────────────────
+
 export function ProjectMethodNeedCheckGroups({
   jobId,
   project,
@@ -418,6 +437,9 @@ export function ProjectMethodNeedCheckGroups({
   const { id: projectId, createdAt: projectCreatedAt } = project;
   const [fixRead, setFixRead] = useState(() => loadFixes({ id: projectId, createdAt: projectCreatedAt }));
   const [keepFailedOrdinal, setKeepFailedOrdinal] = useState<number | null>(null);
+  // A Take back failure names one fix (project, run, ordinal and when it was kept), so it never shows on a later
+  // keep of the same photo or on the same ordinal of another run.
+  const [takeBackFailedKey, setTakeBackFailedKey] = useState<string | null>(null);
   useEffect(() => {
     setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt }));
     return subscribeFixes(() => setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt })));
@@ -425,6 +447,10 @@ export function ProjectMethodNeedCheckGroups({
   const fixesList = useMemo<readonly ProjectMethodFix[]>(() => fixRead.ok ? fixRead.fixes : [], [fixRead]);
   const { rest: unresolvedChecks, fixed: fixedByYou } = useMemo(
     () => splitFixedByYou(unresolved, fixesList, project, jobId), [unresolved, fixesList, project, jobId]);
+  const fixKey = (ordinal: number) => {
+    const fix = fixesList.find(item => item.jobId === jobId && item.ordinal === ordinal);
+    return JSON.stringify([projectId, projectCreatedAt, jobId, ordinal, fix?.decidedAt ?? null]);
+  };
   const keepMyEdit = (row: ProjectMethodResultRow) => {
     const photo = refs.get(row.documentRefId);
     const head = row.recordedHead;
@@ -433,6 +459,7 @@ export function ProjectMethodNeedCheckGroups({
       recordedHead: { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount },
     }, photo));
     setKeepFailedOrdinal(ok ? null : row.ordinal);
+    if (ok) setTakeBackFailedKey(null);
   };
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
   const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
@@ -489,6 +516,8 @@ export function ProjectMethodNeedCheckGroups({
     const result = confirmation.store.setGroupDecision(snapshot);
     if (result.ok) {
       confirmationSucceeded.current = true;
+      // A fresh decision supersedes an earlier failed Undo, so its alert no longer describes what is on screen.
+      setUndoError(null);
       // The photos left undecided become the whole group again for the next decision.
       setUntickedRows(previous => new Set([...previous].filter(key => !members.has(key))));
     }
@@ -586,6 +615,9 @@ export function ProjectMethodNeedCheckGroups({
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
 
   const hasLeaveOutMarginText = Boolean(onLeaveOutMarginText);
+
+  // ── 5. Masks and Capabilities ──────────────────────────────────────────────────────────────────
+
   const marginTextGroupRows = useMemo(() => {
     const group = groups.find(entry => entry.kind === 'margin-text');
     if (!group || !terminal || !hasLeaveOutMarginText) return [];
@@ -817,6 +849,8 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
 
+  // ── 6. Cards and Layout ────────────────────────────────────────────────────────────────────────
+
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean,
     shortTitle: string) => {
     const ref = refs.get(row.documentRefId);
@@ -921,14 +955,15 @@ export function ProjectMethodNeedCheckGroups({
           <div className="grid min-w-0 gap-0.5">
             {tickable ? (
               <div className="flex min-w-0 items-center gap-1.5">
-                <input
+                <Checkbox
                   aria-label={SELECT_COPY.include(title)}
                   checked={ticked}
-                  className="focus-ring shrink-0 accent-accent"
+                  className="shrink-0"
                   data-project-method-check-tick={row.documentRefId}
+                  label=""
                   onChange={() => toggleRowTick(tickKey)}
+                  rowClassName="min-h-4"
                   tabIndex={tab}
-                  type="checkbox"
                 />
                 {heading}
               </div>
@@ -1318,35 +1353,35 @@ export function ProjectMethodNeedCheckGroups({
                               data-project-method-margin-mark={option.id}
                               key={option.id}
                             >
-                              <label className="flex cursor-pointer items-center gap-2 text-[12px] text-primary">
-                                <input
-                                  aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
-                                  checked={checked}
-                                  className="focus-ring accent-accent"
-                                  disabled={busy}
-                                  onChange={event => {
-                                    const isChecked = event.currentTarget.checked;
-                                    setTickedMarginMarks(current => {
-                                      const next = new Set(current);
-                                      if (isChecked) next.add(option.id);
-                                      else next.delete(option.id);
-                                      return next;
-                                    });
-                                  }}
-                                  type="checkbox"
-                                />
-                                <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
-                                  <img
-                                    alt={COPY.marginMarkCropAlt(index, option.photoCount)}
-                                    className="max-h-full max-w-full object-contain"
-                                    src={`data:image/png;base64,${option.mark.pngBase64}`}
-                                    style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
-                                  />
-                                </span>
-                                <span className="whitespace-nowrap text-[11px] text-secondary">
-                                  {COPY.marginMarkOnPhotos(option.photoCount)}
-                                </span>
-                              </label>
+                              <Checkbox
+                                aria-label={COPY.marginMarkCheckboxLabel(index, option.photoCount)}
+                                checked={checked}
+                                disabled={busy}
+                                label={
+                                  <span className="flex items-center gap-2">
+                                    <span className="flex h-16 max-w-52 min-w-16 items-center justify-center overflow-hidden rounded border border-border bg-input p-1">
+                                      <img
+                                        alt={COPY.marginMarkCropAlt(index, option.photoCount)}
+                                        className="max-h-full max-w-full object-contain"
+                                        src={`data:image/png;base64,${option.mark.pngBase64}`}
+                                        style={marginMarkPreviewStyle(option.mark.width, option.mark.height, 200, 56)}
+                                      />
+                                    </span>
+                                    <span className="whitespace-nowrap text-[11px] text-secondary">
+                                      {COPY.marginMarkOnPhotos(option.photoCount)}
+                                    </span>
+                                  </span>
+                                }
+                                onChange={event => {
+                                  const isChecked = event.currentTarget.checked;
+                                  setTickedMarginMarks(current => {
+                                    const next = new Set(current);
+                                    if (isChecked) next.add(option.id);
+                                    else next.delete(option.id);
+                                    return next;
+                                  });
+                                }}
+                              />
                             </li>
                           );
                         })}
@@ -1474,11 +1509,15 @@ export function ProjectMethodNeedCheckGroups({
               {terminal ? <button
                 className={BUTTON}
                 disabled={busy}
-                onClick={() => { clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal); }}
+                onClick={() => {
+                  const ok = clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal);
+                  setTakeBackFailedKey(ok ? null : fixKey(row.ordinal));
+                }}
                 type="button"
               >
                 {EDITED_COPY.takeBack}
               </button> : null}
+              {terminal && takeBackFailedKey !== null && takeBackFailedKey === fixKey(row.ordinal) ? <p className="w-full text-[12px] text-primary" role="status">{EDITED_COPY.takeBackFailed}</p> : null}
             </li>;
           })}
         </ul>

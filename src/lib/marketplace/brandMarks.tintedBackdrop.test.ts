@@ -122,10 +122,13 @@ describe('corner logo on a measured tinted backdrop', () => {
       }
       return out;
     });
-    const set = learnBrandMarks(scenes);
+    // Learning from the tinted scenes themselves yields no template, so learn the mark from the white frames.
+    const set = learnBrandMarks(whiteScenes());
+    expect(set.templates.length).toBeGreaterThan(0);
     for (const scene of scenes) {
       const hit = findBrandMark(scene, set);
-      if (hit) expect(hit.onPlainBackground).toBe(false);
+      expect(hit).not.toBeNull();
+      expect(hit!.onPlainBackground).toBe(false);
     }
   });
 });

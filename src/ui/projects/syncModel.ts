@@ -135,12 +135,12 @@ export function syncBadgeTitle(
 
 /**
  * Count of a project's documents whose bytes are the user's own on-disk file
- * (`handle` source). These are never uploaded, so the detail view warns the user
- * that they must be snapshotted to be included in the backup.
+ * (`handle` source, or a `folder` source on the desktop). These are never uploaded,
+ * so the detail view warns the user that they must be snapshotted to be included in the backup.
  */
 export function handleSourceDocCount(project: Pick<LibraryProject, 'documents'>): number {
   return project.documents.reduce(
-    (count, ref) => (ref.source.kind === 'handle' ? count + 1 : count),
+    (count, ref) => (ref.source.kind === 'handle' || ref.source.kind === 'folder' ? count + 1 : count),
     0,
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faceGridIsProductMarkV1, type FaceConfidenceGridV1 } from './faceRegionMask';
+import { faceGridIsProductMarkV1, faceMatteCoverageV1, projectPhotoPeopleV1, type FaceConfidenceGridV1 } from './faceRegionMask';
 
 const W = 100, H = 100;
 const box = (x0: number, y0: number, x1: number, y1: number) => {
@@ -43,5 +43,22 @@ describe('faceGridIsProductMarkV1', () => {
   });
   it('keeps an empty face grid as it is', () => {
     expect(faceGridIsProductMarkV1(faceAt(0, 0, 0, 0, false), W, H, product, box(30, 20, 70, 35))).toBe(false);
+  });
+});
+
+// Review round 1 (fable): in the run, a face the body matte covers is never a product mark, whatever the cutout says.
+describe('projectPhotoPeopleV1 product-mark exception', () => {
+  const product = box(30, 20, 70, 80);
+  const face = faceAt(55, 25, 65, 35, false);
+  it('releases a printed face the body matte leaves uncovered', () => {
+    const person = box(30, 60, 70, 80);
+    expect(faceMatteCoverageV1(face, W, H, person)).toBe(0);
+    expect(projectPhotoPeopleV1({ face, width: W, height: H, product, person })).toBe('clear');
+  });
+  it('holds a weak face the body matte covers, even when the cutout rule calls it a mark', () => {
+    const person = box(30, 20, 70, 35);
+    expect(faceGridIsProductMarkV1(face, W, H, product, person)).toBe(true);
+    expect(faceMatteCoverageV1(face, W, H, person)).toBe(1);
+    expect(projectPhotoPeopleV1({ face, width: W, height: H, product, person })).toBe('detected');
   });
 });

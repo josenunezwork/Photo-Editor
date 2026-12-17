@@ -27,7 +27,7 @@ const result: ProjectDocumentBatchResult = {
   })),
 };
 const props = {
-  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null,
+  removal: null, projectName: view.projectName, progress: null, busy: false, retryAvailable: false, returnFocusFallback: () => null, onUndoFocusLost: () => undefined,
   isCurrentView: () => true, onRetry: vi.fn(), onDismiss: vi.fn(), onConfirm: async () => true, onClose: vi.fn(),
 };
 afterEach(cleanup);
@@ -183,6 +183,31 @@ it('keeps export failures visible and exposes their per-photo reasons without a 
   expect(document.querySelector('details')).toBeNull();
 });
 
+
+it('says only the non-zero counts after a rating, in plain words, with a short retry', () => {
+  const rating: ProjectDocumentBatchResult = {
+    projectId: 'p', operation: { kind: 'rating', value: 3 },
+    outcomes: [
+      ...Array.from({ length: 3 }, (_, index) => ({ target: { id: String(index), title: `Photo ${index}`, sourceKind: 'handle' as const }, status: 'changed' as const })),
+      { target: { id: 'u', title: 'Photo u', sourceKind: 'handle' }, status: 'unconfirmed' },
+    ],
+  };
+  render(<ProjectDocumentSelectionResults {...props} retryAvailable result={rating} />);
+  expect(screen.getByText('3 changes saved · 1 photo to check')).toBeTruthy();
+  expect(screen.queryByText(/\b0 /)).toBeNull();
+  expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Retry Failed' })).toBeTruthy();
+  expect(screen.getByText('Retries only the photos that failed here and are still in this project.')).toBeTruthy();
+  expect(screen.getByText(/Not confirmed; check the project before retrying/)).toBeTruthy();
+});
+
+it('joins only non-zero selection counts in their fixed order, and says "0 changes saved" when all are zero', () => {
+  expect(SELECTION_COPY.summary(3, 0, 0, 0, 0, 0)).toBe('3 changes saved');
+  expect(SELECTION_COPY.summary(0, 2, 0, 1, 0, 0)).toBe('2 photos unchanged · 1 missing project');
+  expect(SELECTION_COPY.summary(1, 1, 1, 1, 1, 1)).toBe('1 change saved · 1 photo unchanged · 1 photo to check · 1 missing project · 1 photo not processed · 1 download started');
+  expect(SELECTION_COPY.summary(0, 0, 0, 0, 0, 0)).toBe('0 changes saved');
+  expect(SELECTION_COPY.missing).toBe('Project no longer exists; the rest were skipped');
+});
 
 it('keeps Ask progress in one line with a real Stop action', () => {
   const stop = vi.fn();

@@ -238,7 +238,11 @@ export function formatNeedCheckCsv(
     for (const row of group.rows) {
       const photo = photos.get(row.documentRefId);
       const filename = photo?.originalHandle?.name
+        // A kept folder photo's original is `originalFolder`; its file name is the path's last segment.
+        ?? (photo?.originalFolder ? photo.originalFolder.path.split('/').pop() || undefined : undefined)
         ?? (photo?.source.kind === 'handle' ? photo.source.handle.name : undefined)
+        // A photo still linked live to its folder has its file name only in `source.path`.
+        ?? (photo?.source.kind === 'folder' ? photo.source.path.split('/').pop()?.trim() || undefined : undefined)
         ?? photo?.importedSnapshot?.sourceFilename
         ?? photo?.title
         ?? row.documentRefId;

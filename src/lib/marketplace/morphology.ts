@@ -265,7 +265,12 @@ export function erode(mask: Uint8Array, width: number, height: number, radius: n
  */
 export function nearestSiteIndex(sites: Uint8Array, width: number, height: number, maxSteps: number): Int32Array {
   const nearest = new Int32Array(sites.length).fill(-1);
-  let frontier: number[] = [];
+  // One Int32 queue holds every level in turn: a pixel is pushed only when it is claimed, so `sites.length` slots
+  // always suffice, and level `step` is queue[from, to). Popping in queue order and pushing neighbours in the same
+  // dy/dx order as the level-by-level arrays it replaced gives every pixel the same index (morphology.checkerFast.test.ts
+  // compares it element-wise with that version).
+  const queue = new Int32Array(sites.length);
+  let tail = 0;
   // Only a site with a non-site 8-neighbour in the frame can claim anything: every neighbour of any other site is a
   // site, already claimed. Leaving those out of the first frontier skips no-op visits and keeps scan order, so every
   // pixel gets the same index (morphology.exact.test.ts compares it element-wise with the all-sites seed).
@@ -277,23 +282,40 @@ export function nearestSiteIndex(sites: Uint8Array, width: number, height: numbe
       if (!sites[i]) continue;
       const left = x > 0 ? -1 : 0, right = x < width - 1 ? 1 : 0;
       if (!sites[i + top + left] || !sites[i + top] || !sites[i + top + right] || !sites[i + left]
-        || !sites[i + right] || !sites[i + bottom + left] || !sites[i + bottom] || !sites[i + bottom + right]) frontier.push(i);
+        || !sites[i + right] || !sites[i + bottom + left] || !sites[i + bottom] || !sites[i + bottom + right]) queue[tail++] = i;
     }
   }
-  for (let step = 0; step < maxSteps && frontier.length; step += 1) {
-    const next: number[] = [];
-    for (const i of frontier) {
-      const x = i % width, y = (i - x) / width;
+  let head = 0;
+  const lastX = width - 1, lastY = height - 1;
+  for (let step = 0; step < maxSteps && head < tail; step += 1) {
+    const end = tail;
+    for (; head < end; head += 1) {
+      const i = queue[head]!, site = nearest[i]!;
+      const y = (i / width) | 0, x = i - y * width;
+      if (x > 0 && y > 0 && x < lastX && y < lastY) {
+        // Interior: all eight neighbours are in the frame; same order as the bounded loop below.
+        let j = i - width - 1;
+        if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j += 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j += 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j = i - 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j = i + 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j = i + width - 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j += 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        j += 1; if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
+        continue;
+      }
       for (let dy = -1; dy <= 1; dy += 1) {
+        const ny = y + dy;
+        if (ny < 0 || ny > lastY) continue;
         for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx > lastX) continue;
           const j = ny * width + nx;
-          if (nearest[j] === -1) { nearest[j] = nearest[i]!; next.push(j); }
+          if (nearest[j] === -1) { nearest[j] = site; queue[tail++] = j; }
         }
       }
     }
-    frontier = next;
   }
   return nearest;
 }

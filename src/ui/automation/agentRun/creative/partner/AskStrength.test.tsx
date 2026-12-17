@@ -188,6 +188,18 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
   });
 
+  it('a straighten after a look keeps the slider, named for that look, and both chips', async () => {
+    const view = await drafted({ strength: { percent: 100, earlierLook: 'Brighter, +0.35 EV.' }, reply: { kind: 'draft', text: 'Straightened.', parts: [] } });
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    expect((await screen.findByRole('slider')).getAttribute('aria-label')).toBe('Strength: Brighter');
+    expect(within(bar()).getByRole('group', { name: 'Strength: Brighter' })).not.toBeNull();
+    const chips = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
+    expect(chips.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(chips.getByRole('button', { name: 'A bit more' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit more', context: view.inputContext });
+  });
+
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {
     const view = await drafted();
     const onKeep = vi.fn();
@@ -288,5 +300,97 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     await act(async () => { stack.remove(); await Promise.resolve(); });
     expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
     expect(bar().style.transform).toBe('');
+  });
+});
+
+describe('ux-askstrengthdose: the dose track', () => {
+  const dose = () => within(bar()).getByRole('slider');
+  const trackSvg = () => dose().querySelector<SVGSVGElement>(':scope > svg')!;
+  const pointer = (type: string, clientX: number) => act(() => { dose().dispatchEvent(new MouseEvent(type, { clientX, bubbles: true })); });
+  const stillQuery = (reduce: boolean) => vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    matches: reduce && query.includes('reduce'), media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(() => false) }) as unknown as MediaQueryList);
+
+  it('is a drawn track, not the generic slider: a notch at 100 and a spark thumb, with the slider semantics intact', async () => {
+    const { askStrengthFromFraction } = await import('./AskStrength');
+    render(<AskExperience {...props(await drafted())} />);
+    await screen.findByRole('slider');
+    expect(dose().getAttribute('data-ask-dose')).toBe('true');
+    expect(dose().querySelector('[data-ask-dose-detent]')).not.toBeNull();
+    expect(dose().querySelector('[data-ask-dose-thumb] path')).not.toBeNull();
+    for (const [attribute, expected] of [['aria-valuemin', '0'], ['aria-valuemax', '200'], ['aria-valuenow', '100'], ['aria-valuetext', '100%']]) {
+      expect(dose().getAttribute(attribute)).toBe(expected);
+    }
+    // At 100 there is nothing to fill: "as asked" reads as an empty track.
+    expect(dose().querySelector('[data-ask-dose-fill]')).toBeNull();
+    // The settle rule itself: +-4 of 100 is 100, one point further is not.
+    expect([0.48, 0.5, 0.52].map(askStrengthFromFraction)).toEqual([100, 100, 100]);
+    expect(askStrengthFromFraction(0.515)).toBe(100);
+    expect(askStrengthFromFraction(0.53)).toBe(106);
+    expect(askStrengthFromFraction(-1)).toBe(0);
+    expect(askStrengthFromFraction(3)).toBe(200);
+  });
+
+  it('the fill grows outward from 100: muted to the left for less, full to the right for more, and the spark grows with distance', async () => {
+    const { askStrengthThumbScale } = await import('./AskStrength');
+    const view = await drafted();
+    const rendered = render(<AskExperience {...props(view)} />);
+    await screen.findByRole('slider');
+    rendered.rerender(<AskExperience {...props({ ...view, viewRevision: 2, strength: { percent: 50 } })} />);
+    const less = dose().querySelector('[data-ask-dose-fill]')!;
+    expect(less.getAttribute('data-ask-dose-fill')).toBe('less');
+    expect(less.getAttribute('x')).toBe('25%'); expect(less.getAttribute('width')).toBe('25%');
+    expect(Number(less.getAttribute('fill-opacity'))).toBeLessThan(1);
+    rendered.rerender(<AskExperience {...props({ ...view, viewRevision: 3, strength: { percent: 180 } })} />);
+    const more = dose().querySelector('[data-ask-dose-fill]')!;
+    expect(more.getAttribute('data-ask-dose-fill')).toBe('more');
+    expect(more.getAttribute('x')).toBe('50%'); expect(more.getAttribute('width')).toBe('40%');
+    expect(Number(more.getAttribute('fill-opacity'))).toBe(1);
+    expect(askStrengthThumbScale(100)).toBeLessThan(askStrengthThumbScale(150));
+    expect(askStrengthThumbScale(150)).toBeLessThan(askStrengthThumbScale(200));
+    expect(askStrengthThumbScale(0)).toBe(askStrengthThumbScale(200));
+    expect(dose().querySelector('[data-ask-dose-thumb]')!.getAttribute('data-ask-dose-scale')).toBe(askStrengthThumbScale(180).toString());
+  });
+
+  it('a drag sends once per frame, settles onto 100 inside +-4, and sends the final value on release', async () => {
+    const view = await drafted();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    await screen.findByRole('slider');
+    vi.spyOn(trackSvg(), 'getBoundingClientRect').mockReturnValue({ left: 10, right: 210, width: 200, top: 0, bottom: 20, height: 20, x: 10, y: 0, toJSON: () => ({}) });
+    pointer('pointerdown', 10 + 150); pointer('pointermove', 10 + 170);
+    expect(strengthInputs(onInput)).toEqual([]);
+    expect(dose().getAttribute('aria-valuenow')).toBe('170');
+    flushFrames();
+    expect(strengthInputs(onInput)).toEqual([170]);
+    pointer('pointermove', 10 + 103);
+    expect(dose().getAttribute('aria-valuenow')).toBe('100');
+    pointer('pointerup', 10 + 197);
+    expect(strengthInputs(onInput)).toEqual([170, 197]);
+    // After release a move does nothing.
+    pointer('pointermove', 10 + 20); flushFrames();
+    expect(strengthInputs(onInput)).toEqual([170, 197]);
+  });
+
+  it('a pending value carries a slow sheen; reduced motion keeps everything still', async () => {
+    const view = await drafted();
+    const rendered = render(<AskExperience {...props(view)} />);
+    await screen.findByRole('slider');
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    expect(dose().querySelector('[data-ask-dose-sheen]')).not.toBeNull();
+    expect(dose().querySelector('animateTransform')).not.toBeNull();
+    // Landed: the sheen goes.
+    rendered.rerender(<AskExperience {...props({ ...view, viewRevision: 2, strength: { percent: 125 } })} />);
+    expect(dose().querySelector('[data-ask-dose-sheen]')).toBeNull();
+    cleanup();
+    stillQuery(true);
+    render(<AskExperience {...props(view)} />);
+    await screen.findByRole('slider');
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    expect(dose().querySelector('[data-ask-dose-sheen]')).toBeNull();
+    expect(dose().querySelector('animate, animateTransform')).toBeNull();
+    const thumb = dose().querySelector<SVGGElement>('[data-ask-dose-thumb]')!;
+    expect(thumb.getAttribute('data-ask-dose-scale')).toBe('1');
+    expect(thumb.style.transition).toBe('none');
   });
 });

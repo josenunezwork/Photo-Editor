@@ -117,3 +117,30 @@ export function renderNameTemplate(parts: readonly NameTemplatePart[], values: N
     }
   }).join('');
 }
+
+/**
+ * The subfolder template: the same grammar, one level deep, with only values every photo of an export shares a
+ * meaning for. `{seq}`, `{position}`, `{width}` and `{height}` would scatter photos one per folder, so they are refused.
+ */
+export const FOLDER_TEMPLATE_TOKENS = Object.freeze(['sku', 'project', 'look', 'title'] as const satisfies readonly NameTemplateToken[]);
+
+export type FolderTemplateError =
+  | NameTemplateError
+  | { readonly kind: 'folder-token'; readonly token: string }
+  | { readonly kind: 'nested' };
+
+export type FolderTemplateParse =
+  | { readonly ok: true; readonly parts: readonly NameTemplatePart[] }
+  | { readonly ok: false; readonly error: FolderTemplateError };
+
+export function parseFolderTemplate(text: string): FolderTemplateParse {
+  const parsed = parseNameTemplate(text);
+  if (!parsed.ok) return parsed;
+  for (const part of parsed.parts) {
+    if (part.kind === 'text' && /[/\\]/u.test(part.text)) return { ok: false, error: { kind: 'nested' } };
+    if (part.kind === 'token' && !(FOLDER_TEMPLATE_TOKENS as readonly NameTemplateToken[]).includes(part.token)) {
+      return { ok: false, error: { kind: 'folder-token', token: `{${part.token}}` } };
+    }
+  }
+  return parsed;
+}

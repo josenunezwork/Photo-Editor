@@ -27,8 +27,12 @@ export function isOpenRasterFile(file: File): boolean {
   return file.name.toLowerCase().endsWith('.ora') || file.type === OPEN_RASTER_MIME_TYPE;
 }
 
+/** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
+const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f\\/:*?"<>|]/g;
+
+/** Replaces only what a file system cannot hold; Unicode letters, digits and ordinary punctuation are kept. */
 export function sanitizeFileName(name: string): string {
-  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
+  const cleaned = name.trim().replace(UNSAFE_FILENAME_CHAR, '_').replace(/\s+/g, ' ');
   return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 

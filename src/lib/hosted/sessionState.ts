@@ -75,6 +75,6 @@ export function denialMessage(denial: HostedAccessDenialResponse): string {
 export function billingReturnNotice(state: HostedBillingReturnState): string | null {
   if (state === 'success') return 'Payment received. Confirming your subscription…';
   if (state === 'canceled') return 'Checkout was canceled. No subscription change was made.';
-  if (state === 'return') return 'Billing settings closed. Your access was refreshed.';
+  if (state === 'return') return 'Billing settings closed. Plan changes apply once your access is confirmed.';
   return null;
 }

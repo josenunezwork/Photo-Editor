@@ -135,6 +135,7 @@ jobs:
         run: |
           npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
           npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
+          npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
 
       # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
       # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook

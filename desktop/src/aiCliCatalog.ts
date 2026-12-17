@@ -332,6 +332,43 @@ async function firstExecutable(deps: CatalogDeps, paths: readonly string[]): Pro
   return null;
 }
 
+async function firstWithVersion(deps: CatalogDeps, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
+  const path = await firstExecutable(deps, paths);
+  if (path === null) return null;
+  const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
+  return version === null ? null : { path, version };
+}
+
+/** Numeric dotted parts of a version ("2.1.346 (Claude Code)" -> [2, 1, 346]). */
+function versionParts(version: string): number[] {
+  return (/^\d+(?:\.\d+)*/u.exec(version)?.[0] ?? '').split('.').filter(Boolean).map(Number);
+}
+
+function newerThan(a: string, b: string): boolean {
+  const x = versionParts(a);
+  const y = versionParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d > 0;
+  }
+  return false;
+}
+
+/**
+ * Every safe candidate that answers `--version`, newest wins (earlier candidate on a tie). An old copy earlier on the
+ * list (an outdated Homebrew claude) must not hide the one the person updates and runs.
+ */
+async function newestExecutable(deps: CatalogDeps, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
+  let best = null as { path: string; version: string } | null;
+  for (const path of paths) {
+    if (!isSafeExecutable(await deps.stat(path))) continue;
+    const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
+    if (version === null) continue;
+    if (best === null || newerThan(version, best.version)) best = { path, version };
+  }
+  return best;
+}
+
 /**
  * CLIs whose planner turn runs with every agent tool off (no shell, file reads, MCP or browser), so only the request
  * and its images leave. agy has no flag that turns its tools off (`--sandbox` only restricts its terminal), so it is
@@ -390,10 +427,9 @@ export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), ver
   if (deps.platform === 'win32') return { clis: [], local: [], needsCheck: [], runnable };
   const candidates = candidatePaths(deps.home);
   const clis = await Promise.all(DESKTOP_AI_CLIS.filter(id => TOOLS_OFF_PROVEN.has(id)).map(async (id) => {
-    const path = await firstExecutable(deps, candidates[id]);
-    if (path === null) return null;
-    const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
-    if (version === null) return null;
+    const found = id === 'claude' ? await newestExecutable(deps, candidates[id]) : await firstWithVersion(deps, candidates[id]);
+    if (found === null) return null;
+    const { path, version } = found;
     // codex: the empty-home probe only. The own-home probe uses the person's sign-in, so it waits for a consented run.
     if (id === 'codex' && !(await codexEmptyHomeCleared(deps, path, version, undefined, verdicts))) return null;
     runnable.set(id, id === 'codex' ? { kind: id, id, path, version, check: 'at-run' } : { kind: id, id, path, version });

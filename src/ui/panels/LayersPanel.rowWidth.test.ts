@@ -109,7 +109,7 @@ describe('the selected row wash preserves the name width', () => {
   it('paints inside the row without spending grid space on a selection border', () => {
     const styles = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
     // E2-3: the active row is the one `bg-accent-surface` wash (the graphite ::before paints it), with no marker bar.
-    expect(SOURCE).toContain("active && 'layer-row-active bg-accent-surface text-primary before:!bg-accent-surface'");
+    expect(SOURCE).toContain("active && 'layer-row-active bg-accent-surface text-primary before:pointer-events-none before:absolute before:!bg-accent-surface'");
     expect(styles).toContain('inset: 2px 4px;');
     expect(styles).toContain('border-radius: var(--radius);');
     expect(styles).toContain('background: var(--accent-surface-strong);');

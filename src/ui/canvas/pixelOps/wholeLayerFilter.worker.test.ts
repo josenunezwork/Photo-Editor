@@ -105,7 +105,7 @@ describe('the whole-layer filter worker entry', () => {
     // not which of the 22 happens to be fragile this month.
     vi.resetModules();
     vi.doMock('./wholeLayerFilterRegistry', () => ({
-      WHOLE_LAYER_FILTERS: { equalizeImage: { process: () => { throw new Error('secret internal detail'); } } },
+      workerFilterSpec: () => ({ process: () => { throw new Error('secret internal detail'); } }),
     }));
     await import('./wholeLayerFilter.worker');
 
@@ -120,9 +120,7 @@ describe('the whole-layer filter worker entry', () => {
   it('refuses to post pixels when a kernel returns the wrong dimensions', async () => {
     vi.resetModules();
     vi.doMock('./wholeLayerFilterRegistry', () => ({
-      WHOLE_LAYER_FILTERS: {
-        equalizeImage: { process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) },
-      },
+      workerFilterSpec: () => ({ process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) }),
     }));
     await import('./wholeLayerFilter.worker');
 
@@ -133,7 +131,7 @@ describe('the whole-layer filter worker entry', () => {
     vi.doUnmock('./wholeLayerFilterRegistry');
   });
 
-  it('runs a match-color request and transfers the graded target buffer', () => {
+  it('runs a match-color request and transfers the graded target buffer', async () => {
     const target = new Uint8ClampedArray([100, 100, 100, 255, 110, 110, 110, 255]);
     const reference = new Uint8ClampedArray([200, 120, 60, 255, 220, 140, 80, 255]);
     deliver({
@@ -146,6 +144,8 @@ describe('the whole-layer filter worker entry', () => {
       referenceHeight: 1,
       referencePixels: reference.buffer,
     });
+    // Match Color waits once for the filters WASM load (w-slicmatchwasm), so the reply arrives a few turns later.
+    for (let i = 0; i < 20 && posted.length === 0; i += 1) await new Promise((r) => setTimeout(r, 0));
 
     expect(posted).toHaveLength(1);
     const [reply] = posted;

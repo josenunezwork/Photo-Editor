@@ -96,8 +96,7 @@ opens that layer's on-canvas editor rather than stacking a new layer on top. The
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
-The status-bar hint for the tool reads: *Click the canvas to place editable text with the
-current typography settings.*
+The status-bar hint for the tool reads: *Click to place text*.
 
 ### With the dialog
 
@@ -141,8 +140,10 @@ with that layer's font, size, weight, width, style, tracking, line height, align
 color, scaled by the current zoom. Its footer reads:
 
 ```
-Esc cancels · ⌘/Ctrl+Enter commits
+Esc cancels · ⌘↵ keeps
 ```
+
+On Windows and Linux it reads *Esc cancels · Ctrl+Enter keeps*.
 
 - **Esc** discards the edit; nothing is written to the document and no History entry is
   created.
@@ -480,7 +481,7 @@ layer keeps its id, its type, and everything else about it.
    stroke is on.
 4. Drag on the canvas.
 
-Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** draws from the
+Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (**Option** on a Mac) draws from the
 center — the same as the Marquee. **Esc** during the drag abandons it.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
@@ -566,7 +567,7 @@ anchors become live:
   keep their shape.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
   and keeps its own length — the standard smooth-point behaviour.
-- **Alt while dragging a handle breaks the tangent**: only the grabbed handle moves for the
+- **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
   rest of that drag, leaving a corner that still has curvature on each side.
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
   on scaled or rotated layers. A run
@@ -587,19 +588,22 @@ through the same validated commit door as the fill/stroke controls, so a locked 
 refuses them all, and Undo restores the exact prior geometry. The selection clears when you
 switch layer, document, or tool.
 
-For exact coordinates, select an anchor and choose **Edit Anchor…** in Tool Options. The review
-identifies its shape, subpath and anchor, and uses layer-local pixel coordinates. Choose the anchor
-or an existing incoming/outgoing handle, then enter fractional or negative X/Y values. Missing
-handles remain unavailable; use the Inspector's Convert controls to create them first.
+For exact positions, select an anchor and choose **Edit Anchor…** in Tool Options. The dialog
+names its shape, subpath and anchor, and uses positions in layer pixels, measured before the
+layer's scale, rotation and perspective. Choose the anchor or one of its incoming/outgoing
+handles, then enter X/Y values; fractions and negative values are allowed, from −1,000,000 to
+1,000,000 px. A handle the anchor does not have yet cannot be edited here; use the Inspector's
+Convert controls to create it first.
 
-Moving an anchor carries its handles. Moving a handle can keep the opposite tangent aligned while
-preserving its length, or leave it independent. Typing, blur, changing the target, **Reset Draft**
-and **Done** do not edit the document. Each confirmed **Apply** makes a separate native Undo step
-and keeps the review available for the next change; an unchanged point adds no command.
+Moving an anchor carries its handles. Moving a handle can keep the opposite handle aligned while
+keeping its length, or leave it independent. Typing, clicking away, switching point, **Reset Draft**
+and **Done** do not change the document. Each confirmed **Apply** adds its own Undo step and keeps
+the dialog open for the next change; applying an unchanged point adds nothing.
 
-The review refuses active edits/previews and retires when its source or presentation changes.
-If an Apply cannot be confirmed, inspect the layer and History before opening another review.
-It does not automatically retry or reverse an uncertain result.
+The dialog cannot be used while another edit or preview is open. If the anchor changes while it is
+open, close it and select the anchor again.
+If an Apply cannot be confirmed, check the layer and History before trying again.
+The dialog does not retry or undo an unconfirmed change by itself.
 
 The Inspector's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
@@ -764,7 +768,7 @@ annotation; if you want words in the picture, use a text layer.
 | Remove last pen anchor | **Backspace** / **Delete** |
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
-| Draw shape from center | hold **Alt** while dragging |
+| Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |
 | Command palette | **Cmd+K** / **Ctrl+K** |
 | Keyboard shortcut reference | **?** |
 

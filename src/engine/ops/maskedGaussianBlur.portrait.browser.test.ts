@@ -10,8 +10,8 @@ describe('portrait background sampling', () => {
     host = await startModuleBrowserServer();
     try { browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }); }
     catch (error) { await host.server.close(); throw error; }
-  });
-  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } });
+  }, 60_000);
+  afterAll(async () => { try { await browser?.close(); } finally { await host?.server.close(); } }, 60_000);
   it.each([[1600, 1067], [2000, 1500], [3000, 2000]])('measures the subject-removed reference at %s × %s', async (width, height) => {
     const page = await browser.newPage();
     try {

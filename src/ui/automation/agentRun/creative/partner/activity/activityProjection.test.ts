@@ -3,7 +3,7 @@ import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner
 import { describe, expect, it } from 'vitest';
 import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createInteractiveAgentRunJobPlan, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { ACTIVITY_COPY as COPY, activityProgressCopy } from './activityCopy';
+import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
 import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
 const identity = { title: 'Portraits', project: 'Project', direction: null, updatedAt: 1 };
 function job(): AutomationJobRecord {
@@ -96,5 +96,23 @@ describe('Activity evidence projections', () => {
     const grouped = groupActivityCards(views);
     expect(Object.values(grouped).map(cards => cards.length)).toEqual([1, 1, 1, 1]);
     expect(views).toEqual(original);
+  });
+  it('words the default card view for the photo, never the machinery behind it', () => {
+    // Internal step and storage names, model and token talk: none of these belong on a card a person reads.
+    const internal = /metadata|receipt|journal|snapshot|settled|target|attempt|model|token|preparation|ledger|\bms\b/i;
+    const jobItems: AutomationJobItem[] = [{ ...item(), libraryVersion: { version: 1, state: 'committed' as const, versionId: 'v', priorTileId: 'before', currentTileId: 'after', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } },
+      { ...item(), ordinal: 1, documentRefId: 'photo-2', status: 'pending' as const }];
+    const jobCard = projectJobActivity({ ...job(), batchSummary: { ...job().batchSummary!, total: 2 } }, jobItems, identity);
+    const initial = seriesPreparationStateFixtureV1();
+    const seriesCard = projectSeriesActivity({ ...initial, status: 'settled' as const, targets: [
+      { documentRefId: 'target-1', phase: 'ready' as const, evidence: { draftId: 'd', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' } }] }, identity, []);
+    for (const card of [jobCard, seriesCard]) {
+      for (const line of [card.status, card.progress, card.detail, COPY[card.origin]]) expect(line ?? '').not.toMatch(internal);
+    }
+    for (const line of Object.values(COPY)) if (typeof line === 'string') expect(line).not.toMatch(internal);
+    // Zero counts are left out; anything that may not have finished is still said.
+    expect(jobCard.progress).toBe('1 of 2 photos done');
+    expect(jobCard.detail).toBe('1 saved · 1 not started');
+    expect(activityOutcomeCopy(0, 2, 0, 0)).toBe('2 may not have finished');
   });
 });

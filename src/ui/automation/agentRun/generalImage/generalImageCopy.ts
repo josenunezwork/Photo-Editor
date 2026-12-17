@@ -108,6 +108,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   reviewUnconfirmed: 'Model review did not confirm this result. Review it yourself before keeping.',
   hardChecksPassed: 'Automatic checks passed.',
   hardChecksFailed: 'Automatic checks failed; this result cannot be kept.',
+  /** The app's own panel code failed to load (offline, or the app updated under the tab): not an engine fault. */
+  panelLoadFailed: "The image panel didn't load. Check your connection, then try again.",
   unavailable: 'The image engine could not connect. Your photo is unchanged. Check that it is running and the address is correct, then connect again.',
   modelAllowanceRequired: (amount: string) => `Set the model allowance to at least ${amount} before starting.`,
   workerUpdateRequired: 'Update the paired engine before starting.',

@@ -140,7 +140,14 @@ function percentText(target: number | null, source: number | null): string | nul
     return null;
   }
 
-  return Math.round((roundedTarget / roundedSource) * 100).toString() + '%';
+  const percent = (roundedTarget / roundedSource) * 100;
+  // Below 1% a whole-number readout said "0%" for a 1 px target, which reads as
+  // nothing. Show one decimal there, never less than 0.1%.
+  if (percent >= 1 || !(percent > 0)) {
+    return Math.round(percent).toString() + '%';
+  }
+
+  return Math.max(0.1, Math.round(percent * 10) / 10).toString() + '%';
 }
 
 /**

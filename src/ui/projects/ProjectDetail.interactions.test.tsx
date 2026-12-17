@@ -10,6 +10,7 @@ import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { browserStoragePersisted, estimateBrowserStorage, storageMeterMeta } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -103,12 +104,14 @@ describe('Project Detail view controls', () => {
     const shown = project('project-1', [{ ...versionedDocument(), width: 4000, height: 3000 }]);
     const current = renderDetail(shown);
     expect(screen.queryByRole('slider', { name: PROJECT_GRID_COPY.size })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: PROJECT_GRID_COPY.square })).toBeNull();
+    expect(screen.queryByRole('switch', { name: PROJECT_GRID_COPY.square })).toBeNull();
     const viewButton = screen.getByRole('button', { name: PROJECT_GRID_COPY.view });
     await user.click(viewButton);
     const view = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
-    fireEvent.change(view.getByRole('slider', { name: PROJECT_GRID_COPY.size }), { target: { value: '2' } });
-    await user.click(view.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }));
+    const size = view.getByRole('slider', { name: PROJECT_GRID_COPY.size });
+    expect(size.getAttribute('aria-valuenow')).toBe('1');
+    fireEvent.keyDown(size, { key: 'ArrowRight' });
+    await user.click(view.getByRole('switch', { name: PROJECT_GRID_COPY.square }));
     expect(readProjectGridView(shown.id)).toMatchObject({ size: 2, square: true });
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.view })).toBeNull();
@@ -118,8 +121,8 @@ describe('Project Detail view controls', () => {
     renderDetail(shown);
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
-    expect((restored.getByRole('slider', { name: PROJECT_GRID_COPY.size }) as HTMLInputElement).value).toBe('2');
-    expect((restored.getByRole('checkbox', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
+    expect(restored.getByRole('slider', { name: PROJECT_GRID_COPY.size }).getAttribute('aria-valuenow')).toBe('2');
+    expect((restored.getByRole('switch', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('shows the shortcut hints on hover, focus and activation', async () => {
@@ -172,6 +175,9 @@ describe('Project Detail footer', () => {
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
     expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    expect(FOOTER_COPY.browserStorage).toBe('GIMPshop storage');
+    expect(FOOTER_COPY.size('1.0 MB')).toBe('1.0 MB');
+    expect(FOOTER_COPY.storageUsage('170 MB', '801 GB')).toBe('170 MB of 801 GB');
     expect(footer.getByText(FOOTER_COPY.projectStorageDetail)).toBeTruthy();
     expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
     view.unmount();
@@ -187,7 +193,7 @@ describe('Project Detail footer', () => {
 
   it.each([
     { usageBytes: 800, quotaBytes: 1000, persisted: true },
-    { usageBytes: 100, quotaBytes: 1000, persisted: false },
+    { usageBytes: 800, quotaBytes: 1000, persisted: false },
   ])('surfaces storage when usage is $usageBytes of $quotaBytes and persistence is $persisted', async ({ usageBytes, quotaBytes, persisted }) => {
     vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes, quotaBytes });
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(persisted);
@@ -195,12 +201,47 @@ describe('Project Detail footer', () => {
     const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
     expect(await footer.findByRole('group', { name: storageMeterMeta(usageBytes, quotaBytes).ariaLabel })).toBeTruthy();
     expect(footer.getByRole('button', { name: FOOTER_COPY.details }).getAttribute('aria-expanded')).toBe('false');
-    expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted);
+    await waitFor(() => expect(Boolean(footer.queryByText(FOOTER_COPY.storageEviction))).toBe(!persisted));
   });
 
-  it('shows the eviction notice when a storage estimate is unavailable', async () => {
+  it('keeps storage and the eviction warning inside Details below 80% use, even when the browser did not grant persistence', async () => {
+    const user = userEvent.setup();
+    vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes: 100, quotaBytes: 1000 });
     vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
     renderDetail(project());
+    const footer = within(screen.getByRole('region', { name: FOOTER_COPY.region }));
+    const meter = storageMeterMeta(100, 1000);
+    const details = footer.getByRole('button', { name: FOOTER_COPY.details });
+    if (details.getAttribute('aria-expanded') === 'true') await user.click(details);
+    // Give both storage reads time to land, then check nothing shows outside Details.
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
+    expect(footer.queryByText(FOOTER_COPY.storageEviction)).toBeNull();
+    await user.click(details);
+    expect(await footer.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
+    expect(footer.getByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
+    expect(footer.queryByRole('group', { name: meter.ariaLabel })).toBeNull();
+  });
+
+  it('says saved on this Mac and hides the eviction notice in the desktop app', async () => {
+    installPlatformHost({ ...webPlatformHost, engine: {} as never });
+    try {
+      vi.mocked(estimateBrowserStorage).mockResolvedValueOnce({ usageBytes: 800, quotaBytes: 1000 });
+      vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
+      renderDetail(project());
+      expect(await screen.findByText(FOOTER_COPY.desktopStorage)).toBeTruthy();
+      expect(screen.queryByText(FOOTER_COPY.storageEviction)).toBeNull();
+      expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
+    } finally {
+      installPlatformHost(webPlatformHost);
+    }
+  });
+
+  it('keeps the eviction notice inside Details when a storage estimate is unavailable', async () => {
+    vi.mocked(browserStoragePersisted).mockResolvedValueOnce(false);
+    renderDetail(project());
+    const details = within(screen.getByRole('region', { name: FOOTER_COPY.region })).getByRole('button', { name: FOOTER_COPY.details });
+    if (details.getAttribute('aria-expanded') !== 'true') await userEvent.setup().click(details);
     expect(await screen.findByText(FOOTER_COPY.storageEviction)).toBeTruthy();
     expect(screen.queryByText(FOOTER_COPY.browserStorage)).toBeNull();
   });
@@ -576,7 +617,7 @@ describe('Project Detail confirmation recovery', () => {
 });
 
 describe('Project Detail fallback picker intent', () => {
-  it('ignores a file change without a chooser opening and admits one after Add Files', async () => {
+  it('ignores a file change without a chooser opening and admits one after Add Photos…', async () => {
     const user = userEvent.setup();
     renderDetail(project('project-1', []));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;

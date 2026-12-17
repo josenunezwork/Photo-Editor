@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime, routeLiteRtLog } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+import { routeLiteRtLog } from '@/ui/canvas/segmentation-lazy/createLiteRtWorker';
 import { installPrototypePoison } from '@/test/prototypePoison';
 import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 

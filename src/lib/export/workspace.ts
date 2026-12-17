@@ -71,22 +71,6 @@ export function exportTargetDimensions(
   };
 }
 
-export function exportScaleFromWidth(sourceWidth: number | null, targetWidth: number): number {
-  if (!sourceWidth || !finitePositive(sourceWidth) || !finitePositive(targetWidth)) {
-    return 1;
-  }
-
-  return clampExportScale(targetWidth / sourceWidth);
-}
-
-export function exportScaleFromHeight(sourceHeight: number | null, targetHeight: number): number {
-  if (!sourceHeight || !finitePositive(sourceHeight) || !finitePositive(targetHeight)) {
-    return 1;
-  }
-
-  return clampExportScale(targetHeight / sourceHeight);
-}
-
 export function exportScaleLabel(scale: number): string {
   const safeScale = clampExportScale(scale);
   const percent = Math.round(safeScale * 10_000) / 100;
@@ -96,16 +80,25 @@ export function exportScaleLabel(scale: number): string {
 
 export function suggestedExportSuffix(scale: number): string {
   const safeScale = clampExportScale(scale);
-  const scaleText = safeScale.toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
+  // Four decimals so 0.25 and 0.2525 do not collide on one file name.
+  const scaleText = safeScale.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
 
   // ASCII: this is a filename suffix (`-2x`), not copy.
   return '-' + scaleText + 'x';
 }
 
+/** The two-decimal suffix rows saved before the four-decimal rule; still counts as suggested. */
+function legacySuggestedExportSuffix(scale: number): string {
+  const scaleText = clampExportScale(scale).toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
+
+  return '-' + scaleText + 'x';
+}
+
 export function withExportSizeScale(target: ExportSizeTarget, scale: number, includeSuffix: boolean): ExportSizeTarget {
   const safeScale = clampExportScale(scale);
-  const previousSuggestedSuffix = suggestedExportSuffix(target.scale);
-  const suffix = includeSuffix && (target.suffix.trim().length === 0 || target.suffix === previousSuggestedSuffix)
+  const wasSuggested = target.suffix === suggestedExportSuffix(target.scale)
+    || target.suffix === legacySuggestedExportSuffix(target.scale);
+  const suffix = includeSuffix && (target.suffix.trim().length === 0 || wasSuggested)
     ? suggestedExportSuffix(safeScale)
     : target.suffix;
 
@@ -134,9 +127,9 @@ function exportScaleIsQueued(targets: readonly ExportSizeTarget[], scale: number
  * already in the queue. Walks the ladder, then halves the smallest queued scale
  * until the result is free, so the answer is always a usable number.
  */
-export function nextFreeExportScale(targets: readonly ExportSizeTarget[]): number {
+export function nextFreeExportScale(targets: readonly ExportSizeTarget[], maxScale = MAX_EXPORT_SCALE): number {
   for (const scale of EXPORT_SCALE_LADDER) {
-    if (!exportScaleIsQueued(targets, scale)) {
+    if (scale <= maxScale && !exportScaleIsQueued(targets, scale)) {
       return clampExportScale(scale);
     }
   }
@@ -155,6 +148,7 @@ export function exportTargetValidationError(
   sourceWidth: number | null,
   sourceHeight: number | null,
   scale: number,
+  squareSize?: number,
 ): string | null {
   const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, scale);
 
@@ -163,7 +157,10 @@ export function exportTargetValidationError(
   }
 
   try {
+    // The photo is read at its own size first, so one too large to read cannot be exported smaller either.
+    checkedRgba8BufferByteLength(sourceWidth!, sourceHeight!, 'Photo');
     checkedRgba8BufferByteLength(dimensions.width, dimensions.height, 'Export target');
+    if (squareSize !== undefined) checkedRgba8BufferByteLength(squareSize, squareSize, 'Export target');
     return null;
   } catch (error) {
     return errorMessage(error, 'The export target is too large.');
@@ -174,8 +171,9 @@ export function exportEstimateEligibility(
   sourceWidth: number | null,
   sourceHeight: number | null,
   scale: number,
+  squareSize = 0,
 ): ExportEstimateEligibility {
-  const validationError = exportTargetValidationError(sourceWidth, sourceHeight, scale);
+  const validationError = exportTargetValidationError(sourceWidth, sourceHeight, scale, squareSize || undefined);
 
   if (validationError) {
     return { eligible: false, reason: validationError };
@@ -183,12 +181,12 @@ export function exportEstimateEligibility(
 
   const target = exportTargetDimensions(sourceWidth, sourceHeight, scale);
   if ((sourceWidth ?? 0) * (sourceHeight ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS
-    || (target.width ?? 0) * (target.height ?? 0) > EXPORT_ESTIMATE_MAX_PIXELS) {
+    || Math.max((target.width ?? 0) * (target.height ?? 0), squareSize * squareSize) > EXPORT_ESTIMATE_MAX_PIXELS) {
     return { eligible: false, reason: 'Full-file preview is unavailable above 64 megapixels. Export is still available.' };
   }
   return {
     eligible: true,
-    reason: 'Measured from a full-resolution compositor snapshot using the selected encoder settings.',
+    reason: 'Measured from the full-size image with these settings.',
   };
 }
 
@@ -197,15 +195,26 @@ export function formatExportBytes(bytes: number): string {
     return 'Unknown';
   }
 
-  if (bytes < 1024) {
-    return Math.round(bytes).toString() + ' B';
+  // Units and precision are picked from the rounded value, so 1023.7 B reads
+  // "1.0 KB" rather than "1024 B".
+  const wholeBytes = Math.round(bytes);
+  if (wholeBytes < 1024) {
+    return wholeBytes.toString() + ' B';
   }
 
-  if (bytes < 1024 * 1024) {
-    return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + ' KB';
+  const kilobytes = roundedExportUnit(bytes / 1024, 1, 0);
+  if (Number(kilobytes) < 1024) {
+    return kilobytes + ' KB';
   }
 
-  return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 2 : 1) + ' MB';
+  return roundedExportUnit(bytes / (1024 * 1024), 2, 1) + ' MB';
+}
+
+/** Fixed text with `smallDigits` below 10 and `largeDigits` once the rounded value reaches 10. */
+function roundedExportUnit(value: number, smallDigits: number, largeDigits: number): string {
+  const small = value.toFixed(smallDigits);
+
+  return Number(small) < 10 ? small : value.toFixed(largeDigits);
 }
 
 /** Resolves one name without normalizing away an editable queue row. */

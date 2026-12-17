@@ -12,7 +12,12 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 
 const PROJECTS_SECTION = read('../hub/ProjectsSection.tsx');
 // The folder picker's scan moved out of the section into its shared helper.
-const PICK_FOLDER = read('../hub/pickFolderAsProject.ts');
+const PICK_FOLDER_SOURCE = read('../hub/pickFolderAsProject.ts');
+// The helper holds two scans: the desktop shell's granted-folder listing, then the
+// browser directory walk inside the exported picker. Each states its own bound.
+const BROWSER_PICK_START = PICK_FOLDER_SOURCE.indexOf('export async function pickFolderAsProject');
+const PICK_FOLDER = PICK_FOLDER_SOURCE.slice(BROWSER_PICK_START);
+const GRANT_PICK = PICK_FOLDER_SOURCE.slice(0, BROWSER_PICK_START);
 // The Start tile owns the hub's folder-import tooltip.
 const START_SECTION = read('../hub/StartSection.tsx');
 const DOCUMENT_IO = read('../canvas/hooks/useDocumentIO.ts');
@@ -27,6 +32,14 @@ describe('every folder scan states its bound', () => {
       expect(source.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(1);
     }
     expect(PROJECTS_SECTION).not.toMatch(/maxFiles:\s*200/u);
+  });
+
+  it('states both bounds on the desktop granted-folder pick too', () => {
+    expect(BROWSER_PICK_START).toBeGreaterThan(0);
+    expect(GRANT_PICK).toContain('PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1');
+    expect(GRANT_PICK.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(1);
+    expect(GRANT_PICK).toContain('folderScanWasTruncated(listed.value.length, GRANT_MAX_LISTED)');
+    expect(GRANT_PICK).toContain("folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)");
   });
 
   it('uses the limits for where the drop started and reports against that cap', () => {

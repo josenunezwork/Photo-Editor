@@ -7,7 +7,7 @@
  * that never scrolls) were both invisible to every assertion this repo already
  * had. `ProjectHub.ask.test.tsx` is owned by another lane; this file is additive.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +20,7 @@ import type { RecentFileEntry } from '@/lib/recent/recent';
 import { createBlankDocument } from '@/model/Document';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
+import { registerProjectDetailEscapeLayer } from '@/ui/projects/projectDetailEscape';
 
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
@@ -306,6 +307,74 @@ describe('hub search result total', () => {
   });
 });
 
+describe('hub search kind filter with no matches', () => {
+  function documentOnly(): LibraryProject[] {
+    return [{
+      ...sunsets(1)[0]!,
+      id: 'holder',
+      name: 'Holder',
+      documents: [{ id: 'doc', title: 'Harbor poster', width: 1, height: 1, layerCount: 1, thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-doc' }, addedAt: 0 }],
+    }];
+  }
+
+  it('names the empty kind and offers every result instead of a false dead end', async () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    const sentence = PROJECT_HUB_SEARCH_COPY.kindNoMatches('project', 'harbor');
+    expect(sentence).toBe('No projects match “harbor”.');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(sentence);
+    expect(screen.queryByText(PROJECT_HUB_SEARCH_COPY.noMatches('harbor'))).toBeNull();
+    const showAll = screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) });
+    expect(within(screen.getByRole('listbox')).queryByRole('button')).toBeNull();
+    expect(showAll.closest('[role="listbox"]')).toBeNull();
+  });
+
+  it('shows the hidden result and returns focus to the field from Show All', async () => {
+    const user = userEvent.setup();
+    renderHub(documentOnly());
+    const search = typeQuery('harbor');
+    await user.click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    await user.click(screen.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.showAll(1) }));
+
+    expect(screen.getByRole('option').textContent).toContain('Harbor poster');
+    expect(screen.getByRole('button', { name: /All 1/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(search);
+    expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
+  });
+
+  it('keeps the plain sentence when nothing in the library matches', async () => {
+    renderHub(documentOnly());
+    typeQuery('zebra');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe(PROJECT_HUB_SEARCH_COPY.noMatches('zebra'));
+    expect(document.querySelector('[data-hub-search-show-all]')).toBeNull();
+  });
+
+  it('announces the same sentence the list shows', async () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    await userEvent.setup().click(screen.getByRole('button', { name: /Projects 0/ }));
+
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
+      document.querySelector('[data-hub-search-empty]')?.textContent,
+    );
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('No projects match “harbor”.');
+  });
+
+  it('labels the result groups with the kind chip words', () => {
+    renderHub(documentOnly());
+    typeQuery('harbor');
+    expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.kindDocument })).toBeTruthy();
+    expect(PROJECT_HUB_SEARCH_COPY.documentsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindDocument);
+    expect(PROJECT_HUB_SEARCH_COPY.projectsGroup).toBe(PROJECT_HUB_SEARCH_COPY.kindProject);
+  });
+});
+
 describe('hub search roving highlight', () => {
   it('scrolls the roving highlight into view so Enter never fires on a row off-screen', () => {
     renderHub(sunsets(5));
@@ -337,5 +406,46 @@ describe('hub search roving highlight', () => {
     expect(screen.getByRole('option').textContent).toBe('Sunset 1');
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(useLibraryStore.getState().hubProjectId).toBe('p1');
+  });
+});
+
+describe('hub search popover closes on navigation', () => {
+  it('leaves no open popover after a project is opened from outside the results', () => {
+    renderHub(sunsets(3));
+    typeQuery('sunset');
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+
+    // A project card click goes through the store, not through the popover.
+    act(() => { useLibraryStore.getState().selectHubProject('p1'); });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect((screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('closes the popover when the hub section changes', () => {
+    renderHub(sunsets(3));
+    typeQuery('sunset');
+    act(() => { useLibraryStore.getState().setHubSection('recents'); });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('closes the popover on Escape and keeps the photo selection', () => {
+    useLibraryStore.setState({ hydrated: true, projects: sunsets(2), hubSection: 'projects', hubProjectId: 'p0' });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const clearSelection = vi.fn(() => true);
+    const unregister = registerProjectDetailEscapeLayer(0, clearSelection);
+    typeQuery('sunset');
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(clearSelection).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().hubProjectId).toBe('p0');
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(clearSelection).toHaveBeenCalledOnce();
+    unregister();
   });
 });

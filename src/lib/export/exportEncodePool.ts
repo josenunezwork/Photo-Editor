@@ -70,7 +70,12 @@ export interface ExportEncodeEnvironment {
 }
 
 const GiB = 1024 * 1024 * 1024;
-const MAX_POOL_SIZE = 4;
+/** The cap before pools scaled with cores; kept as the floor so small machines never lose workers. */
+const LEGACY_POOL_SIZE = 4;
+/** Hard ceiling for any worker pool, however many cores the machine reports. */
+const POOL_CEILING = 16;
+/** Cores left to the page and the compositor. */
+const UI_CORES = 2;
 /** Safari and Firefox do not report memory; plan for a modest laptop. */
 const UNKNOWN_DEVICE_MEMORY_GIB = 4;
 /** A worker holds its copy of the pixels plus a resized or padded raster and the encoder's output. */
@@ -104,12 +109,13 @@ export function exportEncodeByteBudget(env: ExportEncodeEnvironment = exportEnco
   return Math.floor(memory * GiB / 4);
 }
 
-/** Worker count: one core stays with the page, the budget must hold that many typical photos, at most four. */
+/** Worker count: two cores stay with the page, the budget must hold that many typical photos, at most sixteen. */
 export function exportEncodePoolSize(env: ExportEncodeEnvironment = exportEncodeEnvironment()): number {
   if (env.deviceMemory !== undefined && env.deviceMemory <= 2) return 1;
   const cores = env.hardwareConcurrency !== undefined && env.hardwareConcurrency > 0 ? env.hardwareConcurrency : 2;
   const fit = Math.floor(exportEncodeByteBudget(env) / TYPICAL_JOB_BYTES);
-  return Math.max(1, Math.min(MAX_POOL_SIZE, cores - 1, fit));
+  const cpuCap = Math.max(Math.min(LEGACY_POOL_SIZE, cores - 1), Math.min(POOL_CEILING, cores - UI_CORES));
+  return Math.max(1, Math.min(cpuCap, fit));
 }
 
 export function exportEncodeJobBytes(width: number, height: number, bytesPerPixel = 4): number {
