@@ -1,7 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-
-/** After the first wheel tick over the marking surface, the surface steps aside this long so the canvas gets the rest. */
-export const ASK_AREA_WHEEL_PASS_MS = 250;
+import { useEffect, useState, type RefObject } from 'react';
 
 const CONTROL_SELECTOR = 'button, summary, a[href], select, [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
 
@@ -14,17 +11,44 @@ function ownsSpace(target: EventTarget | null): boolean {
 }
 
 /**
+ * Hands a wheel tick that landed on the marking surface to the photo's canvas element: the canvas zooms (and pinches,
+ * and slides sideways) only for wheel events aimed at its own tool surface, and the marking surface is not one.
+ * The copy keeps every field the canvas reads and bubbles from the canvas, so window listeners still hear one tick;
+ * the original is stopped so it is not heard twice. Answers false when there is no canvas to hand it to.
+ */
+export function forwardAskAreaWheel(event: WheelEvent, surface: Element): boolean {
+  const canvas = surface.closest('#canvas-workspace')?.querySelector(':scope > [data-canvas-tool-surface]');
+  if (!canvas) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  canvas.dispatchEvent(new WheelEvent('wheel', {
+    bubbles: true,
+    cancelable: true,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    screenX: event.screenX,
+    screenY: event.screenY,
+    deltaX: event.deltaX,
+    deltaY: event.deltaY,
+    deltaZ: event.deltaZ,
+    deltaMode: event.deltaMode,
+    ctrlKey: event.ctrlKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+    metaKey: event.metaKey,
+  }));
+  return true;
+}
+
+/**
  * While Point or Brush is on, the marking surface takes every left press, so the canvas beneath never sees a
- * Space-drag pan or a wheel zoom. This reports `passing` while Space is held (or just after a wheel tick over the
- * surface) so the surface can set `pointer-events: none` and let the canvas have the gesture.
- * It never calls preventDefault: the canvas's own Space handler must still see the key. The wheel hold exists because a
- * wheel event over the surface is not a canvas target, so only the ticks after the first can reach the canvas.
+ * Space-drag pan. This reports `passing` while Space is held so the surface can set `pointer-events: none` and let
+ * the canvas have the gesture. It never calls preventDefault on Space: the canvas's own Space handler must still see
+ * the key. Wheel needs no stepping aside: a tick over the surface is handed to the canvas as it arrives
+ * (`forwardAskAreaWheel`), so the first tick zooms too and pointer marks keep landing between ticks.
  */
 export function useAskAreaPanPassThrough(enabled: boolean, surfaceRef: RefObject<HTMLElement | null>): boolean {
   const [space, setSpace] = useState(false);
-  const [wheel, setWheel] = useState(false);
-  const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wheelHeld = useRef(false);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -50,30 +74,16 @@ export function useAskAreaPanPassThrough(enabled: boolean, surfaceRef: RefObject
 
   useEffect(() => {
     if (!enabled) return undefined;
+    // Capture on window, not a listener on the surface: the surface node can be replaced while marking stays on.
+    // Not passive, because the forwarded tick's original must not also scroll the page.
     const onWheel = (event: WheelEvent) => {
       const surface = surfaceRef.current;
-      const overSurface = surface !== null && event.target instanceof Node && surface.contains(event.target);
-      if (!wheelHeld.current && !overSurface) return;
-      if (!wheelHeld.current) {
-        wheelHeld.current = true;
-        setWheel(true);
-      }
-      if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
-      wheelTimer.current = setTimeout(() => {
-        wheelTimer.current = null;
-        wheelHeld.current = false;
-        setWheel(false);
-      }, ASK_AREA_WHEEL_PASS_MS);
+      if (surface === null || !(event.target instanceof Node) || !surface.contains(event.target)) return;
+      forwardAskAreaWheel(event, surface);
     };
-    window.addEventListener('wheel', onWheel, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('wheel', onWheel, true);
-      if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
-      wheelTimer.current = null;
-      wheelHeld.current = false;
-      setWheel(false);
-    };
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => window.removeEventListener('wheel', onWheel, true);
   }, [enabled, surfaceRef]);
 
-  return enabled && (space || wheel);
+  return enabled && space;
 }

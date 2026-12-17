@@ -138,7 +138,8 @@ export function AskAreaComposerBar({
   const area = useActiveAskArea(openDocument);
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
-  const linkedFromTag = useAskAreaLinked() === 'tag';
+  // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
+  const areaLinked = useAskAreaLinked() !== null;
   const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
@@ -194,7 +195,7 @@ export function AskAreaComposerBar({
               source={area.source ?? 'ask'}
               disabled={disabled}
               onRemove={() => clearAskMarkedArea(openDocument)}
-              linked={linkedFromTag}
+              linked={areaLinked}
               onLinkChange={(on) => setAskAreaLinked(on ? 'chip' : null)}
             />
           ) : null}

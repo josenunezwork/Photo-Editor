@@ -5,6 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_AREA_TAG_HEIGHT, ASK_AREA_TAG_STEM, askAreaTagAnchor, askAreaTagPlacement } from './askAreaAnchor';
+import { AskAreaCrossGlyph } from './AskAreaChip';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { useAskAreaShownMask } from './askAreaHideCover';
 import { setAskAreaLinked, useAskAreaLinked, useAskAreaLinkSection } from './askAreaLink';
@@ -125,9 +126,9 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
         <div
           ref={pillRef}
           data-ask-area-tag-pill="true"
-          data-ask-area-tag-linked={linked === 'chip' ? 'true' : undefined}
+          data-ask-area-tag-linked={linked !== null ? 'true' : undefined}
           className={`pointer-events-auto inline-flex select-none items-center gap-1 whitespace-nowrap rounded-full border bg-[color-mix(in_srgb,var(--bg-panel-raised)_90%,transparent)] pl-2 pr-0.5 text-[11px] font-medium leading-4 text-primary shadow-md backdrop-blur-sm transition-colors duration-[120ms] ease-pro motion-reduce:transition-none ${
-            linked === 'chip' ? 'border-ask' : 'border-border'}`}
+            linked !== null ? 'border-ask' : 'border-border'}`}
           style={{ height: ASK_AREA_TAG_HEIGHT }}
           onPointerEnter={() => link(true)}
           onPointerLeave={() => link(false)}
@@ -154,10 +155,7 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
             className="focus-ring ask-focus-ring inline-flex h-4 w-4 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
             onClick={() => { clearAskMarkedArea(openDocument); focusAskComposer(); }}
           >
-            <svg aria-hidden="true" focusable="false" data-ask-glyph="cross" width="12" height="12" viewBox="0 0 16 16"
-              fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25" />
-            </svg>
+            <AskAreaCrossGlyph />
           </button>
         </div>
       </div>

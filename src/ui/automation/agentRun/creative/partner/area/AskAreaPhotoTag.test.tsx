@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The "This area" tag on the photo: where it sits, when it shows, and the hover link with the composer chip.
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
@@ -194,12 +195,26 @@ describe('AskAreaPhotoTag', () => {
     expect(document.activeElement).toBe(composer);
   });
 
+  it('the overlay section registers itself through its ref: the tag shows only because of it', async () => {
+    renderMarked();
+    expect(tag()).not.toBeNull();
+    const { useAskAreaLinkSection } = await import('./askAreaLink');
+    let registered: HTMLElement | null = null;
+    function Probe() { registered = useAskAreaLinkSection(); return null; }
+    render(<Probe />);
+    expect(registered).toBe(section());
+    // The overlay is the only place that binds the section: its source must keep the ref on the <section>.
+    const source = readFileSync('src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx', 'utf8');
+    expect(source).toMatch(/<section[^>]*\bref=\{bindAskAreaLinkSection\}/s);
+  });
+
   it('hovering or focusing the tag rings the chip and lights the outline', () => {
     renderMarked();
     expect(chip().dataset.askAreaChipLinked).toBeUndefined();
     fireEvent.pointerEnter(pill());
     expect(chip().dataset.askAreaChipLinked).toBe('true');
     expect(chip().className).toContain('shadow-[0_0_0_2px_var(--ask-muted)]');
+    expect(pill().dataset.askAreaTagLinked).toBe('true');
     expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
     fireEvent.pointerLeave(pill());
     expect(chip().dataset.askAreaChipLinked).toBeUndefined();
@@ -216,6 +231,7 @@ describe('AskAreaPhotoTag', () => {
     fireEvent.pointerEnter(chip());
     expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
     expect(pill().dataset.askAreaTagLinked).toBe('true');
+    expect(chip().dataset.askAreaChipLinked).toBe('true');
     expect(pill().className).toContain('border-ask');
     fireEvent.pointerLeave(chip());
     expect(section().hasAttribute('data-ask-area-linked')).toBe(false);

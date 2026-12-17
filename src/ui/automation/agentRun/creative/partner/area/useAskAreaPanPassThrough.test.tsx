@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { ASK_AREA_WHEEL_PASS_MS, useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
+import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
 
 vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({
   runPointObjectWorker: vi.fn(), preparePointObjectWorker: vi.fn(() => true), warmPointObjectWorker: vi.fn(async () => undefined),
@@ -79,20 +79,48 @@ describe('useAskAreaPanPassThrough', () => {
     expect(passing(surface)).toBe(false);
   });
 
-  it('steps aside after a wheel tick over the surface, then returns', () => {
-    vi.useFakeTimers();
+  it('hands every wheel tick over the surface to the canvas, the first one included, and never steps aside', () => {
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('data-canvas-tool-surface', 'true');
+    workspace.append(canvas);
+    document.body.append(workspace);
+    const heard: WheelEvent[] = [];
+    const onCanvas = (event: Event) => { heard.push(event as WheelEvent); event.preventDefault(); };
+    canvas.addEventListener('wheel', onCanvas);
+    const workspaceHeard: EventTarget[] = [];
+    const onWorkspace = (event: Event) => { workspaceHeard.push(event.target!); };
+    workspace.addEventListener('wheel', onWorkspace);
+    try {
+      const { getByTestId } = render(<Probe />, { container: workspace.appendChild(document.createElement('div')) });
+      const surface = getByTestId('surface');
+      const first = new WheelEvent('wheel', { deltaY: 12, clientX: 30, clientY: 40, ctrlKey: true, bubbles: true, cancelable: true });
+      surface.dispatchEvent(first);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toMatchObject({ deltaY: 12, clientX: 30, clientY: 40, ctrlKey: true });
+      expect(first.defaultPrevented).toBe(true);
+      // The workspace hears the tick once, aimed at the canvas, never the surface's own copy.
+      expect(workspaceHeard).toEqual([canvas]);
+      surface.dispatchEvent(new WheelEvent('wheel', { deltaY: 5, bubbles: true, cancelable: true }));
+      expect(heard).toHaveLength(2);
+      expect(passing(surface)).toBe(false);
+      // A tick elsewhere is left alone.
+      fireEvent.wheel(getByTestId('text'), { deltaY: 10 });
+      expect(heard).toHaveLength(2);
+    } finally {
+      canvas.removeEventListener('wheel', onCanvas);
+      workspace.removeEventListener('wheel', onWorkspace);
+      cleanup();
+      workspace.remove();
+    }
+  });
+
+  it('leaves a wheel tick alone when there is no canvas to hand it to', () => {
     const { getByTestId } = render(<Probe />);
-    const surface = getByTestId('surface');
-    fireEvent.wheel(getByTestId('text'), { deltaY: 10 });
-    expect(passing(surface)).toBe(false);
-    fireEvent.wheel(surface, { deltaY: 10 });
-    expect(passing(surface)).toBe(true);
-    act(() => { vi.advanceTimersByTime(ASK_AREA_WHEEL_PASS_MS - 10); });
-    fireEvent.wheel(window, { deltaY: 10 });
-    act(() => { vi.advanceTimersByTime(ASK_AREA_WHEEL_PASS_MS - 10); });
-    expect(passing(surface)).toBe(true);
-    act(() => { vi.advanceTimersByTime(20); });
-    expect(passing(surface)).toBe(false);
+    const event = new WheelEvent('wheel', { deltaY: 10, bubbles: true, cancelable: true });
+    getByTestId('surface').dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 });
 

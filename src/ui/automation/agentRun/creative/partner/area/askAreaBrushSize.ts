@@ -56,8 +56,14 @@ export function askAreaBrushSizeKeyDirection(event: BrushSizeKey): 1 | -1 | null
   return null;
 }
 
+/** The photo's workspace, where the marking surface lives. */
+const onPhoto = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('#canvas-workspace') !== null;
+
 /**
- * The Brush ring's screen radius, with `[` and `]` resizing it while Brush is the tool. The keys are taken in the
+ * The Brush ring's screen radius, with `[` and `]` resizing it while Brush is the tool and the person is on the
+ * photo: keyboard focus inside the photo's workspace, or the pointer over it. Anywhere else (the composer, a panel,
+ * any field) the keys keep their usual meaning, so drafts still step from the Ask box. The keys are taken in the
  * capture phase and stopped there: the editor's own bracket keys (paint brush size) and Ask's draft keys listen later
  * on the same press and would otherwise act on it too. With Brush off the radius is the default and no key is taken.
  */
@@ -65,16 +71,26 @@ export function useAskAreaBrushScreenRadius(brushActive: boolean, pending: boole
   const picked = useSyncExternalStore(subscribe, chosen, chosen);
   useEffect(() => {
     if (!brushActive) return undefined;
+    let pointerOnPhoto = false;
+    const onPointerOver = (event: PointerEvent) => { pointerOnPhoto = onPhoto(event.target); };
+    const onPointerOut = (event: PointerEvent) => { if (event.relatedTarget === null) pointerOnPhoto = false; };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (!onPhoto(event.target) && !pointerOnPhoto) return;
       const direction = askAreaBrushSizeKeyDirection(event);
       if (direction === null) return;
       event.preventDefault();
       event.stopPropagation();
       stepAskAreaBrushSize(direction, pending);
     };
+    window.addEventListener('pointerover', onPointerOver, true);
+    window.addEventListener('pointerout', onPointerOut, true);
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerover', onPointerOver, true);
+      window.removeEventListener('pointerout', onPointerOut, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [brushActive, pending]);
   const fallback = pending ? ASK_AREA_BRUSH_PENDING_PX : ASK_AREA_BRUSH_DEFAULT_PX;
   return brushActive ? picked ?? fallback : fallback;

@@ -23,6 +23,27 @@ export interface AskAreaChipProps {
   readonly onLinkChange?: (on: boolean) => void;
 }
 
+/** The 12 px clear cross of the family (1.25 px stroke), shared by the chip and the tag on the photo. */
+export function AskAreaCrossGlyph() {
+  return (
+    <svg
+      data-ask-glyph="cross"
+      aria-hidden="true"
+      focusable="false"
+      width={12}
+      height={12}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={(1.25 * 16) / 12}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25" />
+    </svg>
+  );
+}
+
 /**
  * Read at the moment of animating, not from the hook: the hook answers false on its first render, which is exactly
  * when the arrival would play.
@@ -111,21 +132,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
         className="focus-ring ask-focus-ring inline-flex h-5 w-5 items-center justify-center rounded-full text-primary hover:bg-hover disabled:opacity-50"
         onClick={onRemove}
       >
-        <svg
-          data-ask-glyph="cross"
-          aria-hidden="true"
-          focusable="false"
-          width={12}
-          height={12}
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={(1.25 * 16) / 12}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25" />
-        </svg>
+        <AskAreaCrossGlyph />
       </button>
     </span>
   );

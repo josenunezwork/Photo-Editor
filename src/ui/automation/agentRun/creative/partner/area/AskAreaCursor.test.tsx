@@ -106,26 +106,46 @@ describe('Brush size', () => {
     expect(askAreaBrushSizeKeyDirection(key({ key: 'a' }))).toBeNull();
   });
 
-  it('takes the keys only while Brush is on, before any other listener hears them', () => {
+  it('takes the keys only while Brush is on and the person is on the photo, before any other listener hears them', () => {
     const heard: string[] = [];
     const later = (event: KeyboardEvent) => { heard.push(event.key); };
     window.addEventListener('keydown', later);
+    const workspace = document.body.appendChild(document.createElement('div'));
+    workspace.id = 'canvas-workspace';
+    const surface = workspace.appendChild(document.createElement('div'));
+    surface.tabIndex = 0;
+    const composerButton = document.body.appendChild(document.createElement('button'));
+    const field = document.body.appendChild(document.createElement('textarea'));
     const hook = renderHook(({ on }: { on: boolean }) => useAskAreaBrushScreenRadius(on, false), { initialProps: { on: true } });
     expect(hook.result.current).toBe(22);
-    act(() => { fireEvent.keyDown(document.body, { key: ']' }); fireEvent.keyDown(document.body, { key: ']' }); });
+    // Focus on the photo: the keys resize the ring and nothing later hears them.
+    act(() => { fireEvent.keyDown(surface, { key: ']' }); fireEvent.keyDown(surface, { key: ']' }); });
     expect(hook.result.current).toBe(48);
     expect(heard).toEqual([]);
-    const field = document.body.appendChild(document.createElement('textarea'));
-    act(() => { fireEvent.keyDown(field, { key: '[' }); });
+    // Focus and pointer elsewhere (the composer): the keys keep their usual meaning, such as stepping drafts.
+    act(() => { fireEvent.keyDown(composerButton, { key: '[' }); fireEvent.keyDown(document.body, { key: '[' }); });
     expect(hook.result.current).toBe(48);
-    expect(heard).toEqual(['[']);
+    expect(heard).toEqual(['[', '[']);
+    // Pointer over the photo with nothing focused: taken.
+    act(() => { fireEvent.pointerOver(surface); fireEvent.keyDown(document.body, { key: '[' }); });
+    expect(hook.result.current).toBe(32);
+    expect(heard).toEqual(['[', '[']);
+    // Typing in a field is never taken, even with the pointer on the photo.
+    act(() => { fireEvent.keyDown(field, { key: '[' }); });
+    expect(hook.result.current).toBe(32);
+    expect(heard).toEqual(['[', '[', '[']);
+    // Pointer moves off the photo: not taken.
+    act(() => { fireEvent.pointerOver(composerButton); fireEvent.keyDown(document.body, { key: '[' }); });
+    expect(heard).toEqual(['[', '[', '[', '[']);
     hook.rerender({ on: false });
     // Point's finding ring keeps the default radius, and the editor gets its bracket keys back.
     expect(hook.result.current).toBe(22);
-    act(() => { fireEvent.keyDown(document.body, { key: '[' }); });
-    expect(heard).toEqual(['[', '[']);
-    expect(askAreaBrushScreenRadius(false)).toBe(48);
+    act(() => { fireEvent.keyDown(surface, { key: '[' }); });
+    expect(heard).toEqual(['[', '[', '[', '[', '[']);
+    expect(askAreaBrushScreenRadius(false)).toBe(32);
     field.remove();
+    composerButton.remove();
+    workspace.remove();
     window.removeEventListener('keydown', later);
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
@@ -732,6 +732,9 @@ export function AskAreaCanvasOverlay({
     return () => cancelAnimationFrame(frame);
   }, [objectMask]);
 
+  // Which raster edges a vector edge has replaced (set below, read by the paints): a clipped-away canvas is not
+  // repainted on zoom. Read through a ref so the vector edge arriving does not repaint the wash.
+  const rasterEdgeReplaced = useRef({ edge: false, quick: false, object: false });
   useEffect(() => {
     if (!visible || !openDocument || !displayedMask) return;
     if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
@@ -739,9 +742,9 @@ export function AskAreaCanvasOverlay({
     // The wash and the edge are painted in one walk over the mark's pixels.
     const layers: PaintAskMarkTarget[] = [];
     if (fillCanvasRef.current) layers.push({ element: fillCanvasRef.current, layer: { fill: !outline, contour: false } });
-    if (canvasRef.current) layers.push({ element: canvasRef.current, layer: { fill: false, contour: true } });
+    if (canvasRef.current && !rasterEdgeReplaced.current.edge) layers.push({ element: canvasRef.current, layer: { fill: false, contour: true } });
     paintAskMark(layers, displayedMask, paint);
-    if (objectCanvasRef.current && objectMask) {
+    if (objectCanvasRef.current && objectMask && !rasterEdgeReplaced.current.object) {
       paintAskMark([{ element: objectCanvasRef.current, layer: { fill: false, contour: true } }],
         { data: objectMask, width: openDocument.width, height: openDocument.height }, paint);
     }
@@ -750,7 +753,7 @@ export function AskAreaCanvasOverlay({
   // The quick pick, dashed, while the object finder is still working on the same click.
   const quickMask = quickPick !== null && findingAt !== null && pickAbortRef.current === quickPick.pick ? quickPick.mask : null;
   useEffect(() => {
-    if (!visible || !openDocument || !quickMask || !quickCanvasRef.current) return;
+    if (!visible || !openDocument || !quickMask || !quickCanvasRef.current || rasterEdgeReplaced.current.quick) return;
     if (quickMask.length !== openDocument.width * openDocument.height) return;
     paintAskMark([{ element: quickCanvasRef.current, layer: { fill: false, contour: true, dashed: true } }],
       { data: quickMask, width: openDocument.width, height: openDocument.height },
@@ -775,6 +778,10 @@ export function AskAreaCanvasOverlay({
   const vectorEdge = edgeMask !== null && edgeRings !== null && edgeRings.length > 0;
   const vectorQuick = quickWash !== null && quickRings !== null && quickRings.length > 0;
   const vectorObject = objectWash !== null && objectRings !== null && objectRings.length > 0;
+  // Layout effect, so the paints (passive effects) of the same commit already see it.
+  useLayoutEffect(() => {
+    rasterEdgeReplaced.current = { edge: vectorEdge, quick: vectorQuick, object: vectorObject };
+  }, [vectorEdge, vectorObject, vectorQuick]);
   const strokeEdgeOpacity = !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY;
 
   // A Point mark that just landed traces its outline on, then light runs round it once; at once under reduced motion.
