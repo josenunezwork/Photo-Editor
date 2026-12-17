@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_REFUSAL_COPY } from './askCopy';
 
@@ -102,23 +102,20 @@ export function useAskOutcomeRetry(line: string) {
   const onClickCapture = useCallback((event: MouseEvent<HTMLElement>) => {
     const chip = event.target instanceof Element ? event.target.closest('[data-ask-outcome-retry]') : null;
     if (!chip || !event.currentTarget.contains(chip) || chip.getAttribute('aria-disabled') === 'true') return;
-    setPressed(now => now?.line === line ? now : { line, phase: motionStill() ? 'working' : 'turning' });
+    // The press alone never shows the working mark: a refused send leaves this row with nothing running. The mark
+    // turns once and rests; a run that really starts replaces the row with Ask's working line.
+    if (motionStill()) return;
+    setPressed(now => now?.line === line ? now : { line, phase: 'turning' });
   }, [line]);
   const onTurned = useCallback(() => {
-    setPressed(now => now?.line === line && now.phase === 'turning' ? { line, phase: 'working' } : now);
+    setPressed(now => now?.line === line && now.phase === 'turning' ? null : now);
   }, [line]);
-  // A send that is refused leaves this row on screen with nothing running; the working mark must not claim otherwise.
-  useEffect(() => {
-    if (phase !== 'working') return undefined;
-    const timer = window.setTimeout(() => { setPressed(null); }, MO.tempo);
-    return () => { window.clearTimeout(timer); };
-  }, [phase]);
   return { phase, onClickCapture, onTurned };
 }
 
 /**
  * The 14 px seat at the start of an outcome line, where the working mark stood. The still glyph scales and fades
- * in once when the line is new (`reveal`); after Try Again it turns once and gives the seat to `working`.
+ * in once when the line is new (`reveal`); after Try Again it turns once and rests (`working` shows only for that phase).
  * Under reduced motion, and where Web Animations is absent, every state is simply shown.
  */
 export function AskOutcomeSeat({ kind, reveal, phase = 'still', onTurned, working = null }: Readonly<{ kind: AskOutcomeKind; reveal: boolean;

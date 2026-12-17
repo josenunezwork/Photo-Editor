@@ -507,7 +507,7 @@ describe('the outcome row mark', () => {
     expect(sentence.className).toContain('text-primary');
   });
 
-  it('turns the mark into the working mark when Try Again is pressed, without stopping the press', () => {
+  it('keeps the still mark when Try Again is pressed (only a real run shows working), without stopping the press', () => {
     const onRetry = vi.fn();
     render(<AskConversation view={view} messages={messages} outcome={{ line: 'Something went wrong while preparing this edit. Try again.',
       action: <button type="button" data-ask-outcome-retry="true" onClick={onRetry}>{ASK_COPY.tryAgain}</button> }} />);
@@ -515,8 +515,8 @@ describe('the outcome row mark', () => {
     expect(row.querySelector('[data-ask-outcome-mark]')?.getAttribute('data-ask-outcome-mark')).toBe('retry');
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
     expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(row.querySelector('[data-ask-outcome-seat]')?.getAttribute('data-ask-outcome-seat')).toBe('working');
-    expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).not.toBeNull();
+    expect(row.querySelector('[data-ask-outcome-seat]')?.getAttribute('data-ask-outcome-seat')).toBe('still');
+    expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).toBeNull();
   });
 });
 
