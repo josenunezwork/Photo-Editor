@@ -27,11 +27,12 @@ photo and the engine's project screens found three things:
 family or draws a local one on the same rules; it does not import a stock icon for it. A glyph fills its optical box
 at the size it is shown, so a drawing made for the inside of a ring is redrawn, not reused bare.
 
-**One motion grammar.** `src/theme/motion.css` and `src/ui/primitives/motion.ts` hold the durations, curves and the
-named motions (reveal, dismiss, confirm, launch, nudge, press). Motion explains a change of state and then rests. A
-loop runs only while the thing it describes is happening, shares one tempo, and pauses while the tab is hidden.
-Reduced motion gets the end state with no movement. Only transform and opacity animate. `motion.ts` imports nothing
-from the Ask or engine chunks, so boot chrome may use it.
+**One motion grammar.** `src/theme/motion.css` and `src/ui/primitives/motion.ts` hold the durations, curves, the
+named motions (reveal, dismiss, confirm, launch, nudge) and the `mo-press` class. Motion explains a change of state and
+then rests. A loop runs only while the thing it describes is happening, shares one tempo, and pauses while the tab is
+hidden. Reduced motion gets the end state with no movement. Movement is transform and opacity; inside a glyph a stroke
+may also draw (`stroke-dashoffset`) and a small SVG part may shift. `motion.ts` imports nothing from the Ask or engine
+chunks, so boot chrome may use it.
 
 **A mark says only what the app knows.** A turn is marked Kept only while that Keep is still in History and only on
 the turn that was kept. The engine chip says "Not checked yet" until something has looked, "Checking" while a check
@@ -39,8 +40,9 @@ is in flight, and makes no "on this device" claim while an engine is connected. 
 the same route decision Send uses. The chip starts no engine check by itself; a click may.
 
 **The on-device reply is an offer until there is a draft.** When Ask cannot do a request without the engine, it says
-what it can do on this device. If nothing could be drafted it says that nothing changed and shows the step to set up
-the image engine. It no longer says "Here is" before a draft exists.
+what it can do on this device. If nothing could be drafted it says that nothing changed, and names the image engine
+only when the row shows a way to set it up or open it. An earlier draft still on the photo keeps its own line. It no
+longer says "Here is" before a draft exists.
 
 **New ways to act, all presentation.** The composer gains a Send button that shows readiness and route, example
 requests that can be accepted with the arrow key, a `/` list that writes words into the box, a reference pill and a
@@ -57,6 +59,9 @@ and authoring steps.
 - Copying the engine's restart command makes the app look for the engine again; it does not pair. Pairing still
   waits for the person.
 - The `/` list, next-step chips, ask-again and the change list write words into the box. They send nothing.
+- Small behaviour changes came with the review fixes: Tab no longer picks the highlighted `/` verb (Enter does), the
+  open-photo drop target stays dark for a drag the browser lists with no image file, a check the person starts shows as checking for at least
+  400 ms, turn marks are matched by turn id, and the draft bar's exit plays only after Keep or Discard.
 
 ## Consequences
 
