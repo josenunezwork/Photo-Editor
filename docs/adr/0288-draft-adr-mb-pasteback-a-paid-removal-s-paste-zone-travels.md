@@ -1,4 +1,4 @@
-# Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and follows a lifted shadow
+# ADR 0288 — Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and follows a lifted shadow
 
 Status: draft. The integrator numbers it. Extends ADR 0228.
 
