@@ -13,6 +13,8 @@ import { apart, failsToo, formatSequence, parseSequence, randomSequence, shrink,
 const { values: options } = parseArgs({ options: {
   base: { type: 'string', default: 'main' }, head: { type: 'string' }, minutes: { type: 'string', default: '8' }, seed: { type: 'string', default: '1' },
   workers: { type: 'string', default: '4' }, replay: { type: 'string' }, known: { type: 'boolean', default: true }, random: { type: 'boolean', default: true },
+  // Every sequence, known and random, on this one photo (a name from photos.mjs, such as `huge`).
+  photo: { type: 'string' },
 }, allowNegative: true });
 const root = resolve(import.meta.dirname, '../..'), started = Date.now(), seed = Number(options.seed), workers = Number(options.workers);
 for (const value of Object.values(options)) refuseHeldOut(value);
@@ -84,12 +86,15 @@ function report(finding) {
 }
 
 async function worker() {
-  const browser = await chromium.launch(headlessLaunchOptions());
+  let browser = await chromium.launch(headlessLaunchOptions());
   try {
     for (;;) {
+      // A browser that ran out of memory (a 12 MP photo on many workers) is started again, not run against forever.
+      if (!browser.isConnected()) browser = await chromium.launch(headlessLaunchOptions());
       const known = knownLeft.shift();
       if (!known && !(options.random && Date.now() < lastStart)) return;
-      const sequence = known ?? randomSequence(seed, nextRandom++);
+      const picked = known ?? randomSequence(seed, nextRandom++);
+      const sequence = options.photo ? { ...picked, photo: options.photo } : picked;
       const failures = await runOn(browser, head, sequence);
       count[known ? 'known' : 'run'] += 1;
       if (failures.length > 0) await explain(browser, sequence, failures);

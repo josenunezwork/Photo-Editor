@@ -55,14 +55,19 @@ function installReaders(barSelector) {
     shots.push({ w: doc.width, h: doc.height, data: whole.data, masks });
     return { id: shots.length - 1, w: doc.width, h: doc.height, pixels: await digest(whole.data), masks: (await Promise.all(masks.map((mask) => (mask ? digest(mask) : 'missing')))).join('+') };
   };
+  /**
+   * The draft as a person sees it: what lies inside the crop frame Ask draws over it, or the whole draft when Ask draws
+   * no frame. Read from the page, never from the draft's operations, so a draft that is already cropped is not cut again.
+   */
   lane.shootDraft = () => {
-    const { document: doc, crop } = lane.draft;
-    if (crop && crop.kind !== 'crop') return null;
+    const doc = lane.draft.document, frame = [...document.querySelectorAll('[data-ask-crop-frame]')].find(visible);
     const whole = lane.renderer.readCompositePixelsSrgb({ ...doc, selection: null });
-    const box = { x: crop?.leftPixels ?? 0, y: crop?.topPixels ?? 0, width: doc.width - (crop ? crop.leftPixels + crop.rightPixels : 0), height: doc.height - (crop ? crop.topPixels + crop.bottomPixels : 0) };
+    const at = (name, limit) => Math.min(limit, Math.max(0, Math.round(Number(frame.dataset[name]))));
+    const x = frame ? at('askCropX', doc.width - 1) : 0, y = frame ? at('askCropY', doc.height - 1) : 0;
+    const box = { x, y, width: frame ? at('askCropW', doc.width - x) : doc.width, height: frame ? at('askCropH', doc.height - y) : doc.height };
     const data = new Uint8Array(box.width * box.height * 4);
-    for (let y = 0; y < box.height; y++) data.set(whole.data.subarray(((box.y + y) * doc.width + box.x) * 4, ((box.y + y) * doc.width + box.x + box.width) * 4), y * box.width * 4);
-    shots.push({ w: box.width, h: box.height, data, masks: [], whole: !crop });
+    for (let row = 0; row < box.height; row++) data.set(whole.data.subarray(((box.y + row) * doc.width + box.x) * 4, ((box.y + row) * doc.width + box.x + box.width) * 4), row * box.width * 4);
+    shots.push({ w: box.width, h: box.height, data, masks: [], framed: !!frame });
     return shots.length - 1;
   };
   /** The most any pixel became more or less see-through. */
@@ -87,17 +92,17 @@ function installReaders(barSelector) {
   lane.compare = (a, b) => {
     let x = shots[a];
     const y = shots[b];
-    // The draft of a turned photo fills the frame; the kept one is smaller, with the same shape. They are compared at the kept size.
-    // With a crop as well, the draft does not say where the kept frame lies.
-    if (x.whole && x.w > y.w && Math.abs(x.w / x.h - y.w / y.h) < 0.01) {
+    // Two shapes are two framings: `size` says so, and a check that needs the same picture reports it. The same shape at
+    // another size (a turned photo fills its frame; the kept one is smaller) is compared at the second shot's size.
+    if (x.w !== y.w || x.h !== y.h) {
+      if (Math.abs(x.w / x.h - y.w / y.h) >= 0.01) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255, far: 1 };
       const data = new Uint8Array(y.data.length), at = (column, row, channel) => x.data[(Math.min(x.h - 1, row) * x.w + Math.min(x.w - 1, column)) * 4 + channel];
       for (let i = 0; i < data.length; i++) {
         const u = Math.max(0, ((i >> 2) % y.w + 0.5) * x.w / y.w - 0.5), v = Math.max(0, (Math.floor((i >> 2) / y.w) + 0.5) * x.h / y.h - 0.5), c = Math.floor(u), r = Math.floor(v);
         data[i] = (at(c, r, i & 3) * (1 - u + c) + at(c + 1, r, i & 3) * (u - c)) * (1 - v + r) + (at(c, r + 1, i & 3) * (1 - u + c) + at(c + 1, r + 1, i & 3) * (u - c)) * (v - r);
       }
-      x = { ...y, data };
+      x = { ...x, w: y.w, h: y.h, data };
     }
-    if (x.w !== y.w || x.h !== y.h) return { size: `${x.w}x${x.h} and ${y.w}x${y.h}`, most: 255, mean: 255, masks: 255 };
     // `far`: the share of pixels more than 32/255 off in a colour, which a look shown in another place leaves.
     let most = 0, sum = 0, far = 0, masks = x.masks.length === y.masks.length ? 0 : 255;
     for (let i = 0; i < x.data.length; i += 4) {
@@ -161,11 +166,12 @@ export class AskPage {
   }
 
   /**
-   * A masked layer, as Ask itself makes one (a look on the product only), then a reload so History starts empty.
+   * A masked layer, as Ask itself makes one (a look on the product only), then a reload so History starts empty. Black
+   * and white moves the product by up to about 70/255, so a draft that shows it in another place is plain to see.
    * `Mask add` makes one by hand instead. `Mask paint` then hides part of it: Ask drafts looks, crops and turns on that photo and refuses the rest.
    */
   async addMask() {
-    await this.send('brighten it');
+    await this.send('make it black and white');
     await this.settle();
     await this.press(/^Keep/u);
     await this.settle();

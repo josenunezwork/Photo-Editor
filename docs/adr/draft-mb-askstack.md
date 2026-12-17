@@ -24,8 +24,15 @@ look kept earlier, instead of cutting it as Keep does.
 
 A look kept to an area stays on that area through a crop or a turn. The draft cuts the area's mask onto the new frame
 with Keep's own geometry transform (`cutAreaMaskOnFrameV1`), and Keep cuts it with the same function, so the draft and
-the kept photo agree pixel for pixel. This holds in either order and when both are asked in one message; in one
-message the look is kept to the product as it is when asked alone.
+the kept photo agree pixel for pixel. This holds in either order, and in one message on a white backdrop, where a look
+over the whole photo would tint the white. On any other backdrop a crop or turn said with looks in one message lays
+them over the whole photo on the new frame, as before.
+
+One function, `creativeAssignmentDraftCropFrameV1`, decides how a draft is framed, for both the picture the adapter
+shows and the crop frame Ask draws. A frame and looks kept in the order asked are shown as Keep makes them, cropped and
+turned, with no crop frame; any other crop is shown on the whole photo with the crop frame over it. A draft the adapter
+cannot frame that way is refused rather than shown otherwise. Before this, a crop and a product look said in one message
+showed the whole photo with no frame, and Keep then cropped it.
 
 A vignette, grain or pattern still joins the frame in the order asked, laid out on the new frame over the whole photo.
 The masks of looks kept earlier are cut onto that frame for the draft by Keep's geometry code
@@ -50,7 +57,10 @@ turn, and noise reduction with a crop stay refused.
 ## Evidence
 
 The canvas host tests (`creativePartnerCanvasHost.geometryAndDenoise.test.ts`) fail without the change. They hold the
-white background at 255, 255, 255 in the draft and in the kept photo for five orders of a look with a crop or turn,
+white background at 255, 255, 255 in the draft and in the kept photo for ten orders of a look with a crop or turn, show
+a draft framed as the kept photo is (cropped itself, or whole under a frame of the kept shape),
 place the mask of an earlier look at the same columns in the draft and the kept photo after a crop or turn, and check
-Keep, Undo and Redo in one step. The Ask checker now reports a white background that changes and a masked look that
-moves between the draft and the kept photo, and its known sequences hold the reproductions.
+Keep, Undo and Redo in one step. The Ask checker compares the draft a person sees (inside the crop frame when Ask
+draws one) with the kept photo and reports a different framing, a white background that changes and a masked look that
+moves; the masked photo's earlier look is black and white, strong enough to show a move. Its known sequences hold the
+reproductions.

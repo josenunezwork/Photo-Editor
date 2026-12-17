@@ -121,6 +121,9 @@ async function yieldForLargePhotoPaint(pixels: number, signal?: AbortSignal): Pr
   await yieldToAskInput(signal);
 }
 
+/** The darkest channel of a light backdrop Ask treats as white. */
+const WHITE_BACKDROP_MIN_CHANNEL = 245;
+
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
  * on screen and exact proof is still pending (CP2 §9, CP1 §7 "Progressive render").
@@ -1530,8 +1533,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           const framing = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
             operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow');
-          // A crop or turn with looks alone keeps a look on the product, as the look asked alone is: Keep cuts its mask with the frame.
-          const framedCompound = framing && !adapter?.frameCarriesProductLook?.(interpreted.graph);
+          // On a white backdrop a crop or turn said with looks alone keeps each look on the product, as the look asked
+          // alone is, since over the whole photo it would tint the white: Keep cuts its mask with the frame. On any other
+          // backdrop the looks lie on the new frame over the whole photo, as before.
+          const whiteBackdrop = () => {
+            const reference = sample ? analyseLightBackground(sample.sample) : null;
+            return reference !== null && Math.min(...reference.rgb) >= WHITE_BACKDROP_MIN_CHANNEL;
+          };
+          const framedCompound = framing && !(adapter?.frameCarriesProductLook?.(interpreted.graph) && whiteBackdrop());
           const unscoped = interpreted;
           if ((!framedCompound || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter

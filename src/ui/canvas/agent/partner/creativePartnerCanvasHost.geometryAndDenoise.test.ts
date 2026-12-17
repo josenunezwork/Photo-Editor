@@ -5,6 +5,7 @@ import {
   planDocumentGeometry,
   type DocumentGeometryOperation,
 } from '@/lib/document/documentGeometry';
+import { creativeAssignmentDraftCropFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
@@ -1702,11 +1703,14 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     }
   };
 
-  // A look kept to the product, with a crop or turn, in either order or in one message: the product keeps its look, the
-  // background stays white and the photo turns.
+  // A look kept to the product, with a crop or turn, in either order, in one message or after a Keep: the product keeps
+  // its look, the background stays white and the photo turns. What the draft shows is what Keep gives: the photo framed
+  // as Keep frames it, or the whole photo under the crop frame Ask draws, of the kept shape.
   it.each([
     [['make it warmer', 'rotate it 3 degrees']], [['darken it', 'rotate it 3 degrees']], [['rotate it 3 degrees', 'make it warmer']],
-    [['make it warmer', 'crop to square']], [['rotate it 3 degrees and make it warmer']],
+    [['make it warmer', 'crop to square']], [['crop to square', 'make it warmer']], [['rotate it 3 degrees and make it warmer']],
+    [['make it warmer and crop to square']], [['crop to square and make it warmer']], [['rotate it 3 degrees, crop to square and make it warmer']],
+    [['make it warmer', 'Keep', 'crop to square']],
   ])('keeps %j to the product and the background white, in the draft and in the kept photo', async steps => {
     const ask = await conversing(whiteProduct());
     for (const step of steps) {
@@ -1721,10 +1725,44 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const shown = ask.h.shownPreview()!;
     whiteStays(shown, ask.h.maskStore);
     const turned = graph.operations.some(operation => operation.kind === 'straighten');
+    const cropped = graph.operations.some(operation => operation.kind === 'crop');
     if (turned) expect(shown.layers[0]!.rotation).toBeCloseTo(3 * Math.PI / 180);
-    const kept = await keepsInOneStep(ask, turned ? null : [300, 300]);
+    const frame = creativeAssignmentDraftCropFrameV1(graph);
+    const kept = await keepsInOneStep(ask, turned ? null : cropped ? [300, 300] : null);
     whiteStays(kept, ask.h.maskStore);
+    if (frame) {
+      expect([shown.width, shown.height]).toEqual([400, 300]);
+      expect(frame.aspectWidth / frame.aspectHeight).toBeCloseTo(kept.width / kept.height, 2);
+    } else {
+      expect(shown.width / shown.height).toBeCloseTo(kept.width / kept.height, 2);
+      if (!turned) expect([shown.width, shown.height]).toEqual([kept.width, kept.height]);
+    }
     expect([...ask.h.layerStore.get('base')!.data.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+  });
+
+  // Said in one message, a crop and a look keep the order asked, so Ask draws no crop frame: the draft itself is the
+  // square Keep makes, not the whole photo.
+  it.each(['make it warmer and crop to square', 'crop to square and make it warmer'])('shows "%s" cropped to the square Keep makes', async words => {
+    const ask = await conversing(whiteProduct());
+    await ask.say(words);
+    expect(creativeAssignmentDraftCropFrameV1(ask.view().currentDraft!.graph)).toBeNull();
+    const shown = ask.h.shownPreview()!;
+    expect([shown.width, shown.height]).toEqual([300, 300]);
+    whiteStays(shown, ask.h.maskStore);
+    const kept = await keepsInOneStep(ask, [300, 300]);
+    whiteStays(kept, ask.h.maskStore);
+  });
+
+  // On a light backdrop that is not white the look lies over the whole photo, as before; the draft is still the square.
+  it('lays a crop and a look said in one message over the whole of a light grey photo, cropped as Keep crops it', async () => {
+    const ask = await conversing(lightProduct());
+    await ask.say('make it warmer and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(creativeAssignmentDraftCropFrameV1(graph)).toBeNull();
+    const shown = ask.h.shownPreview()!;
+    expect([shown.width, shown.height]).toEqual([300, 300]);
+    await keepsInOneStep(ask, [300, 300]);
   });
 
   // A turn over a look already kept with a mask is refused, as before: Keep would take that mask away before it is

@@ -39,7 +39,7 @@ import { creativeSourcePixelsAreOpaqueV1 } from '@/lib/automation/agent/creative
 import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { createId } from '@/model/Layer';
 import { useEditorStore, commandPublishedForDocument, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -708,8 +708,13 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     try {
       let previewDocument = c.compiled.document;
       let framedMasks: readonly FrameMaskRequestV1[] = [];
-      const turnedAreas = c.split.straighten && !c.frameEffectLayerId ? localMaskedCrop(c.split) : null;
-      const turnedMasks = new Map<string, Readonly<{ width: number; height: number; alpha8: Uint8Array }>>();
+      // Ask draws a crop frame over the draft exactly when this is not null (`creativeAssignmentDraftCropFrameV1`).
+      // Without one, a crop or turn is shown as Keep makes it: the ordered frame below, or the looks kept to areas cut
+      // with the frame. With one, the whole photo is shown under the frame.
+      const cropFrame = creativeAssignmentDraftCropFrameV1(c.draft.graph);
+      const areaFrame = !c.frameEffectLayerId && cropFrame === null && (c.split.crop || c.split.straighten) ? localMaskedCrop(c.split) : null;
+      if (c.split.crop && cropFrame === null && !c.frameEffectLayerId && !areaFrame) return refused('unsupported');
+      const areaMasks = new Map<string, Readonly<{ width: number; height: number; alpha8: Uint8Array }>>();
       let patchLayer: ReturnType<typeof markRemovalLayer> | null = null;
       if (c.markRepair) {
         patchLayer = markRemovalLayer(c.markRepair.patch);
@@ -761,16 +766,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!cut || !visitCurrent()) return refused(cut ? 'cancelled' : 'proof-unavailable');
         framedMasks = cut.masks;
         previewDocument = cut.rename(framed);
-      } else if (turnedAreas) {
-        // A turn of looks kept to areas shows the photo Keep makes (`materializeForKeep`): turned and cut, each area's
-        // mask cut by the same code. A preview cannot place a mask on a layer it only enlarges.
-        const plan = planDocumentGeometry(previewDocument, turnedAreas);
+      } else if (areaFrame) {
+        // Looks kept to areas, cropped or turned, show the photo Keep makes (`materializeForKeep`): framed anew, each
+        // area's mask cut by the same code. A preview cannot place a mask on a layer it only enlarges.
+        const plan = planDocumentGeometry(previewDocument, areaFrame);
         const after = plan.kind === 'planned' ? materializeDocumentGeometryPlan(plan, previewDocument) : null;
         if (!after) return refused('proof-unavailable');
         for (const mask of c.masks) {
-          const cut = cutAreaMaskOnFrameV1(mask.alpha8, mask.region.width, mask.region.height, turnedAreas, after.width, after.height);
+          const cut = cutAreaMaskOnFrameV1(mask.alpha8, mask.region.width, mask.region.height, areaFrame, after.width, after.height);
           if (!cut) return refused('proof-unavailable');
-          turnedMasks.set(mask.region.regionId, { width: after.width, height: after.height, alpha8: cut });
+          areaMasks.set(mask.region.regionId, { width: after.width, height: after.height, alpha8: cut });
         }
         previewDocument = after;
       } else if (c.split.straighten) {
@@ -809,7 +814,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (r.kind !== 'mask-only') throw new Error('cp-resource-strategy-unavailable');
         const mask = c.masks.find(m => m.region.regionId === r.regionId);
         if (!mask) throw new Error('cp-region-resource-unavailable');
-        const turned = turnedMasks.get(r.regionId);
+        const turned = areaMasks.get(r.regionId);
         if (turned) {
           // Canonical upper-left rows to the renderer's lower-left rows, as for any area's mask.
           const data = new Float32Array(turned.width * turned.height);
@@ -841,7 +846,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         if (!owner.prepare()) throw new Error('cp-protection-install-unavailable');
       }
       const resourceWitnesses = c.compiled.resourcePlan.map(resource => {
-        const turned = turnedMasks.get(resource.regionId);
+        const turned = areaMasks.get(resource.regionId);
         return renderer.captureLayerResourceWitness(resource.targetLayerId, turned?.width ?? sourceDocument.width, turned?.height ?? sourceDocument.height);
       });
       if (patchLayer) resourceWitnesses.push(renderer.captureLayerResourceWitness(patchLayer.id, patchLayer.sourceSize.w, patchLayer.sourceSize.h));

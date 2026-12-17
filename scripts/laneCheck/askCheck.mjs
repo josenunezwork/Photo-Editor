@@ -96,8 +96,10 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
       if (!look.kept) await fail('Keep landed but Ask says otherwise', asked, `"${look.reply}"`);
       if (look.depth !== before.depth + 1) await fail('Keep is not one step', asked, `History ${before.depth} to ${look.depth}`);
       if (draft !== null) {
+        // The draft a person sees (inside the crop frame when Ask draws one) is the kept photo: framed the same, and alike.
         const d = await page.compare(draft, now.id);
-        if (!d.size && !keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`);
+        if (d.size) await fail('the draft is framed unlike the kept photo', asked, `the draft a person sees is ${d.size.replace(' and ', ', the kept photo ')}`);
+        else if (!keptAsDrafted(d)) await fail('kept photo is not the draft', asked, `${d.mean.toFixed(1)}/255 on average`);
         // A look held by a mask lies where the draft showed it, through a crop or a turn too.
         if (!d.size && d.far > 0.01 && geometryOf(before.draft) !== '[]' && look.layers.some((layer) => layer.startsWith('adjustment+mask'))) {
           await fail('a masked look moves', asked, `${(d.far * 100).toFixed(1)}% of the kept photo is more than 32/255 from the draft`);

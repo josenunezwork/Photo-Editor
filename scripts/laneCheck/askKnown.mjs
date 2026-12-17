@@ -85,4 +85,12 @@ export const KNOWN = [
   'white: make it warmer > crop to square > Keep',
   'masked: crop to square > add a vignette > Keep > Undo > Redo',
   'masked: rotate it 3 degrees > add a vignette > Keep',
+  // 2026-12-17: a crop and a look said in one message showed the whole photo with no crop frame, yet Keep cropped it.
+  'white: make it warmer and crop to square > Keep > Undo > Redo',
+  'white: crop to square and make it warmer > Keep',
+  'white: rotate it 3 degrees, crop to square and make it warmer > Keep',
+  'white: crop to square > make it warmer > Keep',
+  'white: make it warmer > Keep > crop to square > Keep',
+  'plain: make it warmer and crop to square > Keep',
+  'large: make it warmer and crop to square > Keep',
 ];

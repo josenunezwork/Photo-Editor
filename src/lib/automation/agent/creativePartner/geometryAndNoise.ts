@@ -648,6 +648,16 @@ export function orderedCreativeAssignmentFrameV1(graph: CreativeAssignmentGraphV
 }
 
 /**
+ * The crop frame Ask draws over a draft, or null when the draft is already the photo Keep makes. This one answer
+ * decides both what the draft shows and whether a frame is drawn on it, so the two cannot disagree: a frame and looks
+ * kept in the order asked (`orderedCreativeAssignmentFrameV1`) are shown cropped and turned as Keep makes them, with no
+ * frame; any other crop is shown on the whole photo, turned if it is turned, with this frame over it.
+ */
+export function creativeAssignmentDraftCropFrameV1(graph: CreativeAssignmentGraphV1): CropOperationValueV1 | null {
+  return orderedCreativeAssignmentFrameV1(graph) ? null : findWholePhotoCropV1(graph);
+}
+
+/**
  * A look asked for while a crop or turn draft is open, or a crop or turn asked for while a look draft is open, is
  * the compound that both said in one message make: it keeps the order they were asked in. Sorted by kind instead, the
  * look would lie on the old frame, where a crop lays a vignette out again and a turn cannot carry the product-only

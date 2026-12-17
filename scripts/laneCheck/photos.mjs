@@ -41,6 +41,8 @@ const MAKE = {
   large: () => plain(2300, 1500),
   /** The plain photo; `AskPage.addMask` gives it a masked layer after it opens. */
   masked: () => plain(900, 600),
+  /** The plain photo at about 12 MP, for `ask.mjs --photo huge`. */
+  huge: () => plain(4240, 2830),
   /** A product on pure white, which a look asked for alone must leave white. Only known sequences use it. */
   white: () => png(900, 600, (x, y) => mix([255, 255, 255], pattern(x, y), product(900, 600, x, y))),
 };
