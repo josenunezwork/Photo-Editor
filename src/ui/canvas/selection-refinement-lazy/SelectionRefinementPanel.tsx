@@ -38,12 +38,17 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
   /** A glyph drag or key press previews the radius live on the workflow; a cancel puts the starting radius back. */
+  // The glyph shows the useful span, but a radius above it stays the real value: the range grows to hold it with headroom, and is
+  // held for the length of a gesture because previews move the radius live.
+  const latchedMax = useRef(null as number | null);
+  const glyphMax = latchedMax.current ?? Math.min(1024, Math.max(RADIUS_GLYPH_SPAN, Math.ceil((Number.isFinite(currentRadius) ? currentRadius : 0) * 1.5)));
   const radiusGesture = (): EffectGesture<number> => {
     const start = currentRadius;
+    latchedMax.current = glyphMax;
     return {
       preview: (radius) => { workflow.change(view.token, view.kind, radius); return true; },
-      commit: () => true,
-      cancel: () => { workflow.change(view.token, view.kind, start); return true; },
+      commit: () => { latchedMax.current = null; return true; },
+      cancel: () => { latchedMax.current = null; workflow.change(view.token, view.kind, start); return true; },
     };
   };
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
@@ -67,9 +72,9 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
           {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
           <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
-            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={RADIUS_GLYPH_SPAN} step={1} suffix="px" variant="blur"
+            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={glyphMax} step={1} suffix="px" variant="blur"
               onSet={(radius) => workflow.change(view.token, view.kind, radius)}
-              value={Number.isFinite(currentRadius) ? Math.min(RADIUS_GLYPH_SPAN, Math.max(0, currentRadius)) : 0} />
+              value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
           </div>
         </div>
         {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}

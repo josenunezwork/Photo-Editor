@@ -92,6 +92,10 @@ function MaskNumber({
     if (state.pending !== null && state.pending !== latest.current.value) latest.current.onCommit(state.pending);
     state.pending = null;
   }, []);
+  // The glyph shows the useful span, but a stored value above it stays the real value: the range grows to hold it with headroom (the
+  // stored value is fixed while a gesture previews, so the range never moves under a drag).
+  const storedValue = Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
+  const glyphMax = Math.min(max, Math.max(GLYPH_SPAN, Math.ceil(storedValue * 1.5)));
   const name = label.split(' (')[0]!;
   const shown = preview ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
@@ -146,12 +150,12 @@ function MaskNumber({
               createGesture={createGesture}
               defaultValue={defaultValue}
               label={label}
-              max={Math.min(max, GLYPH_SPAN)}
+              max={glyphMax}
               min={0}
               onSet={(next) => { setNotice(null); onCommit(next); }}
               step={1}
               suffix={unit}
-              value={Math.min(GLYPH_SPAN, sliderValue)}
+              value={sliderValue}
               variant="blur"
             />
           </div>

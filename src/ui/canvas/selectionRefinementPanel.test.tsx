@@ -21,6 +21,16 @@ function renderPanel(kind: RefinementKind, radius: number, extra: Partial<Select
 }
 
 describe('Refine Selection panel', () => {
+  it('a radius above the glyph span steps from its real value, never from the span', () => {
+    const workflow = renderPanel('grow', 200);
+    const slider = screen.getByRole('slider', { name: COPY.radius });
+    expect(slider.getAttribute('aria-valuenow')).toBe('200');
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 201);
+    fireEvent.keyUp(slider, { key: 'ArrowUp' });
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 199);
+  });
   it('draws the radius as a blur glyph that keeps its slider name, range and keyboard step', () => {
     const workflow = renderPanel('grow', 8);
     const slider = screen.getByRole('slider', { name: COPY.radius });
