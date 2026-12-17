@@ -1,9 +1,9 @@
 import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GENERAL_IMAGE_RAIL_STEPS, generalImageLiveStage, generalImageRailStatus, generalImageStageTiming, generalImageStepTrack, type GeneralImageStepTrack } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
-import { Check, Clock3 } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
@@ -96,9 +96,50 @@ export function GeneralImagePendingSteps() {
   </section>;
 }
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+const reducedMotionMedia = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION_QUERY) : null);
+const subscribeReducedMotion = (listener: () => void) => {
+  const media = reducedMotionMedia();
+  media?.addEventListener?.('change', listener);
+  return () => { media?.removeEventListener?.('change', listener); };
+};
+/** Whether the person asked the system for less motion; the rail is then completely still. */
+function useReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionMedia()?.matches === true, () => false);
+}
+
+const RAIL_EASE = 'var(--ease-out)';
+
+/** A finished step: a ring and a tick that draws itself in once (220 ms) when the step finishes, never on a still page. */
+function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolean }>) {
+  const tick = useRef<SVGPathElement>(null);
+  useEffect(() => {
+    const path = tick.current;
+    if (still || !drawn || !path || typeof path.animate !== 'function') return;
+    const run = path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
+    return () => { run.cancel(); };
+  }, [still, drawn]);
+  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-success" data-general-image-rail-mark="done">
+    <circle cx="8" cy="8" r="6.25" />
+    <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
+  </svg>;
+}
+
+/** A step still to come: a hollow ring on the 16-unit grid. */
+function RailTodoMark() {
+  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-strong" data-general-image-rail-mark="todo">
+    <circle cx="8" cy="8" r="3.25" />
+  </svg>;
+}
+
 function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null }>) {
+  const still = useReducedMotion();
+  // A step ticks itself in only when it finishes while the rail is on screen, not when the rail first mounts finished.
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; }, []);
+  const lastIndex = GENERAL_IMAGE_RAIL_STEPS.length - 1;
   return <ol aria-label={COPY.rail} data-general-image-rail="true" className="grid gap-1">
-    {GENERAL_IMAGE_RAIL_STEPS.map(step => {
+    {GENERAL_IMAGE_RAIL_STEPS.map((step, index) => {
       const status = generalImageRailStatus(track, step);
       const word = RESULT_COPY.photoStep[step];
       const ms = track?.totals[step];
@@ -106,12 +147,21 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
       const round = step === 'painting' && (track?.drafts ?? 0) > 1 ? COPY.repairRound(track!.drafts) : null;
       const spoken = status === 'done' ? COPY.stepDone(word, duration) : status === 'live' ? COPY.stepLive(word) : COPY.stepTodo(word);
       return <li key={step} data-general-image-rail-step={step} data-general-image-rail-status={status} aria-label={spoken}
-        className={`grid grid-cols-[1rem_1fr_auto] items-center gap-x-1.5 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
-        <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center">
-          {status === 'done' ? <Check size={13} className="text-success" /> : status === 'live' ? <EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /> : <span className="h-1.5 w-1.5 rounded-full bg-border" />}
+        className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
+        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.25px] top-[13px] w-px overflow-hidden bg-border" style={{ height: 'calc(100% - 6px)' }}>
+          <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block w-full bg-ask"
+            style={{ height: status === 'done' ? '100%' : '0%', transition: still ? 'none' : `height 320ms ${RAIL_EASE}` }} />
+        </span> : null}
+        <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
+          {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
+            : status === 'live' ? <>
+              <span data-general-image-rail-halo="true" className="absolute inset-[-3px] rounded-full" style={{ background: 'color-mix(in srgb, var(--ask) 16%, transparent)', transition: still ? 'none' : `opacity 240ms ${RAIL_EASE}` }} />
+              <span className="relative flex items-center justify-center"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
+            </>
+            : <RailTodoMark />}
         </span>
-        <span aria-hidden="true" className="min-w-0 truncate">{word}{round ? <span className="font-normal text-secondary"> · {round}</span> : null}</span>
-        {duration ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-secondary">{duration}</span> : <span />}
+        <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-secondary">{round}</span> : null}</span>
+        {duration ? <span aria-hidden="true" data-general-image-rail-duration="true" className={`numeric shrink-0 text-[11px] text-secondary ${still ? '' : 'animate-fade-in'}`}>{duration}</span> : <span />}
         {status === 'live' && journalLine && !paused ? <span key={journalLine.key} data-general-image-rail-latest="true" aria-hidden="true"
           className="col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary animate-fade-in" title={journalLine.text}>{journalLine.text}</span> : null}
       </li>;

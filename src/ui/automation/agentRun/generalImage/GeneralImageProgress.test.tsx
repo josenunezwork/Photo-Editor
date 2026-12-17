@@ -107,6 +107,43 @@ describe('GeneralImageProgress', () => {
     expect(screen.queryByRole('button', { name: RESULT_COPY.stop })).toBeNull();
   });
 
+  it('draws the rail as a connected timeline: spine fills to the live step, rings for todo, still under reduced motion', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(15_000);
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+    const live = (kind: 'capture' | 'planner' | 'experiment', at: number) => view({ phase: kind === 'experiment' ? 'experimenting' : 'planning', requirements: [{ id: 'r', text: 'Remove the cable', status: 'open', step: null, basis: 'model' }], activeRequest: { kind, startedAt: at } });
+    const rendered = render(<ProgressLine {...props} view={live('capture', 14_000)} />);
+    const fills = (root: HTMLElement) => [...root.querySelectorAll('[data-general-image-rail-fill]')].map(item => item.getAttribute('data-general-image-rail-fill'));
+    const marks = (root: HTMLElement) => [...root.querySelectorAll('[data-general-image-rail-mark]')].map(item => item.getAttribute('data-general-image-rail-mark'));
+    // Three spine segments join four dots; none is filled while the first step is live.
+    expect(fills(rendered.container)).toEqual(['empty', 'empty', 'empty']);
+    expect(marks(rendered.container)).toEqual(['todo', 'todo', 'todo']);
+    expect(rendered.container.querySelector('[data-general-image-rail-halo]')).toBeTruthy();
+    for (const spine of rendered.container.querySelectorAll('[data-general-image-rail-spine]')) expect(spine.getAttribute('aria-hidden')).toBe('true');
+    for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
+      act(() => { vi.setSystemTime(at); });
+      rendered.rerender(<ProgressLine {...props} view={live(kind, at)} />);
+    }
+    expect(fills(rendered.container)).toEqual(['full', 'full', 'empty']);
+    expect(marks(rendered.container)).toEqual(['done', 'done', 'todo']);
+    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!.style.transition).toContain('height 320ms');
+    expect(rendered.container.querySelector('[data-general-image-rail-duration]')?.className).toContain('animate-fade-in');
+    rendered.unmount();
+    // Reduced motion removes every transition and fade.
+    const calmQuery = vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    vi.stubGlobal('matchMedia', calmQuery);
+    resetGeneralImageStepTracks();
+    const calm = render(<ProgressLine {...props} view={live('capture', 14_000)} />);
+    for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
+      act(() => { vi.setSystemTime(at); });
+      calm.rerender(<ProgressLine {...props} view={live(kind, at)} />);
+    }
+    expect(calm.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')?.style.transition).toBe('none');
+    expect(calm.container.querySelector('[data-general-image-rail-duration]')?.className).not.toContain('animate-fade-in');
+    vi.unstubAllGlobals();
+  });
+
   it('fades in the newest journal entry under the running step, at most once every 1.5 s', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();

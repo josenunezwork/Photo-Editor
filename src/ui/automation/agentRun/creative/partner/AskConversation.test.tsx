@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { AskConversation } from './AskConversation';
+import { AskConversation, askSpokenDurationMs } from './AskConversation';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
 afterEach(cleanup);
@@ -280,5 +280,66 @@ describe('the light after Keep', () => {
       render(<AskConversation view={view} reply="Kept." replyKind="kept" />);
       expect(document.querySelector('.energy-drain')).toBeNull();
     } finally { clear(); }
+  });
+});
+
+describe('the spoken reveal', () => {
+  const view = creativeAssignmentViewFixtureV1();
+  const messages = [{ id: 'm1', role: 'user' as const, text: 'Make it warmer', requestOrdinal: 1 }];
+  const reduce = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  const spy = () => {
+    const animate = vi.fn(function animate(this: HTMLElement) { return { cancel: () => undefined, onfinish: null } as unknown as Animation; });
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    return animate;
+  };
+  afterEach(() => { vi.unstubAllGlobals(); delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate; });
+
+  it('times the sweep at a 120 ms base plus 16 ms a word, held inside 120 to 320 ms', () => {
+    expect(askSpokenDurationMs('Warmer.')).toBe(136);
+    expect(askSpokenDurationMs('One two three four five six seven eight nine ten')).toBe(280);
+    expect(askSpokenDurationMs(Array.from({ length: 60 }, () => 'word').join(' '))).toBe(320);
+  });
+
+  it('sweeps a reply that arrives while Ask is open, and leaves the sentence as one text node', () => {
+    reduce(false);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} reply={null} />);
+    expect(animate.mock.calls.filter(call => (call as unknown as [Keyframe[]])[0][0]?.maskImage)).toHaveLength(0);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    const line = document.querySelector<HTMLElement>('[data-ask-reply="true"]')!;
+    expect(line.textContent).toBe('Warmer, +38 %.');
+    expect(line.childNodes).toHaveLength(1);
+    const sweeps = animate.mock.contexts.flatMap((context, index) => (animate.mock.calls[index] as unknown as [Keyframe[]])[0][0]?.maskImage ? [context] : []);
+    expect(sweeps).toEqual([line]);
+  });
+
+  it('shows a reply that was already there when the thread opened without playing it', () => {
+    reduce(false);
+    const animate = spy();
+    render(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('is still under reduced motion: the line is there and nothing animates', () => {
+    reduce(true);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} reply={null} working={{ line: 'Reading…', action: null }} />);
+    shown.rerender(<AskConversation view={view} messages={messages} reply="Warmer, +38 %." />);
+    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('Warmer, +38 %.');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('crossfades a working sentence into the next, leaving the old one behind only while it fades', () => {
+    reduce(false);
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={messages} working={{ line: 'Reading your request…', action: null }} />);
+    expect(document.querySelector('[data-ask-working-leaving]')).toBeNull();
+    shown.rerender(<AskConversation view={view} messages={messages} working={{ line: 'Making your draft…', action: null }} />);
+    const ghost = document.querySelector('[data-ask-working-leaving]')!;
+    expect(ghost.textContent).toBe('Reading your request…');
+    expect(ghost.getAttribute('aria-hidden')).toBe('true');
+    expect(animate.mock.calls.some(call => JSON.stringify((call as unknown as [Keyframe[]])[0]) === JSON.stringify([{ opacity: 1 }, { opacity: 0 }]))).toBe(true);
+    expect(screen.getByText('Making your draft…')).not.toBeNull();
   });
 });

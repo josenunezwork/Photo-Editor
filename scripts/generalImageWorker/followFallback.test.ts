@@ -28,17 +28,29 @@ const raster = (tone: (x: number, y: number) => number, seed: number) => {
 };
 const plane = (test: (x: number, y: number) => boolean) => Uint8Array.from({ length: N }, (_, i) => test(i % W, Math.floor(i / W)) ? 255 : 0);
 
-function compose(follow: boolean, trace: Record<string, number | string> = {}, reply: (x: number, y: number) => number = () => 170) {
+function compose(follow: boolean, trace: Record<string, number | string> = {}, reply: (x: number, y: number) => number = () => 170, followShadows: boolean | undefined = true) {
   const source = raster((x, y) => inCore(x, y) ? 235 : 170 * shade(x, y), 1), mask = new Uint8Array(N * 4), zone = plane(inZone), frame = raster(reply, 2);
   zone.forEach((value, i) => { if (value) mask.fill(255, i * 4, i * 4 + 4); });
   const result = composePaidCarrierResult({ source, frame, mask, width: W, height: H, target: { source, mask, width: W, height: H },
     focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove it.',
-    softZone: { core: plane(inCore) }, checkTrace: trace, ...(follow ? { follow: zone.map(value => 255 - value) } : {}) });
+    softZone: { core: plane(inCore) }, checkTrace: trace, ...(followShadows ? { followShadows } : {}), ...(follow ? { follow: zone.map(value => 255 - value) } : {}) });
   expect(frame.some(value => value !== 0), 'the reply is wiped').toBe(false);
   return result;
 }
 const outsideZone = (zone: Uint8Array) => zone.some((value, i) => value && !inZone(i % W, Math.floor(i / W)));
 const refusal = (follow: boolean) => { try { compose(follow); } catch (error) { return error; } return null; };
+
+describe('following is off unless asked for', () => {
+  it('gives the result without following, says so, and composes once', () => {
+    const plain = compose(false);
+    expect(compose(true).pixels, 'this reply has a shadow to follow').not.toEqual(plain.pixels);
+    audit.zones = [];
+    const off = compose(true, {}, undefined, false);
+    expect(off.pixels).toEqual(plain.pixels);
+    expect(off.measurements).toEqual({ ...plain.measurements, followedShadowOff: 1 });
+    expect(audit.zones).toHaveLength(1);
+  });
+});
 
 describe('a followed shadow that makes a later check refuse', () => {
   it('is dropped, and the result is the one without following', () => {
