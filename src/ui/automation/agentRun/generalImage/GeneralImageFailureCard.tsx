@@ -1,7 +1,8 @@
 import { ChevronRight } from 'lucide-react';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { generalImageEngineProblemResetAt } from '@/lib/automation/generalImage/engineProblem';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { EngineStateMark, engineStateMarkAbsent, engineStateMarkKind } from './EngineStateMark';
@@ -17,6 +18,23 @@ export const NEUTRAL_SURFACE_CLASS = 'rounded border border-border bg-panel-rais
 const WARN_SURFACE_CLASS = 'rounded border border-warn-border bg-warn-surface p-3';
 /** A secondary action as quiet text: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
 const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+/**
+ * Whether a usage limit that stopped the request has yet to lift: the sentence then says to try again at a time, so
+ * the retry is drawn quiet until that time passes. It stays pressable throughout (the person may know better); only
+ * its emphasis follows the clock. One timer, set for the reset itself.
+ */
+function useUsageLimitWaiting(view: GeneralImageTaskView): boolean {
+  const problem = view.terminalReason === 'provider-unavailable' && view.engineProblem?.kind === 'usage-limit' ? view.engineProblem : null;
+  const [now, setNow] = useState(() => Date.now());
+  const until = problem ? generalImageEngineProblemResetAt(problem, now) : null;
+  useEffect(() => {
+    if (until === null) return undefined;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  return until !== null;
+}
 
 /**
  * A failed or partial request: the sentence that says what happened, then the recovery actions. The result panel reads
@@ -41,6 +59,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
 }>) {
   const retryDescriptionId = useId();
   const retry = help?.action === 'try-again';
+  const waiting = useUsageLimitWaiting(view) && retry;
   const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
   // The reassurance is said only where the state guarantees it, and never twice when the sentence already says it.
   const reassurance = /unchanged|nothing was sent/iu.test(sentence) ? null : generalImageFailureReassurance(view);
@@ -64,7 +83,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     {/* One primary action, read last; it carries the accent only when it is the one way forward. Finishing by hand
         stays beside it as quiet text, and the support disclosure waits at the far end of the same row. */}
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
-      {help ? <button type="button" data-general-image-failure-action={help.action} className={`${onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
+      {help ? <button type="button" data-general-image-failure-action={help.action} data-general-image-failure-action-look={onKeepAndFinish || waiting ? 'quiet' : 'primary'} className={`${onKeepAndFinish || waiting ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
         aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
       {view.terminalReason === 'provider-unavailable' && view.engineProblem ? <EngineProblemFixRow problem={view.engineProblem} blocking={false} /> : null}
       {onKeepAndFinish ? <>

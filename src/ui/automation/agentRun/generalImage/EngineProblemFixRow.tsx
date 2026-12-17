@@ -113,7 +113,7 @@ function CopyCommand({ className, command, label }: Readonly<{ className: string
   </>;
 }
 
-/** A still chip until the usage limit lifts, then Check Again in its place. */
+/** A still line of text until the usage limit lifts, then Check Again in its place. */
 function WaitUntil({ until }: Readonly<{ until: number }>) {
   const [now, setNow] = useState(() => Date.now());
   const passed = now >= until;
@@ -127,7 +127,8 @@ function WaitUntil({ until }: Readonly<{ until: number }>) {
     return () => window.clearTimeout(timer);
   }, [now, passed, until]);
   if (passed) return <CheckAgain className={ASK_CONTROL_CLASS} arrived={true} />;
-  return <span data-engine-problem-wait="true" className="numeric inline-flex h-7 w-fit items-center gap-1.5 rounded-full bg-panel px-2 text-[12px] leading-4 text-secondary">
+  // Plain words with the clock, not a pill: nothing here can be pressed until the limit lifts.
+  return <span data-engine-problem-wait="true" className="numeric inline-flex min-h-7 w-fit items-center gap-1.5 text-[12px] leading-4 text-secondary">
     <ClockGlyph /><span>{engineProblemWaitLabel(until, now)}</span>
   </span>;
 }
