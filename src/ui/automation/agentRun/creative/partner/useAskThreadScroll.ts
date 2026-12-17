@@ -39,6 +39,8 @@ export function useAskThreadScroll(scroller: HTMLElement | null): AskThreadScrol
     const mutations = new MutationObserver(records => {
       const below = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > BELOW_PX;
       if (below && records.some(record => addedRow(record.addedNodes))) unseen = true;
+      // Rows that arrive under a reader end their stay at the bottom, so a later resize does not pull them down.
+      atBottom = !below;
       measure();
     });
     mutations.observe(scroller, { childList: true, subtree: true });
