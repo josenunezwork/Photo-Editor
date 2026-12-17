@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROJECT_ENGINE_PIP_CAP, PROJECT_ENGINE_STEPS_COPY as STEPS, ProjectMethodEngineSteps, ProjectMethodSampleSkeletons,
+import { PROJECT_ENGINE_PIP_CAP, PROJECT_ENGINE_STEPS_COPY as STEPS, ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons,
   projectEngineSegmentStates, projectEngineStepStates, type ProjectMethodEngineStepsProps } from './ProjectMethodEngineSteps';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
@@ -134,30 +134,26 @@ describe('ProjectMethodEngineSteps', () => {
     expect(segments(container).map(segment => segment.dataset.projectEngineSegment)).toEqual(['filled', 'dashed']);
   });
 
-  it('puts Stop beside the writing node only while writing can be stopped, and runs the handler at once', () => {
+  it('keeps Stop off the track: the header Stop wears the ring and small square and runs the handler at once', () => {
     const onStop = vi.fn();
-    const { container, rerender } = render(<ProjectMethodEngineSteps {...idle} activity="preparing" onStop={onStop} />);
-    expect(screen.queryByRole('button', { name: COPY.engineStop })).toBeNull();
-    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={1} />);
-    expect(screen.queryByRole('button', { name: COPY.engineStop })).toBeNull();
-    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={1} onStop={onStop} />);
+    const { container } = render(<><ProjectMethodEngineSteps {...idle} activity="writing" call={1} /><ProjectMethodEngineStop onStop={onStop} /></>);
     const stop = screen.getByRole('button', { name: COPY.engineStop });
-    const writing = container.querySelector('[data-project-engine-step-name="writing"]')!;
-    // In document order: the writing node, then Stop, then the line the pips sit on.
-    expect(writing.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(stop.compareDocumentPosition(segments(container)[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector('[data-project-engine-steps]')!.contains(stop)).toBe(false);
     expect(stop.closest('[aria-hidden="true"]')).toBeNull();
+    expect(stop.querySelector('[data-project-engine-stop-glyph] circle')?.getAttribute('r')).toBe('5.75');
     expect(stop.querySelector('[data-project-engine-stop-glyph] rect')?.getAttribute('rx')).toBe('1.25');
+    expect(stop.querySelector('[data-project-engine-stop-glyph] rect')?.hasAttribute('transform')).toBe(false);
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
-    rerender(<ProjectMethodEngineSteps {...idle} activity="trial" onStop={onStop} />);
-    expect(screen.queryByRole('button', { name: COPY.engineStop })).toBeNull();
+    // Pips are 5 px dots in their own row under the line.
+    expect(container.querySelector('[data-project-engine-pip]')!.className).toContain('size-[5px]');
+    expect(container.querySelector('[data-project-engine-pip]')!.className).toContain('top-[calc(50%+3px)]');
   });
 
   it('is still under reduced motion: the same shapes, whole, with no animation started and no moving mark', () => {
     stubReducedMotion(true);
     const { container, rerender } = render(<ProjectMethodEngineSteps {...idle} activity="preparing" />);
-    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={PROJECT_ENGINE_PIP_CAP + 2} onStop={vi.fn()} />);
+    rerender(<ProjectMethodEngineSteps {...idle} activity="writing" call={PROJECT_ENGINE_PIP_CAP + 2} />);
     expect(nodes(container)).toEqual(['done', 'active', 'waiting']);
     expect(container.querySelector('[data-project-engine-tick]')).not.toBeNull();
     const fill = segments(container)[0]?.querySelector<HTMLElement>('[data-project-engine-fill]');
