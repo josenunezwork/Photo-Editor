@@ -2,20 +2,27 @@
 //! wasm32-unknown-unknown target (no wasm-bindgen).
 //!
 //! rawloader (LGPL-2.1, see NOTICE) parses the container and unpacks the sensor data. The develop step below is
-//! this crate's own: black/white levels, camera white balance as shot (DNG `AsShotNeutral`), bilinear demosaic,
-//! the camera-to-sRGB matrix derived from the file's XYZ-to-camera matrix (rows normalised so white stays white,
-//! as dcraw does), the sRGB transfer curve, 8-bit output and the file's orientation.
+//! this crate's own: black/white levels, camera white balance as shot (DNG `AsShotNeutral`), bilinear (default) or
+//! clean-room Ratio-Corrected Demosaicing (RCD, via `decode_raw_with_demosaic`), the camera-to-sRGB matrix derived
+//! from the file's XYZ-to-camera matrix (rows normalised so white stays white, as dcraw does), the sRGB transfer
+//! curve, 8-bit output and the file's orientation.
 //!
-//! Protocol: the host calls `alloc(len)`, copies the file into it, calls `decode_raw(ptr, len, max_pixels)`, then
+//! Protocol: the host calls `alloc(len)`, copies the file into it, calls `decode_raw(ptr, len, max_pixels)` (or
+//! `decode_raw_with_demosaic(ptr, len, max_pixels, mode)` where 0 = bilinear, 1 = RCD), then
 //! reads `out_len()` bytes of straight-alpha RGBA8 at `out_ptr()`, `out_width()` x `out_height()` (already upright).
 //! Status: 1 decoded, 2 larger than `max_pixels` (refused from the header, before the sensor data is unpacked),
-//! 0 not a RAW this decoder reads. A panic aborts (traps); the host then drops the instance.
+//! 0 not a RAW this decoder reads (or unknown demosaic mode). A panic aborts (traps); the host then drops the instance.
+
+mod rcd;
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 use core::arch::wasm32::*;
 use rawloader::{RawImage, RawImageData};
 use std::alloc::{alloc as raw_alloc, dealloc, Layout};
 use std::io::Cursor;
+
+const DEMOSAIC_BILINEAR: u32 = 0;
+const DEMOSAIC_RCD: u32 = 1;
 
 static mut OUT: Vec<u8> = Vec::new();
 static mut DIMS: (u32, u32) = (0, 0);
@@ -78,11 +85,23 @@ pub extern "C" fn release_output() {
     *dims() = (0, 0);
 }
 
-/// Decodes the RAW file of `len` bytes at `ptr`. See the module comment for the status values.
+/// Decodes the RAW file of `len` bytes at `ptr` using the default bilinear demosaic.
 #[no_mangle]
 pub extern "C" fn decode_raw(ptr: *const u8, len: usize, max_pixels: u32) -> u32 {
+    decode_raw_with_demosaic(ptr, len, max_pixels, DEMOSAIC_BILINEAR)
+}
+
+/// Decodes the RAW file of `len` bytes at `ptr` with an explicit demosaic mode (`0` = bilinear, `1` = RCD).
+/// Unknown mode values fail closed with status `0`.
+#[no_mangle]
+pub extern "C" fn decode_raw_with_demosaic(
+    ptr: *const u8,
+    len: usize,
+    max_pixels: u32,
+    demosaic: u32,
+) -> u32 {
     release_output();
-    if ptr.is_null() || len == 0 {
+    if ptr.is_null() || len == 0 || demosaic > DEMOSAIC_RCD {
         return 0;
     }
     let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
@@ -96,7 +115,7 @@ pub extern "C" fn decode_raw(ptr: *const u8, len: usize, max_pixels: u32) -> u32
         return 2;
     }
     let Ok(raw) = rawloader::decode(&mut Cursor::new(bytes)) else { return 0 };
-    match develop(&raw) {
+    match develop(&raw, demosaic) {
         Some((width, height, rgba)) => {
             *out() = rgba;
             *dims() = (width as u32, height as u32);
@@ -175,7 +194,7 @@ fn srgb_encode(linear: f32) -> u8 {
     (v * 255.0 + 0.5) as u8
 }
 
-const SRGB_STEPS: usize = 16384;
+pub(crate) const SRGB_STEPS: usize = 16384;
 
 fn srgb_table() -> &'static [u8; SRGB_STEPS + 1] {
     // Single-threaded wasm instance; initialized once and reused across decodes.
@@ -203,7 +222,7 @@ fn encode_srgb(linear: f32, table: &[u8; SRGB_STEPS + 1]) -> u8 {
 }
 
 #[inline(always)]
-fn write_rgb_pixel(out: &mut [u8], o: usize, cam: [f32; 3], matrix: &[[f32; 3]; 3], table: &[u8; SRGB_STEPS + 1]) {
+pub(crate) fn write_rgb_pixel(out: &mut [u8], o: usize, cam: [f32; 3], matrix: &[[f32; 3]; 3], table: &[u8; SRGB_STEPS + 1]) {
     let lr = (matrix[0][0] * cam[0] + matrix[0][1] * cam[1]) + matrix[0][2] * cam[2];
     let lg = (matrix[1][0] * cam[0] + matrix[1][1] * cam[1]) + matrix[1][2] * cam[2];
     let lb = (matrix[2][0] * cam[0] + matrix[2][1] * cam[1]) + matrix[2][2] * cam[2];
@@ -214,14 +233,14 @@ fn write_rgb_pixel(out: &mut [u8], o: usize, cam: [f32; 3], matrix: &[[f32; 3]; 
 }
 
 #[derive(Clone, Copy)]
-struct PhaseNorm {
-    black: f32,
-    range: f32,
-    wb: f32,
+pub(crate) struct PhaseNorm {
+    pub(crate) black: f32,
+    pub(crate) range: f32,
+    pub(crate) wb: f32,
 }
 
 #[inline]
-fn normalize_bayer_row(src: &[u16], dst: &mut [f32], p0: PhaseNorm, p1: PhaseNorm) {
+pub(crate) fn normalize_bayer_row(src: &[u16], dst: &mut [f32], p0: PhaseNorm, p1: PhaseNorm) {
     let w = src.len();
     debug_assert_eq!(dst.len(), w);
     let mut x = 0usize;
@@ -634,7 +653,7 @@ fn develop_bayer_2x2(
 }
 
 /// Upright RGBA8 sRGB pixels of the decoded RAW, or None for a layout this develop step does not handle.
-fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
+fn develop(raw: &RawImage, demosaic: u32) -> Option<(usize, usize, Vec<u8>)> {
     let RawImageData::Integer(ref data) = raw.data else { return None };
     let (w, h) = cropped_size(raw);
     let [top, _, _, left] = raw.crops;
@@ -666,9 +685,15 @@ fn develop(raw: &RawImage) -> Option<(usize, usize, Vec<u8>)> {
             [[0, 1], [1, 2]] | [[2, 1], [1, 0]] | [[1, 0], [2, 1]] | [[1, 2], [0, 1]]
         );
         if is_bayer {
-            return Some(develop_bayer_2x2(
-                raw, data, w, h, top, left, full_w, wb, &matrix, table, rgb_c, raw_c, orientation,
-            ));
+            return Some(if demosaic == DEMOSAIC_RCD {
+                rcd::develop_bayer_rcd(
+                    raw, data, w, h, top, left, full_w, wb, &matrix, table, rgb_c, raw_c, orientation,
+                )
+            } else {
+                develop_bayer_2x2(
+                    raw, data, w, h, top, left, full_w, wb, &matrix, table, rgb_c, raw_c, orientation,
+                )
+            });
         }
     }
 

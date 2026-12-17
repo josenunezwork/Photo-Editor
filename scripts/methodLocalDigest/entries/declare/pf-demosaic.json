@@ -1,0 +1,6 @@
+{
+  "lane": "pf-demosaic",
+  "files": ["src/lib/image/rawImageDecode.ts"],
+  "kind": "equivalent",
+  "reason": "Added optional demosaic mode flag ('bilinear' | 'rcd', defaulting to 'bilinear') and updated RAW_WASM_SHA256 for the rebuilt native/raw-wasm/raw_decoder.wasm containing clean-room tiled RCD behind decode_raw_with_demosaic. The default decode_raw / bilinear path is untouched and verified byte-identical against the pre-change baseline binary in src/lib/image/rawImageDecode.demosaic.test.ts and src/lib/image/rawImageDecode.parity.test.ts; no saved-Look or CLI caller enables 'rcd'."
+}
