@@ -3,17 +3,27 @@ import type { ContextNoteV1 } from '@/lib/automation/project/context/contextType
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { ASK_CONTROL_CLASS } from './askCopy';
-import { AskReturnArrow, returnToProjectReview } from './AskProjectArrival';
-import { askProjectNextStep, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
-import { ASK_PROJECT_NEXT_STEP_COPY as COPY } from './askProjectNextStepCopy';
+import { AskReturnArrow } from './AskProjectArrival';
+import { askProjectNextStep, askProjectStillHeld, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
+import { ASK_PROJECT_NEXT_STEP_COPY as COPY, askProjectHoldPhrase } from './askProjectNextStepCopy';
+import { askProjectRepeatFix, type AskProjectHeldPhoto, type AskProjectKeptRequest, type AskProjectRepeatPlan } from './askProjectRepeatFix';
 
 /** Runs looked at, newest first: the project's notes store keeps this many jobs. */
 const MAX_RUNS = 5;
 
 type ProjectIdentity = Pick<LibraryProject, 'id' | 'createdAt'>;
+
+/** The step for a kept photo, the photo itself and the run's other photos still held (for the repeat offer). */
+export interface AskProjectNextStepRead {
+  readonly step: NextStep;
+  readonly projectId: string;
+  readonly refId: string;
+  readonly held: readonly AskProjectHeldPhoto[];
+}
 
 /** Where the step reads from. Each defaults to the stored record; tests pass their own. Reads only. */
 export interface AskProjectNextStepSources {
@@ -28,7 +38,7 @@ export interface AskProjectNextStepSources {
  * The stores load on demand, so nothing here is on the path that opens Ask.
  */
 export async function readAskProjectNextStep(documentId: string, signal: AbortSignal,
-  sources: AskProjectNextStepSources = {}): Promise<{ step: NextStep; projectId: string } | null> {
+  sources: AskProjectNextStepSources = {}): Promise<AskProjectNextStepRead | null> {
   const link = getProjectDocumentLink(documentId);
   if (!link) return null;
   const project = useLibraryStore.getState().projects.find(entry => entry.id === link.projectId && entry.deletedAt === undefined
@@ -40,9 +50,10 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   signal.throwIfAborted();
   let jobId = null as string | null;
   let heldOrdinal = null as number | null;
+  let targets: readonly { readonly documentRefId: string }[] = [];
   for (const job of jobs) {
     const ordinal = job.plan.projectMethod?.targets.findIndex(target => target.documentRefId === link.refId) ?? -1;
-    if (ordinal >= 0) { jobId = job.id; heldOrdinal = ordinal; break; }
+    if (ordinal >= 0) { jobId = job.id; heldOrdinal = ordinal; targets = job.plan.projectMethod?.targets ?? []; break; }
   }
   if (jobId === null) return null;
   const notes = sources.notes ?? (async () => {
@@ -64,25 +75,44 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   signal.throwIfAborted();
   const settledOrdinals = new Set<number>();
   for (const record of [...readDecisions(project), ...readFixes(project)]) if (record.jobId === jobId) settledOrdinals.add(record.ordinal);
+  const runNotes = readNotes(project.id).find(job => job.jobId === jobId)?.notes ?? [];
   const step = askProjectNextStep({
-    kept: true, undone: false, link: { projectId: project.id, refId: link.refId }, jobId, heldOrdinal,
-    notes: readNotes(project.id).find(job => job.jobId === jobId)?.notes ?? [], settledOrdinals,
+    kept: true, undone: false, link: { projectId: project.id, refId: link.refId }, jobId, heldOrdinal, notes: runNotes, settledOrdinals,
   });
-  return step ? { step, projectId: project.id } : null;
+  if (!step || heldOrdinal === null) return null;
+  const held = askProjectStillHeld({ notes: runNotes, jobId, heldOrdinal, settledOrdinals, refIdAt: ordinal => targets[ordinal]?.documentRefId });
+  return { step, projectId: project.id, refId: link.refId, held };
 }
 
 interface AskProjectNextStepProps {
   readonly documentId: string;
   readonly kept: boolean;
   readonly undone: boolean;
-  /** Closes Ask after the hub moves to the project's Review. */
+  /** Closes Ask after the hub moves to the project. */
   readonly onLeave: () => void;
   readonly sources?: AskProjectNextStepSources;
+  /** The fix just kept on this photo; with `onRepeat`, the line becomes the offer to try it on the rest. */
+  readonly keptRequest?: AskProjectKeptRequest | null;
+  /**
+   * Takes the plan the person pressed, at most once per shown step. A consent plan must go through the image engine's
+   * sharing choice and spend prompt before anything is sent; this component starts nothing itself.
+   */
+  readonly onRepeat?: (plan: AskProjectRepeatPlan) => void;
+  /** The image engine's estimate for one photo, for a consent plan's total. */
+  readonly perPhotoCostMicros?: number | null;
 }
 
-/** One line and one button under a kept project photo: what is left in its run, and the way back to Review. */
-export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources }: AskProjectNextStepProps) {
-  const [shown, setShown] = useState<{ documentId: string; step: NextStep; projectId: string } | null>(null);
+const OFFER_CLASS = `${ASK_CONTROL_CLASS} text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+const QUIET_CLASS = 'focus-ring inline-flex min-h-7 items-center gap-1 rounded px-1 text-[11px] leading-4 text-secondary mo-press ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11';
+
+/**
+ * The line under a kept project photo: the offer to try the same fix on the other photos of its run held for the same
+ * reason (or what is left, when there is nothing to offer), and a quiet way back to the project.
+ */
+export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources, keptRequest, onRepeat, perPhotoCostMicros }: AskProjectNextStepProps) {
+  const [shown, setShown] = useState<({ documentId: string } & AskProjectNextStepRead) | null>(null);
+  // Which shown step the offer was pressed on: a second press (or a double click) never asks or drafts twice.
+  const [pressedOn, setPressedOn] = useState<object | null>(null);
   const active = kept && !undone;
   useEffect(() => {
     if (!active) return;
@@ -95,23 +125,35 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources 
   }, [active, documentId, sources]);
   if (!active || !shown || shown.documentId !== documentId) return null;
   const { step, projectId } = shown;
+  const plan = onRepeat ? askProjectRepeatFix({
+    projectId, jobId: step.jobId, kept: keptRequest ?? null, keptRefId: shown.refId, reason: step.reason, held: shown.held, perPhotoCostMicros,
+  }) : null;
+  const pressed = pressedOn === shown;
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
-      <p>{step.label}</p>
-      <button type="button" className={`${ASK_CONTROL_CLASS} gap-1.5 pl-2`} onClick={() => returnToProjectReview(projectId, step.jobId, onLeave)}>
-        <AskReturnArrow size={16} />{COPY.backToReview}
+      {plan && onRepeat ? (
+        <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
+          onClick={() => { if (pressed) return; setPressedOn(shown); onRepeat(plan); }}>
+          {COPY.repeat(plan.count, askProjectHoldPhrase(plan.reason), plan.needsConsent)}
+        </button>
+      ) : <p>{step.label}</p>}
+      <button type="button" className={QUIET_CLASS} onClick={() => openProjectHub({ section: 'projects', projectId, onApplied: onLeave })}>
+        <AskReturnArrow size={14} />{COPY.backToProject}
       </button>
     </div>
   );
 }
 
 /**
- * Ask's note under the thread: where a kept photo is saved, and for a project photo a run held, what is left in that
- * run with the way back to Review. The step shows only under the saved note's own kept condition, and goes after Undo.
+ * Ask's note under the thread: where a kept photo is saved, and for a project photo a run held, the repeat offer or
+ * what is left in that run, with the way back to the project. The step shows only under the saved note's own kept
+ * condition, and goes after Undo. The repeat fields are optional so a host that does not pass them gets the line.
  */
-export function askConversationNote({ savedNote, documentId, kept, undone, onLeave }: {
+export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros }: {
   savedNote: ReactNode; documentId: string | null; kept: boolean; undone: boolean; onLeave: () => void;
+  keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void; perPhotoCostMicros?: number | null;
 }): ReactNode {
-  const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone} onLeave={onLeave} /> : null;
+  const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone}
+    onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} /> : null;
   return savedNote || step ? <>{savedNote}{step}</> : null;
 }
