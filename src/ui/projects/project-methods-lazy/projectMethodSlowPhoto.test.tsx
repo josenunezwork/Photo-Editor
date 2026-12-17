@@ -139,6 +139,10 @@ it('counts a photo once when it is both saved and in the running tab', async () 
   poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 2, retriedOrdinals: [0, 2], pending: [] } : null);
   renderReview(job());
   expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
+  // The saved notes load after the first paint: once they have, photo 2 is still counted once, not twice.
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(screen.queryByText(RUNNING_COPY.retried(3))).toBeNull();
+  expect(screen.getByText(RUNNING_COPY.retried(2))).toBeTruthy();
 });
 
 it('shows no retry count and no slow photo for a paused run', async () => {

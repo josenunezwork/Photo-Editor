@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,14 +18,11 @@ import { preventDialogDismissal } from './Dialog';
 afterEach(cleanup);
 
 describe('ConfirmDialog accessibility contract', () => {
-  it('uses guarded alert-dialog semantics with Cancel as the initial focus target', () => {
-    expect(CONFIRM_DIALOG_ACCESSIBILITY).toEqual({
-      dismissable: false,
-      escapeCancels: 'when-idle',
-      initialFocusTarget: 'cancel',
-      role: 'alertdialog',
-      showCloseButton: false,
-    });
+  it('opens as an alert dialog with Cancel focused first and no close button', async () => {
+    render(createElement(ConfirmDialog, { body: 'Remove the item?', confirmLabel: 'Remove', open: true, title: 'Remove Item', onConfirm: vi.fn(), onOpenChange: vi.fn() }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
+    expect(screen.queryByRole('button', { name: /close/i })).toBeNull();
   });
 
   it('keeps the destructive dialog open with recovery copy after a rejection', async () => {
