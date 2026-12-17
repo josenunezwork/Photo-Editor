@@ -1,7 +1,8 @@
 /**
  * Camera RAW: recognising the containers by their first bytes, and decoding a DNG to upright sRGB pixels with
  * `native/raw-wasm/raw_decoder.wasm` (rawloader, LGPL-2.1, plus the crate's own develop step: camera white balance
- * as shot, bilinear demosaic, camera-to-sRGB matrix, 8-bit sRGB, orientation applied). See native/raw-wasm/NOTICE.
+ * as shot, bilinear (default) or Ratio-Corrected Demosaicing (RCD), camera-to-sRGB matrix, 8-bit sRGB, orientation
+ * applied). See native/raw-wasm/NOTICE.
  *
  * Only DNG is decoded. The proprietary containers (CR2, CR3, NEF, ARW, ORF, RW2, RAF, PEF) are sniffed so callers can
  * say what a file is, but no local tool can write a synthetic one to prove the decoder on, so they stay refused.
@@ -16,7 +17,7 @@
 import { RAW_SNIFF_BYTES, sniffRawContainer } from './foreignImageFormat';
 
 /** sha256 of native/raw-wasm/raw_decoder.wasm as built by native/raw-wasm/build.sh. */
-export const RAW_WASM_SHA256 = '0db1bfa4042a1624415156e39c16c257961cd82ca9a4a5fffcfda4a6a9d2f7b3';
+export const RAW_WASM_SHA256 = '22d1372dc8660c20baa57cb37a28b0af5efb9c31373e202ebd51f596f8083925';
 /** The committed binary, relative to the repository root (Node callers read it from here). */
 export const RAW_WASM_SOURCE_PATH = 'native/raw-wasm/raw_decoder.wasm';
 /** Where the page fetches the binary, relative to the app's base URL: ADR 0011's on-demand decoder root. */
@@ -40,6 +41,9 @@ export interface DecodedRaw {
   data: Uint8Array;
 }
 
+/** Demosaic algorithm for Bayer mosaics. `'bilinear'` is the default reference path; `'rcd'` selects Ratio-Corrected Demosaicing. */
+export type RawDemosaicMode = 'bilinear' | 'rcd';
+
 export interface RawDecodeOptions {
   /** Refused from the header dimensions, before the sensor data is unpacked or demosaiced. */
   readonly maxPixels: number;
@@ -47,6 +51,8 @@ export interface RawDecodeOptions {
   readonly wasm?: Uint8Array | (() => Promise<Uint8Array>);
   /** Tests only: the pin the binary is checked against. */
   readonly expectedSha256?: string;
+  /** Demosaic mode for 2x2 Bayer mosaics. Defaults to `'bilinear'`. */
+  readonly demosaic?: RawDemosaicMode;
 }
 
 interface Exports {
@@ -59,6 +65,7 @@ interface Exports {
   out_height(): number;
   release_output(): void;
   decode_raw(ptr: number, len: number, maxPixels: number): number;
+  decode_raw_with_demosaic?(ptr: number, len: number, maxPixels: number, demosaic: number): number;
 }
 
 const UNAVAILABLE = 'The camera RAW decoder could not be loaded';
@@ -137,7 +144,16 @@ export async function decodeRawImage(bytes: Uint8Array, options: RawDecodeOption
     input = wasm.alloc(bytes.length);
     if (!input) throw new RawImageDecodeError(`${CANNOT_DECODE} It is too large to read.`);
     new Uint8Array(wasm.memory.buffer, input, bytes.length).set(bytes);
-    const status = wasm.decode_raw(input, bytes.length, Math.max(0, Math.min(options.maxPixels, 0xffff_ffff)));
+    const clampedMax = Math.max(0, Math.min(options.maxPixels, 0xffff_ffff));
+    let status: number;
+    if (options.demosaic === 'rcd') {
+      if (typeof wasm.decode_raw_with_demosaic !== 'function') {
+        throw new RawDecoderUnavailableError(`${UNAVAILABLE}: the loaded decoder does not support RCD demosaic.`);
+      }
+      status = wasm.decode_raw_with_demosaic(input, bytes.length, clampedMax, 1);
+    } else {
+      status = wasm.decode_raw(input, bytes.length, clampedMax);
+    }
     if (status === 2) throw new RawImageDecodeError(`This camera RAW image is larger than ${String(options.maxPixels)} pixels, which cannot be opened.`);
     if (status !== 1) throw new RawImageDecodeError(CANNOT_DECODE);
     const width = wasm.out_width();
