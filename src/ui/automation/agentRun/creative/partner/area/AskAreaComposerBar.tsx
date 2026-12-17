@@ -1,7 +1,9 @@
-import { Brush, MousePointerClick } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { AskAreaPhotoTag } from './AskAreaPhotoTag';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
@@ -68,8 +70,8 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
 }
 
 const AREA_TOOLS = {
-  point: { Icon: MousePointerClick, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
-  brush: { Icon: Brush, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
+  point: { Icon: PointGlyph, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
+  brush: { Icon: BrushGlyph, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
 } as const;
 
 /**
@@ -104,7 +106,7 @@ function AreaToolButton({ tool, active, unavailableReason }: {
           if (event.detail === 0) focusAskAreaSurface();
         }}
       >
-        <Icon size={14} aria-hidden="true" />
+        <Icon size={14} armed={active} />
         <span>{short}</span>
       </button>
     </Tooltip>
@@ -161,6 +163,8 @@ export function AskAreaComposerBar({
         ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
         : null;
   const toolHint = liveHint ?? standingHint;
+  // What leads the hint line: the busy ring while the finder downloads or looks, the armed tool's glyph before its standing instruction.
+  const hintLead = download || area.finding ? 'busy' : standingHint !== null && area.toolMode !== 'idle' ? area.toolMode : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
   // A Point pick that took the background, or found no clear subject, says so here before Send.
   const pickWarning = area.finding || pickWarningState === null ? null
@@ -200,7 +204,12 @@ export function AskAreaComposerBar({
       {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
-          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="text-[11px] leading-4 text-secondary">
+          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="flex min-w-0 items-start gap-1 text-[11px] leading-4 text-secondary">
+            {shownHint !== pickLine && shownHint !== warningLine && hintLead !== null ? (
+              <span aria-hidden="true" data-ask-area-hint-lead={hintLead} className="mt-0.5 inline-flex shrink-0">
+                {hintLead === 'busy' ? <BusyMark size={12} /> : hintLead === 'point' ? <PointGlyph size={12} /> : <BrushGlyph size={12} />}
+              </span>
+            ) : null}
             {shownHint}
           </p>
           {download ? (
@@ -214,6 +223,13 @@ export function AskAreaComposerBar({
               aria-valuenow={download.loaded}
               className="sr-only"
             />
+          ) : null}
+          {download ? (
+            // The hairline under the hint fills with the download; the sheen shows it is alive before the first byte is counted.
+            <span aria-hidden="true" data-ask-area-selector-hairline="true" className="relative order-last -mt-1 block h-0.5 w-full basis-full overflow-hidden rounded-full bg-border">
+              <span data-ask-area-selector-hairline-fill="true" className="block h-full w-full origin-left bg-[var(--ask)]" style={{ transform: `scaleX(${String(Math.min(100, Math.max(0, percent)) / 100)})`, transition: 'transform 240ms linear' }} />
+              {percent === 0 ? <SkeletonSheen /> : null}
+            </span>
           ) : null}
           {download ? (
             <button
