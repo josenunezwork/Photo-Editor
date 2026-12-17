@@ -195,11 +195,12 @@ describe('navigatorViewSummary', () => {
       panX: -200,
       panY: -100,
     })).toEqual({
-      ariaLabel: 'Navigator view at 200%; View 400 × 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 × 1000 px',
+      ariaLabel: 'Navigator view at 200%, showing 400 × 250 px, 6.3% of the document, from 100, 50 to 500, 300, in a 1600 × 1000 px document',
       coverageLabel: '6.3% visible',
+      coveragePercentLabel: '6.3%',
       documentLabel: '1600 × 1000 px',
-      positionLabel: 'x 100-500, y 50-300',
-      visibleLabel: 'View 400 × 250 px',
+      positionLabel: 'From 100, 50 to 500, 300',
+      visibleLabel: '400 × 250 px',
       zoomLabel: '200%',
     });
   });
@@ -208,9 +209,10 @@ describe('navigatorViewSummary', () => {
     expect(navigatorViewSummary(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 })).toEqual({
       ariaLabel: 'Open a document to use Navigator view details',
       coverageLabel: 'No coverage',
+      coveragePercentLabel: 'None',
       documentLabel: 'No document',
-      positionLabel: 'No visible document range',
-      visibleLabel: 'View unavailable',
+      positionLabel: 'Nothing visible',
+      visibleLabel: 'Unavailable',
       zoomLabel: 'No zoom',
     });
   });
@@ -226,6 +228,17 @@ describe('navigatorViewSummary', () => {
       panX: 0,
       panY: 0,
     }).coverageLabel).toBe('<0.1% visible');
+    expect(navigatorViewSummary(1000, 1000, 1000, 1000, { zoom: 1, panX: 0, panY: 0 }).coveragePercentLabel).toBe('100%');
+    expect(navigatorViewSummary(1000, 1000, 1, 1, { zoom: 2, panX: 0, panY: 0 }).coveragePercentLabel).toBe('<0.1%');
+  });
+
+  it('keeps the panel labels plain: bare size, bare percent, no "View " prefix or raw range', () => {
+    const summary = navigatorViewSummary(2000, 1000, 1200, 800, { zoom: 1, panX: 0, panY: 0 });
+    expect(summary.visibleLabel).toBe('1200 × 800 px');
+    expect(summary.coveragePercentLabel).toBe('48%');
+    expect(summary.positionLabel).toBe('From 0, 0 to 1200, 800');
+    expect(summary.visibleLabel.startsWith('View ')).toBe(false);
+    expect(summary.positionLabel).not.toMatch(/x \d+-\d+/);
   });
 });
 

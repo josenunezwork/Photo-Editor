@@ -270,3 +270,42 @@ describe('keys section: encrypted store in <userData>/provider-keys.json', () =>
     expect(readdirSync(dir)).toEqual([]);
   });
 });
+
+describe('keys.describe: the last four characters only', () => {
+  it('answers each stored key\'s last four characters, in contract order', async () => {
+    const { call, replies } = makeRoute();
+    expect(await call('keys.describe', {})).toEqual({ ok: true, value: { providers: [] } });
+    await call('keys.set', { provider: 'gemini', value: `${SENTINEL_2}_x-Z9` });
+    await call('keys.set', { provider: 'openai', value: SENTINEL });
+    expect(await call('keys.describe', {})).toEqual({ ok: true, value: { providers: [{ provider: 'openai', hint: '3333' }, { provider: 'gemini', hint: '_x-Z9'.slice(-4) }] } });
+    expectNoSentinel(replies);
+    expectNoSentinel(consoleCalls);
+  });
+
+  it('leaves out a key whose last four characters are not [A-Za-z0-9_-]', async () => {
+    const { call } = makeRoute();
+    await call('keys.set', { provider: 'openai', value: `${SENTINEL}.abc` });
+    await call('keys.set', { provider: 'gemini', value: SENTINEL_2 });
+    expect(await call('keys.describe', {})).toEqual({ ok: true, value: { providers: [{ provider: 'gemini', hint: '7777' }] } });
+  });
+
+  it('leaves out an entry that no longer decrypts, as list does', async () => {
+    const { call } = makeRoute();
+    await call('keys.set', { provider: 'openai', value: SENTINEL });
+    await call('keys.set', { provider: 'gemini', value: SENTINEL_2 });
+    // Corrupt only the openai ciphertext's marker, so it alone stops decrypting.
+    const file = JSON.parse(readFileSync(keyFile(), 'utf8')) as { version: number; keys: Record<string, string> };
+    file.keys.openai = Buffer.from('v11:zzzz').toString('base64');
+    writeFileSync(keyFile(), JSON.stringify(file));
+    expect(await call('keys.list', {})).toEqual({ ok: true, value: { providers: ['gemini'] } });
+    expect(await call('keys.describe', {})).toEqual({ ok: true, value: { providers: [{ provider: 'gemini', hint: '7777' }] } });
+    safe.decryptFails = true;
+    expect(await call('keys.describe', {})).toEqual({ ok: true, value: { providers: [] } });
+  });
+
+  it('answers unavailable without encryption', async () => {
+    const { call } = makeRoute();
+    safe.available = false;
+    expect(await call('keys.describe', {})).toEqual({ ok: false, code: 'unavailable' });
+  });
+});

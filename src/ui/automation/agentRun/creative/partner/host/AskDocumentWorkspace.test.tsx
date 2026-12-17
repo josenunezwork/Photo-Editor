@@ -125,7 +125,7 @@ it('refuses to Keep All a photo whose draft was changed after the set was prepar
   await screen.findByText(COPY.batchReady(3, 'A'));
   f.current().conversation.generation++;
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
-  await screen.findByText(COPY.batchFailed);
+  await screen.findByText(COPY.batchSomeFailed(2, 3, true));
   expect(f.keep).toHaveBeenCalledTimes(2);
 });
 
@@ -133,11 +133,11 @@ it('excludes drafts without a keepable exact review and rechecks the review at p
   const f = fixture();
   f.canKeep.mockImplementation(() => useEditorStore.getState().document?.name !== 'B');
   act(() => f.current().onAllPhotos());
-  await screen.findByText(COPY.batchFailed);
+  await screen.findByText(COPY.batchSomeFailed(2, 3, false));
   f.canKeep.mockImplementation(() => useEditorStore.getState().document?.name !== 'C');
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
   await waitFor(() => expect(f.keep).toHaveBeenCalledOnce());
-  await screen.findByText(COPY.batchFailed);
+  await screen.findByText(COPY.batchSomeFailed(1, 2, true));
 });
 
 it('refuses to Keep All a document edited after its draft was prepared', async () => {
@@ -147,7 +147,7 @@ it('refuses to Keep All a document edited after its draft was prepared', async (
   const tabs = useDocumentTabsStore.getState().tabs.map((tab, index) => index === 1 ? { ...tab, session: { ...tab.session!, document: { ...tab.session!.document!, revision: 1 } } } : tab);
   act(() => useDocumentTabsStore.setState({ tabs }));
   fireEvent.click(screen.getByRole('button', { name: COPY.keepAll }));
-  await screen.findByText(COPY.batchFailed);
+  await screen.findByText(COPY.batchSomeFailed(2, 3, true));
   expect(f.keep).toHaveBeenCalledTimes(2);
 });
 

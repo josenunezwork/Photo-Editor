@@ -62,6 +62,14 @@ describe('catalogueQuickExport', () => {
     expect(review?.auditContext?.capturedAt).toBe(5);
   });
 
+  it('opens the dialog when the format cannot hold a photo at the remembered size', () => {
+    const wide = { ...photo('w', 'Panorama'), width: 16_384 };
+    const ask = (settings: BatchExportSettings) => catalogueQuickExport({ ...request, documents: [wide], namingUniverse: [wide], settings });
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp' })).toBeNull();
+    expect(ask({ ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', longEdgePreset: '2048' })).not.toBeNull();
+    expect(ask(DEFAULT_BATCH_EXPORT_SETTINGS)).not.toBeNull();
+  });
+
   it('exports nothing when every photo is a placeholder', () => {
     expect(catalogueQuickExport({ ...request, documents: [photos[3]!] })).toBeNull();
   });

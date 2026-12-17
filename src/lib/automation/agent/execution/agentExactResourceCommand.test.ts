@@ -78,7 +78,15 @@ describe('exact agent resource command', () => {
 
     await expect(executeExactAgentResourceCommand({ expectedDocument: cleared, plan: fake.plan, adapter: fake.adapter, gate: gate() }))
       .resolves.toMatchObject({ code: 'committed' });
-    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(8 * 8 * Float32Array.BYTES_PER_ELEMENT + 64);
+    // Clear retires the mask, so History holds it as one 8-bit snapshot (ADR 0258) beside this command's 64 bytes.
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(8 * 8 * Uint8Array.BYTES_PER_ELEMENT + 64);
+    useEditorStore.getState().undo();
+    expect(fake.pixels()).toEqual({ source: 'source-before', mask: 'mask-before' });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+    useEditorStore.getState().undo();
+    const restored = useEditorStore.getState().document!.selection!;
+    expect(restored.bounds).toEqual({ x: 0, y: 0, w: 8, h: 8 });
+    expect([...restored.data]).toEqual(Array.from({ length: 64 }, () => 1));
   });
 
   it('fences stale state while queued and cancellation before resource capture', async () => {

@@ -281,7 +281,18 @@ describe('the task summary carries the plan turn’s declined parts', () => {
     console.info(`[declined-task] ${critic}: calls=${withDecline.calls.join(',')} phase=${withDecline.snapshot.phase} summary=${withDecline.snapshot.summary}`);
     expect(withDecline.calls).toEqual(plain.calls);
     if (critic === 'repair-then-pass') expect(withDecline.calls).toContain('repair');
-    expect(withDecline.snapshot.phase).toBe(plain.snapshot.phase);
+    // u-declinedpartial: a declined part is an unmet intent. The photo ends partial with one unmet entry per declined
+    // part, while the critic-passed edit for the rest stays accepted and keepable.
+    expect(plain.snapshot.phase).toBe('ready');
+    expect(plain.snapshot.unmet).toEqual([]);
+    expect(withDecline.snapshot.phase).toBe('partial');
+    expect(withDecline.snapshot.terminalReason).toBe(plain.snapshot.terminalReason);
+    expect(withDecline.snapshot.unmet).toEqual([layerProgramDeclinedLine(soldDecline)]);
+    expect(withDecline.snapshot.delivery?.basis).toBe('accepted');
+    expect(withDecline.snapshot.delivery?.candidateId).toBe(withDecline.snapshot.selectedCandidateId);
+    const selectedOf = (s: typeof plain.snapshot) => s.candidates.find(c => c.id === s.selectedCandidateId);
+    expect(selectedOf(withDecline.snapshot)?.metRequirementIds).toEqual(selectedOf(plain.snapshot)?.metRequirementIds);
+    expect(selectedOf(withDecline.snapshot)?.metRequirementIds.length).toBeGreaterThan(0);
     expect(plain.snapshot.summary).not.toContain('I didn’t');
     expect(withDecline.snapshot.summary).toBe(layerProgramSummaryWithDeclined(plain.snapshot.summary!, [soldDecline]));
     expect(withDecline.snapshot.summary).toContain('I didn’t write the word SOLD in its place: no available tool writes new text.');

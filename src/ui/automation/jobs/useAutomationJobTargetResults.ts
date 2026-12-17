@@ -68,12 +68,12 @@ function requestSnapshotDownload(snapshot: AutomationJobTargetResultsSnapshot): 
   }
 }
 
-/** Explicit metadata reads and downloads belong to one open Jobs visit and exact request. */
 /** A target photo has an earlier state to compare: a saved version, or a kept linked original (handle or folder grant). */
 export function hasEarlierTargetEdit(ref: Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder'>): boolean {
   return (ref.versions?.length ?? 0) > 0 || Boolean(ref.originalHandle || ref.originalFolder);
 }
 
+/** Explicit metadata reads and downloads belong to one open Jobs visit and exact request. */
 export function useAutomationJobTargetResults(
   open: boolean,
   jobs: readonly AutomationJobRecord[],

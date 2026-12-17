@@ -11,6 +11,12 @@ import {
   askContrasts,
   BARE_PLURAL_AST_BACKLOG,
   barePluralAfterAdjectiveViolations,
+  BUSY_DISABLED_BACKLOG,
+  BUSY_DISABLED_RULE,
+  busyDisabledViolations,
+  SILENT_CLAMP_BACKLOG,
+  SILENT_CLAMP_RULE,
+  silentClampViolations,
   type Rule,
   BASE_COLOR_KEYWORDS,
   COLOR_FAMILY_KEYWORDS,
@@ -1141,6 +1147,93 @@ describe("rule 16's AST arm: the noun after an adjective", () => {
   }, 120_000);
 });
 
+describe('a button natively disabled by its own busy flag (rule 18)', () => {
+  const file = 'src/ui/fixture/Fixture.tsx';
+  const busyHits = (source: string, path = file, backlog: Readonly<Record<string, number>> = {}) => (
+    busyDisabledViolations([{ file: path, source }], backlog)
+  );
+
+  it('flags a button disabled by the flag its own click sets', () => {
+    const hits = busyHits('const view = <button disabled={busy} onClick={() => setBusy(true)}>Save</button>;');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.rule).toBe(BUSY_DISABLED_RULE);
+  });
+
+  it('flags a *Button component when the file sets the flag anywhere, before or after the element', () => {
+    expect(busyHits('const view = <IconButton disabled={saving || !x} label="Save" />;\nfunction go() { setSaving(true); }')).toHaveLength(1);
+    expect(busyHits('function go() { setSaving(true); }\nconst view = <IconButton disabled={saving || !x} label="Save" />;')).toHaveLength(1);
+  });
+
+  it('allows the repair, aria-disabled, on the same flag', () => {
+    expect(busyHits('const view = <button aria-disabled={busy} onClick={() => setBusy(true)}>Save</button>;')).toEqual([]);
+  });
+
+  it('allows a disabled condition no busy setter drives', () => {
+    expect(busyHits('const view = <button disabled={!document}>Save</button>;')).toEqual([]);
+    expect(busyHits('const view = <button disabled={busy}>Save</button>;\nsetBusy(false);')).toEqual([]);
+  });
+
+  it('allows disabled={false}, a literal non-refusal', () => {
+    expect(busyHits('const view = <button disabled={false} onClick={() => setBusy(true)}>Save</button>;')).toEqual([]);
+  });
+
+  it('reads button tags only', () => {
+    expect(busyHits('const view = <input disabled={busy} onChange={() => setBusy(true)} />;')).toEqual([]);
+  });
+
+  it('ignores the excluded paths another session is converting, and anything outside src/ui', () => {
+    const source = 'const view = <button disabled={busy} onClick={() => setBusy(true)}>Save</button>;';
+    for (const path of [
+      'src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx',
+      'src/ui/projects/recorded-lazy/Anything.tsx',
+      'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx',
+      'src/ui/projects/ProjectRunAutomationPanel.tsx',
+      'src/lib/Fixture.tsx',
+    ]) expect(busyHits(source, path), path).toEqual([]);
+    expect(busyHits(source, 'src/ui/projects/project-methods-lazy/ProjectMethodsHome.tsx')).toHaveLength(1);
+  });
+
+  it('holds a backlogged file at its exact count, failing both ways', () => {
+    const two = 'const a = <button disabled={busy}>A</button>;\nconst b = <button disabled={busy}>B</button>;\nsetBusy(true);';
+    expect(busyHits(two, file, { [file]: 2 })).toEqual([]);
+    expect(busyHits(two, file, { [file]: 1 })).toHaveLength(1);
+    const lowered = busyHits(two, file, { [file]: 3 });
+    expect(lowered).toHaveLength(1);
+    expect(lowered[0]?.rule).toContain('Lower this entry to 2');
+  });
+
+  it('records only files that exist, in scope, at a positive count', () => {
+    const paths = new Set(readShippingSources().map((entry) => entry.file));
+    for (const [path, count] of Object.entries(BUSY_DISABLED_BACKLOG)) {
+      expect(paths.has(path), path + ' is recorded in the backlog but is not in the tree').toBe(true);
+      expect(count).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('a silent clamp (rule 19)', () => {
+  const clampHits = (source: string) => silentClampViolations([{ file: 'src/ui/fixture/Fixture.tsx', source }], {});
+
+  it('flags a bounded DraftNumberInput with no onClamp, and one that spreads its props', () => {
+    const hits = clampHits('const view = <DraftNumberInput value={v} min={1} onCommit={set} />;');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.rule).toBe(SILENT_CLAMP_RULE);
+    expect(clampHits('const view = <DraftNumberInput {...props} />;')).toHaveLength(1);
+  });
+
+  it('allows one that passes onClamp', () => {
+    expect(clampHits('const view = <DraftNumberInput value={v} max={9} onClamp={note} onCommit={set} />;')).toEqual([]);
+  });
+
+  it('allows one with no bounds', () => {
+    expect(clampHits('const view = <DraftNumberInput value={v} onCommit={set} />;')).toEqual([]);
+  });
+
+  it('records only files that exist', () => {
+    const paths = new Set(readShippingSources().map((entry) => entry.file));
+    for (const path of Object.keys(SILENT_CLAMP_BACKLOG)) expect(paths.has(path), path).toBe(true);
+  });
+});
 
 describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
   it('gives each rule its own map, so a rule stays clean when it runs alone', () => {

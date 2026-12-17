@@ -399,7 +399,21 @@ export interface BatchExportNamingPlan {
   readonly names: readonly BatchExportPlanEntry[];
 }
 
-export type BatchExportResume = BatchExportNamingPlan & { readonly destination: BatchExportDestination['kind'] };
+/**
+ * One preset of a several-preset export as it ran: its id and name, the folder it wrote into, and the settings and
+ * names it exported with. Finishing the export writes into the same folder, even after a rename or a deletion.
+ */
+export interface BatchExportResumePreset extends BatchExportNamingPlan {
+  readonly id: string;
+  readonly name: string;
+  readonly folderName: string;
+}
+
+export type BatchExportResume = BatchExportNamingPlan & {
+  readonly destination: BatchExportDestination['kind'];
+  /** Only a several-preset export records its presets; a record without them resumes as one export. */
+  readonly presets?: readonly BatchExportResumePreset[];
+};
 
 function catalogueNamingSubjects(
   subjects: readonly NamedExportSubject[],

@@ -1,12 +1,13 @@
 import { Brush, MousePointerClick, X } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import {
   cancelAskAreaPendingRequest,
   askAreaClearedBySize,
   clearAskMarkedArea,
-  hasMarkedAskAreaBefore,
   toggleAskAreaToolMode,
   useActiveAskArea,
   useAskAreaSurfaceFocused,
@@ -14,7 +15,8 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { prefetchAskAreaSelector, prepareAskAreaQuickPick } from './askAreaSegmentation';
+import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 /**
  * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
@@ -131,12 +133,15 @@ export function AskAreaComposerBar({
   const area = useActiveAskArea(openDocument);
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
+  const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
   // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
   const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
   const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
-  const toolHint = download
+  // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
+  // and Brush hints are instructions that a warning about the mark may cover.
+  const liveHint = download
     ? ASK_AREA_COPY.selectorDownload(percent)
     : area.finding
     ? ASK_AREA_COPY.findingObject
@@ -144,15 +149,24 @@ export function AskAreaComposerBar({
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
       : area.toolMode !== 'idle' && surfaceFocused
         ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark)
-        : area.toolMode === 'point'
-          ? ASK_AREA_COPY.pointHint
-          : area.toolMode === 'brush'
-            ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
-            : null;
+        : null;
+  const standingHint = liveHint !== null ? null
+    : area.toolMode === 'point'
+      ? ASK_AREA_COPY.pointHint
+      : area.toolMode === 'brush'
+        ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
+        : null;
+  const toolHint = liveHint ?? standingHint;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
-  // Until the first mark on this device, the bar says what marking is for, wherever the tools themselves sit.
-  const firstRunHint = !area.hasArea && area.toolMode === 'idle' && !hasMarkedAskAreaBefore();
-  const shownHint = toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : firstRunHint ? ASK_AREA_COPY.firstRunHint : null);
+  // A Point pick that took the background, or found no clear subject, says so here before Send.
+  const pickWarning = area.finding || pickWarningState === null ? null
+    : askAreaPickWarningFor(pickWarningState, openDocument.id, askAreaWarningMark(area, openDocument.selection));
+  const pickLine = pickWarning === 'background' ? ASK_AREA_COPY.pickBackground : pickWarning === 'unclear' ? ASK_AREA_COPY.pickUnclear
+    : pickWarning === 'needs-connection' ? MODEL_START_COPY.message : null;
+  // Any Ask mark (Point, Brush or the quick pick) that covers most of the photo says so before Send.
+  const coversMost = pickLine === null && liveHint === null && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
+  const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
+  const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   if (!includeTools && !area.hasArea && shownHint === null) {
     return null;
@@ -188,7 +202,7 @@ export function AskAreaComposerBar({
       {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* The first-run hint is a standing instruction, not news: only live hints are announced. */}
-          <p role={toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
+          <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="text-[11px] leading-4 text-secondary">
             {shownHint}
           </p>
           {download ? (

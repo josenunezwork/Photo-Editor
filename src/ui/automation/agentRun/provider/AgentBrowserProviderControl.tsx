@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { projectAgentRunSpendDisclosureV1 } from '@/lib/automation/agent/run/agentRunSpendDisclosure';
 import {
@@ -174,25 +175,22 @@ export function AgentBrowserProviderControl({
         })}
         {effectiveSource === null ? null : (
           <>
-            <label
-              className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary has-[:checked]:border-accent-muted has-[:checked]:bg-active"
+            <div
+              className="rounded border border-border bg-input p-2 has-[:checked]:border-accent-muted has-[:checked]:bg-active"
               data-testid="agent-browser-provider-arm"
             >
-              <input
+              <Checkbox
                 checked={armed}
-                className="focus-ring mt-1 shrink-0"
                 data-testid="agent-browser-provider-arm-input"
                 disabled={disabled}
                 onChange={(event) => onArmedChange(event.target.checked)}
-                type="checkbox"
-              />
-              <span className="min-w-0">
-                {agentBrowserProviderArmSentenceV1(
+                rowClassName="min-h-11 items-start text-[12px] leading-4"
+                label={agentBrowserProviderArmSentenceV1(
                   PROVIDER_LABELS[effectiveSource],
                   maxTurns,
                 )}
-              </span>
-            </label>
+              />
+            </div>
             {/*
              * AX8 — what the arming gesture buys, in the unit the operator is
              * metered in. A turn is this harness's unit; a settled request is

@@ -155,6 +155,10 @@ function collectRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleName>): voi
     collectRolesFromMatteExpr(expr.holesOf, out);
     return;
   }
+  if ('box' in expr) {
+    if (expr.of) collectRolesFromMatteExpr(expr.of, out);
+    return;
+  }
   collectRolesFromMatteExpr(expr.not, out);
 }
 
@@ -645,6 +649,10 @@ function collectRequiredRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleNam
   }
   if ('holesOf' in expr) {
     collectRequiredRolesFromMatteExpr(expr.holesOf, out);
+    return;
+  }
+  if ('box' in expr) {
+    if (expr.of) collectRequiredRolesFromMatteExpr(expr.of, out);
     return;
   }
   collectRequiredRolesFromMatteExpr(expr.not, out);
@@ -1440,7 +1448,9 @@ export function createProgramMemoryStore(
           || compiled.program.post.length > 0;
         const hasAmbiguityOrIncompatible =
           (compiled.ambiguousRoles?.length ?? 0) > 0
-          || (compiled.incompatibleParameters?.length ?? 0) > 0;
+          || (compiled.incompatibleParameters?.length ?? 0) > 0
+          // A fixed place that could not be placed: the layer or its protection was dropped, so never replay it.
+          || (compiled.boxHolds?.length ?? 0) > 0;
         if (!hasCompiledWork || hasAmbiguityOrIncompatible || compiled.missingRequiredRoles.length > 0) {
           if (sameCheckedIntent) {
             scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));

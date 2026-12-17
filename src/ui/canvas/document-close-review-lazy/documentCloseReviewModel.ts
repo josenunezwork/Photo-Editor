@@ -17,6 +17,7 @@ export interface CloseTabFact {
   readonly current: boolean;
   readonly dirty: boolean;
   readonly memoryBytes: number;
+  readonly preview?: string;
 }
 
 export interface CloseTabWitness extends CloseTabFact {
@@ -84,7 +85,7 @@ export function captureCloseReviewSource(method: CloseDocumentTab): CloseReviewS
     if (!document || !history || facts.length >= MAX_DOCUMENT_TABS) return null;
     facts.push({ id: tab.id, name: tab.title.slice(0, 1024), ordinal: index + 1,
       current: tab.id === tabs.activeTabId, dirty: tab.id === tabs.activeTabId ? editor.dirty : tab.dirty,
-      memoryBytes: tab.memoryBytes, document: new WeakRef(document), history: new WeakRef(history) });
+      memoryBytes: tab.memoryBytes, preview: tab.preview, document: new WeakRef(document), history: new WeakRef(history) });
   }
   return { owner: { tabId: tabs.activeTabId, document: new WeakRef(editor.document), epoch: editor.documentReplacementEpoch },
     history: new WeakRef(editor.history), tabs: facts, order: tabs.tabs.map((tab) => tab.id),
@@ -127,7 +128,7 @@ export function closeSourceMatches(source: CloseReviewSource, method: CloseDocum
 
 export function detachedCloseFact(target: CloseTabFact): CloseTabFact {
   return { id: target.id, name: target.name, ordinal: target.ordinal, current: target.current,
-    dirty: target.dirty, memoryBytes: target.memoryBytes };
+    dirty: target.dirty, memoryBytes: target.memoryBytes, preview: target.preview };
 }
 
 export function closeReviewResults(facts: readonly CloseTabFact[], query: string, unsavedOnly: boolean): readonly CloseTabFact[] {

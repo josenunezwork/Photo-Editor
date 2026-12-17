@@ -33,6 +33,8 @@ describe('commandAliasKeywords', () => {
   });
 
   it('normalizes case and surrounding whitespace', () => {
+    expect(commandAliasKeywords('Gaussian Blur')).toBeTruthy();
+    expect(commandAliasKeywords('Image Size')).toBeTruthy();
     expect(commandAliasKeywords('  gaussian blur  ')).toBe(commandAliasKeywords('Gaussian Blur'));
     expect(commandAliasKeywords('IMAGE SIZE')).toBe(commandAliasKeywords('Image Size'));
   });
@@ -622,5 +624,40 @@ describe('mask requests follow the active layer', () => {
     ['turn the mask into a selection', 'Mask to Selection'], ['copy the mask to this layer', 'Copy Mask to Layer'],
   ])('routes %s to %s', (query, title) => {
     expect(rankPaletteCommands(commands(true), query, 1)[0]?.command.title).toBe(title);
+  });
+});
+
+describe('plain menu labels stay searchable under the registered titles', () => {
+  // The menu shows the plain words; the palette row keeps the registered title, so the plain words live in its keywords.
+  it.each([
+    ['Copy Editor Handoff Pack', 'copy full editor report'],
+    ['Copy Automation Recipe Pack', 'copy recipes'],
+    ['Copy LLM Automation Prompt', 'copy ai prompt'],
+    ['Download Automation Recipe Pack', 'download recipes'],
+    ['Retinex (MSRCR)', 'even out lighting'],
+    ['Total Variation Denoise', 'flatten noise'],
+  ])('%s carries "%s"', (title, words) => {
+    expect(commandAliasKeywords(title)).toContain(words);
+  });
+});
+
+describe('u-menuwords4 plain labels find the command under old and new words', () => {
+  // Palette rows keep the registered title (Ask matches palette commands by title), so the menu's words are keywords.
+  const rows: ReadonlyArray<readonly [title: string, group: string, plainWords: string, oldWords: string]> = [
+    ['Median Filter', 'Image', 'remove specks', 'median'],
+    ['Quantize Colors', 'Image', 'reduce colors', 'quantize'],
+    ['Superpixel Mosaic', 'Image', 'cell mosaic', 'superpixel'],
+    ['Adaptive Equalize (CLAHE)', 'Image', 'local contrast', 'clahe'],
+    ['Try Sample: Handoff', 'File', 'text as code', 'handoff'],
+  ];
+  const commands: PaletteCommand[] = rows.map(([title, group]) => makeCommand(title, group, commandAliasKeywords(title)));
+
+  it.each(rows)('%s carries its menu words', (title, _group, plainWords) => {
+    expect(commandAliasKeywords(title)).toContain(plainWords);
+  });
+
+  it.each(rows)('%s is the first result for its new and old words', (title, _group, plainWords, oldWords) => {
+    expect(rankPaletteCommands(commands, plainWords)[0]?.command.title, plainWords).toBe(title);
+    expect(rankPaletteCommands(commands, oldWords)[0]?.command.title, oldWords).toBe(title);
   });
 });

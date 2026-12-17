@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Doubt, Layer, LayerProgram, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RegionalRepairTraceEvent } from '@/lib/automation/generalImage/types';
@@ -103,6 +103,43 @@ it('the witness call carries the grounded target and protected neighbours, not r
   expect(paidPatchPrompt(prompt, { kind: 'remove' })).toContain(NOUN);
 });
 
+describe('what the person typed never reaches the image request', () => {
+  const marked = (say = 'Clean this up.') => ({ ...plan, intent: [{ id: 'i-s1', layerId: 's1', say }],
+    queries: [{ id: 's1', query: { kind: 'mark-stroke' as const, near: { left: 3000, top: 3000, right: 7000, bottom: 4400 } } }, plan.queries[1]!] });
+  /** The prompts sent for a layer over the cable, which no text find names; `label` is the part's label. */
+  async function sent(goal: string, options: { say?: string; label?: string; steerDirection?: string } = {}) {
+    const { input, calls } = setup('flat', { goal, steerDirection: options.steerDirection,
+      groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+      propose: async () => marked(options.say) });
+    const parts = input.scene.parts.map(part => part.id === 's1' ? { ...part, label: options.label ?? part.label } : part);
+    await runLayerProgramFlow({ ...input, scene: { ...input.scene, parts } });
+    expect(calls.paid).toHaveLength(1);
+    return paidPatchPrompt(promptOf(calls.paid[0]), { kind: 'remove', width: 512, height: 512 });
+  }
+
+  it.each([
+    ['Remove the lamp. Remove the cable too.', undefined],
+    ['Previous request: Remove the cable.\nFollow-up: Also remove the lamp', 'Also remove the lamp'],
+    ['Remove the lamp and the cable', undefined],
+    ['Remove all objects except the watch', undefined],
+  ])('names the part, not the first thing typed: %s', async (goal, steerDirection) => {
+    const prompt = await sent(goal, { steerDirection });
+    expect(prompt).toContain('remove the cable, together with any shadow');
+    expect(prompt).not.toMatch(/lamp|objects except/u);
+  });
+
+  it.each([
+    ['only device labels', 'Clean this up.'],
+    ['an intent that copies the request', 'Remove the note for Ana Example 555-0134.'],
+    ['an intent that rephrases it', 'Erase the ana example note from the wall.'],
+    ['an intent about another object', 'Remove the lamp.'],
+  ])('sends no name or phone number with %s', async (_, say) => {
+    const prompt = await sent('Remove the note for Ana Example 555-0134.', { say, label: 'mark-stroke (s1)' });
+    expect(prompt).toContain('remove what is marked');
+    expect(prompt).not.toMatch(/Ana|Example|555|0134|note|lamp/iu);
+  });
+});
+
 it('a pass-1 draft the witness calls clean never escalates (clean-sham guard)', async () => {
   const { input, calls } = setup('textured', {}, false);
   await runLayerProgramFlow(input);
@@ -151,13 +188,26 @@ it('the witness route spends at most one call per removal layer across runs of a
   expect(witnessEvents(second.calls.trace).some(event => event.admitted)).toBe(false);
 });
 
-it('the brief falls back to a neutral object noun and drops quoting from part labels', () => {
-  const program = { programId: 'p', sourceSha256: 'a', steerEpoch: 0, intent: [], queries: [], reframe: null, post: [], attempts: [],
-    pre: [{ id: 'x', kind: 'patch', where: { part: 'x' }, detail: 'none', source: { inpaint: 'lama' } }] } as LayerProgram;
+describe('the witness brief names the target', () => {
+  const layer = { id: 'x', kind: 'patch', where: { part: 'x' }, detail: 'none', source: { inpaint: 'lama' } };
+  const program = { programId: 'p', sourceSha256: 'a', steerEpoch: 0, intent: [], reframe: null, post: [], attempts: [], pre: [layer],
+    queries: [{ id: 'x', query: { kind: 'mark-stroke' } }] } as unknown as LayerProgram;
   const scene = createFixture('single').flowInput.scene;
-  expect(regionalRemovalBrief(program, 'x', { ...scene, parts: [] })).toBe('the surrounding surface continuing where the removed object was');
-  expect(regionalRemovalBrief(program, 'x', { ...scene, parts: [{ id: 'x', kind: 'object', label: 'price "tag". Remove it', reliable: true,
-    box: { left: 0, top: 0, right: 10, bottom: 10 } }] })).toBe('the surrounding surface continuing where the price tag Remove it was');
+  const box = { left: 0, top: 0, right: 10, bottom: 10 };
+  const labelled = (label: string) => ({ ...scene, parts: [{ id: 'x', kind: 'mark' as const, label, reliable: true, box }] });
+  const where = (name: string) => `the surrounding surface continuing where the ${name} was`;
+
+  it('takes the name from the part label', () => {
+    expect(regionalRemovalBrief(program, 'x', labelled('price "tag". Remove it'))).toBe(where('price tag Remove it'));
+  });
+
+  it('sends no stand-in noun when nobody named the target', () => {
+    for (const parts of [labelled('mark-stroke (x)'), labelled('mark'), labelled('clicked area'), labelled('selected area'), { ...scene, parts: [] }]) {
+      const sent = paidPatchPrompt(regionalRemovalBrief(program, 'x', parts), { kind: 'remove', width: 512, height: 512 });
+      expect(sent).toContain('remove what is marked. Fill the space');
+      expect(sent).not.toMatch(/the mark\b|removed object|marked object/u);
+    }
+  });
 });
 
 // Live-shaped: the worker offers measured mark removal (scene.markRemoval), so competition proposes 'remove-mark' on the

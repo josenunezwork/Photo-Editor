@@ -5,8 +5,33 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
-import { commitFullSizeSubjectFrameOrShadowKeepV1 } from './creativePartnerKeepCommits';
+import { createSessionDenoiseRunnerV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+import { commitFullSizeSubjectFrameOrShadowKeepV1, computeFullSizeDenoiseV1, createCreativePartnerKeepGuardV1 } from './creativePartnerKeepCommits';
+
+const filterRuns = vi.hoisted(() => [] as { method: string; params: object; width: number; height: number }[]);
+vi.mock('@/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory', () => ({
+  createWholeLayerFilterWorkerHost: () => ({
+    busy: false, dispose: () => {}, nextIdentity: () => ({}),
+    run: async ({ method, params, width, height, pixels }: { method: string; params: object; width: number; height: number; pixels: Uint8ClampedArray }) => {
+      filterRuns.push({ method, params, width, height });
+      return { kind: 'ok', width, height, data: pixels };
+    },
+  }),
+}));
+
+describe('Ask noise reduction', () => {
+  it('cleans every pixel of a large photo on Keep, with the filter and window its draft used', async () => {
+    const runner = createSessionDenoiseRunnerV1(), { signal } = new AbortController();
+    await runner.run(new Uint8Array(1792 * 2 * 4), 1792, 2, 32, signal);
+    const source = { width: 4000, height: 3, data: new Uint8Array(4000 * 3 * 4).map((_, i) => i) };
+    const kept = await computeFullSizeDenoiseV1(source, 500, signal, runner.run);
+    runner.dispose();
+
+    const filter = { method: 'denoiseImage', params: { patchRadius: 2, searchRadius: 5, h: 32 } };
+    expect(filterRuns).toEqual([{ ...filter, width: 1792, height: 2 }, { ...filter, width: 4000, height: 3 }]);
+    expect(kept).toEqual(source.data);
+  });
+});
 
 describe('Ask subject composition', () => {
   afterEach(() => useEditorStore.getState().setDocument(null));
@@ -56,16 +81,21 @@ describe('Ask subject composition', () => {
     } as unknown as Compositor;
     const frameSubject = { kind: 'frame-subject', square: 1, marginPermille: 75 } as const;
     try {
-      const outcome = await commitFullSizeSubjectFrameOrShadowKeepV1({
-        beforeDocument: before, afterModelDocument: before, initialHistory: history, renderer, bridge,
-        frameSubject, floorShadow: null, backdropRgb: null, hasModelAdjustments: false,
-        context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout: true }), getFullAlpha: async () => alpha },
+      const keep = (getFullAlpha: () => Promise<Uint8Array>, sourceCurrent: () => boolean, sourceAlphaCutout = false) => commitFullSizeSubjectFrameOrShadowKeepV1({
+        beforeDocument: before, afterModelDocument: before, renderer, bridge,
+        guard: createCreativePartnerKeepGuardV1({ document: before, history, bridge, renderer, sourceCurrent }),
+        frameSubject, floorShadow: null, backdropRgb: sourceAlphaCutout ? null : [255, 255, 255], hasModelAdjustments: false,
+        context: { getWorking: async () => ({ width, height, alpha, sourceAlphaCutout }), getFullAlpha },
         graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), regions: [], protection: null,
           operations: [{ ...frameSubject, instanceId: 'frame', scope: { kind: 'whole-photo' } }] },
         signal: new AbortController().signal,
       });
+      const outcome = await keep(async () => alpha, () => true, true);
       expect(installLayerPixelsChecked).toHaveBeenCalledOnce();
       expect(outcome).toEqual({ code: 'refused', reason: 'publication-refused' });
+      let stored = true;
+      expect(await keep(async () => { stored = false; return alpha; }, () => stored)).toEqual({ code: 'refused', reason: 'stale-source' });
+      expect(installLayerPixelsChecked).toHaveBeenCalledOnce();
       expect(useEditorStore.getState().document).toBe(before);
       expect(useEditorStore.getState().history).toBe(history);
     } finally {

@@ -39,7 +39,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     const body = runSelectionFillBody();
     const start = body.indexOf('if (!layerHasVisibleAncestry(currentDocument, layer)) {');
     expect(start).toBeGreaterThan(-1);
-    expect(start).toBeLessThan(body.indexOf('await pendingFill'));
+    expect(start).toBeLessThan(body.indexOf('await deferHeavyWork('));
     const block = body.slice(start, body.indexOf('\n      }\n', start));
     expect(block).toContain("showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');");
     expect(block).toContain('return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);');
@@ -72,7 +72,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
   it('reads the layer pixels only after the post-yield fence, never before the yield', () => {
     // Two things break when the readback sits above `deferHeavyWork`: the synchronous GPU→CPU
     // stall lands on the frame the busy overlay needs in order to paint, and the snapshot is up
-    // to ~250 ms old by the time `fillSelectionRegion` consumes it (`deferHeavyWork`'s timeout
+    // to ~250 ms old by the time `prepareSelectionFill` consumes it (`deferHeavyWork`'s timeout
     // fallback on a backgrounded tab). The second is the data-loss half.
     const body = runSelectionFillBody();
     expect(body.match(/readLayerPixelsSrgb\(/g) ?? []).toHaveLength(1);
@@ -85,7 +85,7 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
     expect(readback, 'the readback must follow the identity fence').toBeGreaterThan(fence);
     // The fill consumes the layer the fence just proved live, so a retained pre-yield capture
     // cannot be smuggled back in by re-pointing the readback at it.
-    expect(body).toContain('fillSelectionRegion(liveLayer, sourcePixels, selection, config, fill)');
+    expect(body).toContain('prepareSelectionFill(liveLayer, sourcePixels, selection, kind)');
   });
 
   it('refuses a fill that would overwrite a live gesture, as info rather than error', () => {
@@ -220,5 +220,24 @@ describe('the whole-layer filter readback in CanvasView', () => {
     expect(body).toContain('verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),');
     // And the reply's size is checked against the recorded length, not the emptied view.
     expect(body).not.toMatch(/Pixels\.data\.byteLength/);
+  });
+});
+
+describe('drawing a layer while its box is dragged in CanvasView', () => {
+  it('draws the plain way only while a resize is in flight, and once more the good way when it ends', () => {
+    const body = sliceBetween('const renderFrame = (nowMs: number) => {', 'renderNowRef.current = renderFrame;');
+    expect(body).toContain("transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'");
+    expect(body).toContain('if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;');
+    expect(body.indexOf('resizingLayerDrawn) dirtyRef.current = true;')).toBeLessThan(body.indexOf('if (compositor && dirtyRef.current'));
+    expect(body).toContain('compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);');
+    expect(body).toContain('resizingLayerDrawn = resizingLayerId !== null;');
+  });
+});
+
+describe('the open photo\'s renderer for Keep in CanvasView', () => {
+  it('can also draw the photo the way it was drawn before small layers were averaged', () => {
+    // Without it, Keep calls a photo changed when its result was prepared on the earlier drawing.
+    const body = sliceBetween('projectMethodRenderer: () => {', 'applyAskSetFullSize: async');
+    expect(body).toContain('readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document)');
   });
 });

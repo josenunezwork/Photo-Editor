@@ -55,7 +55,7 @@ import {
   toolbarSwapColorsTooltip,
   type ToolbarColorTarget,
 } from '@/lib/shell/toolbarColors';
-import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
@@ -200,6 +200,11 @@ export function Toolbar() {
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+  const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
+  // Each input tick previews the colour without touching Recent; the one native
+  // change event (picker closed) publishes the final colour once.
+  const previewForeground = useCallback((color: string) => setForegroundColor(color, false), [setForegroundColor]);
+  const previewBackground = useCallback((color: string) => setBackgroundColor(color, false), [setBackgroundColor]);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
@@ -235,9 +240,11 @@ export function Toolbar() {
     <span className="block max-w-[230px]">
       <span className="block font-medium">More tools</span>
       <span className="mt-1 block leading-4 text-secondary">
-        {activeMoreToolMeta
-          ? TOOLBAR_COPY.moreToolsSelected(activeMoreToolMeta.label)
-          : TOOLBAR_COPY.moreToolsSummary(moreTools.length)}
+        {document === null
+          ? TOOLBAR_COPY.noDocument
+          : activeMoreToolMeta
+            ? TOOLBAR_COPY.moreToolsSelected(activeMoreToolMeta.label)
+            : TOOLBAR_COPY.moreToolsSummary(moreTools.length)}
       </span>
     </span>
   );
@@ -489,6 +496,21 @@ export function Toolbar() {
       return;
     }
 
+    if (columns === 2 && stop.toolId !== null && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      // The two-column rail is column-major, so the tool beside this one is a
+      // whole column of rows away. An edge (or a short second column) stays put.
+      event.preventDefault();
+      event.stopPropagation();
+      const rows = Math.ceil(directTools.length / 2);
+      const target = stops[stops.indexOf(stop) + (event.key === 'ArrowRight' ? rows : -rows)];
+
+      if (target) {
+        stopRefs.current.get(target.key)?.focus({ preventScroll: true });
+      }
+
+      return;
+    }
+
     if (stop.toolId === null
       && (event.key !== 'Escape' || event.target.getAttribute('data-state') === 'open')) {
       return;
@@ -539,19 +561,20 @@ export function Toolbar() {
       ref={railRef}
       tabIndex={-1}
     >
-      <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{TOOLBAR_COPY.keyboardInstructions}</p>
+      <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{columns === 2 ? TOOLBAR_COPY.keyboardInstructionsGrid : TOOLBAR_COPY.keyboardInstructions}</p>
       {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
       {overflow.present ? (
-        <button
-          aria-label={TOOLBAR_COPY.previous}
-          className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={overflow.atStart}
-          onClick={() => moveTools('previous')}
-          title={TOOLBAR_COPY.previous}
-          type="button"
-        >
-          <ChevronUp aria-hidden="true" className="h-3 w-3" />
-        </button>
+        <Tooltip content={TOOLBAR_COPY.previous} side="right">
+          <button
+            aria-label={TOOLBAR_COPY.previous}
+            className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            aria-disabled={overflow.atStart ? true : undefined}
+            onClick={() => { if (!overflow.atStart) moveTools('previous'); }}
+            type="button"
+          >
+            <ChevronUp aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </Tooltip>
       ) : null}
       <div
         aria-describedby={overflow.present ? TOOLBAR_KEYBOARD_HINT_ID + ' ' + TOOLBAR_OVERFLOW_HINT_ID : TOOLBAR_KEYBOARD_HINT_ID}
@@ -626,7 +649,7 @@ export function Toolbar() {
                 return {
                   checked: activeTool === tool.id,
                   disabled: document === null,
-                  disabledReason: document === null ? 'Open or create a document to use this tool.' : undefined,
+                  disabledReason: document === null ? TOOLBAR_COPY.noDocument : undefined,
                   label: meta.label,
                   shortcut: meta.shortcut,
                   onSelect: () => setActiveTool(tool.id),
@@ -646,7 +669,7 @@ export function Toolbar() {
                 </IconButton>
               )}
               triggerDisabled={document === null}
-              triggerDisabledLabel="More tools unavailable. Open or create a document to start editing."
+              triggerDisabledLabel={'More tools. ' + TOOLBAR_COPY.noDocument}
               triggerTooltip={moreToolsTooltip}
               triggerTooltipSide="right"
             />
@@ -654,29 +677,32 @@ export function Toolbar() {
         ) : null}
       </div>
       {overflow.present ? (
-        <button
-          aria-label={TOOLBAR_COPY.next}
-          className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={overflow.atEnd}
-          onClick={() => moveTools('next')}
-          title={TOOLBAR_COPY.next}
-          type="button"
-        >
-          <ChevronDown aria-hidden="true" className="h-3 w-3" />
-        </button>
+        <Tooltip content={TOOLBAR_COPY.next} side="right">
+          <button
+            aria-label={TOOLBAR_COPY.next}
+            className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            aria-disabled={overflow.atEnd ? true : undefined}
+            onClick={() => { if (!overflow.atEnd) moveTools('next'); }}
+            type="button"
+          >
+            <ChevronDown aria-hidden="true" className="h-3 w-3" />
+          </button>
+        </Tooltip>
       ) : null}
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
-            onChange={setBackgroundColor}
+            onChange={previewBackground}
+            onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
-            onChange={setForegroundColor}
+            onChange={previewForeground}
+            onCommit={publishRecentColor}
             target="foreground"
           />
         </div>
@@ -773,7 +799,7 @@ const ToolRailButton = memo(function ToolRailButton({
         aria-keyshortcuts={ariaKeyShortcut(shortcut)}
         className={clsx('relative', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
         {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
-        label={hasDocument ? ariaLabel : ariaLabel + '. Open or create a document to use this tool.'}
+        label={hasDocument ? ariaLabel : ariaLabel + '. ' + TOOLBAR_COPY.noDocument}
         onClick={hasDocument ? () => onSelect(id) : undefined}
         onFocus={(event) => onFocusStop(id, event.currentTarget)}
         ref={registerStop(id)}
@@ -789,30 +815,24 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
+  onCommit,
   target,
 }: {
   className: string;
   color: string;
   onChange: (color: string) => void;
+  onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
   const label = toolbarColorAriaLabel(target, color);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
 
   return (
-    <Tooltip content={toolbarColorTooltip(target, color)} side="right">
-      <label
-        aria-label={label}
-        className={className}
-        style={{ backgroundColor: color }}
-      >
-        <input
-          aria-label={label}
-          className="h-full w-full cursor-pointer opacity-0"
-          onChange={(event) => onChange(event.currentTarget.value)}
-          type="color"
-          value={color}
-        />
-      </label>
+    <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
+      <span className={className}>
+        <ColorSwatch fill hideLabel label={label} onChange={onChange} onClose={onCommit} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+      </span>
     </Tooltip>
   );
 });

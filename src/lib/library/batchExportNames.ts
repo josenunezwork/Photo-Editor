@@ -15,12 +15,13 @@ export function exportNameKey(name: string): string {
 /** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
 const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f\\/:*?"<>|]+/g;
 const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f\\/:*?"<>|.\s]+$/g;
-const TRAILING_EXTENSION = /\.[A-Za-z0-9]{1,16}$/;
+/** A trailing `.ext` with at least one letter; an all-digit suffix (`Look 1.5`) is a version and stays. */
+const TRAILING_EXTENSION = /\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,16}$/;
 const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
 
 /**
  * Sanitize a document title into a safe base filename (no extension). Strips a
- * trailing extension, keeps valid filename characters (including hyphens,
+ * trailing extension (not an all-digit suffix such as `2.0`), keeps valid filename characters (including hyphens,
  * underscores, and internal spaces) intact, replaces only characters a file
  * system cannot hold with `_`, and falls back to `document` when empty.
  */

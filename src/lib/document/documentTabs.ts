@@ -8,7 +8,7 @@ import { documentLutAssetBytes } from '@/model/LutAsset';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
-import { decodeSelectionMask8, type SelectionMask8Snapshot } from '@/model/selectionMask8';
+import { decodeSelectionMask8, selectionMask8ExpectedLength, type SelectionMask8Snapshot } from '@/model/selectionMask8';
 
 // Parked inactive-tab selections (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 2).
 //
@@ -50,7 +50,8 @@ export function parkDocumentSelection(document: Document, snapshot: SelectionMas
   const selection = descriptor && 'value' in descriptor ? descriptor.value as Selection | null : null;
   if (!descriptor || !selection || !descriptor.configurable || !descriptor.enumerable) return false;
   if (snapshot.width !== selection.width || snapshot.height !== selection.height
-    || snapshot.bytes.length !== selection.data.length) return false;
+    || snapshot.bytes.length !== selectionMask8ExpectedLength(snapshot)
+    || selection.data.length !== snapshot.width * snapshot.height) return false;
   const parked: ParkedDocumentSelection = {
     snapshot,
     original: new WeakRef(selection),
@@ -105,11 +106,9 @@ function documentSelectionRetainedBuffer(document: Document): { buffer: ArrayBuf
  * This is a usability fail-safe. Local paging bounds texture residency independently
  * of tab count; recovery and saved-selection inventories must still cover every tab.
  *
- * THREE CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
- *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/platform/sessionRecovery`) — tabs past it get no crash
- *     checkpoint and report "Not protected".
- *   - `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
- *     `savedSelectionHistory` reserves live and replay-owned keys before admitting another.
+ * TWO CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
+ * `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
+ * `savedSelectionHistory` reserves live and replay-owned keys before admitting another.
  * `documentTabs.capCoupling.test.ts` pins the relationship. Note that
  * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
  */

@@ -1,8 +1,16 @@
+import { useId, useRef } from 'react';
 import { ClipboardList, FileDown } from 'lucide-react';
 
 import { editorHandoffFallbackMeta } from '@/lib/shell/editorHandoff';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+
+const DIALOG_WIDTH_CLASS = 'w-[min(520px,calc(100vw-24px))]';
 
 export function EditorHandoffFallbackDialog({
   onCopyAgain,
@@ -18,47 +26,68 @@ export function EditorHandoffFallbackDialog({
   text: string;
 }) {
   const meta = editorHandoffFallbackMeta(text);
+  const copyAgainRef = useRef<HTMLButtonElement>(null);
+  const textareaId = useId();
+  const helperId = useId();
+
+  const footer = (
+    <>
+      <button
+        className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        onClick={onDownload}
+        type="button"
+      >
+        <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
+        Save Text
+      </button>
+      <button
+        className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
+        onClick={() => onOpenChange(false)}
+        type="button"
+      >
+        Close
+      </button>
+      <button
+        className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap`}
+        onClick={onCopyAgain}
+        ref={copyAgainRef}
+        type="button"
+      >
+        <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+        Copy Again
+      </button>
+    </>
+  );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Editor Handoff Pack">
-      <div className="grid gap-3">
-        <p className="text-[12px] leading-5 text-secondary">{meta.description}</p>
+    <Dialog
+      footer={footer}
+      icon={ClipboardList}
+      initialFocusRef={copyAgainRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      subtitle={`Clipboard blocked · ${meta.statsLabel}`}
+      surfaceWidthClass={DIALOG_WIDTH_CLASS}
+      title="Full Editor Report"
+      tone="warn"
+    >
+      <div className="flex flex-col gap-2">
+        <label className={DIALOG_SECTION_LABEL_CLASS} htmlFor={textareaId}>
+          Report text
+        </label>
         <textarea
+          aria-describedby={helperId}
           aria-label="Editor handoff pack text"
-          className="focus-ring h-72 w-full resize-none rounded border border-border bg-input p-2 font-mono text-[11px] leading-4 text-secondary"
+          className="focus-ring h-64 w-full resize-none rounded-floating bg-control-fill p-3 font-mono text-[11px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          id={textareaId}
           onFocus={(event) => event.currentTarget.select()}
           readOnly
           spellCheck={false}
           value={text}
         />
-      </div>
-      <div className={DIALOG_SPLIT_FOOTER_CLASS + ' flex-col items-stretch sm:flex-row sm:items-center'}>
-        <span className="numeric self-start text-[11px] text-muted sm:self-center">{meta.statsLabel}</span>
-        <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
-          <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
-            Close
-          </button>
-          <button
-            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-            onClick={onDownload}
-            type="button"
-          >
-            <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
-            Save Text
-          </button>
-          <button
-            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white`}
-            onClick={onCopyAgain}
-            type="button"
-          >
-            <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
-            Copy Again
-          </button>
-        </div>
+        <p className="text-[11px] leading-4 text-muted" id={helperId}>
+          Click the text to select all and copy manually, or save it as a text file.
+        </p>
       </div>
     </Dialog>
   );

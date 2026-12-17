@@ -1,15 +1,18 @@
 {
-  "base": "96ead2110a86de44b1f6cf10c8f838fa3b857f8f0a048ed8640eb0e7ca74613e",
-  "accepted": "f90fa78e5c9a3f392ec7534ebd3bf550de78df59ff8105f1689304dfd33cce31",
+  "base": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
+  "accepted": "38ed70dcc9854b6bbe7158bc43d8d5559af8d7fd799f2fc578a00feaa073cc0b",
   "declarations": [
     {
-      "lane": "desk-folder-keepundo",
+      "lane": "pf-raw16",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeImageSurface.ts",
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/pngDecoder.ts",
+        "src/lib/image/rawImageDecode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Keep/Undo parity for desktop folder-linked photos: every handle path runs the same code and writes the same rows (folder branches are reached only when source.kind is 'folder' or originalFolder is set, which no web or saved-Look row holds). The publication validator only widens (priorSourceKind 'folder'; a priorRef with originalFolder is refused like one with originalHandle), so records main writes validate as before. No saved Look reaches a folder ref yet, so no saved-Look output or hold changes."
+      "reason": "Opt-in deep-source path (default off): decode_raw and decode_raw_with_demosaic, decodeRawImage, decodePngPixels, canDecodePngWithoutColorConversion, decodeTiff, and default decodeImageSurface (deepSource unset/false) stay bit-exact; only opt-in deepSource/decodeRawImageLinear16F/decodePngPixels16/decodeTiffDeep expose 16-bit and linear half-float paths."
     }
   ],
   "legacyIdentity": []

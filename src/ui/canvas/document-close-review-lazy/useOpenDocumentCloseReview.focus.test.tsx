@@ -76,7 +76,7 @@ async function pendingNativeCancel() {
     nativeCloseDialogOpen={() => nativeOpen} adopt={() => true} dismiss={() => undefined} />);
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(1, 'First') }));
   fireEvent.click(screen.getByRole('checkbox', { name: COPY.choose(2, 'Second') }));
-  const review = screen.getByRole('button', { name: COPY.review });
+  const review = screen.getByRole('button', { name: COPY.reviewCount(2) });
   review.focus();
   fireEvent.click(review);
   flushFrames();
@@ -107,7 +107,7 @@ async function pendingNativeCancel() {
   return { inspected, native, cancel, close, method, removeNative, nativeOpener };
 }
 
-describe('native close settlement focus', () => {
+describe('Close dialog focus', () => {
   it('waits for exact portal cleanup without retiring the review, then focuses the cancelled inspected row', async () => {
     const { inspected, cancel, close, method, removeNative } = await pendingNativeCancel();
     flushFrames();
@@ -190,5 +190,28 @@ describe('native close settlement focus', () => {
     act(() => outside.focus());
     flushFrames();
     expect(document.activeElement).toBe(outside);
+  });
+});
+
+describe('Document close review copy', () => {
+  it('explains Save and Close for background tabs without promising the removed Switch to Save button', () => {
+    expect(COPY.saveGuidance).not.toMatch(/Switch to Save/iu);
+    expect(COPY.saveGuidance).toContain('Save and Close');
+
+    const canvas = document.createElement('section');
+    document.body.append(canvas);
+    const method: CloseDocumentTab = vi.fn(() => Promise.resolve());
+    const editor = useEditorStore.getState();
+    const visit: OpenDocumentCloseVisit = {
+      token: 'copy-review', active: true, opener: null,
+      canvas: new WeakRef(canvas), document: new WeakRef(editor.document!), history: new WeakRef(editor.history),
+      epoch: editor.documentReplacementEpoch, tabId: 'first', hubOpen: false, method: new WeakRef(method),
+    };
+    render(<OpenDocumentCloseReview visit={visit} currentMethod={() => method} editIsActive={() => false}
+      nativeCloseDialogOpen={() => false} adopt={() => true} dismiss={() => undefined} />);
+
+    const dialogText = screen.getByRole('dialog', { name: COPY.title }).textContent ?? '';
+    expect(dialogText).toContain(COPY.saveGuidance);
+    expect(dialogText).not.toMatch(/Switch to Save/iu);
   });
 });

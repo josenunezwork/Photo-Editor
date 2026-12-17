@@ -8,8 +8,8 @@ import { readMethodReviewQueue } from '@/lib/automation/generalImage/methodEscal
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { roleMethodDevelopmentPath, runProjectRoleMethodFiles } from './projectRoleMethodFiles';
 
-vi.mock('./localPersonEvidence', () => ({
-  openLocalPersonModel: () => ({ segmentPeople: async () => null, close: async () => undefined }),
+vi.mock('./projectRoleMethodFilesPeople', () => ({
+  openRoleMethodPeopleCheck: () => ({ check: async () => 'clear', close: async () => undefined }),
 }));
 
 const roots: string[] = [];

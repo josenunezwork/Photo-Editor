@@ -341,7 +341,7 @@ describe('Project card import ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: projectCardStopLabel('First project', 'adding') }));
     expect(options?.signal?.aborted).toBe(true);
     expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBe('stopping');
-    expect(screen.getByRole('button', { name: projectCardStopLabel('First project', 'stopping') }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: projectCardStopLabel('First project', 'stopping') }).getAttribute('aria-disabled')).toBe('true');
 
     await act(async () => write.resolve(summary(true)));
     expect(document.querySelector('[data-project-card-wrap="first"]')?.getAttribute('data-ingest-phase')).toBeNull();

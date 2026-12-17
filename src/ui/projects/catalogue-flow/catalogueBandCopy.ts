@@ -23,7 +23,7 @@ export const CATALOGUE_BAND_COPY = {
   /** The no-look line points at the header button by name; the band holds no button of its own for it. */
   noLookNext: 'Next: open Looks… to give these photos one look.',
   /** The suggested look sits under the band; the band names it instead of pointing at the header. */
-  proposalShowing: 'A suggested look is below. Nothing changes until you use it.',
+  proposalShowing: 'Suggested look below. Nothing changes until you use it.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
   settled: (count: number) => `${countNoun(count, 'photo')} finished, not exported yet`,
@@ -47,6 +47,8 @@ export const CATALOGUE_BAND_COPY = {
   stopImport: 'Stop',
   stopExport: 'Stop Export',
   exportProblem: 'The last export needs a look',
+  /** The band's line after a clean export when the page has no result line to show. */
+  exportFinished: 'Export finished',
   changedSince: (count: number) => `${countNoun(count, 'photo')} changed or new since the last export`,
   lastExport: (when: string, summary: string) => `Last export · ${when} · ${summary}`,
   upToDate: 'Every photo is in the last export',

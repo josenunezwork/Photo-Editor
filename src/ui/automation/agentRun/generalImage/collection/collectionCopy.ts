@@ -52,7 +52,7 @@ export const COLLECTION_COPY = {
   stop: 'Stop',
   stoppedMeaning: 'Future work has stopped. Files already delivered remain in the destination.',
   census: 'Collection Intake',
-  censusCounts: (total: number, images: number, unsupported: number, duplicates: number) => `${countNoun(total, 'entry')} · ${countNoun(images, 'eligible photo')} · ${countNoun(unsupported, 'unsupported entry')} · ${countNoun(duplicates, 'duplicate entry')} within the census`,
+  censusCounts: (total: number, images: number, unsupported: number, duplicates: number) => `${countNoun(total, 'entry', 'entries')} · ${countNoun(images, 'eligible photo')} · ${countNoun(unsupported, 'unsupported entry', 'unsupported entries')} · ${countNoun(duplicates, 'duplicate entry', 'duplicate entries')} within the census`,
   progress: (done: number, total: number) => `Checked ${done} of ${countNoun(total, 'file')}`,
   intake: { eligible: 'Eligible', duplicate: 'Duplicate', unsupported: 'Unsupported', failed: 'Could not read' },
   execution: 'Image Processing',

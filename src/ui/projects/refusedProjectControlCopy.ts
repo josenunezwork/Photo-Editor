@@ -1,7 +1,7 @@
 /**
  * Why a project control is refused, written once and read by BOTH its tooltip and its name.
  *
- * These twelve icon buttons — five in the Projects panel, seven in a project's detail pane —
+ * These icon buttons — five in the Projects panel, the rest in a project's detail pane —
  * each wrapped a `<button disabled>` in a `<Tooltip>`. A disabled native button dispatches no
  * pointer events and takes no focus, so Radix has no route to open that tooltip: the reason
  * was computed, handed to a surface that can never show it, and thrown away. Rule 12 in
@@ -16,7 +16,7 @@
  */
 
 /** A project operation is in flight, so its siblings are held until it settles. */
-export const PROJECT_BUSY_REFUSAL = 'Unavailable while this project finishes the previous action';
+export const PROJECT_BUSY_REFUSAL = 'Unavailable while another action finishes';
 
 /** The reference points at a file this device cannot open. */
 export const PROJECT_PLACEHOLDER_REFUSAL = 'Unavailable because this file lives on another device';
@@ -26,6 +26,9 @@ export const PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL = 'Unavailable until a document 
 
 /** Exporting every document needs at least one. */
 export const PROJECT_NO_DOCUMENTS_REFUSAL = 'Unavailable because this project has no documents yet';
+
+/** Exporting goes through the editor's canvas actions, which arrive once the editor has opened. */
+export const PROJECT_EDITOR_NOT_READY_REFUSAL = 'Unavailable until the editor finishes opening';
 
 /**
  * The control's accessible name, with the reason appended when it is refused.

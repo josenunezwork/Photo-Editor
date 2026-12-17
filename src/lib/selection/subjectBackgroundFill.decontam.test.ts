@@ -14,7 +14,7 @@ import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMatt
 // overflow the stamp budget) are compared with a private copy of the function as it was before (below the tests).
 // Synthetic pixels only.
 
-const { coverageBounds, decontamFastPathCalls, nearOutsideWithin } = frameRenderHelpersForTest;
+const { coverageBounds, decontamFastPathCalls, findBackdropFlecks, judgeBackdropPatches, nearOutsideWithin, openGaps } = frameRenderHelpersForTest;
 const WHITE = [255, 255, 255] as const;
 const squaredDistanceLean = (sites: Uint8Array, width: number, height: number) => squaredDistanceTransform(sites, width, height);
 
@@ -235,8 +235,6 @@ const RIM_HALO_MAX_GAIN = 1.35;
 const RIM_HALO_MAX_SPREAD = 0.1;
 const RIM_HALO_MIN_BACKDROP_CHANGE = 0.1;
 const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
-const ENCLOSED_BACKDROP_CONTRAST = 0.75;
-const ENCLOSED_BACKDROP_OPEN = 0.1;
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],
@@ -346,7 +344,9 @@ function referenceEnclosedBackdrop(input: {
     }
   }
   if (!labels) return null;
-  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1), size = new Uint32Array(labels + 1);
+  const productArea = subjectAlpha.reduce((sum, a) => sum + (a >= 200 ? 1 : 0), 0);
+  for (let i = 0; i < tail; i += 1) size[label[queue[i]!]!]! += 1;
   for (let head = 0; head < tail; head += 1) {
     const i = queue[head]!, step = dist[i]!;
     if (step === reach) {
@@ -362,13 +362,14 @@ function referenceEnclosedBackdrop(input: {
     if (i + width < n && dist[i + width] === 255) { dist[i + width] = next; label[i + width] = l; queue[tail++] = i + width; }
   }
   // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
+  const verdict = judgeBackdropPatches({ w: width, h: height, threshold: sweep.sweepThreshold, productArea, reach, diff, label, dist, queue, tail, ring, open, product, size });
   const enclosed = diff.fill(0);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
-    if (!l || dist[i] === 255 || !ring[l]) continue;
-    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
-    enclosed[i] = 1;
+    // 3 is a blank plate that may be a gap: kept, so not reported here. 4 is the soft edge of a gap to open.
+    if (!l || dist[i] === 255 || !verdict[l] || verdict[l] === 3) continue;
+    enclosed[i] = dist[i] && verdict[l] === 2 ? 4 : verdict[l]!;
     any = true;
   }
   return any ? enclosed : null;
@@ -388,7 +389,8 @@ function referenceDecontaminate(input: {
   readonly preserveOpaqueInterior?: boolean;
   readonly glassBodyOnlyWhenRecognised?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
-  const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  const { width, height, rgba, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
+  let subjectAlpha = input.subjectAlpha;
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
@@ -508,6 +510,14 @@ function referenceDecontaminate(input: {
   let rimLowered: Uint8Array | null = null;
   if (!interiorMatte && !refractiveTrimap) {
     const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
+    const flecks = sweep && !input.sourceHasStraightAlpha
+      ? findBackdropFlecks(width, height, rgba, subjectAlpha, sweep, targetLin, rimDepth, { x0: 0, x1: width - 1, y0: 0, y1: height - 1 }) : null;
+    if (flecks) {
+      subjectAlpha = subjectAlpha.slice();
+      for (let i = 0; i < n; i += 1) if (flecks[i]) { alpha[i] = 0; if (flecks[i] === 2) subjectAlpha[i] = 0; }
+      rimLowered = flecks;
+    }
+    if (enclosedBackdrop && sweep) subjectAlpha = openGaps(width, height, rgba, subjectAlpha, alpha, foreground, enclosedBackdrop, glassModified, sweep, targetLin);
     reach = search + Math.ceil(rimDepth);
     const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth);
     const rim: number[] = [], measured: number[] = [];
@@ -521,7 +531,7 @@ function referenceDecontaminate(input: {
         const slot = rim.push(i) - 1;
         measured[slot] = alpha[i]!;
         // The product colour comes from behind the band and the backdrop colour from outside the matte.
-        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0;
+        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0, middle = -1, middleDepth = depthSq[i]!;
         for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
           const [ux, uy] = COMPASS_DIRS[dIdx]!;
           const stepSq = ux * ux + uy * uy;
@@ -532,9 +542,12 @@ function referenceDecontaminate(input: {
             if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
             const j = ny * width + nx, sa = subjectAlpha[j]!;
             if (sa === 255 && depthSq[j]! > rimLimitSq) { if (d < bestCore) { bestCore = d; core = j; } }
+            else if (sa === 255 && d <= rimLimitSq && depthSq[j]! > middleDepth) { middleDepth = depthSq[j]!; middle = j; }
             else if (sa === 0 && d < bestBg) { bestBg = d; bg = j; bgDir = dIdx; }
           }
         }
+        const thin = core < 0;
+        if (thin) core = middle;
         if (core < 0 || (bg < 0 && !sweep)) continue;
         // The first pixel outside a matte is often itself a blend; read the backdrop up to two pixels further out.
         for (let extra = 0; bg >= 0 && extra < 2; extra += 1) {
@@ -561,7 +574,7 @@ function referenceDecontaminate(input: {
         }
         // Backdrop left on a rim cannot be seen against a new background of the same colour, and
         // those photos keep the matte's coverage exactly.
-        if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        if (visible <= RIM_MIN_BACKDROP_CHANGE || (thin && visible < RIM_HALO_MIN_BACKDROP_CHANGE)) continue;
         // A sharpened photo rings: just outside a dark product the backdrop is brighter than itself.
         // That halo is the backdrop, so it gets no coverage, however far it sits off the mix line.
         if (visible >= RIM_HALO_MIN_BACKDROP_CHANGE && contrast > RIM_MIN_CONTRAST && projection < 0 && isBackdropHalo(rgba, i * 4, bgArr)) {
@@ -571,7 +584,8 @@ function referenceDecontaminate(input: {
         if (glass) continue;
         // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
         // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
-        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
+        const limit = visible >= RIM_HALO_MIN_BACKDROP_CHANGE ? Math.max(RIM_MAX_RESIDUAL, (depthSq[i] === 1 ? 0.08 : 0.02) * contrast) : RIM_MAX_RESIDUAL;
+        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= limit) continue;
         measured[slot] = Math.min(measured[slot]!, Math.max(0, Math.min(1, projection / contrast)));
       }
     }

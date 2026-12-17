@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { type KeyboardEvent, useRef } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Layers, Search, Spline, Trash2 } from 'lucide-react';
@@ -17,10 +17,13 @@ import {
   anchorAt,
   convertVectorAnchor,
   deleteVectorAnchor,
+  sameAnchorRef,
+  type VectorAnchorRef,
   vectorSelectionSummary,
 } from '@/lib/vector/vectorPathEdit';
-import type { Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import type { Document } from '@/model/Document';
+import { createId, type Layer } from '@/model/Layer';
+import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { TextActionButton } from './inspectorPrimitives';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
@@ -37,6 +40,14 @@ export function VectorSection({ layer }: { layer: Layer }) {
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const setVectorSelection = useEditorStore((state) => state.setVectorSelection);
+  // A run of nudge clicks is one History row, like a run of canvas arrow keys.
+  const nudgeRun = useRef<{
+    key: string;
+    undoDocument: Document;
+    layerId: string;
+    anchor: VectorAnchorRef;
+    lastDocument: Document | null;
+  } | null>(null);
   const content = layer.vector;
 
   if (!content) {
@@ -64,18 +75,46 @@ export function VectorSection({ layer }: { layer: Layer }) {
   // the pure op returns null rather than leaving a subpath below its minimum.
   const deletePreview = selection ? deleteVectorAnchor(content, selection) : null;
   const deleteDisabledReason = selectionDisabledReason
-    ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
+    ?? (deletePreview === null ? VECTOR_STYLE_COPY.deleteAnchorBlocked : null);
   const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
   const nudgeSelectedAnchor = (dx: number, dy: number) => {
     if (!selection || !selectedAnchor || editDisabled) {
       return;
     }
 
-    const next = nudgeVectorAnchorInDocument(content, layer, selection, { x: dx, y: dy });
+    // Settle any pending raster commit first, so the snapshot below (and the run's undo target)
+    // includes it; flushing inside updateVectorContent would let Undo silently revert it.
+    flushPendingRasterCommit();
 
-    if (next && next !== content) {
-      updateVectorContent(layer.id, next, 'Nudge anchor');
+    // Continue the run only while History's top still carries its key, the layer and anchor are
+    // unchanged, and the document is the one the run last wrote; otherwise its pre-run document
+    // is stale and must never become an undo target.
+    const state = useEditorStore.getState();
+    const document = state.document;
+    if (!document) return;
+    const liveLayer = document.layers.find((candidate) => candidate.id === layer.id);
+    const liveContent = liveLayer?.vector;
+    if (!liveLayer || !liveContent) return;
+    const next = nudgeVectorAnchorInDocument(liveContent, liveLayer, selection, { x: dx, y: dy });
+
+    if (!next || next === liveContent) {
+      return;
     }
+    const topKey = state.history.undoStack[state.history.undoStack.length - 1]?.coalesceKey ?? null;
+    let run = nudgeRun.current;
+    if (
+      !run
+      || run.key !== topKey
+      || run.layerId !== layer.id
+      || !sameAnchorRef(run.anchor, selection)
+      || run.lastDocument !== document
+    ) {
+      run = { key: createId('vector-nudge'), undoDocument: document, layerId: layer.id, anchor: selection, lastDocument: null };
+      nudgeRun.current = run;
+    }
+
+    updateVectorContent(layer.id, next, 'Nudge anchor', { coalesceKey: run.key, undoDocument: run.undoDocument });
+    run.lastDocument = useEditorStore.getState().document;
   };
 
   const selectedAnchorPosition = selection

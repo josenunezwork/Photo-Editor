@@ -69,6 +69,8 @@ export interface CreativePartnerNativeSourceDigestV1 {
   readonly examinedChannels: number;
   readonly tileCount: number;
   readonly reservedWorkingBytes: number;
+  /** Some pixel is not fully opaque. Only looked for with `allowTranslucent`. */
+  readonly seeThrough: boolean;
 }
 
 /** One tile read within a batch: the tile rectangle and the caller-owned destination it fills. */
@@ -206,6 +208,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
     const stripStorage = frame ? null : new Uint8Array(stripBytes);
     const tileBuffer = new ArrayBuffer(scratchBytes), sha = frame ? null : createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined);
     let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, frameOffset = 0, sliceStart = performance.now();
+    let seeThrough = false;
     let hasVisibleAlpha = !input.allowTranslucent || !input.requireVisibleAlpha;
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
@@ -248,9 +251,10 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
         if (storage === 'rgba8') {
           if (!input.allowTranslucent) {
             for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null;
-          } else if (!hasVisibleAlpha) {
+          } else if (!hasVisibleAlpha || !seeThrough) {
             for (let i = offset + 3; i < offset + count; i += 4) {
-              if (strip[i]! >= 16) { hasVisibleAlpha = true; break; }
+              if (strip[i]! >= 16) hasVisibleAlpha = true;
+              if (strip[i] !== 255) seeThrough = true;
             }
           }
         } else {
@@ -265,6 +269,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
               || (floats
                 ? ((words[i + 3]! & 0x7f800000) === 0x7f800000 || floats[i + 3]! < 0 || floats[i + 3]! > 1)
                 : words[i + 3] !== 0x3f800000)) return null;
+            if (floats && floats[i + 3]! < 1) seeThrough = true;
             if (floats && !hasVisibleAlpha && floats[i + 3]! >= 16 / 255) hasVisibleAlpha = true;
           }
         }
@@ -291,7 +296,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
       if (digested) sourceDigest = hexDigest(digested);
       else { const fallback = createCreativePartnerRawSha256V1(input.localPreview ? frameBytes : undefined); sourceDigest = fallback.update(frame) ? fallback.finish() : null; }
     } else sourceDigest = sha!.finish();
-    return sourceDigest && resumed() ? Object.freeze({ sourceDigestAlgorithm: 'sha256-native-source-v1', sourceDigest, examinedBytes, examinedChannels, tileCount, reservedWorkingBytes: workingBytes }) : null;
+    return sourceDigest && resumed() ? Object.freeze({ sourceDigestAlgorithm: 'sha256-native-source-v1', sourceDigest, examinedBytes, examinedChannels, tileCount, reservedWorkingBytes: workingBytes, seeThrough }) : null;
   } catch { return null; }
   finally {
     signal.removeEventListener('abort', cancelPending); channel?.port1.close(); channel?.port2.close();

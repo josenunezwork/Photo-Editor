@@ -687,7 +687,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(320, 320));
-  expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('14');
   expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(selectValueText(COPY.referenceToneLabel)).not.toContain(COPY.referenceToneNone);
@@ -1338,7 +1338,7 @@ it('edits a fresh saved look from its row without a job, restoring settings and 
   await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
   const root = view.container.ownerDocument;
   await waitFor(() => expect(root.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
-  expect((screen.getByRole('slider', { name: COPY.margin }) as HTMLInputElement).value).toBe('10');
+  expect(screen.getByRole('slider', { name: COPY.margin }).getAttribute('aria-valuenow')).toBe('10');
   expect((screen.getByRole('textbox', { name: COPY.backgroundHex }) as HTMLInputElement).value.toLowerCase()).toBe('#ffffff');
   expect(proof.trials.length).toBe(5);
   await user.click(screen.getByRole('button', { name: COPY.back }));

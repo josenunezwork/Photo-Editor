@@ -79,6 +79,7 @@ function Request({
   onLogosEdited,
   localOnly = true,
   onTryWith,
+  engineBusy = false,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -95,6 +96,7 @@ function Request({
   localOnly?: boolean;
   /** Called with the settings the try would build from, as the parent's Try on Samples reads them. */
   onTryWith?: (settings: HandBuiltMethodSettings) => void;
+  engineBusy?: boolean;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief, documents }} samples={[]} readSource={readSource}
@@ -105,10 +107,16 @@ function Request({
     measuringMargin={measuringMargin}
     sampleCheckStatus={measuringMargin ? COPY.sampleCheckProgress(1, 3) : undefined}
     sizeScope={sizeScope}
-    settings={settings} engineBusy={false} blockedReason={null}
+    settings={settings} engineBusy={engineBusy} blockedReason={null}
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onLogosEdited={onLogosEdited}
     onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
+}
+
+/** The method glyph is a role=slider: step it with the arrow keys from its current value to the target. */
+function keySliderTo(thumb: HTMLElement, target: number, step: number) {
+  const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
+  for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
 }
 
 it('keeps the next size option distinct from the automatic photo size', async () => {
@@ -240,8 +248,8 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoCorners['top-left']);
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), { target: { value: '28' } });
-  fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), { target: { value: '3.5' } });
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), 28, 1);
+  keySliderTo(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), 3.5, 0.5);
 
   expect(latest.logos).toMatchObject({
     policy: 'replace',
@@ -252,7 +260,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
-  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }).getAttribute('aria-disabled')).toBe('true');
   expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
 
 
@@ -300,7 +308,9 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(adjustToggle);
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('true');
-  fireEvent.change(noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.4' } });
+  // The glyph slider: three 0.05 keyboard steps take 1.25 to 1.4.
+  const enlargement = noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
+  for (let step = 0; step < 3; step += 1) fireEvent.keyDown(enlargement, { key: 'ArrowRight' });
   expect(latest.maxEnlargement).toBe(1.4);
   expect(noSmall.getByText(COPY.enlargementSummary('1.4×'))).toBeTruthy();
 
@@ -536,9 +546,8 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
   expect(options[1]).toBe(COPY.squareSize(1200));
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
-  for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
-    expect(input.className).toContain('accent-accent');
-  }
+  // Every choice and range control now comes from the shared kit (no raw native range inputs remain).
+  expect(view.container.querySelectorAll('input[type="range"]')).toHaveLength(0);
 
   view.rerender(
     <ProjectMethodRequest
@@ -631,6 +640,48 @@ describe('typed words on this device', () => {
     tryOnSamples();
     expect(tried).toHaveLength(1);
     expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin });
+  });
+
+  describe('the request surface', () => {
+    const animate = vi.fn();
+    beforeEach(() => {
+      animate.mockReset();
+      Object.defineProperty(SVGElement.prototype, 'animate', { configurable: true, value: animate });
+      vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    });
+    afterEach(() => { Reflect.deleteProperty(SVGElement.prototype, 'animate'); });
+
+    it('sends only typed words, with one short launch of the glyph, and calls the try once', async () => {
+      const onTry = vi.fn();
+      render(<Request localOnly={false} onTry={onTry} />);
+      const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Apply description' });
+      expect(send.disabled).toBe(true);
+      await userEvent.setup().type(screen.getByRole('textbox', { name: COPY.requestLabel }), 'light grey background');
+      expect(send.disabled).toBe(false);
+      fireEvent.click(send);
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect((animate.mock.calls[0]![1] as { duration: number }).duration).toBeLessThanOrEqual(320);
+      expect(send.querySelector('[data-project-method-request-send-glyph]')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('keeps the glyph still under reduced motion', async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      render(<Request localOnly={false} initialSettings={{ request: 'light grey background' }} />);
+      await userEvent.setup().type(screen.getByRole('textbox', { name: COPY.requestLabel }), ' now');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply description' }));
+      expect(animate).not.toHaveBeenCalled();
+    });
+
+    it('lights the surface border only while the request is worked on, and not as Ask work', () => {
+      const idle = render(<Request localOnly={false} />);
+      expect(document.querySelector('[data-project-method-request-surface] [data-energy-live]')).toBeNull();
+      idle.unmount();
+      render(<Request localOnly={false} engineBusy />);
+      const surface = document.querySelector('[data-project-method-request-surface]')!;
+      expect(surface.getAttribute('data-project-method-request-working')).toBe('true');
+      expect(surface.querySelector('[data-energy-live="true"]')).not.toBeNull();
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel }).disabled).toBe(true);
+    });
   });
 
   it('keeps the request step local-only without a description box', () => {

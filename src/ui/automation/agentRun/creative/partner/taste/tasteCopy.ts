@@ -1,3 +1,5 @@
+import { numberText } from '@/lib/shell/copyFormat';
+
 export const TASTE_COPY = Object.freeze({
   compare: 'Compare Two Treatments', compareExposure: 'Compare Exposure', compareWarmth: 'Compare Warmth',
   chooseProperty: 'Choose a Property to Compare', closeChooser: 'Close Property Choices',
@@ -5,8 +7,8 @@ export const TASTE_COPY = Object.freeze({
   comparisonUnavailable: 'Show an exact draft with whole-photo exposure or warmth and no protected appearance to compare treatments.',
   staleChoice: 'Ask has changed since these choices were opened. Close these choices and open them again to compare the current draft.',
   startUnconfirmed: 'The comparison could not be confirmed. Review the current Ask activity before trying again.',
-  currentExposure: (value: number) => `Whole-photo exposure: ${value / 1000} EV`,
-  currentWarmth: (value: number) => `Whole-photo warmth: ${value / 1000}`,
+  currentExposure: (value: number) => `Whole-photo exposure: ${numberText(value / 1000, 3)} EV`,
+  currentWarmth: (value: number) => `Whole-photo warmth: ${numberText(value / 1000, 3)}`,
   warmth: 'Choose the Warmth', light: 'Choose the Light',
   description: 'Compare the treatments, then choose what feels closer',
   nativeViews: 'View a treatment on the photo',
@@ -22,7 +24,7 @@ export const TASTE_COPY = Object.freeze({
   sourceUnavailable: 'The source comparison is no longer available.',
   answered: (count: number) => `${count} of 3 questions answered`,
   candidate: (label: string) => `View ${label}`,
-  temperature: (value: number) => `Temperature adjustment: ${value / 1000}`,
-  exposure: (value: number) => `Exposure adjustment: ${(value / 1000).toFixed(2)} EV`,
+  temperature: (value: number) => `Temperature adjustment: ${numberText(value / 1000, 3)}`,
+  exposure: (value: number) => `Exposure adjustment: ${numberText(value / 1000, 3)} EV`,
 });
 export const TASTE_BUTTON = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-control px-3 py-1 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';

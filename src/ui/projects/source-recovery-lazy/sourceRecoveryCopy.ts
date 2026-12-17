@@ -2,8 +2,10 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const SOURCE_RECOVERY_COPY = {
   description: 'Review the captured sources before downloading. Recovery stores local Library copies and does not enable Cloud backup. Cloud content is fetched when each file runs; this is not a frozen Cloud revision.',
+  aboutRecovery: 'About recovery',
   stopHelp: 'Stop or Return to Project prevents the next download. A file already admitted may finish and remain in Library.',
   attachedUncertain: 'The local source was attached, but Library notification could not be confirmed. Inspect the project before attempting another download.',
+  sourcesLabel: 'Captured sources',
   start: 'Recover Reviewed Sources',
   review: 'Review Remaining Sources',
   stop: 'Stop After This File',

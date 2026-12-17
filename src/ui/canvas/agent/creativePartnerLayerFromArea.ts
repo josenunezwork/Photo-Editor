@@ -12,6 +12,7 @@ import type { Command, HistoryState } from '@/state/history';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { commitWholeLayerPixelOpTransaction, WholeLayerPixelOpIntegrityError } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 import { proveCreativePartnerKeptLayerFromAreaV1 } from './creativePartnerKeptProof';
+import type { CreativePartnerKeepGuardV1 } from './creativePartnerKeepGuard';
 
 
 /**
@@ -115,18 +116,13 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
   graph: CreativeAssignmentGraphV1;
   mask: Uint8Array;
   cut: boolean;
-  isCurrent: () => boolean;
+  guard: CreativePartnerKeepGuardV1;
 }>): { code: 'committed'; historyCommand: Command; layerId: string } | { code: 'refused' } | { code: 'uncertain' } {
-  const { document, history, renderer, bridge, graph, mask, cut, isCurrent } = input;
+  const { document, history, renderer, bridge, graph, mask, cut, guard } = input;
   const base = layerFromAreaDocumentRefusalV1(document) === null ? document.layers[0]! : null;
   const copyLayerChecked = bridge.copyLayerChecked, restoreLayerChecked = bridge.restoreLayerChecked;
-  const storeCurrent = () => {
-    const live = useEditorStore.getState();
-    return live.document === document && live.history === history && live.resourceBridge === bridge;
-  };
-  const current = () => storeCurrent() && isCurrent();
   if (!base || mask.length !== document.width * document.height || !bridge.installLayerPixelsChecked
-    || (cut && (!copyLayerChecked || !restoreLayerChecked)) || !current() || renderer.isContextLost()) return { code: 'refused' };
+    || (cut && (!copyLayerChecked || !restoreLayerChecked)) || !guard.current()) return { code: 'refused' };
   const before = renderer.readLayerPixelsSrgb(base);
   if (!before || before.width !== document.width || before.height !== document.height) return { code: 'refused' };
   // A copy of a partly transparent pixel over itself composites more opaque, so the picture would change: refused.
@@ -161,17 +157,17 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
   try {
     if (!cut) {
       install(bridge); installed = true;
-      if (!current() || !proved()) throw new Error('The new layer did not match the marked area.');
-      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(label, document, after,
+      if (!guard.current() || !proved()) throw new Error('The new layer did not match the marked area.');
+      const witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(label, document, after,
         () => install(useEditorStore.getState().resourceBridge),
         () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
-        undefined, pixelBytes, options);
+        undefined, pixelBytes, options));
       const command = commandPublishedForWitness(witness);
       if (command) return { code: 'committed', historyCommand: command, layerId: layer.id };
     } else {
       const backupId = createId('op-backup'), finalId = createId('op-final');
       const remaining: ReadbackPixels = { width, height, data: split.remaining! };
-      if (!current()) return { code: 'refused' };
+      if (!guard.current()) return { code: 'refused' };
       const witness = commitWholeLayerPixelOpTransaction({
         backupId, finalId, layerId: base.id, expectedDocumentId: document.id, expectedRevision: document.revision + 1,
         original: before, expected: remaining,
@@ -182,13 +178,11 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
         disposeBackup: bridge.disposeBackup,
         commit: () => {
           install(bridge); installed = true;
-          // The upload above already changed the photo layer's resource, which the caller's currentness witnesses; it
-          // was checked before the transaction began, and nothing yields in between, so only the store is checked here.
-          if (!storeCurrent() || !proved()) throw new Error('The lifted layer did not match the marked area.');
-          return useEditorStore.getState().commitCompletedDocumentResourceCommand(label, document, after,
+          if (!proved()) throw new Error('The lifted layer did not match the marked area.');
+          return guard.publish(state => state.commitCompletedDocumentResourceCommand(label, document, after,
             () => { const live = useEditorStore.getState().resourceBridge; live?.restoreLayer(finalId, base.id); install(live); },
             () => { const live = useEditorStore.getState().resourceBridge; live?.restoreLayer(backupId, base.id); live?.disposeLayer(layer.id); },
-            [finalId, backupId], pixelBytes + fullLayerHistoryBytes(width, height), options);
+            [finalId, backupId], pixelBytes + fullLayerHistoryBytes(width, height), options));
         },
       });
       const command = commandPublishedForWitness(witness);

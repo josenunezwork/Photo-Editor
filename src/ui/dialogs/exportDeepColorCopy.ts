@@ -13,7 +13,7 @@
  * the format, not the quality.
  */
 export const EXPORT_DEEP_COLOR_TOOLTIP =
-  'Deep color: a 16-bit TIFF with the embedded sRGB profile, at native size. '
+  'Deep color: a 16-bit TIFF with the embedded sRGB profile, at full size. '
   + 'The float16 pipeline fills roughly 11–12 effective bits — better than 8, not 16 independent bits.';
 
 export const EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP =

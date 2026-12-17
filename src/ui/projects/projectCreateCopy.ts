@@ -1,5 +1,7 @@
 export const PROJECT_CREATE_COPY = {
   title: 'New Project',
+  subtitle: 'Empty project · saved in this browser on this device',
+  details: 'Details',
   name: 'Name',
   placeholder: 'Untitled project',
   description: 'Create an empty project in this browser on this device.',

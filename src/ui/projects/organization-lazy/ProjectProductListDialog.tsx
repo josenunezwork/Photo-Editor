@@ -6,40 +6,64 @@ import {
   matchPhotosToProductList,
   parseProductListCsv,
   saveProjectProductListMatches,
-  undoProjectProductListMatches,
   type MatchedPhotoItem,
   type ProductListAssignment,
   type ProductListMatchReport,
   type ProductListSaveReceipt,
 } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordedWrite } from '@/state/projectChangeOrder';
+import { FileSpreadsheet, Upload } from 'lucide-react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { Select } from '@/ui/primitives/Select';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogDetails,
+} from '@/ui/primitives/dialogParts';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { ProjectDocumentOutcome, ProjectDocumentTarget } from '@/ui/projects/projectDocumentBatch';
+import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
 
 import {
   formatCandidateOptionLabel,
   productListParseErrorMessage,
   PROJECT_PRODUCT_LIST_COPY as COPY,
 } from './projectProductListCopy';
-import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
-const SELECT_CLASS =
-  'focus-ring min-h-8 min-w-0 flex-1 rounded border border-control bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
+
+/** Filled surface secondary button matching the dialog language (no border-control bg-input well). */
+const SURFACE_ACTION_CLASS =
+  'focus-ring inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-elevated px-3 text-[12px] font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
+
+const GROUP_TOGGLE_BUTTON_CLASS =
+  'focus-ring rounded px-2 py-0.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+
+type AmbiguousChoice =
+  | { readonly kind: 'pick'; readonly key: string }
+  | { readonly kind: 'skip' };
+
+/** Radix Select treats empty-string values as unset and forbids empty-value items. */
+function pickSentinelValue(usedKeys: readonly string[], base: string): string {
+  let value = base;
+  while (usedKeys.includes(value)) value += '_';
+  return value;
+}
 
 export interface ProjectProductListDialogProps {
   readonly open: boolean;
   readonly project: LibraryProject;
   readonly busy: boolean;
   readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
-  readonly onSaved: (receipt: ProductListSaveReceipt, count: number) => void;
+  readonly onSaved: (receipt: ProductListSaveReceipt) => void;
   readonly onClose: () => void;
 }
 
@@ -47,6 +71,13 @@ type ParsePhase =
   | { readonly kind: 'idle' }
   | { readonly kind: 'reading'; readonly percent: number }
   | { readonly kind: 'matching' };
+
+/** Shows a landed product-details write and adds it to the undo order, also when the page was left meanwhile. */
+function publishProductDetails(result: ProjectMutationResult): void {
+  if (result.status === 'missing') return;
+  try { useLibraryStore.getState().applySyncProjectPostimage(result.project); }
+  catch { /* Hydrated cache catches up on next store read. */ }
+}
 
 export function ProjectProductListDialog({
   open,
@@ -65,9 +96,10 @@ export function ProjectProductListDialog({
   const [phase, setPhase] = useState<ParsePhase>({ kind: 'idle' });
   const [fileName, setFileName] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [report, setReport] = useState<ProductListMatchReport | null>(null);
   const [checkedPhotoIds, setCheckedPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [ambiguousChoices, setAmbiguousChoices] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [ambiguousChoices, setAmbiguousChoices] = useState<ReadonlyMap<string, AmbiguousChoice>>(() => new Map());
   const [showAllMatched, setShowAllMatched] = useState(false);
   const [showAllContained, setShowAllContained] = useState(false);
   const [showAllAmbiguous, setShowAllAmbiguous] = useState(false);
@@ -96,6 +128,7 @@ export function ProjectProductListDialog({
     parseControllerRef.current = controller;
 
     setErrorMessage(null);
+    setNoticeMessage(null);
     setReport(null);
     setCheckedPhotoIds(new Set());
     setAmbiguousChoices(new Map());
@@ -170,9 +203,9 @@ export function ProjectProductListDialog({
       if (product) list.push({ photoId: item.photo.id, product });
     }
     for (const item of report.ambiguous) {
-      const chosenKey = ambiguousChoices.get(item.photo.id);
-      if (!chosenKey || chosenKey === '__skip__') continue;
-      const option = item.candidates.find((entry) => entry.candidate.key === chosenKey);
+      const choice = ambiguousChoices.get(item.photo.id);
+      if (!choice || choice.kind !== 'pick') continue;
+      const option = item.candidates.find((entry) => entry.candidate.key === choice.key);
       if (!option) continue;
       const product = candidateToProductMetadata(option.candidate, option.imagePosition);
       if (product) list.push({ photoId: item.photo.id, product });
@@ -186,25 +219,21 @@ export function ProjectProductListDialog({
     if (!reservation) return;
     setSaving(true);
     setErrorMessage(null);
+    setNoticeMessage(null);
     try {
-      const { result, receipt } = await saveProjectProductListMatches(
+      const { result: { result, receipt } } = await recordedWrite(
         project.id,
-        project.createdAt,
-        confirmedAssignments,
+        () => saveProjectProductListMatches(project.id, project.createdAt, confirmedAssignments),
+        (saved) => saved.receipt,
       );
-      if (result.status !== 'missing') {
-        try {
-          useLibraryStore.getState().applySyncProjectPostimage(result.project);
-        } catch {
-          // Hydrated cache refreshes on next store read if postimage application throws.
-        }
-      }
+      publishProductDetails(result);
       if (!mountedRef.current || !reservation.current()) return;
       if (result.status === 'changed' && receipt) {
-        onSaved(receipt, receipt.changes.length);
+        onSaved(receipt);
         onClose();
       } else if (result.status === 'no-op') {
-        onClose();
+        setErrorMessage(result.project.createdAt !== project.createdAt ? COPY.saveConflict : null);
+        setNoticeMessage(result.project.createdAt !== project.createdAt ? null : COPY.alreadySaved);
       } else {
         setErrorMessage(COPY.saveConflict);
       }
@@ -261,47 +290,54 @@ export function ProjectProductListDialog({
     const checked = checkedPhotoIds.has(item.photo.id);
     return (
       <article
-        className="min-w-0 rounded border border-border bg-inset transition-colors duration-150 ease-pro hover:bg-hover"
+        className={
+          'min-w-0 rounded-floating transition-[background-color,box-shadow] duration-150 ease-pro '
+          + (checked
+            ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)] hover:bg-accent-surface-strong'
+            : 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover')
+        }
         data-product-list-matched={item.photo.id}
         key={item.photo.id}
       >
-        <label className="flex min-w-0 cursor-pointer items-center gap-2.5 p-2">
-          <input
-            aria-label={COPY.includeMatchLabel(item.photo.title, code)}
-            checked={checked}
-            className="focus-ring h-4 w-4 shrink-0 accent-accent"
-            data-product-list-check={item.photo.id}
-            disabled={saving}
-            onChange={(event) => togglePhotoChecked(item.photo.id, event.currentTarget.checked)}
-            type="checkbox"
-          />
-          <LibraryThumbnailImage
-            className="h-full w-full object-contain"
-            fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
-            value={item.photo.thumbnail}
-            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[12px] font-semibold text-primary" title={code}>
-                {code}
-              </span>
-              {item.imagePosition !== undefined && item.imagePosition > 1 ? (
-                <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary">
-                  {COPY.imageOrderBadge(item.imagePosition)}
+        <Checkbox
+          aria-label={COPY.includeMatchLabel(item.photo.title, code)}
+          checked={checked}
+          className="!flex w-full min-w-0"
+          data-product-list-check={item.photo.id}
+          disabled={saving}
+          label={
+            <span className="flex min-w-0 items-center gap-2.5">
+              <LibraryThumbnailImage
+                className="h-full w-full object-contain"
+                fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
+                value={item.photo.thumbnail}
+                wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
+              />
+              <span className="block min-w-0 flex-1 leading-normal">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-[12px] font-semibold text-primary" title={code}>
+                    {code}
+                  </span>
+                  {item.imagePosition !== undefined && item.imagePosition > 1 ? (
+                    <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] font-medium text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                      {COPY.imageOrderBadge(item.imagePosition)}
+                    </span>
+                  ) : null}
                 </span>
-              ) : null}
-            </div>
-            {item.candidate.title ? (
-              <p className="truncate text-[11px] text-secondary" title={item.candidate.title}>
-                {item.candidate.title}
-              </p>
-            ) : null}
-            <p className="truncate text-[11px] text-muted" title={item.photo.title}>
-              {item.photo.title}
-            </p>
-          </div>
-        </label>
+                {item.candidate.title ? (
+                  <span className="block truncate text-[11px] text-secondary" title={item.candidate.title}>
+                    {item.candidate.title}
+                  </span>
+                ) : null}
+                <span className="block truncate text-[11px] text-muted" title={item.photo.title}>
+                  {item.photo.title}
+                </span>
+              </span>
+            </span>
+          }
+          onChange={(event) => togglePhotoChecked(item.photo.id, event.currentTarget.checked)}
+          rowClassName="!flex w-full min-w-0 items-center gap-2.5 p-2.5 [&>span]:flex-1"
+        />
       </article>
     );
   };
@@ -309,7 +345,9 @@ export function ProjectProductListDialog({
   return (
     <Dialog
       description={COPY.description}
+      descriptionClassName="text-[12px] leading-5 text-secondary"
       dismissable={!saving}
+      icon={FileSpreadsheet}
       footer={
         <>
           <p
@@ -319,9 +357,10 @@ export function ProjectProductListDialog({
             {COPY.localStorageNote}
           </p>
           <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            disabled={saving}
+            aria-disabled={saving || undefined}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             onClick={() => {
+              if (saving) return;
               stopParse();
               onClose();
             }}
@@ -330,7 +369,7 @@ export function ProjectProductListDialog({
             {COPY.cancel}
           </button>
           <button
-            className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             data-product-list-confirm="true"
             disabled={working || busy || !report || confirmedAssignments.length === 0}
             onClick={() => void handleConfirm()}
@@ -351,6 +390,7 @@ export function ProjectProductListDialog({
       showCloseButton={!saving}
       surfaceWidthClass="w-[min(880px,calc(100vw-2rem))]"
       title={COPY.title}
+      tone="tool"
     >
       <div className="mt-3 space-y-4 text-[12px] text-primary">
         <input
@@ -369,8 +409,8 @@ export function ProjectProductListDialog({
         {!report && phase.kind === 'idle' ? (
           <div
             className={
-              'flex flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors duration-150 ease-pro '
-              + (dragOver ? 'border-accent bg-accent-surface' : 'border-border bg-inset')
+              'flex flex-col items-center justify-center gap-2 rounded-floating border border-dashed px-4 py-8 text-center transition-colors duration-150 ease-pro '
+              + (dragOver ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill')
             }
             onDragLeave={(event) => {
               if (event.currentTarget === event.target) setDragOver(false);
@@ -388,26 +428,29 @@ export function ProjectProductListDialog({
               if (dropped) void handleFile(dropped);
             }}
           >
+            <span aria-hidden="true" className="mb-1 flex h-16 w-16 items-center justify-center rounded-full bg-accent-surface text-accent">
+              <Upload className="h-7 w-7" strokeWidth={2} />
+            </span>
             <button
-              className={SECONDARY}
+              className={SURFACE_ACTION_CLASS}
+              aria-disabled={saving || undefined}
               data-product-list-choose="true"
-              disabled={saving}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => { if (!saving) fileInputRef.current?.click(); }}
               ref={chooseButtonRef}
               type="button"
             >
               {COPY.chooseFile}
             </button>
-            <p className="text-[11px] text-secondary">{COPY.dropHint}</p>
+            <p className="text-[12px] text-secondary">{COPY.dropHint}</p>
           </div>
         ) : null}
 
         {phase.kind !== 'idle' ? (
-          <div className="flex items-center justify-between gap-3 rounded border border-border bg-inset px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3.5 py-2.5">
             <p className="numeric text-[12px] text-secondary" role="status">
               {phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
             </p>
-            <button className={SECONDARY} onClick={stopParse} type="button">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={stopParse} type="button">
               {COPY.stop}
             </button>
           </div>
@@ -415,7 +458,7 @@ export function ProjectProductListDialog({
 
         {errorMessage ? (
           <p
-            className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary"
+            className="rounded-floating bg-danger-surface px-3.5 py-2.5 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--danger)]"
             data-product-list-error="true"
             role="alert"
           >
@@ -423,17 +466,27 @@ export function ProjectProductListDialog({
           </p>
         ) : null}
 
+        {noticeMessage ? (
+          <p
+            className="rounded-floating bg-control-fill px-3.5 py-2.5 text-[12px] text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]"
+            data-product-list-notice="true"
+            role="status"
+          >
+            {noticeMessage}
+          </p>
+        ) : null}
+
         {report ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-inset px-3 py-2">
-              <span className="min-w-0 truncate font-medium text-primary" data-product-list-summary="true">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-floating bg-control-fill px-3.5 py-2.5 shadow-[inset_0_0_0_1px_var(--hairline)]">
+              <span className="min-w-0 truncate text-[12px] font-medium tabular-nums text-primary" data-product-list-summary="true">
                 {COPY.fileSummary(fileName, report.totalProducts, report.rowsCapped)}
               </span>
               <button
-                className={SECONDARY}
+                className={SURFACE_ACTION_CLASS}
+                aria-disabled={saving || undefined}
                 data-product-list-choose="true"
-                disabled={saving}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => { if (!saving) fileInputRef.current?.click(); }}
                 ref={chooseButtonRef}
                 type="button"
               >
@@ -441,17 +494,18 @@ export function ProjectProductListDialog({
               </button>
             </div>
 
-            <section aria-labelledby={`${headingPrefix}-matched`} data-product-list-group="matched">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-matched`}>
-                  {COPY.matchedHeading(exactMatched.length)}
-                </h3>
-                {exactMatched.length > 0 ? (
+            {exactMatched.length > 0 ? (
+              <section aria-labelledby={`${headingPrefix}-matched`} data-product-list-group="matched">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-matched`}>
+                    {COPY.matchedHeading(exactMatched.length)}
+                  </h3>
                   <button
-                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    aria-disabled={saving || undefined}
+                    className={GROUP_TOGGLE_BUTTON_CLASS}
                     data-product-list-toggle-group="matched"
-                    disabled={saving}
                     onClick={() => {
+                      if (saving) return;
                       const allChecked = exactMatched.every((item) => checkedPhotoIds.has(item.photo.id));
                       setGroupChecked(exactMatched, !allChecked);
                     }}
@@ -461,35 +515,34 @@ export function ProjectProductListDialog({
                       ? COPY.clearAllMatches
                       : COPY.selectAllMatches}
                   </button>
-                ) : null}
-              </div>
-              {shownMatched.length > 0 ? (
+                </div>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {shownMatched.map(renderMatchedCard)}
                 </div>
-              ) : null}
-              {exactMatched.length > shownMatched.length ? (
-                <button
-                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
-                  onClick={() => setShowAllMatched(true)}
-                  type="button"
-                >
-                  {COPY.showMore(shownMatched.length, exactMatched.length)}
-                </button>
-              ) : null}
-            </section>
+                {exactMatched.length > shownMatched.length ? (
+                  <button
+                    className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                    onClick={() => setShowAllMatched(true)}
+                    type="button"
+                  >
+                    {COPY.showMore(shownMatched.length, exactMatched.length)}
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
 
             {containedMatched.length > 0 ? (
               <section aria-labelledby={`${headingPrefix}-contained`} data-product-list-group="sku-in-name">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-contained`}>
+                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-contained`}>
                     {COPY.containedSkuHeading(containedMatched.length)}
                   </h3>
                   <button
-                    className="focus-ring rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+                    aria-disabled={saving || undefined}
+                    className={GROUP_TOGGLE_BUTTON_CLASS}
                     data-product-list-toggle-group="sku-in-name"
-                    disabled={saving}
                     onClick={() => {
+                      if (saving) return;
                       const allChecked = containedMatched.every((item) => checkedPhotoIds.has(item.photo.id));
                       setGroupChecked(containedMatched, !allChecked);
                     }}
@@ -500,7 +553,7 @@ export function ProjectProductListDialog({
                       : COPY.selectAllMatches}
                   </button>
                 </div>
-                <p className="mt-0.5 text-[11px] text-secondary">{COPY.containedSkuHint}</p>
+                <p className="mt-1 text-[11px] text-muted">{COPY.containedSkuHint}</p>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {shownContained.map(renderMatchedCard)}
                 </div>
@@ -516,83 +569,105 @@ export function ProjectProductListDialog({
               </section>
             ) : null}
 
-            <section aria-labelledby={`${headingPrefix}-ambiguous`} data-product-list-group="ambiguous">
-              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-ambiguous`}>
-                {COPY.ambiguousHeading(report.ambiguous.length)}
-              </h3>
-              {shownAmbiguous.length > 0 ? (
-                <>
-                  <p className="mt-0.5 text-[11px] text-secondary">{COPY.ambiguousHint}</p>
-                  <div className="mt-2 space-y-2">
-                    {shownAmbiguous.map((item) => {
-                      const currentChoice = ambiguousChoices.get(item.photo.id) ?? '';
-                      return (
-                        <article
-                          className="flex flex-col gap-2 rounded border border-warn-border bg-inset p-2.5 sm:flex-row sm:items-center"
-                          data-product-list-ambiguous={item.photo.id}
-                          key={item.photo.id}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5 sm:w-60 sm:shrink-0">
-                            <LibraryThumbnailImage
-                              className="h-full w-full object-contain"
-                              fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
-                              value={item.photo.thumbnail}
-                              wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
-                            />
-                            <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={item.photo.title}>
-                              {item.photo.title}
-                            </span>
-                          </div>
-                          <select
-                            aria-label={COPY.pickLabel(item.photo.title)}
-                            className={SELECT_CLASS}
-                            data-product-list-pick={item.photo.id}
+            {report.ambiguous.length > 0 ? (
+              <section aria-labelledby={`${headingPrefix}-ambiguous`} data-product-list-group="ambiguous">
+                <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-ambiguous`}>
+                  {COPY.ambiguousHeading(report.ambiguous.length)}
+                </h3>
+                <p className="mt-1 text-[11px] text-muted">{COPY.ambiguousHint}</p>
+                <div className="mt-2 space-y-2">
+                  {shownAmbiguous.map((item) => {
+                    const candidateKeys = item.candidates.map((option) => option.candidate.key);
+                    const skipValue = pickSentinelValue(candidateKeys, '__skip__');
+                    const placeholderValue = pickSentinelValue([...candidateKeys, skipValue], '__choose__');
+                    const choice = ambiguousChoices.get(item.photo.id);
+                    const currentChoice =
+                      choice?.kind === 'skip'
+                        ? skipValue
+                        : choice?.kind === 'pick'
+                          ? choice.key
+                          : placeholderValue;
+                    const isUnresolved = choice === undefined;
+                    const cardToneClass =
+                      choice?.kind === 'pick'
+                        ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                        : choice?.kind === 'skip'
+                          ? 'bg-control-fill shadow-[inset_0_0_0_1px_var(--hairline)]'
+                          : 'bg-warn-surface shadow-[inset_0_0_0_1px_var(--warn-border)]';
+                    return (
+                      <article
+                        className={`flex flex-col gap-2.5 rounded-floating p-2.5 transition-[background-color,box-shadow] duration-150 ease-pro sm:flex-row sm:items-center ${cardToneClass}`}
+                        data-product-list-ambiguous={item.photo.id}
+                        key={item.photo.id}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5 sm:w-60 sm:shrink-0">
+                          <LibraryThumbnailImage
+                            className="h-full w-full object-contain"
+                            fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
+                            value={item.photo.thumbnail}
+                            wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
+                          />
+                          <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={item.photo.title}>
+                            {item.photo.title}
+                          </span>
+                        </div>
+                        <div className="flex min-w-0 flex-1" data-product-list-pick={item.photo.id}>
+                          <Select
+                            className={
+                              'min-w-0 flex-1 !bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:!bg-control-fill-hover data-[state=open]:!bg-control-fill-hover [@media(pointer:coarse)]:min-h-11'
+                              + (isUnresolved ? ' !text-secondary' : '')
+                            }
                             disabled={saving}
-                            onChange={(event) => {
-                              const value = event.currentTarget.value;
+                            label={COPY.pickLabel(item.photo.title)}
+                            onChange={(value) => {
                               setAmbiguousChoices((prev) => {
                                 const next = new Map(prev);
-                                if (!value) next.delete(item.photo.id);
-                                else next.set(item.photo.id, value);
+                                if (!value || value === placeholderValue) {
+                                  next.delete(item.photo.id);
+                                } else if (value === skipValue) {
+                                  next.set(item.photo.id, { kind: 'skip' });
+                                } else {
+                                  next.set(item.photo.id, { kind: 'pick', key: value });
+                                }
                                 return next;
                               });
                             }}
+                            options={[
+                              { value: placeholderValue, label: COPY.pickPlaceholder },
+                              ...item.candidates.map((option) => ({
+                                value: option.candidate.key,
+                                label: formatCandidateOptionLabel(option.candidate),
+                              })),
+                              { value: skipValue, label: COPY.skipPhoto },
+                            ]}
                             value={currentChoice}
-                          >
-                            <option value="">{COPY.pickPlaceholder}</option>
-                            {item.candidates.map((option) => (
-                              <option key={option.candidate.key} value={option.candidate.key}>
-                                {formatCandidateOptionLabel(option.candidate)}
-                              </option>
-                            ))}
-                            <option value="__skip__">{COPY.skipPhoto}</option>
-                          </select>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
-              {report.ambiguous.length > shownAmbiguous.length ? (
-                <button
-                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
-                  onClick={() => setShowAllAmbiguous(true)}
-                  type="button"
-                >
-                  {COPY.showMore(shownAmbiguous.length, report.ambiguous.length)}
-                </button>
-              ) : null}
-            </section>
+                          />
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {report.ambiguous.length > shownAmbiguous.length ? (
+                  <button
+                    className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                    onClick={() => setShowAllAmbiguous(true)}
+                    type="button"
+                  >
+                    {COPY.showMore(shownAmbiguous.length, report.ambiguous.length)}
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
 
-            <section aria-labelledby={`${headingPrefix}-unmatched`} data-product-list-group="unmatched">
-              <h3 className="text-[12px] font-semibold text-primary" id={`${headingPrefix}-unmatched`}>
-                {COPY.unmatchedHeading(report.unmatched.length)}
-              </h3>
-              {shownUnmatched.length > 0 ? (
+            {report.unmatched.length > 0 ? (
+              <section aria-labelledby={`${headingPrefix}-unmatched`} data-product-list-group="unmatched">
+                <h3 className={`${DIALOG_SECTION_LABEL_CLASS} tabular-nums`} id={`${headingPrefix}-unmatched`}>
+                  {COPY.unmatchedHeading(report.unmatched.length)}
+                </h3>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                   {shownUnmatched.map((photo) => (
                     <article
-                      className="flex min-w-0 items-center gap-2 rounded border border-border bg-inset p-1.5"
+                      className="flex min-w-0 items-center gap-2 rounded-floating bg-control-fill p-2 shadow-[inset_0_0_0_1px_var(--hairline)]"
                       data-product-list-unmatched={photo.id}
                       key={photo.id}
                     >
@@ -600,7 +675,7 @@ export function ProjectProductListDialog({
                         className="h-full w-full object-contain"
                         fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                         value={photo.thumbnail}
-                        wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+                        wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)]"
                       />
                       <span className="min-w-0 truncate text-[11px] text-secondary" title={photo.title}>
                         {photo.title}
@@ -608,34 +683,30 @@ export function ProjectProductListDialog({
                     </article>
                   ))}
                 </div>
-              ) : null}
-              {report.unmatched.length > shownUnmatched.length ? (
-                <button
-                  className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
-                  onClick={() => setShowAllUnmatched(true)}
-                  type="button"
-                >
-                  {COPY.showMore(shownUnmatched.length, report.unmatched.length)}
-                </button>
-              ) : null}
-            </section>
+                {report.unmatched.length > shownUnmatched.length ? (
+                  <button
+                    className="focus-ring mt-2 rounded text-[11px] text-secondary underline hover:text-primary"
+                    onClick={() => setShowAllUnmatched(true)}
+                    type="button"
+                  >
+                    {COPY.showMore(shownUnmatched.length, report.unmatched.length)}
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
 
             {report.absentProducts.length > 0 ? (
-              <details
-                className="rounded border border-border bg-inset px-3 py-2 text-[12px]"
-                data-product-list-absent="true"
-              >
-                <summary className="focus-ring cursor-pointer rounded font-medium text-secondary hover:text-primary">
-                  {COPY.absentHeading(report.absentProducts.length)}
-                </summary>
-                <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto text-[11px] text-secondary">
-                  {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
-                    <li className="truncate" key={candidate.key}>
-                      {formatCandidateOptionLabel(candidate)}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <div data-product-list-absent="true">
+                <DialogDetails summary={COPY.absentHeading(report.absentProducts.length)}>
+                  <ul className="max-h-36 space-y-1 overflow-y-auto rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary shadow-[inset_0_0_0_1px_var(--hairline)]">
+                    {report.absentProducts.slice(0, ABSENT_LIST_CAP).map((candidate) => (
+                      <li className="truncate" key={candidate.key}>
+                        {formatCandidateOptionLabel(candidate)}
+                      </li>
+                    ))}
+                  </ul>
+                </DialogDetails>
+              </div>
             ) : null}
           </>
         ) : null}
@@ -646,76 +717,31 @@ export function ProjectProductListDialog({
 
 
 export interface ProjectProductListSavedNoticeProps {
-  readonly receipt: ProductListSaveReceipt;
   readonly count: number;
   readonly busy: boolean;
-  readonly reserveWork: () => { current: () => boolean; finish: () => void } | null;
+  /** `null` once a newer change has to be undone first. */
+  readonly onUndo: (() => void) | null;
+  readonly onUndoFocusLost: () => void;
   readonly onDismiss: () => void;
 }
 
-export function ProjectProductListSavedNotice({
-  receipt,
-  count,
-  busy,
-  reserveWork,
-  onDismiss,
-}: ProjectProductListSavedNoticeProps) {
-  const [activeReceipt, setActiveReceipt] = useState<ProductListSaveReceipt | null>(receipt);
-  const [message, setMessage] = useState<string>(() => COPY.savedNotice(count));
-  const [undoBusy, setUndoBusy] = useState(false);
-
-  useEffect(() => {
-    setActiveReceipt(receipt);
-    setMessage(COPY.savedNotice(count));
-    setUndoBusy(false);
-  }, [receipt, count]);
-
-  const undo = async () => {
-    if (!activeReceipt || undoBusy || busy) return;
-    const reservation = reserveWork();
-    if (!reservation) return;
-    setUndoBusy(true);
-    try {
-      const result = await undoProjectProductListMatches(activeReceipt);
-      if (result.status !== 'missing') {
-        try {
-          useLibraryStore.getState().applySyncProjectPostimage(result.project);
-        } catch {
-          // Hydrated cache catches up on next store read.
-        }
-      }
-      if (!reservation.current()) return;
-      setActiveReceipt(null);
-      setMessage(result.status === 'changed' ? COPY.undoneNotice : COPY.nothingToUndo);
-    } catch {
-      if (reservation.current()) setMessage(COPY.undoFailed);
-    } finally {
-      reservation.finish();
-      setUndoBusy(false);
-    }
-  };
-
+export function ProjectProductListSavedNotice({ count, busy, onUndo, onUndoFocusLost, onDismiss }: ProjectProductListSavedNoticeProps) {
   return (
     <div
-      className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-panel-raised px-3 py-1.5 text-[12px] text-primary"
+      className="mt-2 flex flex-wrap items-center gap-2 rounded-floating bg-panel-raised px-3.5 py-2 text-[12px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)]"
       data-product-list-notice="true"
       role="status"
     >
-      <span className="min-w-0 flex-1">{message}</span>
-      {activeReceipt ? (
-        <button
-          className={SECONDARY}
-          disabled={undoBusy || busy}
-          onClick={() => void undo()}
-          type="button"
-        >
+      <span className="min-w-0 flex-1">{COPY.savedNotice(count)}</span>
+      {onUndo ? (
+        <ProjectUndoButton busy={busy} className={SURFACE_ACTION_CLASS} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
           {COPY.undo}
-        </button>
+        </ProjectUndoButton>
       ) : null}
       <button
-        className={SECONDARY}
-        disabled={undoBusy}
-        onClick={onDismiss}
+        aria-disabled={busy || undefined}
+        className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:active:scale-100`}
+        onClick={() => { if (!busy) onDismiss(); }}
         type="button"
       >
         {COPY.dismiss}
@@ -728,15 +754,13 @@ export async function clearSelectedProductDetails(
   projectId: string,
   targets: readonly ProjectDocumentTarget[],
 ): Promise<{ outcomes: ProjectDocumentOutcome[]; receipt: ProductListSaveReceipt | null }> {
-  const { result: written, receipt } = await clearProjectProductDetails(
+  const { result: { result: written, receipt } } = await recordedWrite(
     projectId,
-    targets.map((target) => target.id),
+    () => clearProjectProductDetails(projectId, targets.map((target) => target.id)),
+    (cleared) => cleared.receipt,
   );
-  if (written.status !== 'missing') {
-    try { useLibraryStore.getState().applySyncProjectPostimage(written.project); }
-    catch { /* Hydrated cache catches up on next store read. */ }
-  }
-  const changed = new Set(receipt?.changes.map((change) => change.photoId));
+  publishProductDetails(written);
+  const changed = new Set(receipt?.changes.map((change) => change.id));
   const present =
     written.status === 'missing'
       ? new Set<string>()
@@ -755,15 +779,4 @@ export async function clearSelectedProductDetails(
     })),
     receipt,
   };
-}
-
-export async function undoSelectedProductDetails(
-  receipt: ProductListSaveReceipt,
-): Promise<boolean> {
-  const restored = await undoProjectProductListMatches(receipt);
-  if (restored.status !== 'missing') {
-    try { useLibraryStore.getState().applySyncProjectPostimage(restored.project); }
-    catch { /* Hydrated cache catches up on next store read. */ }
-  }
-  return restored.status === 'changed';
 }

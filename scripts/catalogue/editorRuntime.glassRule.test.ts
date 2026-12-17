@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { decontaminateSubjectForeground, frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
+import { LOCAL_METHOD_PIXEL_OPTIONS } from '@/lib/automation/generalImage/methodLocalPixels';
 import { PREPARE_FRAME_OPTIONS, prepareRenderHolds } from './editorRuntime';
 
 // Synthetic scenes only (no photos): a product on a studio sweep, rendered with the options every Prepare render passes.
@@ -32,7 +33,7 @@ function moved(foreground: Uint8Array, rgba: Uint8Array, where: (x: number, y: n
 
 describe('Prepare renders with the glass-only-when-recognised rule', () => {
   it('passes the option the Method passes', () => {
-    expect(PREPARE_FRAME_OPTIONS).toEqual({ glassBodyOnlyWhenRecognised: true });
+    expect(PREPARE_FRAME_OPTIONS).toEqual(LOCAL_METHOD_PIXEL_OPTIONS);
   });
 
   it('keeps a pale opaque product (sRGB 236 on a 246 sweep): 0 body pixels moved, where the old rule whitened them', () => {

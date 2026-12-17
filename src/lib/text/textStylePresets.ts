@@ -144,12 +144,30 @@ function textStyleFontLabel(fontFamily: string): string {
   return fontFamily.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '') || 'Custom font';
 }
 
+function resolvedFontWeight(patch: TextStylePatch): number {
+  if (typeof patch.fontWeight === 'number' && Number.isFinite(patch.fontWeight)) {
+    return Math.round(Math.min(1000, Math.max(1, patch.fontWeight)));
+  }
+
+  return patch.bold ? 700 : 400;
+}
+
 function textStyleWeightLabel(patch: TextStylePatch): string {
-  if (patch.bold && patch.italic) {
+  // Rendering lets explicit fontWeight override bold (`resolveRunStyle`), so labels must
+  // derive weight from fontWeight first rather than reading `patch.bold` alone.
+  const weight = resolvedFontWeight(patch);
+
+  if (weight !== 400 && weight !== 700) {
+    return patch.italic ? weight.toString() + ' italic' : weight.toString();
+  }
+
+  const bold = weight >= 600;
+
+  if (bold && patch.italic) {
     return 'bold italic';
   }
 
-  if (patch.bold) {
+  if (bold) {
     return 'bold';
   }
 
@@ -184,6 +202,12 @@ function textStylePresetTerms(preset: TextStylePreset): string[] {
   const fontSize = compactNumber(patch.fontSize);
   const lineHeight = compactNumber(patch.lineHeight);
   const tracking = compactNumber(patch.letterSpacing);
+  const weight = resolvedFontWeight(patch);
+  const weightTerms = [textStyleWeightLabel(patch)];
+
+  if (weight !== 400 && weight !== 700 && weight >= 600) {
+    weightTerms.push(patch.italic ? 'bold italic' : 'bold');
+  }
 
   return [
     preset.id,
@@ -191,7 +215,7 @@ function textStylePresetTerms(preset: TextStylePreset): string[] {
     textStyleFontLabel(patch.fontFamily),
     patch.fontFamily,
     patch.align,
-    textStyleWeightLabel(patch),
+    ...weightTerms,
     patch.color,
     patch.color.toUpperCase(),
     fontSize,
@@ -249,7 +273,7 @@ export function textStylePresetSearchEmptyState(query: string): TextStylePresetS
 export function textStylePatchToToolOptions(patch: TextStylePatch): TextToolStyleOptions {
   return {
     textAlign: patch.align,
-    textBold: patch.bold,
+    textBold: resolvedFontWeight(patch) >= 600,
     textFontFamily: patch.fontFamily,
     textFontSize: patch.fontSize,
     textItalic: patch.italic,
@@ -265,7 +289,7 @@ export function textStylePatchMatchesToolOptions(
 ): boolean {
   return (
     patch.align === options.textAlign &&
-    patch.bold === options.textBold &&
+    (resolvedFontWeight(patch) >= 600) === options.textBold &&
     patch.fontFamily === options.textFontFamily &&
     patch.fontSize === options.textFontSize &&
     patch.italic === options.textItalic &&

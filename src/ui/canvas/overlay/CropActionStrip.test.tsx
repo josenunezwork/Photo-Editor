@@ -2,7 +2,7 @@
 
 import { createRef } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const rect = { x: 12, y: 18, w: 80, h: 60 };
 
-function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
+function renderStrip(completionRef = createRef<CropPreviewCompletion>(), onAuto?: () => Promise<boolean | null>) {
   const canvasFocusRef = createRef<HTMLDivElement>();
   const onApply = vi.fn();
   const onCancel = vi.fn();
@@ -30,6 +30,7 @@ function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
           onCancel={onCancel}
           onRectChange={vi.fn()}
           onAngleChange={vi.fn()}
+          onAuto={onAuto}
           rect={rect}
         />
       </div>
@@ -96,14 +97,14 @@ describe('CropActionStrip geometry shortcuts', () => {
     const completionRef = createRef<CropPreviewCompletion>();
     const { onApply } = renderStrip(completionRef);
     expect(completionRef.current).not.toBeNull();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Crop width' }), { target: { value: '' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: cropActionStripCopy.width }), { target: { value: '' } });
     expect(completionRef.current?.apply()).toBe(false);
     expect(onApply).not.toHaveBeenCalled();
   });
 
   it('applies a valid crop on Enter and cancels on Escape without reaching canvas keys', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const x = screen.getByRole('spinbutton', { name: 'Crop X position' });
+    const x = screen.getByRole('spinbutton', { name: cropActionStripCopy.x });
 
     fireEvent.keyDown(x, { key: 'Enter' });
     expect(onApply).toHaveBeenCalledExactlyOnceWith(rect);
@@ -123,7 +124,7 @@ describe('CropActionStrip geometry shortcuts', () => {
 
   it('keeps an empty or bad numeric draft from applying the previous rectangle', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const width = screen.getByRole('spinbutton', { name: 'Crop width' }) as HTMLInputElement;
+    const width = screen.getByRole('spinbutton', { name: cropActionStripCopy.width }) as HTMLInputElement;
 
     width.value = '';
     fireEvent.keyDown(width, { key: 'Enter' });
@@ -139,7 +140,7 @@ describe('CropActionStrip geometry shortcuts', () => {
 
   it('leaves composition, modified keys and already-handled Escape to their current owners', () => {
     const { onApply, onCancel, onCanvasKeyDown } = renderStrip();
-    const height = screen.getByRole('spinbutton', { name: 'Crop height' });
+    const height = screen.getByRole('spinbutton', { name: cropActionStripCopy.height });
 
     fireEvent.keyDown(height, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(height, { key: 'Enter', ctrlKey: true });
@@ -149,5 +150,138 @@ describe('CropActionStrip geometry shortcuts', () => {
     expect(onApply).not.toHaveBeenCalled();
     expect(onCancel).not.toHaveBeenCalled();
     expect(onCanvasKeyDown).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('CropActionStrip live guidance', () => {
+  const statusText = () => document.querySelector('[data-crop-preview="true"] [role="status"]')?.textContent ?? '';
+
+  it('names the keys while a box is live', () => {
+    renderStrip();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+    expect(statusText()).toMatch(/Enter/);
+    expect(statusText()).toMatch(/Esc/);
+    expect(statusText()).toMatch(/arrow/i);
+  });
+
+  it('shows one pixel unit beside the size fields and names them in pixels', () => {
+    renderStrip();
+    const scroller = document.querySelector('[data-crop-geometry-scroll="true"]');
+    const units = Array.from(scroller?.querySelectorAll('span') ?? []).filter((span) => span.textContent === 'px');
+    expect(units).toHaveLength(1);
+    for (const name of [cropActionStripCopy.x, cropActionStripCopy.y, cropActionStripCopy.width, cropActionStripCopy.height]) {
+      expect(name).toMatch(/in pixels$/);
+      expect(screen.getByRole('spinbutton', { name })).toBeTruthy();
+    }
+  });
+
+  it('says it is looking while Auto runs, then reports the result', async () => {
+    let resolve = (_value: boolean | null) => {};
+    const onAuto = vi.fn(() => new Promise<boolean | null>((done) => { resolve = done; }));
+    renderStrip(undefined, onAuto);
+    const auto = screen.getByRole('button', { name: cropActionStripCopy.auto });
+    fireEvent.click(auto);
+    expect(onAuto).toHaveBeenCalledOnce();
+    expect(statusText()).toBe(cropActionStripCopy.analysing);
+    expect(auto.textContent).toBe(cropActionStripCopy.auto);
+    expect(auto.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(auto);
+    expect(onAuto).toHaveBeenCalledOnce();
+    await act(async () => { resolve(true); });
+    expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    expect(auto.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('carries the Auto hint in the shared tooltip, not a native title', () => {
+    renderStrip(undefined, vi.fn(async () => null));
+    const auto = screen.getByRole('button', { name: cropActionStripCopy.auto });
+    expect(auto.hasAttribute('title')).toBe(false);
+    expect(auto.getAttribute('data-state')).toBe('closed');
+  });
+
+  it('keeps the key hint when Auto has nothing to run', () => {
+    renderStrip();
+    fireEvent.click(screen.getByRole('button', { name: cropActionStripCopy.auto }));
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+});
+
+describe('CropActionStrip Auto result clears when it no longer describes the crop', () => {
+  function seat(onAuto: () => Promise<boolean | null>) {
+    const canvasFocusRef = createRef<HTMLDivElement>();
+    const onAngleChange = vi.fn();
+    const onDrawHorizon = vi.fn();
+    const strip = (idle: boolean) => (
+      <TooltipProvider>
+        <div ref={canvasFocusRef} tabIndex={-1}>
+          <CropActionStrip
+            canvasFocusRef={canvasFocusRef}
+            documentSize={{ width: 200, height: 160 }}
+            idle={idle}
+            onApply={vi.fn(() => true)}
+            onAngleChange={onAngleChange}
+            onAuto={onAuto}
+            onCancel={vi.fn(() => true)}
+            onDrawHorizon={onDrawHorizon}
+            onRectChange={vi.fn()}
+            rect={rect}
+          />
+        </div>
+      </TooltipProvider>
+    );
+    const view = render(strip(false));
+    return { onAngleChange, onDrawHorizon, setIdle: (idle: boolean) => view.rerender(strip(idle)) };
+  }
+  const statusText = () => document.querySelector('p[role="status"]')?.textContent ?? '';
+  const pressAuto = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: cropActionStripCopy.auto })); });
+  };
+
+  it('drops the proposal once the crop is applied or cancelled and a new box is drawn', async () => {
+    const { setIdle } = seat(vi.fn(async () => true));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    setIdle(true);
+    expect(statusText()).toBe(cropActionStripCopy.idle);
+    setIdle(false);
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('does not let a result still in flight land on the next crop', async () => {
+    let resolve = (_value: boolean | null) => {};
+    const { setIdle } = seat(vi.fn(() => new Promise<boolean | null>((done) => { resolve = done; })));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.analysing);
+    setIdle(true);
+    setIdle(false);
+    await act(async () => { resolve(true); });
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops a failure line once the angle is set by hand', async () => {
+    const { onAngleChange } = seat(vi.fn(async () => { throw new Error('analysis failed'); }));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoFailed);
+    fireEvent.keyDown(screen.getByRole('slider', { name: cropActionStripCopy.straighten }), { key: 'ArrowRight' });
+    expect(onAngleChange).toHaveBeenCalledOnce();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops the result when Draw a line is toggled', async () => {
+    const { onDrawHorizon } = seat(vi.fn(async () => true));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoProposed);
+    fireEvent.click(screen.getByRole('button', { name: cropActionStripCopy.draw }));
+    expect(onDrawHorizon).toHaveBeenCalledOnce();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
+  });
+
+  it('drops an earlier result when a later Auto is fenced out', async () => {
+    const results: (boolean | null)[] = [false, null];
+    seat(vi.fn(async () => results.shift() ?? null));
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.autoNone);
+    await pressAuto();
+    expect(statusText()).toBe(cropActionStripCopy.liveHint);
   });
 });

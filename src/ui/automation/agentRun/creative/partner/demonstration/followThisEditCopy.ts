@@ -1,7 +1,7 @@
 import type { DemonstrationRefusalV1, DemonstrationValueV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationFailureV1 } from '@/automationRuntime/creativePartner/demonstrationOutcome';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, numberText } from '@/lib/shell/copyFormat';
 
 export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   title: 'Follow This Edit',
@@ -26,8 +26,8 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   noReplay: 'This uses the final values as a direction. It does not apply your edit twice or save a preference.',
   steps: (count: number) => countNoun(count, 'History step'),
   value: (value: DemonstrationValueV1) => value.kind === 'exposure'
-    ? `Exposure ${(value.exposureMilliEv / 1000).toFixed(3)} EV`
-    : `Temperature ${(value.temperaturePermille / 1000).toFixed(3)}`,
+    ? `Exposure ${numberText(value.exposureMilliEv / 1000, 3)} EV`
+    : `Temperature ${numberText(value.temperaturePermille / 1000, 3)}`,
 });
 const DEMONSTRATION_REFUSAL_COPY: Readonly<Record<DemonstrationRefusalV1, string>> = Object.freeze({
   'invalid-selection': 'Choose one to eight recent settled history steps.',
@@ -42,6 +42,8 @@ const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'invalid-input': 'This direction no longer has valid request input. Your manual edit remains applied.',
   unsupported: 'This request cannot use the selected edit as a direction. Your manual edit remains applied.',
   'mark-removal-not-isolated': 'This request couldn’t isolate the mark. Your manual edit remains applied.',
+  'mask-hides-photo': 'This request cannot change a photo whose mask hides part of it. Your manual edit remains applied.',
+  'turn-hides-backdrop': 'This request cannot turn a photo with a see-through background and add that look at once. Your manual edit remains applied.',
   'needs-source': 'Open or create a document before preparing this direction.',
   'needs-target': 'This request needs a current target before it can use the edit as a direction.',
   'needs-clarification': 'This request needs clarification before it can use the edit as a direction.',
@@ -58,7 +60,7 @@ const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   busy: 'Finish the current request step before preparing this direction.',
   'permission-required': 'This request needs permission before it can use the edit as a direction.',
   'allowance-exhausted': 'This request has no remaining limits for this direction. Your manual edit remains applied.',
-  'provider-unavailable': 'The request’s model provider is unavailable. Your manual edit remains applied.',
+  'provider-unavailable': 'The AI service for this request isn’t available right now. Your manual edit remains applied.',
   'recovery-required': 'This request needs recovery before it can use another edit. Your manual edit remains applied.',
   'publication-refused': 'This request cannot publish this direction. Your manual edit remains applied.',
   'invalid-plan': 'This request couldn’t be turned into a checked edit. Your manual edit remains applied.',

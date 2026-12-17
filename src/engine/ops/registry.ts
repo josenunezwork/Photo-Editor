@@ -60,11 +60,24 @@ export interface ColorParamSpec extends BaseParamSpec {
 
 export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | GradientParamSpec | ColorParamSpec;
 
+/**
+ * Hidden versioned setting of Sharpen and Clarity: `1` selects the edge-safe rule (`edgeSafeDetail.ts`,
+ * docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md); absent is the older per-channel rule.
+ */
+export const EDGE_SAFE_DETAIL_PARAM = 'edgeSafe';
+
 export interface OpDefinition {
   type: AdjustmentOpType;
   label: string;
   category: OpCategory;
   params: ParamSpec[];
+  /**
+   * Hidden versioned settings: name → the one value a node made now carries. They are never shown or offered to AI
+   * providers; a node without one renders with the operation's older rule, byte for byte. Stored nodes keep them
+   * through every save, reload and replay: each strict checker of stored parameters admits exactly these
+   * (`opVersionedParam`), and `src/lib/automation/hiddenOpSettings.routes.test.ts` fails when one does not.
+   */
+  versionedParams?: Readonly<Record<string, number>>;
 }
 
 export const CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
@@ -78,7 +91,7 @@ export const CHANNEL_LABELS: Record<CurveChannel, string> = {
   alpha: 'Alpha',
 };
 
-export const HUE_RANGE_LABELS = ['Master', 'Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Magenta'] as const;
+export const HUE_RANGE_LABELS = ['All colors', 'Reds', 'Yellows', 'Greens', 'Cyans', 'Blues', 'Magentas'] as const;
 
 // Selective Color hue/tone ranges, in the fixed order the shader reads (indices 0..8).
 export const SELECTIVE_COLOR_RANGES = [
@@ -155,12 +168,12 @@ function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
 
 const trcChoice: ChoiceParamSpec = {
   name: 'space',
-  label: 'TRC',
+  label: 'Tone math',
   kind: 'choice',
   defaultValue: 'perceptual',
   options: [
     { value: 'perceptual', label: 'Perceptual' },
-    { value: 'linear', label: 'Linear' },
+    { value: 'linear', label: 'Linear light' },
   ],
 };
 
@@ -308,6 +321,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
+    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): Oklab lightness only, limited by the neighbours.
+    versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1 },
   },
   'noise-rgb': {
     label: 'RGB Noise',
@@ -634,6 +649,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0.3 },
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 100, step: 1, defaultValue: 40 },
     ],
+    // Edge-safe rule (docs/adr/0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md): an edge-aware base, so strong edges draw no glow or dark band.
+    versionedParams: { [EDGE_SAFE_DETAIL_PARAM]: 1 },
   },
   'split-toning': {
     label: 'Split Toning',
@@ -845,6 +862,60 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     enabled: true,
     opacity: 1,
   };
+}
+
+/**
+ * A node for a person's new use: a menu command, a shortcut, Ask. `createAdjustmentNode` also rebuilds stored nodes
+ * (Looks, presets, recipes, methods, engine programs), so it keeps every older rule; only this adds the hidden
+ * versioned settings that select a newer one (`OpDefinition.versionedParams`).
+ */
+export function createNewAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
+  const node = createAdjustmentNode(type);
+  node.params = withNewOpVersionedParams(type, node.params);
+  return node;
+}
+
+const NO_VERSIONED_PARAMS: Readonly<Record<string, number>> = Object.freeze({});
+
+/** The op's hidden versioned settings with the value a node made now carries (empty for most ops). */
+export function opVersionedParams(type: string): Readonly<Record<string, number>> {
+  return (hasOp(type) ? getOpDefinition(type).versionedParams : undefined) ?? NO_VERSIONED_PARAMS;
+}
+
+/** True when `name` is one of the op's hidden versioned settings and `value` is the one value it may hold. */
+export function opVersionedParam(type: string, name: string, value: unknown): boolean {
+  const declared = opVersionedParams(type);
+  return Object.hasOwn(declared, name) && declared[name] === value;
+}
+
+/** True when a node's parameters select the newer rule behind the hidden setting `name`. */
+export function opSelectsVersionedRule(type: string, params: Readonly<Record<string, unknown>>, name: string): boolean {
+  return Object.hasOwn(params, name) && opVersionedParam(type, name, params[name]);
+}
+
+/** True when a Sharpen or Clarity node selects the edge-safe rule (`edgeSafeDetail.ts`). */
+export function usesEdgeSafeDetail(type: string, params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule(type, params, EDGE_SAFE_DETAIL_PARAM);
+}
+
+/** `params` plus every hidden versioned setting of the op, for a node made now (Ask's live edits, new menu nodes). */
+export function withNewOpVersionedParams<T>(type: string, params: Readonly<Record<string, T>>): Record<string, T | number> {
+  return { ...params, ...opVersionedParams(type) };
+}
+
+/**
+ * Splits stored parameters into the visible settings and the hidden versioned ones a strict checker admits. A key
+ * named like a versioned setting but holding another value stays in `settings`, so the checker still refuses it.
+ */
+export function splitOpVersionedParams<T>(type: string, params: Readonly<Record<string, T>>): Readonly<{ settings: Record<string, T>; versioned: Record<string, number> }> {
+  const settings: Record<string, T> = {};
+  const versioned: Record<string, number> = {};
+  for (const [name, value] of Object.entries(params)) {
+    // A versioned setting only ever holds its declared number.
+    if (typeof value === 'number' && opVersionedParam(type, name, value)) versioned[name] = value;
+    else settings[name] = value;
+  }
+  return { settings, versioned };
 }
 
 export function isCurveMap(value: unknown): value is CurveMap {

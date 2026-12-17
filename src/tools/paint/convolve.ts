@@ -86,8 +86,6 @@ export function convolveRegion(
   const divisor = center + 8;
   const maxX = width - 1;
   const maxY = height - 1;
-  const taps = new Int32Array(8);
-  const tapAlpha = new Float64Array(8);
 
   for (let row = 0; row < rh; row += 1) {
     const y = ry + row;
@@ -96,19 +94,19 @@ export function convolveRegion(
     const rowBelow = ((y < maxY ? y + 1 : maxY) - source.y) * stride;
     const coverageRow = row * rw;
     let target = row * rw * 4;
-    for (let col = 0; col < rw; col += 1, target += 4) {
-      const x = rx + col;
-      const xCenter = (x - source.x) * 4;
+    let xCenter = (rx - source.x) * 4;
+    for (let col = 0; col < rw; col += 1, target += 4, xCenter += 4) {
       const self = rowCenter + xCenter;
-      const amount = Math.min(1, Math.max(0, coverage[coverageRow + col] ?? 0));
-      if (amount <= 0) {
+      const rawAmount = coverage[coverageRow + col] ?? 0;
+      if (!(rawAmount > 0)) {
         output[target] = src[self]!;
         output[target + 1] = src[self + 1]!;
         output[target + 2] = src[self + 2]!;
         output[target + 3] = src[self + 3]!;
         continue;
       }
-      if (src[self + 3] === 0) {
+      const selfAlpha = src[self + 3]!;
+      if (selfAlpha === 0) {
         // Nothing of this texel is visible; its stored colour is not image content.
         output[target] = src[self]!;
         output[target + 1] = src[self + 1]!;
@@ -116,41 +114,76 @@ export function convolveRegion(
         output[target + 3] = 0;
         continue;
       }
-      const xLeft = ((x > 0 ? x - 1 : 0) - source.x) * 4;
-      const xRight = ((x < maxX ? x + 1 : maxX) - source.x) * 4;
+      const amount = rawAmount >= 1 ? 1 : rawAmount;
+      const x = rx + col;
+      const xLeft = x > 0 ? xCenter - 4 : xCenter;
+      const xRight = x < maxX ? xCenter + 4 : xCenter;
       // The taps keep the order the whole-stroke reference used, so a region
       // frame and `convolveStroke` round to the same byte.
-      taps[0] = rowAbove + xLeft;
-      taps[1] = rowAbove + xCenter;
-      taps[2] = rowAbove + xRight;
-      taps[3] = rowCenter + xLeft;
-      taps[4] = rowCenter + xRight;
-      taps[5] = rowBelow + xLeft;
-      taps[6] = rowBelow + xCenter;
-      taps[7] = rowBelow + xRight;
-      let opaque = true;
-      for (let tap = 0; tap < 8; tap += 1) {
-        const alpha = src[taps[tap]! + 3]!;
-        tapAlpha[tap] = alpha / 255;
-        if (alpha !== 255) opaque = false;
-      }
-      for (let channel = 0; channel < 3; channel += 1) {
-        const original = src[self + channel]!;
-        let sum = original * center;
-        if (opaque) {
-          for (let tap = 0; tap < 8; tap += 1) sum += src[taps[tap]! + channel]!;
-        } else {
-          // A neighbour counts as far as it is visible: the stored colour under
-          // alpha 0 is not part of the picture, so the rest of the tap is the
-          // pixel's own colour, which leaves the kernel's weight unchanged.
-          for (let tap = 0; tap < 8; tap += 1) {
-            sum += original + (src[taps[tap]! + channel]! - original) * tapAlpha[tap]!;
-          }
+      const t0 = rowAbove + xLeft;
+      const t1 = rowAbove + xCenter;
+      const t2 = rowAbove + xRight;
+      const t3 = rowCenter + xLeft;
+      const t4 = rowCenter + xRight;
+      const t5 = rowBelow + xLeft;
+      const t6 = rowBelow + xCenter;
+      const t7 = rowBelow + xRight;
+      const a0 = src[t0 + 3]!;
+      const a1 = src[t1 + 3]!;
+      const a2 = src[t2 + 3]!;
+      const a3 = src[t3 + 3]!;
+      const a4 = src[t4 + 3]!;
+      const a5 = src[t5 + 3]!;
+      const a6 = src[t6 + 3]!;
+      const a7 = src[t7 + 3]!;
+      if ((a0 & a1 & a2 & a3 & a4 & a5 & a6 & a7) === 255) {
+        const r0 = src[self]!;
+        let fR = (r0 * center + src[t0]! + src[t1]! + src[t2]! + src[t3]! + src[t4]! + src[t5]! + src[t6]! + src[t7]!) / divisor;
+        if (fR < 0) fR = 0;
+        else if (fR > 255) fR = 255;
+        output[target] = Math.round(r0 + (fR - r0) * amount);
+
+        const g0 = src[self + 1]!;
+        let fG = (g0 * center + src[t0 + 1]! + src[t1 + 1]! + src[t2 + 1]! + src[t3 + 1]! + src[t4 + 1]! + src[t5 + 1]! + src[t6 + 1]! + src[t7 + 1]!) / divisor;
+        if (fG < 0) fG = 0;
+        else if (fG > 255) fG = 255;
+        output[target + 1] = Math.round(g0 + (fG - g0) * amount);
+
+        const b0 = src[self + 2]!;
+        let fB = (b0 * center + src[t0 + 2]! + src[t1 + 2]! + src[t2 + 2]! + src[t3 + 2]! + src[t4 + 2]! + src[t5 + 2]! + src[t6 + 2]! + src[t7 + 2]!) / divisor;
+        if (fB < 0) fB = 0;
+        else if (fB > 255) fB = 255;
+        output[target + 2] = Math.round(b0 + (fB - b0) * amount);
+      } else {
+        // A neighbour counts as far as it is visible: the stored colour under
+        // alpha 0 is not part of the picture, so the rest of the tap is the
+        // pixel's own colour, which leaves the kernel's weight unchanged.
+        const w0 = a0 / 255;
+        const w1 = a1 / 255;
+        const w2 = a2 / 255;
+        const w3 = a3 / 255;
+        const w4 = a4 / 255;
+        const w5 = a5 / 255;
+        const w6 = a6 / 255;
+        const w7 = a7 / 255;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const original = src[self + channel]!;
+          let sum = original * center;
+          sum += original + (src[t0 + channel]! - original) * w0;
+          sum += original + (src[t1 + channel]! - original) * w1;
+          sum += original + (src[t2 + channel]! - original) * w2;
+          sum += original + (src[t3 + channel]! - original) * w3;
+          sum += original + (src[t4 + channel]! - original) * w4;
+          sum += original + (src[t5 + channel]! - original) * w5;
+          sum += original + (src[t6 + channel]! - original) * w6;
+          sum += original + (src[t7 + channel]! - original) * w7;
+          let filtered = sum / divisor;
+          if (filtered < 0) filtered = 0;
+          else if (filtered > 255) filtered = 255;
+          output[target + channel] = Math.round(original + (filtered - original) * amount);
         }
-        const filtered = Math.min(255, Math.max(0, sum / divisor));
-        output[target + channel] = Math.round(original + (filtered - original) * amount);
       }
-      output[target + 3] = src[self + 3]!;
+      output[target + 3] = selfAlpha;
     }
   }
 

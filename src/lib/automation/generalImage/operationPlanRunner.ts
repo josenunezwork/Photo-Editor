@@ -7,7 +7,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { compressionRepairNativeWindow, repairCompressionNativeRegion } from './compressionRepair';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
+import { generalImageFramePreviewSize, mirrorGeneralImageFrameRgba, parseGeneralImageFrameTransform, sameFrameSize, validGeneralImageFrameMirror, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
@@ -98,7 +98,21 @@ export interface GeneralImageRetainedOperationRaster {
 const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
+let retainedFrameMirrorReached = 0;
+/** How often a retained frame replayed its mirror (test probe; 0 for every frame without one). */
+export function retainedFrameMirrorCount(): number {
+  return retainedFrameMirrorReached;
+}
+
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
+  if (frame.mirror) {
+    if (!validGeneralImageFrameMirror(frame)) throw new Error('This framing cannot be mirrored.');
+    retainedFrameMirrorReached += 1;
+    // The same exact index flip as the draft, on whatever grid Keep reads, before the frame renders.
+    const flipped = { width: source.width, height: source.height, data: mirrorGeneralImageFrameRgba(source, frame.mirror, frame.transform.source) };
+    const { mirror: _mirror, ...unmirrored } = frame;
+    return renderRetainedOperationFrame(flipped, output, unmirrored);
+  }
   if (frame.resizeSource) {
     return { ...output, data: downsampleWholePhotoRgba(source.data, source.width, source.height, output.width, output.height) };
   }

@@ -7,18 +7,17 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   menuLabel: 'Match to a Product List…',
-  menuDetail: 'Match photos to SKUs and titles from a shop CSV on this device',
   needsPhotos: 'Add photos before matching a product list',
   title: 'Match to a Product List',
   description:
-    'Choose a product CSV from your device (such as a Shopify product export). Everything stays on this device, and nothing is saved until you confirm.',
+    'Choose a product CSV, such as a Shopify export. It stays on this device, and nothing is saved until you confirm.',
   localStorageNote:
     'Product details stay on this device and are not included in Cloud backup or an exported project file.',
   chooseFile: 'Choose CSV File…',
   chooseAnotherFile: 'Choose Another CSV…',
   dropHint: 'Or drop a .csv file here',
   reading: (percent: number) => `Reading product list (${percent.toString()}%)…`,
-  matching: 'Matching photos to products on this device…',
+  matching: 'Matching photos to products…',
   stop: 'Stop',
   cancel: 'Cancel',
   saving: 'Saving…',
@@ -43,11 +42,9 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   confirmSave: (count: number) =>
     count > 0 ? `Save ${countNoun(count, 'Match', 'Matches')}` : 'Save Matches',
   savedNotice: (count: number) => `Saved product details on ${countNoun(count, 'photo')}.`,
-  undoneNotice: 'Restored earlier product details.',
-  nothingToUndo: 'Nothing to undo: those photos changed since.',
-  saveConflict: 'This project changed while you were reviewing. Reopen Match to a Product List to check again.',
+  saveConflict: 'This project changed. Reopen Match to a Product List to check again.',
+  alreadySaved: 'These photos already have these product details.',
   saveFailed: 'Could not save the matched product details.',
-  undoFailed: 'Could not undo the product details change.',
   undo: 'Undo',
   dismiss: 'Dismiss',
 });

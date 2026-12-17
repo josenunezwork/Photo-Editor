@@ -46,36 +46,36 @@ describe('effectStackToggleMeta', () => {
   it('explains the disabled no-effects state', () => {
     expect(effectStackToggleMeta('Base', 0, 0)).toEqual({
       active: false,
-      ariaLabel: 'No effect nodes to bypass on Base',
+      ariaLabel: 'No effects to bypass on Base',
       nextEnabled: true,
-      tooltip: 'No effect nodes to bypass on Base',
+      tooltip: 'No effects to bypass on Base',
     });
   });
 
-  it('describes bypassing all enabled effect nodes', () => {
+  it('describes bypassing all enabled effects', () => {
     expect(effectStackToggleMeta('Base', 2, 2)).toEqual({
       active: false,
-      ariaLabel: 'Bypass 2 effect nodes on Base',
+      ariaLabel: 'Bypass 2 effects on Base',
       nextEnabled: false,
-      tooltip: 'Bypass all 2 effect nodes on Base',
+      tooltip: 'Bypass all 2 effects on Base',
     });
   });
 
   it('describes enabling a fully bypassed stack', () => {
     expect(effectStackToggleMeta('Base', 1, 0)).toEqual({
       active: true,
-      ariaLabel: 'Enable 1 effect node on Base',
+      ariaLabel: 'Enable 1 effect on Base',
       nextEnabled: true,
-      tooltip: 'Enable all 1 effect node on Base',
+      tooltip: 'Enable all 1 effect on Base',
     });
   });
 
   it('describes enabling only the disabled nodes in a mixed stack', () => {
     expect(effectStackToggleMeta('Base', 5, 3)).toEqual({
       active: true,
-      ariaLabel: 'Enable 2 effect nodes on Base',
+      ariaLabel: 'Enable 2 effects on Base',
       nextEnabled: true,
-      tooltip: 'Enable 2 effect nodes on Base',
+      tooltip: 'Enable 2 effects on Base',
     });
   });
 });
@@ -94,9 +94,9 @@ describe('effectPresetSaveMeta', () => {
 
   it('names only portable effects and explains excluded effects in the dialog', () => {
     expect(effectPresetSaveMeta(3, 2)).toEqual({
-      ariaLabel: 'Save 2 effect nodes as a look preset',
+      ariaLabel: 'Save 2 effects as a look preset',
       disabled: false,
-      tooltip: 'Save 2 effect nodes from this layer as a reusable look preset; 1 effect node excluded',
+      tooltip: 'Save 2 effects from this layer as a reusable look preset; 1 effect excluded',
     });
   });
 
@@ -110,9 +110,9 @@ describe('effectPresetSaveMeta', () => {
 
   it('describes saving a populated effect stack', () => {
     expect(effectPresetSaveMeta(3)).toEqual({
-      ariaLabel: 'Save 3 effect nodes as a look preset',
+      ariaLabel: 'Save 3 effects as a look preset',
       disabled: false,
-      tooltip: 'Save 3 effect nodes from this layer as a reusable look preset',
+      tooltip: 'Save 3 effects from this layer as a reusable look preset',
     });
   });
 });

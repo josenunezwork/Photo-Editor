@@ -11,14 +11,60 @@ const POLICY_V2 = {
   ...POLICY, version: 'web-delivery-v2', reference: 'stored-srgb-straight-rgba',
   exactRoi: 'rgba-including-hidden-rgb', dimensions: 'native', sampling: '4:4:4', byteCheck: 'actual-bytes-lte-row-cap',
 } as const;
+/**
+ * v3 changes only the entropy coding: the same quantised data written with per-image optimised Huffman tables (mode bit
+ * 8 of the Rust encoder; never bit 9, progressive, which breaks the one-interleaved-baseline-scan rule). Every
+ * quality, floor and check is v2's, so v3 results are comparable with v2 ones and decode to the same pixels.
+ */
+const POLICY_V3 = { ...POLICY_V2, version: 'web-delivery-v3', codec: 'jpeg-encoder-wasm@0.7.1-optimized-huffman' } as const;
+/**
+ * v4-baseline uses MozJPEG WASM with trellis quantisation and per-image optimised Huffman tables in a single
+ * interleaved baseline scan (`SOF0`, 4:4:4, IJG Annex K tables), keeping full compatibility with strict baseline
+ * `inspectSource` while cutting bytes further than v3 at equal PSNR/SSIM.
+ */
+const POLICY_V4_BASELINE = {
+  ...POLICY_V2, version: 'web-delivery-v4-baseline', codec: '@jsquash/jpeg@1.6.0-mozjpeg-baseline-trellis', scan: 'baseline',
+} as const;
+/**
+ * v4 uses MozJPEG WASM progressive + trellis + optimised Huffman tables (`SOF2`, 4:4:4, IJG Annex K tables). Because
+ * progressive JPEGs carry `SOF2` and multiple scans with inter-scan `DHT`, admission uses `inspectSource` with
+ * `{ allowProgressive: true }`. Every quality step, PSNR floor, and 4:4:4 check stays identical to v2/v3.
+ */
+const POLICY_V4 = {
+  ...POLICY_V2, version: 'web-delivery-v4', codec: '@jsquash/jpeg@1.6.0-mozjpeg-progressive-trellis', scan: 'progressive',
+} as const;
+export type PolicyVersion = 'web-delivery-v2' | 'web-delivery-v3' | 'web-delivery-v4-baseline' | 'web-delivery-v4';
+/** True when the policy asks for Rust optimised Huffman tables; v1, v2, and v4 variants keep their own codecs. */
+export const optimizesHuffman = (policy: Policy): boolean => policy.version === 'web-delivery-v3';
+/** MozJPEG mode selected by a v4 policy (`'progressive'` or `'baseline'`), or `undefined` for v1/v2/v3. */
+export const mozjpegModeFor = (policy: Policy): 'progressive' | 'baseline' | undefined =>
+  policy.version === 'web-delivery-v4' ? 'progressive'
+    : policy.version === 'web-delivery-v4-baseline' ? 'baseline'
+      : undefined;
+/** True only for `web-delivery-v4` progressive output, which opts into `inspectSource(..., { allowProgressive: true })`. */
+export const allowsProgressiveJpeg = (policy: Policy): boolean => policy.version === 'web-delivery-v4';
 export function profileMode(value: unknown): ProfileMode {
   need(value === 'first-passing' || value === 'all', 'unknown-profile-mode'); return value;
 }
-export function policyFor(profiles: ProfileMode) { return { ...POLICY_V2, profiles: profileMode(profiles) }; }
+/** The policy a new prepare writes: v3 by default unless another version is named (v2 stays reproducible; v4 variants opt into MozJPEG). */
+export function policyFor(
+  profiles: ProfileMode,
+  version: PolicyVersion = 'web-delivery-v3',
+): (typeof POLICY_V2 | typeof POLICY_V3 | typeof POLICY_V4_BASELINE | typeof POLICY_V4) & { profiles: ProfileMode } {
+  const base = version === 'web-delivery-v2' ? POLICY_V2
+    : version === 'web-delivery-v4-baseline' ? POLICY_V4_BASELINE
+      : version === 'web-delivery-v4' ? POLICY_V4
+        : POLICY_V3;
+  return { ...base, profiles: profileMode(profiles) };
+}
 export type Policy = typeof POLICY | ReturnType<typeof policyFor>;
 /** Exact policy dispatch retains the exhaustive v1 proof ABI and refuses unknown or weakened rules. */
 export function parsePolicy(value: unknown): Policy {
-  for (const policy of [POLICY, policyFor('first-passing'), policyFor('all')]) if (json(value) === json(policy)) return policy;
+  const valid: Policy[] = [POLICY];
+  for (const version of ['web-delivery-v2', 'web-delivery-v3', 'web-delivery-v4-baseline', 'web-delivery-v4'] as const) {
+    valid.push(policyFor('first-passing', version), policyFor('all', version));
+  }
+  for (const policy of valid) if (json(value) === json(policy)) return policy;
   throw new Error('unsupported-quality-or-profile-policy');
 }
 export const profilesFor = (policy: Policy): ProfileMode => policy.version === 'web-delivery-v1' ? 'all' : policy.profiles;

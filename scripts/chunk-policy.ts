@@ -377,9 +377,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
+  'agent-leaf',
   'agent-reviewed-areas',
   'agent-ask-context',
-  'agent-ask-draft',
   'agent-ask-replay',
   'agent-ask-export',
   'agent-preparation-shared',
@@ -394,6 +394,90 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   // The Compositor reaches the GPU identity proof only through `await import()` from Ask's draft and Keep
   // paths; it statically imports Ask's proof helpers, so it lives behind the same first-use boundary (ADR 0124).
   'creativePartnerGpuProof',
+] as const);
+
+/**
+ * Small Ask and Agent modules that other first-use surfaces (Projects, methods, the history recorder) also read:
+ * money, copy, key storage, request parsers. In `agent-run` each of those surfaces downloaded all of Ask for them.
+ * Nothing here may statically import `agent-run`, `agent-provider` or `agent-project`.
+ * `providerKeyStore.ts` joins in standalone and agentic only (Hosted Privacy owns it there), so `vite.config.ts` pins it.
+ */
+export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
+  'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  'src/lib/automation/agent/agentExportRequest.ts',
+  'src/lib/automation/agent/agentPolicyFeedback.ts',
+  'src/lib/automation/agent/agentRunProtocol.ts',
+  'src/lib/automation/agent/agentToolSurface.ts',
+  'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
+  'src/lib/automation/agent/creativePartner/colorTreatments.ts',
+  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
+  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
+  'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
+  'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
+  'src/lib/automation/agent/creativePartner/providerTypes.ts',
+  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts',
+  'src/lib/automation/agent/creativePartner/spellingRepair.ts',
+  'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
+  'src/lib/automation/agent/layer/agentLayerTransform.ts',
+  'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts',
+  'src/lib/automation/agent/recipe/agentRecipeActions.ts',
+  'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
+  'src/lib/automation/agent/trust/agentExportAuthority.ts',
+  'src/lib/automation/core/agentTurnWireBudget.ts',
+  'src/lib/automation/generalImage/discovery.ts',
+  'src/lib/automation/generalImage/localFrameRequest.ts',
+  'src/lib/automation/generalImage/markedSpotHeal.ts',
+  'src/lib/automation/generalImage/money.ts',
+  'src/lib/command/askEditorCommands.ts',
+  'src/lib/command/askProjectExport.ts',
+  'src/lib/command/imageEngineFallbackKind.ts',
+  'src/lib/command/paletteCommandData.ts',
+  'src/lib/command/spotHealRequest.ts',
+  'src/lib/library/projectAskFixNote.ts',
+  'src/lib/library/providerKeyMigration.ts',
+  'src/lib/referenceImages/encodedImage.ts',
+  'src/lib/referenceImages/types.ts',
+  'src/lib/selection/subjectBackgroundColours.ts',
+  'src/ui/automation/agentRun/creative/partner/askCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
+  'src/ui/canvas/agent/layerFromAreaRefusal.ts',
+  'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts',
+  'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts',
+  'src/ui/canvas/overlay/ResultSplitCompare.tsx',
+  'src/ui/canvas/overlay/resultSplitCompareCopy.ts',
+  'src/ui/canvas/overlay/resultSplitGeometry.ts',
+  'src/ui/primitives/RadioGroup.tsx',
+] as const);
+
+/**
+ * The series and rehearsal contracts `agent-project` reads, with everything they import. In `agent-run`, which
+ * statically imports `agent-project`, they closed a static import cycle between the two chunks.
+ */
+export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts',
+  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts',
+  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts',
+  'src/lib/automation/agent/creative/creativeCandidateProposal.ts',
+  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts',
+  'src/lib/automation/agent/creative/creativeSeriesManifest.ts',
+  'src/lib/automation/agent/creative/creativeSessionTypes.ts',
+  'src/lib/automation/agent/creative/creativeSessionValidation.ts',
+  'src/lib/automation/agent/creative/instrumentCatalogV1.ts',
+  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts',
+  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts',
+  'src/lib/automation/agent/creativePartner/assignmentProgram.ts',
+  'src/lib/automation/agent/creativePartner/assignmentTypes.ts',
+  'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts',
+  'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts',
+  'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts',
+  'src/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation.ts',
+  'src/lib/automation/agent/review/agentProposalPreviewDocument.ts',
 ] as const);
 
 /**
@@ -671,16 +755,44 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/automationJobCriticDigest.ts',
   'src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx',
   'src/ui/automation/jobs/automationJobSeriesCopy.ts',
-  'src/ui/automation/jobs/automationJobTargetResults.ts',
-  'src/ui/automation/jobs/automationJobTargetResultsCopy.ts',
+  // automationJobTargetResults(.ts|Copy.ts) are pinned to `target-results-snapshot` in vite.config.ts: the review
+  // chunk imports them, and here they made it statically load this whole dialog.
   'src/ui/automation/jobs/useAutomationJobTargetResults.ts',
-  'src/ui/automation/jobs/interactiveRunCheckpointReview.ts',
-  'src/ui/automation/jobs/interactiveRunCheckpointReviewCopy.ts',
+  // interactiveRunCheckpointReview(.ts|Copy.ts) are pinned to `job-history-checkpoint` in vite.config.ts: Job
+  // history's checkpoint panel imports them, and here they made it statically load this whole dialog.
   'src/ui/automation/jobs/useInteractiveRunCheckpointReview.ts',
   'src/ui/automation/jobs/jobHistoryReviewCopy.ts',
   'src/ui/automation/jobs/useAutomationJobHistoryReview.ts',
   'src/ui/automation/jobs/jobStartReviewCopy.ts',
   'src/ui/automation/jobs/useAutomationJobStartReview.ts',
+  // Recorded automations' try-on and project-run halves are pinned to `recorded-run` (RECORDED_RUN_ON_DEMAND_SOURCE_PATHS
+  // below): no Jobs module imports them, and here they put recorded-automation and its renderer in the dialog's
+  // first-use closure (1,491.96 of 1,500 kB after u-recclosure).
+] as const);
+
+/**
+ * Recorded automations' try-on and project-run halves, pinned to the on-demand `recorded-run` chunk (served from
+ * `history-recorder-lazy/`, never precached). "Try on 3 photos" (History's Automation sheet), the project "Run
+ * Automation…" reader and router (ProjectRunAutomationPicker) and the project batch run (ProjectRoleMethods) load them
+ * only through `import()` when a try-on or run starts. They used to share the Jobs dialog chunk, which no Jobs module
+ * imports, so opening Jobs downloaded them. recordedReplay.ts is not here: recordedBatch.ts (recorded-automation)
+ * imports it, so it lives in recorded-automation and this chunk only imports that one, never the reverse.
+ */
+export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx',
+  'src/ui/panels/recorded-lazy/useRecordedReplayDraftState.ts',
+  'src/lib/automation/recorded/useRecordedReplayDraft.ts',
+  'src/lib/automation/recorded/recordedRoleAtlas.ts',
+  // Beside recordedRoleAtlas (it imports that statically; the atlas loads it back with import(), so no cycle) and
+  // useRecordedReplayDraft, its static importer. RecordedAutomationHost (history-recipe-recorder) reaches it only through
+  // import(), an edge to this chunk and never back: pinned in history-recipe-recorder it would have a static edge here.
+  'src/lib/automation/recorded/recordedBackdrop.ts',
+  'src/ui/projects/recorded-lazy/projectRunAutomationModel.ts',
+  'src/ui/projects/recorded-lazy/projectRunAutomationRoute.ts',
+  // The project batch run calls the try-on renderer (useRecordedReplayDraft) and must stay beside it: in
+  // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
+  // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
+  'src/lib/automation/recorded/recordedProjectRun.ts',
 ] as const);
 
 /**
@@ -693,6 +805,11 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/host/desktopBridgeContract.ts',
   'src/lib/platform/host/desktopPlatformHost.ts',
+  // The desktop Accounts dialog: loaded only from a desktop host's Preferences or engine panel.
+  'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx',
+  'src/ui/dialogs/accounts/useDesktopAccounts.ts',
+  'src/ui/dialogs/accounts/desktopAccountsActions.ts',
+  'src/ui/dialogs/accounts/accountsCopy.ts',
 ] as const);
 
 /**
@@ -735,7 +852,9 @@ export const VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['vect
 export const SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['shape-selection'] as const);
 export const LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-style-selection'] as const);
 export const CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-preview'] as const);
-export const PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-method', 'project-method-contracts', 'project-method-engine', 'project-method-capability'] as const);
+// `project-method-batch` holds the batch protocol, timing and photo-context modules only the method run and the Project
+// Methods hub load; in `project-method-contracts` they sat inside the Jobs dialog's first-use closure.
+export const PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-method', 'project-method-contracts', 'project-method-engine', 'project-method-capability', 'project-method-batch'] as const);
 export const MARKETPLACE_BATCH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['marketplace-batch', 'marketplace-color-difference', 'set-photo-math', 'agent-ask-set', 'ask-set-compare'] as const);
 export const DOCUMENT_CLOSE_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['document-close-review'] as const);
 export const LAYER_PHOTOGRAPHIC_MERGE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-photographic-merge'] as const);
@@ -1089,8 +1208,6 @@ export function workerOutputFileName(kind: WorkerOutputFileKind): string {
 
 /** Feature-specific workers use their first-use roots; other workers keep the common on-demand root. */
 export function workerEntryFileName(chunk: { readonly name: string }): string {
-  // The cache-only object worker shares the verified model loader, so its pinned URL stays in the segmentation root.
-  if (chunk.name === 'projectPhotoPrepObject.worker') return 'segmentation-lazy/[name]-[hash].js';
   return ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker'].includes(chunk.name)
     ? 'agent-lazy/[name]-[hash].js'
     : workerOutputFileName('entry');

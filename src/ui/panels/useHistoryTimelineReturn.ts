@@ -96,6 +96,21 @@ function exact(owner: ReturnOwner, state: LiveState): boolean {
   return presented(owner, state) && state.document === owner.document.deref() && state.history === owner.history.deref();
 }
 
+/**
+ * Retiring the notice unmounts its buttons. When one of them holds focus, seat it on the
+ * current-state readout (where Dismiss already sends it) rather than letting it fall to
+ * <body>; focus that moved anywhere else is left alone.
+ */
+function handOffNoticeFocus(owner: ReturnOwner): void {
+  const page = owner.timeline.deref()?.ownerDocument;
+  const active = page?.activeElement;
+  const notice = active?.closest<HTMLElement>('[data-history-timeline-return-notice]');
+  const readout = notice?.closest<HTMLElement>('[data-history-current-state]');
+  const panel = owner.timeline.deref()?.closest('[data-history-document-id]');
+  if (!notice || !panel?.contains(notice) || !visible(readout)) return;
+  try { readout.focus({ preventScroll: true }); } catch { /* Retirement proceeds if focus is refused. */ }
+}
+
 function cancelReveal(owner: ReturnOwner): void {
   const pending = owner.pending;
   owner.pending = null;
@@ -179,6 +194,7 @@ export function useHistoryTimelineReturn(
     const owner = ownerRef.current;
     ownerRef.current = null;
     owner?.stop();
+    if (owner && mountedRef.current) handOffNoticeFocus(owner);
     if (mountedRef.current) setOutcome(null);
   }, []);
   useLayoutEffect(() => {

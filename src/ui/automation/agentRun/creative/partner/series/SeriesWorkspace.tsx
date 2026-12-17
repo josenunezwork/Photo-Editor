@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
@@ -18,6 +20,7 @@ import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesPutBackR
 import { createSeriesReviewController, type SeriesReviewController } from './seriesReviewController';
 import { peekSeriesReviewController, releaseSeriesReviewController, retainSeriesReviewController } from './seriesReviewControllers';
 
+const NO_CHOICE = '__no-choice__';
 export { peekSeriesReviewController };
 
 const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
@@ -118,12 +121,13 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
     {!view.targets.length ? <p>{COPY.empty}</p> : null}
-    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
-      <input type="checkbox" className="focus-ring h-4 w-4 shrink-0" checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
-        aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)} />
-      <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 object-contain" />
-      <span className="min-w-0 break-words">{target.name}{target.reason ? <span className="block text-secondary">{target.reason}</span> : null}</span>
-    </label>)}</div>
+    <div className="grid min-w-0 gap-2">{view.targets.map(target => <Checkbox key={target.documentRefId} className="min-w-0 rounded border border-border p-2" rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 gap-3"
+      checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
+      aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)}
+      label={<span className="flex min-w-0 items-center gap-3">
+        <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 object-contain" />
+        <span className="min-w-0 break-words">{target.name}{target.reason ? <span className="block text-secondary">{target.reason}</span> : null}</span>
+      </span>} />)}</div>
     <SeriesGroupReview {...groupProps} />
     {view.groups.length < 3 ? <div className="grid min-w-0 gap-2">{view.targets.filter(target => view.consideredIds.includes(target.documentRefId)
       && target.status !== 'excluded' && target.status !== 'unavailable').map(target => <button key={target.documentRefId} type="button" className={CONTROL}
@@ -227,18 +231,18 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
     <p className="leading-5 text-secondary">{COPY.savedExampleConsequence}</p>
     {loadState !== 'ready' ? <p role="status">{loadState === 'loading' ? COPY.loading : COPY.libraryUnavailable}</p> : null}
     {loadState === 'ready' && projects.length === 0 ? <p>{COPY.noProjects}</p> : null}
-    <label className="grid min-w-0 gap-1">{COPY.project}
-      <select className={CONTROL} value={projectId} disabled={loadState !== 'ready'} onChange={event => { setProjectId(event.target.value); setExampleRefId(''); }}>
-        <option value="" disabled>{COPY.chooseProject}</option>
-        {projects.map(item => <option key={item.id} value={item.id} disabled={projectHasAccountBoundBackup(item.id)}>{item.name}</option>)}
-      </select>
-    </label>
-    <label className="grid min-w-0 gap-1">{COPY.example}
-      <select className={CONTROL} value={exampleRefId} disabled={!project || backupProjection !== 'local-only'} onChange={event => setExampleRefId(event.target.value)}>
-        <option value="" disabled>{COPY.chooseExample}</option>
-        {project?.documents.map(ref => <option key={ref.id} value={ref.id} disabled={ref.source.kind !== 'snapshot'}>{ref.title}</option>)}
-      </select>
-    </label>
+    <div className="grid min-w-0 gap-1">{COPY.project}
+      <Select label={COPY.project} value={projectId || NO_CHOICE} disabled={loadState !== 'ready'}
+        onChange={value => { if (value === NO_CHOICE) return; setProjectId(value); setExampleRefId(''); }}
+        options={[{ value: NO_CHOICE, label: COPY.chooseProject, disabled: true },
+          ...projects.map(item => ({ value: item.id, label: item.name, disabled: projectHasAccountBoundBackup(item.id) }))]} />
+    </div>
+    <div className="grid min-w-0 gap-1">{COPY.example}
+      <Select label={COPY.example} value={exampleRefId || NO_CHOICE} disabled={!project || backupProjection !== 'local-only'}
+        onChange={value => { if (value !== NO_CHOICE) setExampleRefId(value); }}
+        options={[{ value: NO_CHOICE, label: COPY.chooseExample, disabled: true },
+          ...(project?.documents.map(ref => ({ value: ref.id, label: ref.title, disabled: ref.source.kind !== 'snapshot' })) ?? [])]} />
+    </div>
     <p className="text-secondary">{COPY.localSnapshotRequired}</p>
     <div className="flex flex-wrap gap-3">
       {loadState === 'unavailable' ? <button type="button" className={CONTROL} onClick={() => {

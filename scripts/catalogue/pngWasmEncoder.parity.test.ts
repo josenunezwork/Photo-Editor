@@ -203,12 +203,14 @@ describe('png-wasm encoder parity', () => {
   });
 
   it('is never imported by src/, so it cannot enter an editor chunk', () => {
+    // Test files are never bundled, so they may name the binary or the CLI loader; only shipped source counts.
     const hits = (pattern: string) => {
-      try { return execFileSync('git', ['grep', '-lE', pattern, '--', 'src/'], { encoding: 'utf8' }).trim(); } catch { return ''; }
+      try { return execFileSync('git', ['grep', '-lE', pattern, '--', 'src/', ':(exclude,glob)src/**/*.test.ts'], { encoding: 'utf8' }).trim(); } catch { return ''; }
     };
     // The saved-Look digest list in methodLocalCatalog.ts names the loader as a path string; an import is what counts.
     expect(hits(`(from|import\\() *['"][^'"]*pngWasmEncoder`)).toBe('');
-    expect(hits('png_encoder\\.wasm|png-wasm/')).toBe('');
+    // Only the browser export loader (pf-pngwasm) names the binary, as a lazy URL asset; the CLI loader stays out of src/.
+    expect(hits('png_encoder\\.wasm|png-wasm/')).toBe('src/lib/export/pngWasmEncode.ts');
     expect(hits('scripts/catalogue/pngWasmEncoder')).toBe('src/lib/automation/generalImage/methodLocalCatalog.ts');
   });
 });

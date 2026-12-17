@@ -29,7 +29,7 @@ export function HistoryTimelineReturnNotice({ outcome, clearsFilters, onShow, on
         ) : null}
       </div>
       {outcome ? (
-        <div className="mt-2 flex items-start gap-1">
+        <div className="mt-2 flex items-start gap-1" data-history-timeline-return-notice="true">
           <button
             className="focus-ring min-h-6 flex-1 rounded border border-border bg-input px-2 py-1 text-left text-[11px] text-primary transition-colors hover:bg-hover"
             onClick={(event) => onShow(outcome, event.currentTarget, clearsFilters)}

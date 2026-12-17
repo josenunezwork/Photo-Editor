@@ -137,13 +137,14 @@ export function useLayerGroupingWorkflow(panelRef: RefObject<HTMLDivElement>, fi
     if (visitRef.current !== visit) return;
     setPresentation((old) => old?.token === visit.token ? { ...old, phase: visit.phase, message, review: visit.review } : old);
   };
-  const retire = (visit: Visit) => {
+  /** `away` marks a window blur, page hide or hidden tab: nothing in the document changed, so say so. */
+  const retire = (visit: Visit, away = false) => {
     if (visit.departed || visit.consumed || visitRef.current !== visit) return;
     visit.departed = true;
     visit.owner = null;
     visit.phase = visit.dispatch ? 'uncertain' : 'retired';
     visit.dispose();
-    publish(visit, visit.dispatch ? COPY.uncertain : COPY.retired);
+    publish(visit, visit.dispatch ? COPY.uncertain : away ? COPY.lostFocus : COPY.retired);
   };
   const finish = (visit: Visit, phase: GroupingPhase, message: string) => {
     visit.consumed = true;
@@ -266,8 +267,8 @@ export function useLayerGroupingWorkflow(panelRef: RefObject<HTMLDivElement>, fi
         || target === visit.opener.deref() || target.matches(RADIX_FOCUS_GUARD_SELECTOR) || visit.content?.deref()?.contains(target))) return;
       retire(visit);
     };
-    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit); };
-    const leave = () => retire(visit);
+    const visibility = () => { if (dom.visibilityState !== 'visible') retire(visit, true); };
+    const leave = () => retire(visit, true);
     dom.addEventListener('pointerdown', gesture, true);
     dom.addEventListener('keydown', gesture, true);
     dom.addEventListener('focusin', focus, true);

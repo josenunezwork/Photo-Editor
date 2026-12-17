@@ -19,7 +19,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   get: () => ({ phase: engine.phase }), subscribe: () => () => undefined,
 } }));
 vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-const { CatalogueCheckStrip } = await import('./CatalogueCheckStrip');
+const { CatalogueCheckStrip, CARD_ARRIVAL_KEYFRAMES } = await import('./CatalogueCheckStrip');
 const { resetPendingProjectMethodFixes } = await import('@/ui/projects/project-methods-lazy/ProjectMethodFixMenu');
 
 const id = (ordinal: number) => `p${ordinal}`;
@@ -39,7 +39,7 @@ async function setup(count: number, extra: Record<string, unknown> = {}) {
     plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
       targets: Array.from({ length: count }, (_, ordinal) => ({ documentRefId: id(ordinal), ...head(ordinal) })) } } } as unknown as AutomationJobRecord] });
   render(<CatalogueCheckStrip project={project} jobId="job" {...handlers} {...extra} />);
-  if (count) await screen.findByText(/^Check \d of \d$/);
+  if (count) await screen.findByText(/^Check \d+ of \d+$/);
 }
 const strip = () => document.querySelector<HTMLElement>('[data-catalogue-check-strip]')!;
 const press = (key: string, init: KeyboardEventInit = {}) => act(() => { fireEvent.keyDown(document.activeElement ?? strip(), { key, ...init }); });
@@ -203,5 +203,81 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
     handlers.onClose.mockClear();
     await setup(0);
     await waitFor(() => expect(handlers.onClose).toHaveBeenCalledWith('nothing-here'));
+  });
+
+  describe('tactile motion and pager', () => {
+    let animate: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      animate = vi.fn();
+      Object.defineProperty(Element.prototype, 'animate', { configurable: true, writable: true, value: animate });
+    });
+    afterEach(() => { delete (Element.prototype as { animate?: unknown }).animate; vi.unstubAllGlobals(); vi.stubGlobal('__AGENTIC_PROVIDERS__', true); });
+    const reduce = (on: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: on && query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
+    const keyframesOf = (call: unknown[]) => JSON.stringify(call[0]);
+
+    it('draws a glyph on the two decisions, hidden from the accessible name', async () => {
+      await setup(2);
+      const original = document.querySelector('[data-catalogue-check-action="original"]')!;
+      const leftOut = document.querySelector('[data-catalogue-check-action="left-out"]')!;
+      expect(original.querySelector('svg[data-catalogue-check-glyph="original"]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(leftOut.querySelector('svg[data-catalogue-check-glyph="left-out"]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(screen.getByRole('button', { name: new RegExp(`^${COPY.original}$`) })).toBeTruthy();
+    });
+
+    it('stamps the glyph on press and slides the next photo in: pass from the right, fix lifting', async () => {
+      await setup(4);
+      fireEvent.click(document.querySelector('[data-catalogue-check-action="original"]')!);
+      await waitFor(() => expect(progress()).toBe(COPY.progress(1, 3)));
+      expect(animate.mock.calls.some(call => keyframesOf(call).includes('scale(1.25)'))).toBe(true);
+      expect(animate.mock.calls.some(call => keyframesOf(call) === JSON.stringify(CARD_ARRIVAL_KEYFRAMES.pass))).toBe(true);
+      animate.mockClear();
+      press('l');
+      await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+      expect(animate.mock.calls.some(call => keyframesOf(call) === JSON.stringify(CARD_ARRIVAL_KEYFRAMES.fix))).toBe(true);
+      animate.mockClear();
+      press('ArrowRight');
+      expect(animate.mock.calls.some(call => keyframesOf(call) === JSON.stringify(CARD_ARRIVAL_KEYFRAMES.fade))).toBe(true);
+    });
+
+    it('keeps the photo that is leaving on screen as an inert copy while the next one arrives', async () => {
+      await setup(3);
+      press('o');
+      await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+      const ghost = strip().querySelector('[data-catalogue-check-ghost]');
+      expect(ghost?.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost?.hasAttribute('inert')).toBe(true);
+      expect(ghost?.querySelector('[data-catalogue-check-photo]')).toBeNull();
+      // Only the picture leaves: its label pill stays with the arriving card, and the frame clips both.
+      expect(ghost?.querySelector('span[aria-hidden="true"].pointer-events-none')).toBeNull();
+      expect(ghost?.parentElement?.className).toContain('overflow-hidden');
+      expect(document.querySelectorAll('[data-catalogue-check-photo]')).toHaveLength(1);
+      expect(shown()).toBe('p1');
+    });
+
+    it('does not animate on first open, and is still under reduced motion', async () => {
+      reduce(true);
+      await setup(3);
+      expect(animate).not.toHaveBeenCalled();
+      press('o');
+      await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+      press('ArrowRight');
+      expect(animate).not.toHaveBeenCalled();
+      expect(strip().querySelector('[data-catalogue-check-ghost]')).toBeNull();
+    });
+
+    it('shows a dot per photo with the current one a pill, and a mini bar past twelve photos', async () => {
+      await setup(3);
+      const dots = () => [...strip().querySelectorAll('[data-catalogue-check-pager="dots"] > span')] as HTMLElement[];
+      expect(dots()).toHaveLength(3);
+      expect(dots().map(dot => dot.dataset.current)).toEqual(['true', undefined, undefined]);
+      expect(dots()[0]!.style.width).toBe('14px');
+      press('ArrowRight');
+      expect(dots().map(dot => dot.dataset.current)).toEqual([undefined, 'true', undefined]);
+      expect(strip().querySelector('[data-catalogue-check-pager]')?.getAttribute('aria-hidden')).toBe('true');
+      cleanup();
+      await setup(13);
+      expect(strip().querySelector('[data-catalogue-check-pager="dots"]')).toBeNull();
+      expect(strip().querySelector('[data-catalogue-check-pager="bar"]')).toBeTruthy();
+    });
   });
 });

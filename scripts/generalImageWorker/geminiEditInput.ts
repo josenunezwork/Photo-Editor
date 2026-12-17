@@ -216,6 +216,7 @@ export function geminiMaskBox(mask: Uint8Array, width: number, height: number, c
 }
 
 const MASK_TARGET_RE = /Inside the white (?:patch )?mask of Image 2, /u;
+const NAMED_REMOVAL_RE = /Inside the white mask of Image 2, remove (?=the )/u;
 const UNMASKED_PIXELS_RE = /\bunmasked pixels\b/gu;
 const UNMASKED_SURROUND_RE = /\bunmasked surround\b/gu;
 const WHAT_IS_MARKED_RE = /\bwhat is marked\b/gu;
@@ -234,9 +235,12 @@ export function geminiFrameLocation(box: MaskBox, frameWidth: number, frameHeigh
  * defect of Image 1 instead of the absent mask image, named by its place in the frame rather than a pixel box (a box reads
  * as permission to clear everything inside it, neighbours included). Returns null when the brief does not carry the
  * expected template phrase, so the caller keeps the mask rather than send an instruction that points at nothing.
+ * A removal that names its object keeps the name: "the single defect" in its place reads as a flaw on that object.
  */
 export function geminiMaskFreeBrief(brief: string, box: MaskBox, frameWidth: number, frameHeight: number): string | null {
   if (!MASK_TARGET_RE.test(brief)) return null;
-  const area = `On the single defect in the ${geminiFrameLocation(box, frameWidth, frameHeight)} of Image 1, leaving every neighbouring object exactly as it is, `;
+  const location = geminiFrameLocation(box, frameWidth, frameHeight);
+  if (NAMED_REMOVAL_RE.test(brief)) return brief.replace(NAMED_REMOVAL_RE, `In the ${location} of Image 1, remove `);
+  const area = `On the single defect in the ${location} of Image 1, leaving every neighbouring object exactly as it is, `;
   return brief.replace(MASK_TARGET_RE, area).replace(WHAT_IS_MARKED_RE, 'that defect').replace(UNMASKED_PIXELS_RE, 'pixels outside that defect').replace(UNMASKED_SURROUND_RE, 'surround');
 }

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 
 import { readBatchExportPresets } from '@/lib/library/batchExportPresets';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 import { BATCH_EXPORT_REVIEW_COPY } from './batchExportReviewCopy';
@@ -21,7 +22,9 @@ export function ExportSeveralPresets({ tickedIds, onChange, downloadsChosen }: {
   readonly downloadsChosen: boolean;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(tickedIds.length > 0);
+  const [opened, setOpen] = useState(tickedIds.length > 0);
+  // Ticks arriving from outside (finishing a several-preset export) show the list they belong to.
+  const open = opened || tickedIds.length > 0;
   // Read each render: the preset row beside this saves and removes presets in the same storage.
   const presets = readBatchExportPresets();
   if (presets.length < MIN_PRESET_BATCH) return null;
@@ -53,10 +56,7 @@ export function ExportSeveralPresets({ tickedIds, onChange, downloadsChosen }: {
         <fieldset aria-describedby={`${id}-status`} className="grid gap-1" id={`${id}-list`}>
           <legend className={FIELD_LABEL_CLASS}>{COPY.legend}</legend>
           {presets.map(preset => (
-            <label className="flex min-h-7 items-center gap-2 text-[12px] text-primary" key={preset.id}>
-              <input checked={ticked.has(preset.id)} onChange={() => toggle(preset.id)} type="checkbox" />
-              {preset.name}
-            </label>
+            <Checkbox checked={ticked.has(preset.id)} key={preset.id} label={preset.name} onChange={() => toggle(preset.id)} />
           ))}
           <p className={META_CLASS} id={`${id}-status`}>
             {count < MIN_PRESET_BATCH ? COPY.needTwo : downloadsChosen ? COPY.downloadsRefused : COPY.chosen(count)}

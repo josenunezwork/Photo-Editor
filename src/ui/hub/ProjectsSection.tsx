@@ -5,7 +5,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus, MoreHorizontal } from 'lucide-react';
+import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -25,11 +25,12 @@ import {
   LIBRARY_STORAGE_COPY,
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
+import { onProjectsKeptAfterSave } from '@/lib/library/storagePersistence';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dropdown, Select, Tooltip } from '@/ui/primitives';
+import { Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -189,6 +190,7 @@ interface CardIngestRequest {
   phase: CardIngestPhase;
   resultTicket: ProjectImportResultTicket | null;
   scanLimitReached: boolean;
+  detached?: boolean;
 }
 
 interface CardIngestState {
@@ -316,6 +318,17 @@ function dropLandingStatus(landing: DropLanding): string {
     case 'saving': return START_SECTION_COPY.dropProjectSaving(landing.name);
     default: return START_SECTION_COPY.dropProjectAdded(landing.added, landing.name);
   }
+}
+
+/**
+ * The notice when a drop read no photo at all: the storage stop keeps its own reason, anything else
+ * says how many files could not be read and why, instead of an "Added 0 · Skipped N" tally.
+ */
+function dropProjectNothingReadNotice(summary: IngestSummary): string {
+  if (summary.storageFull) return `${START_SECTION_COPY.dropProjectFailedLead} ${summary.storageFull}`;
+  const reasons: string[] = [];
+  for (const { reason } of summary.skipped) if (!reasons.includes(reason)) reasons.push(reason);
+  return START_SECTION_COPY.dropProjectNoneRead(summary.skipped.length || summary.total, reasons);
 }
 
 /**
@@ -452,6 +465,13 @@ export function ProjectsSection() {
   // period without interaction. `persistOutcome` carries only the transition.
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [persistOutcome, setPersistOutcome] = useState('');
+  const persistRequestInFlightRef = useRef(false);
+  const focusAfterPersistGrantRef = useRef(false);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
   // Keep the grid entry that opened the detail view so returning with the Back
   // button (or Esc) resumes the user's keyboard position rather than restarting
   // at the hub rail. Search jumps use the same selected id, so they get the same
@@ -515,7 +535,10 @@ export function ProjectsSection() {
   }, [projects]);
 
   useLayoutEffect(() => () => {
-    for (const request of ingestOwnersRef.current.values()) request.controller.abort();
+    for (const request of ingestOwnersRef.current.values()) {
+      request.detached = true;
+      request.controller.abort();
+    }
     ingestOwnersRef.current.clear();
   }, []);
 
@@ -614,20 +637,40 @@ export function ProjectsSection() {
   ): Promise<void> => {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
+    const written: { id: string; fileName?: string }[] = [];
     let scanned = 0;
     let skippedDirectoriesAtMaxDepth = 0;
     let resolvingSources = true;
+    let detachedReported = false;
+    // Unmount detaches an in-flight card drop before aborting it, so the person still learns where it stopped.
+    const reportDetached = (added: number) => {
+      if (!request.detached || detachedReported) return;
+      detachedReported = true;
+      const projectName = request.resultTicket?.projectName.text
+        ?? useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.name;
+      projectImportFeedback(() => actions?.showToast(
+        PROJECTS_SECTION_COPY.importStoppedOnLeave(projectName, added),
+        'info',
+      ));
+    };
+    const abortIfStale = () => {
+      if (!isCurrentIngest(request) || request.controller.signal.aborted) {
+        reportDetached(0);
+        return true;
+      }
+      return false;
+    };
     try {
       if (handlePromises.length > 0) {
         const handles = await Promise.all(handlePromises);
-        if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+        if (abortIfStale()) return;
         for (const handle of handles) {
-          if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+          if (abortIfStale()) return;
           if (!handle) continue;
           if (handle.kind === 'file') {
             try {
               const file = await handle.getFile();
-              if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+              if (abortIfStale()) return;
               sources.push({ file, handle });
               handledNames.add(handle.name);
             } catch {
@@ -645,7 +688,7 @@ export function ProjectsSection() {
                   : current);
               },
             }).catch(() => null);
-            if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+            if (abortIfStale()) return;
             if (scan === null) {
               const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
                 reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
@@ -676,7 +719,7 @@ export function ProjectsSection() {
         }
       }
 
-      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (abortIfStale()) return;
       if (skippedDirectoriesAtMaxDepth > 0) {
         projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
       }
@@ -689,12 +732,11 @@ export function ProjectsSection() {
 
       resolvingSources = false;
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
-      if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (abortIfStale()) return;
       request.phase = 'adding';
       setIngestState((current) => ingestOwnersRef.current.get(request.projectId) === request
         ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
         : current);
-      const written: { id: string; fileName?: string }[] = [];
       const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
       const summary = await ingestFilesToProject(
         sources,
@@ -728,6 +770,8 @@ export function ProjectsSection() {
             summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error',
           ));
         }
+      } else if (request.detached) {
+        reportDetached(summary.added);
       }
     } catch {
       if (isCurrentIngest(request)) {
@@ -735,6 +779,8 @@ export function ProjectsSection() {
           stopped: request.controller.signal.aborted, reason: resolvingSources ? PROJECT_IMPORT_RESULT_COPY.preparationFailed : PROJECT_IMPORT_RESULT_COPY.importFailed,
           scanLimitReached: request.scanLimitReached });
         if (!request.controller.signal.aborted && !published) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
+      } else if (request.detached) {
+        reportDetached(written.length);
       }
     } finally {
       releaseIngest(request);
@@ -865,7 +911,7 @@ export function ProjectsSection() {
       if (controller.signal.aborted && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
-        projectImportFeedback(() => actions?.showToast(`${START_SECTION_COPY.dropProjectFailed} ${bulkIngest.ingestSummaryToast(summary)}`, 'error', toastAction));
+        projectImportFeedback(() => actions?.showToast(dropProjectNothingReadNotice(summary), 'error', toastAction));
       }
       return;
     }
@@ -880,7 +926,7 @@ export function ProjectsSection() {
       const cause = await bulkIngest.ingestSaveFailureSentence(error, new TextEncoder().encode(JSON.stringify(staged)).byteLength);
       await abandon();
       clearLanding();
-      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailed} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
+      projectImportFeedback(() => actions?.showToast(cause ? `${START_SECTION_COPY.dropProjectFailedLead} ${cause}` : START_SECTION_COPY.dropProjectFailed, 'error', toastAction));
       return;
     }
     reservation.release();
@@ -956,8 +1002,10 @@ export function ProjectsSection() {
         setPersisted(value);
       }
     });
+    const unsubscribe = onProjectsKeptAfterSave(() => setPersisted(true));
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
@@ -982,7 +1030,7 @@ export function ProjectsSection() {
   );
   const colorFilterActive = colorFilter.size > 0;
   const statusFilterActive = statusFilter.size > 0;
-  const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0);
+  const visibleRollupKinds = HUB_PROJECT_ROLLUP_KINDS.filter((kind) => summary[kind] > 0 || statusFilter.has(kind));
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
@@ -1144,6 +1192,32 @@ export function ProjectsSection() {
     });
   };
 
+  // A filter control that is focused when pressed may remove itself ("Show all", a pressed chip at 0).
+  // The claim names it; the next commit hands focus to a control that stays, unless focus moved on.
+  const filterFocusClaimRef = useRef<HTMLElement | null>(null);
+  const claimFilterFocus = (control: HTMLElement) => {
+    filterFocusClaimRef.current = control.ownerDocument.activeElement === control ? control : null;
+  };
+  useLayoutEffect(() => {
+    const claimed = filterFocusClaimRef.current;
+    if (!claimed) return;
+    filterFocusClaimRef.current = null;
+    if (claimed.isConnected) return;
+    const sectionRoot = sectionRootRef.current;
+    if (!sectionRoot?.isConnected) return;
+    const ownerDocument = sectionRoot.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+    const target = [
+      'button[data-project-status-chip]',
+      'button[data-project-color-all]',
+      'button[data-project-card]',
+      '[data-project-sort] button',
+    ].map((selector) => sectionRoot.querySelector<HTMLButtonElement>(`${selector}:not(:disabled)`))
+      .find((element) => element !== null);
+    target?.focus();
+  });
+
   const toggleStatusFilter = (kind: HubProjectRollupKind) => {
     setStatusFilter((current) => {
       const next = new Set(current);
@@ -1184,18 +1258,44 @@ export function ProjectsSection() {
     onClick: event => creation.begin(event.currentTarget),
     title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
   });
+  // Granting persistence unmounts the Keep button; hand focus to New Project once it commits,
+  // unless the person moved focus elsewhere while the browser decided.
+  useLayoutEffect(() => {
+    if (!focusAfterPersistGrantRef.current || persisted !== true) return;
+    focusAfterPersistGrantRef.current = false;
+    const sectionRoot = sectionRootRef.current;
+    if (!sectionRoot?.isConnected) return;
+    const ownerDocument = sectionRoot.ownerDocument;
+    const activeElement = ownerDocument.activeElement;
+    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
+    sectionRoot.querySelector<HTMLButtonElement>('[data-project-create]:not(:disabled)')?.focus();
+  }, [persisted]);
   const keepOnDevice = () => {
-    void requestBrowserStoragePersistence().then((granted) => {
-      setPersisted(granted ? true : false);
-      setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
-    });
+    if (persistRequestInFlightRef.current) return;
+    persistRequestInFlightRef.current = true;
+    setPersistOutcome('');
+    void requestBrowserStoragePersistence()
+      .then((granted) => {
+        if (!isMountedRef.current) return;
+        if (granted) focusAfterPersistGrantRef.current = true;
+        setPersisted(granted);
+        setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
+      })
+      .catch(() => {
+        if (!isMountedRef.current) return;
+        setPersisted(false);
+        setPersistOutcome(LIBRARY_STORAGE_COPY.keepRefused);
+      })
+      .finally(() => {
+        persistRequestInFlightRef.current = false;
+      });
   };
   // One header row for the whole Projects page: title, count, scope, then the actions. The
   // actions belong to the Active grid, so Archived and Recently deleted keep only the scope.
   const showProjectActions = !hasNothing && lifecycleView === 'active';
   const pageHeader = (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-4" data-projects-header="true">
-      <h2 className="text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
+      <h2 className="shrink-0 whitespace-nowrap text-[20px] font-semibold leading-7 text-primary">{PROJECTS_SECTION_COPY.title}</h2>
       {showProjectActions ? (
         <span className="numeric whitespace-nowrap text-[11px] text-secondary" data-project-count>
           {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
@@ -1233,32 +1333,34 @@ export function ProjectsSection() {
           </button>
           {importFolderButton}
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
-              to ask for, and on `null` the API is absent so the request would fail silently. It lives
-              in the overflow menu, not as a fourth button beside the primary. */}
+              to ask for, and on `null` the API is absent so the request would fail silently. One
+              direct icon control with its name in the tooltip, not a menu of one item. */}
           {persisted === false ? (
-            <Dropdown
-              align="end"
-              items={[{ label: LIBRARY_STORAGE_COPY.keepLabel, onSelect: keepOnDevice }]}
-              triggerTooltip={LIBRARY_STORAGE_COPY.keepDescription}
-              trigger={
-                <button
-                  aria-label={PROJECTS_SECTION_COPY.moreActions}
-                  className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-                  data-project-more="true"
-                  type="button"
-                >
-                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-                </button>
-              }
-            />
+            <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
+              <button
+                aria-label={LIBRARY_STORAGE_COPY.keepLabel}
+                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                data-project-keep-on-device="true"
+                onClick={keepOnDevice}
+                type="button"
+              >
+                <HardDrive aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </Tooltip>
           ) : null}
           <BrowserRefreshButton />
-          {/* Mounted at rest and empty: it carries the transition, never the
-              ambient persisted figure (that lives in the empty-state prose). */}
-          <span aria-live="polite" className="sr-only" data-project-storage-announcement role="status">
-            {persistOutcome}
-          </span>
         </div>
+      ) : null}
+      {/* Mounted at rest and empty (`sr-only`); becomes visible in the header wrap row once an outcome arrives. */}
+      {showProjectActions ? (
+        <span
+          aria-live="polite"
+          className={persistOutcome ? 'basis-full text-[11px] text-secondary' : 'sr-only'}
+          data-project-storage-announcement
+          role="status"
+        >
+          {persistOutcome}
+        </span>
       ) : null}
     </header>
   );
@@ -1417,7 +1519,7 @@ export function ProjectsSection() {
                         }
                         data-project-status-chip={kind}
                         key={kind}
-                        onClick={() => toggleStatusFilter(kind)}
+                        onClick={(event) => { claimFilterFocus(event.currentTarget); toggleStatusFilter(kind); }}
                         type="button"
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
@@ -1430,7 +1532,7 @@ export function ProjectsSection() {
                     <button
                       className="focus-ring inline-flex h-7 items-center rounded px-2 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:h-10"
                       data-project-status-reset="true"
-                      onClick={clearAllFilters}
+                      onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                       type="button"
                     >
                       {PROJECTS_SECTION_COPY.showAll}
@@ -1556,7 +1658,7 @@ export function ProjectsSection() {
                   <button
                     className="focus-ring mt-3 inline-flex h-8 items-center rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
                     data-project-filter-reset="true"
-                    onClick={clearAllFilters}
+                    onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
                     type="button"
                   >
                     {PROJECTS_SECTION_COPY.showAll}

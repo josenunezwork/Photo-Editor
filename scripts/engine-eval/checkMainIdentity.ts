@@ -25,6 +25,7 @@ import { parseArgs, promisify } from 'node:util';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { IdentityArm } from './mainIdentityArm';
 import { developmentPath } from './removalPhysicsBank';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { isEntryModule } from '../lib/isEntryModule';
 
 const exec = promisify(execFile);
@@ -150,7 +151,7 @@ async function main() {
     const prepared = v2Only || catalogueOnly ? '' : preparedV1 ?? join(scratch, 'rehearsal-inputs');
     if (prepared && !preparedV1) {
       await mkdir(prepared);
-      await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
+      await run(resolveIsolatedPython(), [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
     }
     const physics = v1Only || catalogueOnly ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
     const recordedReplies = values.competition ? reuse || join(scratch, 'worker-replies') : '';
@@ -167,12 +168,12 @@ async function main() {
       }
     }
     if (physics && !preparedV2) {
-      await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
+      await run(resolveIsolatedPython(), [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
         '--out', physics, '--photo-root', photos], repo);
     }
     const registered = prepared ? preparedRetained ?? join(scratch, 'registered-inputs') : '';
     if (registered && !preparedRetained) {
-      await run('python3', [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
+      await run(resolveIsolatedPython(), [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
     }
     const replyCache = landing || truthAudit ? join(scratch, 'reply-cache') : '';
     if (replyCache) await mkdir(replyCache);

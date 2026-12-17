@@ -72,6 +72,8 @@ export async function compileAutomationLayerProgram(raw: AutomationCompileLayerP
     tier: ports.tier,
     parameters: request.parameters,
   });
+  // A fixed place that could not be placed drops its layer or its protection: refuse rather than hand back that program.
+  if (compiled.boxHolds?.length) throw new Error(compiled.boxHolds[0]);
   const checks = [...compiled.program.pre, ...compiled.program.post].flatMap(layer => ports.deriveChecks(layer));
   return {
     templateDigest,

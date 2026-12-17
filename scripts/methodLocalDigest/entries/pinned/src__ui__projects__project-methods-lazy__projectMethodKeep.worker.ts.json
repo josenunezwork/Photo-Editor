@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "1c350a5e3741739fff2672121d8926e7b3ef34486e070ee3db718645a9c4ee20",
-  "reason": "desk-folder-prepkeep2: Keep publication only, not Method output: prepared (background) Keep now also prepares and publishes desktop folder-linked photos. Every new branch is reached only when source.kind is 'folder' (sourceFolder work items), which no web or saved-Look row holds; handle and tile items are posted, prepared and published by the same code with the same fields. No saved Look's pixels, holds or witnesses change."
+  "sha256": "1e0f07d98a0d86900e41fe95a495d7a4aa85c296ed45d5f8ab9397ee75ef43e9",
+  "reason": "mb-shrink: Only Keep's check that the photo is unchanged was widened: a photo saved before small layers were averaged may also match its earlier drawing. The kept pixels still come from the stored candidate, and no Look step, matte, tone or hold reads this code."
 }

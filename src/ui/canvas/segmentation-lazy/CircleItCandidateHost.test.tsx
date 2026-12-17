@@ -12,6 +12,11 @@ import {
 } from '@/lib/automation/spatial/localSegmentation';
 import type { PointShape, Selection } from '@/model/Selection';
 
+import {
+  SELECTION_HUD_BOTTOM_INSET_CLASS,
+  VIEW_BAR_BOTTOM_INSET_STYLE,
+  VIEW_BAR_HEIGHT_REM,
+} from '@/ui/canvas/overlay/canvasCornerSeats';
 import { CircleItCandidateHost } from './CircleItCandidateHost';
 import {
   CIRCLE_IT_ACCEPT_LABEL,
@@ -502,5 +507,26 @@ describe('Circle It candidate host — staleness and the one-way latch', () => {
     await deferred.settled;
     await Promise.resolve();
     expect(onAccept).not.toHaveBeenCalled();
+  });
+});
+
+describe('Circle It candidate host — canvas bottom-bar clearance', () => {
+  it('offsets the panel above the floating canvas bottom bar in both pointer tiers and keeps the peek inset', () => {
+    render(<CircleItCandidateHost {...props()} />);
+    const panel = screen.getByTestId('circle-it-candidate-host');
+    const tokens = panel.className.split(/\s+/u);
+
+    for (const expectedToken of SELECTION_HUD_BOTTOM_INSET_CLASS.split(' ')) {
+      expect(tokens).toContain(expectedToken);
+    }
+    expect(panel.style.bottom).toBe('');
+
+    const barSeatRem = Number(/(\d+(?:\.\d+)?)rem/u.exec(VIEW_BAR_BOTTOM_INSET_STYLE.bottom)![1]);
+    const fineToken = tokens.find((token) => token.startsWith('bottom-[calc('))!;
+    const coarseToken = tokens.find((token) => token.startsWith('[@media(pointer:coarse)]:bottom-[calc('))!;
+    expect(Number(/(\d+(?:\.\d+)?)rem/u.exec(fineToken)![1])).toBeGreaterThan(barSeatRem + VIEW_BAR_HEIGHT_REM.fine);
+    expect(Number(/(\d+(?:\.\d+)?)rem/u.exec(coarseToken)![1])).toBeGreaterThan(barSeatRem + VIEW_BAR_HEIGHT_REM.coarse);
+    expect(fineToken).toContain('var(--agent-canvas-reply-peek-inset,0px)');
+    expect(coarseToken).toContain('var(--agent-canvas-reply-peek-inset,0px)');
   });
 });

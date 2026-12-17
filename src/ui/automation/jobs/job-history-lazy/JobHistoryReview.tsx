@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { Loader2, RefreshCw, X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { AutomationJobHistoryOwner } from '@/ui/automation/jobs/useAutomationJobHistoryReview';
 
 import {
@@ -59,7 +60,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
           {job && job.updatedAt !== liveUpdatedAt ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.changed}</p> : null}
           <div className="flex flex-wrap gap-2">
             <button aria-disabled={busy} aria-busy={busy} className={CONTROL_CLASS} onClick={refresh} type="button">
-              {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
+              {busy ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
             </button>
           </div>
           <div aria-live="polite" aria-atomic="true" className="space-y-2">

@@ -1,4 +1,6 @@
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
+import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
 const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
@@ -8,20 +10,32 @@ export function RegionRefinementControls({ controller, view }: {
 }) {
   const state = view.refinement;
   if (view.phase !== 'refining' || !state) return null;
+  /** The brush as the controller holds it now, so two sliders touched in a row never write each other's old value. */
+  const setBrush = (change: { size?: number; softness?: number }) => {
+    const settings = controller.getView().refinement?.settings ?? state.settings;
+    controller.configureBrush({ ...settings, ...change });
+  };
+  /** A live brush change: the glyph previews it on the controller, and a cancel puts the starting value back. */
+  const brushGesture = (field: 'size' | 'softness'): EffectGesture<number> | null => {
+    if (state.activeStroke) return null;
+    const start = state.settings[field];
+    return { preview: value => { setBrush({ [field]: value }); return true; }, commit: () => true, cancel: () => { setBrush({ [field]: start }); return true; } };
+  };
   return <div className="grid gap-3">
     <div className="flex gap-2">
       {(['add', 'subtract'] as const).map(mode => <button key={mode} type="button" className={CONTROL}
         aria-pressed={state.settings.mode === mode} disabled={state.activeStroke}
         onClick={() => controller.configureBrush({ ...state.settings, mode })}>{COPY[mode]}</button>)}
     </div>
-    <label className="grid gap-1 text-[12px] text-secondary">{COPY.brushSize}
-      <input className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11" type="range" min="1" max="256" step="1" value={state.settings.size} disabled={state.activeStroke}
-        onChange={event => controller.configureBrush({ ...state.settings, size: Number(event.target.value) })} />
-    </label>
-    <label className="grid gap-1 text-[12px] text-secondary">{COPY.edgeSoftness}
-      <input className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11" type="range" min="0" max="100" step="1" value={state.settings.softness} disabled={state.activeStroke}
-        onChange={event => controller.configureBrush({ ...state.settings, softness: Number(event.target.value) })} />
-    </label>
+    {/* While a stroke is down the brush is fixed: no gesture opens, and the tile is dimmed and ignores the pointer. */}
+    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="size">
+      <RadiusGlyph createGesture={() => brushGesture('size')} label={COPY.brushSize} min={1} max={256} step={1}
+        onSet={size => { if (!state.activeStroke) setBrush({ size }); }} value={state.settings.size} variant="size" suffix="px" />
+    </div>
+    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="softness">
+      <RadiusGlyph createGesture={() => brushGesture('softness')} label={COPY.edgeSoftness} min={0} max={100} step={1}
+        onSet={softness => { if (!state.activeStroke) setBrush({ softness }); }} value={state.settings.softness} variant="blur" suffix="%" />
+    </div>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={CONTROL} disabled={!state.canUndo} onClick={() => controller.undoBoundary()}>{COPY.undoBoundary}</button>
       <button type="button" className={CONTROL} disabled={!state.canRedo} onClick={() => controller.redoBoundary()}>{COPY.redoBoundary}</button>

@@ -1,4 +1,5 @@
 import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
+import type { GeneralImageEngineProblem } from './engineProblem';
 import { parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -42,7 +43,7 @@ export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageMod
 }
 
 /** Why a model turn was refused, in terms the person can act on; a closed set, never provider text. */
-export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'provider-unavailable', 'turn-deadline'] as const);
+export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'provider-unavailable', 'turn-deadline', 'model-replaced'] as const);
 export type GeneralImageModelRefusalCause = typeof GENERAL_IMAGE_MODEL_REFUSAL_CAUSES[number];
 export const isGeneralImageModelRefusalCause = (value: unknown): value is GeneralImageModelRefusalCause => (GENERAL_IMAGE_MODEL_REFUSAL_CAUSES as readonly unknown[]).includes(value);
 /** The cause a model service's HTTP status names, or null for a status that names none. */
@@ -63,8 +64,10 @@ export class GeneralImageModelTurnError extends Error {
   readonly detail: string | null;
   /** The person-facing cause when the source knows it; named apart from `Error.cause`. */
   readonly refusalCause: GeneralImageModelRefusalCause | null;
+  /** What the person can fix, when the engine knows it (engineProblem.ts); closed, never provider text. */
+  readonly problem: GeneralImageEngineProblem | null;
 
-  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null, diagnostic?: GeneralImageProposalDiagnostic | null) {
+  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null, diagnostic?: GeneralImageProposalDiagnostic | null, problem: GeneralImageEngineProblem | null = null) {
     super('The model response could not be used.');
     this.name = 'GeneralImageModelTurnError';
     this.reason = reason;
@@ -72,6 +75,7 @@ export class GeneralImageModelTurnError extends Error {
     this.receipt = receipt;
     this.detail = detail;
     this.refusalCause = refusalCause;
+    this.problem = problem;
   }
 }
 
@@ -190,6 +194,7 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
+  'model-replaced': 'The image provider answered with a different model from the one the engine has a price for, so the engine stopped calling it. Restart the engine with a different image model, or update GIMPshop Web.',
   'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
   'overlay-structure-changed': 'The image service changed original details such as seams, hardware, or labels.',

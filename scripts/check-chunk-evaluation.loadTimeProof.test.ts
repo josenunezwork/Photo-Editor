@@ -75,6 +75,20 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
     expect(checker.loadTimeProofCounters.cycles).toBe(1);
   });
 
+  it('fails a top-level reference to an imported function declaration as well as a top-level call of it', async () => {
+    // fix-chunkcycle2 round 2: a stored function can still run at load (through a sibling, an IIFE, a called local
+    // function, a computed name, await using), so storing is a load-time read; only LOAD_TIME_REFERENCE_ALLOWANCES pass.
+    const b = "import { a } from './a';\nexport const B = 1;\nexport function build(): number { return B; }\nexport function b() { return a(); }\n";
+    const stored = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst defaults = { build };\nconst more = { make: build, list: [build] };\nexport function a() { return defaults.build() + more.list.length; }\n", 'src/b.ts': b }, pair));
+    expect(stored.code).toBe(1);
+    expect(stored.out).toMatch(/src\/a\.ts:2 reads build imported from/u);
+    const called = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst value = build();\nexport function a() { return value; }\n", 'src/b.ts': b }, pair));
+    expect(called.code).toBe(1);
+    expect(called.out).toMatch(/src\/a\.ts:2 reads build imported from/u);
+    const viaCall = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst value = build.call(null);\nexport function a() { return value; }\n", 'src/b.ts': b }, pair));
+    expect(viaCall.code).toBe(1);
+  });
+
   it('fails closed when a cycle chunk has no sourcemap to prove from', async () => {
     const dist = fakeBuild({ 'src/a.ts': "import { B } from './b';\nexport function a() { return B; }\n", 'src/b.ts': "import { a } from './a';\nexport const B = 1;\nexport function b() { return a(); }\n" }, pair);
     rmSync(join(dist, 'assets/beta-BBBBBBBB.js.map'));
@@ -89,6 +103,24 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
     expect(verdict.code).toBe(1);
     expect(verdict.out).toContain('Static import cycles across the manifest (1):');
     expect(checker.loadTimeProofCounters.cycles).toBe(0);
+  });
+
+  it('proves the whole allowed component: a load-time read off the shortest cycle still fails (fix-chunkcycle2)', async () => {
+    // alpha <-> beta is the shortest cycle; gamma joins the component through beta -> gamma -> alpha, and gamma reads
+    // a constant from alpha at top level: the agent-run component shape (agent-provider beside agent-ask-draft).
+    const dist = fakeBuild({
+      'src/a.ts': "import { B } from './b';\nexport const A = ['x'] as const;\nexport function a() { return B; }\n",
+      'src/b.ts': "import { a } from './a';\nimport { c } from './c';\nexport const B = 1;\nexport function b() { return a() + c(); }\n",
+      'src/c.ts': "import { A } from './a';\nexport const C = new Set(A);\nexport function c() { return C.size; }\n",
+    }, {
+      alpha: { file: 'assets/alpha-AAAAAAAA.js', modules: ['src/a.ts'], imports: ['beta'] },
+      beta: { file: 'assets/beta-BBBBBBBB.js', modules: ['src/b.ts'], imports: ['alpha', 'gamma'] },
+      gamma: { file: 'assets/gamma-CCCCCCCC.js', modules: ['src/c.ts'], imports: ['alpha'] },
+    });
+    const verdict = await run(dist, [['alpha', 'beta', 'gamma']]);
+    expect(verdict.code).toBe(1);
+    expect(verdict.out).toMatch(/src\/c\.ts:2 reads A imported from .*src\/a\.ts \(chunk alpha\)/u);
+    expect(verdict.out).not.toContain('allow-listed cycle not in this build');
   });
 
   it('runs the proof once per allowed cycle and names a listed cycle that no longer occurs', async () => {

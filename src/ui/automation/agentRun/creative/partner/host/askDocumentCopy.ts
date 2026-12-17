@@ -16,7 +16,13 @@ export const ASK_DOCUMENT_COPY = Object.freeze({
   restoreFailed: 'The draft could not be shown again. Your request is still in this conversation; send it again to try it on this photo.',
   batchReady: (count: number, source?: string) => `Drafts ready on ${countNoun(count, 'photo')}.${source ? ` Edit from “${source}”.` : ''}`,
   batchWorking: 'Preparing drafts on the open photos…',
-  batchFailed: 'Some drafts could not be prepared. Review each photo before keeping it.',
+  batchNoneReady: (kept: boolean) => kept
+    ? 'None of the drafts could be kept. Review each photo before keeping it.'
+    : 'No drafts could be prepared on the open photos.',
+  batchSomeFailed: (done: number, total: number, kept: boolean) => kept
+    ? `Kept on ${done} of ${countNoun(total, 'photo')}. Review the others before keeping them.`
+    : `Drafts ready on ${done} of ${countNoun(total, 'photo')}. Review each photo before keeping it.`,
+  stillWorking: 'Still working on the open photos. Send it again when this finishes.',
   batchKept: (count: number) => `Kept on ${countNoun(count, 'photo')}. Undo is available on each photo.`,
   keepAll: 'Keep All',
   reviewEach: 'Review Each',

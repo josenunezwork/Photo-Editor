@@ -1,11 +1,12 @@
 import type { DocumentGeometryResourceWork } from './documentGeometryResources';
-import { transformDocumentGeometryResourceBundle } from './documentGeometryResources';
+import { cropResamples, transformDocumentGeometryResourceBundle } from './documentGeometryResources';
 import type { AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import type { ResourceManager } from './ResourceManager';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { SeparableResampler } from './gl/separableResample';
 import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { captureRawTextureSnapshot, restoreRawTextureSnapshot } from './gl/rawTextureSnapshot';
 import { rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
@@ -88,6 +89,8 @@ export function estimateBoundedGeometrySteps(work: DocumentGeometryResourceWork,
 const VERTEX = `#version 300 es
 layout(location=0) in vec2 a_position;
 void main() { gl_Position = vec4(a_position, 0.0, 1.0); }`;
+/** Kind 0 is the nearest-pixel resize; every other resize is `SeparableResampler`.
+ * Kind 7 is `turnedCropSnapshot` in documentGeometryResources.ts, with y counted from the bottom. */
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -97,21 +100,22 @@ uniform vec2 u_after;
 uniform vec2 u_offset;
 uniform vec4 u_sample_window;
 uniform int u_kind;
-uniform int u_nearest;
+uniform vec2 u_turn;
 out vec4 outColor;
 vec4 at(ivec2 p) { return texelFetch(u_source, clamp(p, ivec2(0), ivec2(u_before)-1), 0); }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   if (u_kind == 0) {
-    vec2 limit = u_sample_window.zw - 1.0;
-    ivec2 origin = ivec2(u_sample_window.xy);
-    vec2 s = clamp((vec2(p)+0.5)*u_sample_window.zw/u_after-0.5, vec2(0), limit);
-    if (u_nearest == 1) { outColor = at(origin+ivec2(floor(s+0.5))); return; }
-    ivec2 lo = ivec2(floor(s));
-    ivec2 hi = min(lo+1, ivec2(limit));
-    vec2 t = s-vec2(lo);
-    vec4 a = at(origin+lo)*(1.0-t.x) + at(origin+ivec2(hi.x,lo.y))*t.x;
-    vec4 b = at(origin+ivec2(lo.x,hi.y))*(1.0-t.x) + at(origin+hi)*t.x;
+    vec2 s = clamp((vec2(p)+0.5)*u_sample_window.zw/u_after-0.5, vec2(0), u_sample_window.zw-1.0);
+    outColor = at(ivec2(u_sample_window.xy)+ivec2(floor(s+0.5)));
+  } else if (u_kind == 7) {
+    vec2 d = (vec2(p)+0.5)*u_sample_window.zw/u_after + u_sample_window.xy - u_before*0.5;
+    vec2 s = u_before*0.5 + vec2(u_turn.x*d.x - u_turn.y*d.y, u_turn.y*d.x + u_turn.x*d.y);
+    if (any(lessThan(s,vec2(0))) || any(greaterThanEqual(s,u_before))) { outColor = vec4(0); return; }
+    ivec2 lo = ivec2(floor(s-0.5));
+    vec2 t = s-0.5-vec2(lo);
+    vec4 a = at(lo)*(1.0-t.x) + at(lo+ivec2(1,0))*t.x;
+    vec4 b = at(lo+ivec2(0,1))*(1.0-t.x) + at(lo+ivec2(1,1))*t.x;
     outColor = a*(1.0-t.y) + b*t.y;
   } else {
     ivec2 s = p;
@@ -129,6 +133,7 @@ interface CachedGeometryPass {
   readonly program: Program;
   readonly quad: FullscreenQuad;
   readonly framebuffer: WebGLFramebuffer;
+  resampler: SeparableResampler | null;
 }
 
 const cachedPasses = new WeakMap<WebGL2RenderingContext, CachedGeometryPass>();
@@ -145,6 +150,7 @@ function acquireGeometryPass(gl: WebGL2RenderingContext): { pass: CachedGeometry
       cachedPasses.delete(gl);
       try {
         gl.deleteFramebuffer(existing.framebuffer);
+        existing.resampler?.destroy();
         existing.program.destroy();
         existing.quad.destroy();
       } catch {
@@ -158,7 +164,7 @@ function acquireGeometryPass(gl: WebGL2RenderingContext): { pass: CachedGeometry
     quad = new FullscreenQuad(gl);
     const framebuffer = gl.createFramebuffer();
     if (!framebuffer) throw new Error('Geometry framebuffer is unavailable.');
-    const pass: CachedGeometryPass = { program, quad, framebuffer };
+    const pass: CachedGeometryPass = { program, quad, framebuffer, resampler: null };
     if (canCache) {
       cachedPasses.set(gl, pass);
       return { pass, ephemeral: false };
@@ -175,9 +181,11 @@ function operationShaderParams(
   operation: DocumentGeometryResourceWork['operation'],
   before: AgentDocumentGeometryResourcePlanEntry,
   after: AgentDocumentGeometryResourcePlanEntry,
-): { kind: number; nearest: number; offset: readonly [number, number]; window: readonly [number, number, number, number] } {
+): { kind: number; resample: boolean; offset: readonly [number, number]; turn: readonly [number, number]; window: readonly [number, number, number, number] } {
   const sizedCrop = operation.kind === 'crop' && operation.outputSquarePixels !== undefined && operation.outputSquarePixels !== operation.width;
-  const kind = operation.kind === 'scale-image' || sizedCrop ? 0
+  const angle = operation.kind === 'crop' ? operation.angle ?? 0 : 0;
+  const turned = operation.kind === 'crop' && cropResamples(operation, before);
+  const kind = turned ? 7 : operation.kind === 'scale-image' || sizedCrop ? 0
     : operation.kind === 'flip-horizontal' ? 1
     : operation.kind === 'flip-vertical' ? 2
     : operation.kind === 'rotate-90-cw' ? 3
@@ -196,9 +204,10 @@ function operationShaderParams(
   }
   return {
     kind,
-    nearest: operation.kind === 'scale-image' && operation.sampling === 'nearest' ? 1 : 0,
+    resample: kind === 0 && !(operation.kind === 'scale-image' && operation.sampling === 'nearest'),
     offset,
-    window: sizedCrop ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
+    turn: [Math.cos(angle), Math.sin(angle)],
+    window: operation.kind === 'crop' && (sizedCrop || turned) ? [operation.x, before.height - operation.y - operation.height, operation.width, operation.height]
       : [0, 0, before.width, before.height],
   };
 }
@@ -480,10 +489,21 @@ export class BoundedDocumentGeometry {
     operation: DocumentGeometryResourceWork['operation'],
     y: number,
     height: number,
+    isMask: boolean,
   ): void {
     const gl = this.gl;
     const { program, quad, framebuffer } = pass;
     const params = operationShaderParams(operation, before, after);
+    if (params.resample) {
+      pass.resampler ??= new SeparableResampler(gl, quad, this.formats.internalFormat === gl.RGBA16F);
+      const [x, windowY, width, windowHeight] = params.window;
+      pass.resampler.draw({
+        source: input, target: output, coverage: !isMask, window: { x, y: windowY, width, height: windowHeight },
+        rows: { start: after.height - y - height, end: after.height - y },
+      });
+      if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU draw failed.');
+      return;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, output.handle, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Geometry target is incomplete.');
@@ -503,8 +523,8 @@ export class BoundedDocumentGeometry {
     program.setUniform('u_after', [after.width, after.height]);
     program.setUniform('u_offset', params.offset);
     program.setUniform('u_sample_window', params.window);
+    program.setUniform('u_turn', params.turn);
     program.setUniform('u_kind', { kind: 'int', value: params.kind });
-    program.setUniform('u_nearest', { kind: 'int', value: params.nearest });
     quad.drawFullscreen(program);
     if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU draw failed.');
   }
@@ -535,7 +555,7 @@ export class BoundedDocumentGeometry {
               if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
                 this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
               } else {
-                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, 0, after.height);
+                this.drawStripIntoOutput(pass, input, output, before, after, isMask && work.movedMaskCrops?.get(before.layerId) || work.operation, 0, after.height, isMask);
               }
             }
           });
@@ -552,6 +572,7 @@ export class BoundedDocumentGeometry {
     } finally {
       if (ephemeral) {
         gl.deleteFramebuffer(pass.framebuffer);
+        pass.resampler?.destroy();
         pass.program.destroy();
         pass.quad.destroy();
       }
@@ -578,7 +599,7 @@ export class BoundedDocumentGeometry {
             const input = this.texture(before, isMask);
             const output = this.create(after, isMask);
             if (isMask) mask = output; else source = output;
-            // Preserve the established double-precision resampler byte-for-byte on small layers.
+            // Small layers use the double-precision twin, which History compares byte for byte.
             if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
               await step();
               this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask);
@@ -589,7 +610,7 @@ export class BoundedDocumentGeometry {
               const height = Math.min(GEOMETRY_TRANSFORM_STRIP_ROWS, after.height - y);
               // Restore framebuffer and texture state before yielding: the compositor shares this context.
               withDrawState(gl, () => {
-                this.drawStripIntoOutput(pass, input, output, before, after, work.operation, y, height);
+                this.drawStripIntoOutput(pass, input, output, before, after, isMask && work.movedMaskCrops?.get(before.layerId) || work.operation, y, height, isMask);
               });
               this.assertDrawsClean();
             }
@@ -606,6 +627,7 @@ export class BoundedDocumentGeometry {
     } finally {
       if (ephemeral) {
         gl.deleteFramebuffer(pass.framebuffer);
+        pass.resampler?.destroy();
         pass.program.destroy();
         pass.quad.destroy();
       }

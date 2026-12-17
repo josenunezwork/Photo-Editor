@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildPng, pngChunk, type PngFixture } from '@/test/pngFixtures';
 import { encodeRgba8PngFast, encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { decodePngPixels } from './pngDecoder';
+import { decodePngPixels, PngDecodeError } from './pngDecoder';
 
 /**
  * The fast export writer and the file-open decoder were rewritten for speed. These tests pin both to their
@@ -40,37 +40,49 @@ describe('PNG decoder unfiltering', () => {
 describe('PNG decoder inflate input', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('feeds a large IDAT chunk to the inflater in bounded slices, so a small bomb cannot expand all at once', async () => {
-    const Native = globalThis.DecompressionStream;
-    let largest = 0;
-    class Recording {
-      readonly readable: ReadableStream<Uint8Array>;
-      readonly writable: WritableStream<Uint8Array>;
-      constructor(format: CompressionFormat) {
-        const inner = new Native(format);
-        const writer = inner.writable.getWriter();
-        this.readable = inner.readable;
-        this.writable = new WritableStream<Uint8Array>({
-          write: async chunk => { largest = Math.max(largest, chunk.byteLength); await writer.write(chunk as Uint8Array<ArrayBuffer>); },
-          close: async () => { await writer.close(); },
-          abort: async reason => { await writer.abort(reason); },
-        });
-      }
-    }
-    vi.stubGlobal('DecompressionStream', Recording);
-    const width = 512, height = 512;
+  const noisy = (width: number, height: number) => {
     const pixels = new Uint8Array(width * height * 4);
     let state = 0x9e3779b9;
     for (let index = 0; index < pixels.length; index += 1) {
       state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
       pixels[index] = state & 255;
     }
+    return pixels;
+  };
+
+  it('inflates synchronously through fflate: DecompressionStream is never constructed', async () => {
+    const constructed = vi.fn();
+    class Forbidden {
+      constructor() { constructed(); throw new Error('DecompressionStream must not be used'); }
+    }
+    vi.stubGlobal('DecompressionStream', Forbidden);
+    const width = 512, height = 512;
+    const pixels = noisy(width, height);
     const bytes = encodeRgba8PngFastBytes({ width, height, data: pixels });
     expect(bytes.length).toBeGreaterThan(256 * 1024);
     const decoded = await decodePngPixels(bytes);
     expect(Buffer.compare(Buffer.from(decoded.data), Buffer.from(pixels))).toBe(0);
-    expect(largest).toBeGreaterThan(0);
-    expect(largest).toBeLessThanOrEqual(64 * 1024);
+    expect(constructed).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bad Adler-32 trailer, a truncated stream and trailing bytes after the stream', async () => {
+    const width = 64, height = 64;
+    const pixels = noisy(width, height);
+    const png = encodeRgba8PngFastBytes({ width, height, data: pixels });
+    const ihdr = png.subarray(8, 8 + 25);
+    const idat = idatPayload(png);
+    const build = (payload: Uint8Array) => Uint8Array.from([
+      137, 80, 78, 71, 13, 10, 26, 10, ...ihdr, ...pngChunk('IDAT', payload), ...pngChunk('IEND', new Uint8Array()),
+    ]);
+    await expect(decodePngPixels(build(idat))).resolves.toBeDefined();
+    const badAdler = idat.slice();
+    badAdler[badAdler.length - 1] ^= 1;
+    await expect(decodePngPixels(build(badAdler))).rejects.toThrow(PngDecodeError);
+    await expect(decodePngPixels(build(idat.subarray(0, idat.length - 7)))).rejects.toThrow(PngDecodeError);
+    await expect(decodePngPixels(build(Uint8Array.from([...idat, 1, 2, 3, 4, 5])))).rejects.toThrow(PngDecodeError);
+    const flipped = idat.slice();
+    flipped[Math.floor(flipped.length / 2)] ^= 0x55;
+    await expect(decodePngPixels(build(flipped))).rejects.toThrow(PngDecodeError);
   });
 
   it('refuses decoded data beyond the declared dimensions', async () => {

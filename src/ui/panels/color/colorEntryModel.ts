@@ -1,4 +1,5 @@
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { COLOR_ENTRY_CHANNEL_NAMES, COLOR_ENTRY_COPY } from './colorEntryCopy';
 import type { ColorChannelInput, ToolbarColorTarget } from '@/lib/shell/toolbarColors';
 
 export type ColorEntryChannel = ColorChannelInput;
@@ -11,11 +12,25 @@ export function colorEntryMaximum(channel: ColorEntryChannel): number {
   return channel === 'h' ? 360 : channel === 's' || channel === 'v' ? 100 : 255;
 }
 
-export function parseColorEntry(text: string, channel: ColorEntryChannel): number | null {
+/** The typed number rounded but not yet clamped; null when the text is not a complete finite number. */
+function roundedColorEntry(text: string): number | null {
   const trimmed = text.trim();
   if (text.length > COLOR_ENTRY_TEXT_LIMIT || !/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isFinite(value) ? Math.min(colorEntryMaximum(channel), Math.max(0, Math.round(value))) : null;
+  return Number.isFinite(value) ? Math.round(value) : null;
+}
+
+export function parseColorEntry(text: string, channel: ColorEntryChannel): number | null {
+  const value = roundedColorEntry(text);
+  return value === null ? null : Math.min(colorEntryMaximum(channel), Math.max(0, value));
+}
+
+/** A short line naming the channel's range when the typed number was pulled into it; null otherwise. */
+export function colorEntryClampNotice(text: string, channel: ColorEntryChannel): string | null {
+  const typed = roundedColorEntry(text);
+  const value = parseColorEntry(text, channel);
+  return typed === null || value === null || typed === value ? null
+    : COLOR_ENTRY_COPY.clamped(COLOR_ENTRY_CHANNEL_NAMES[channel], colorEntryMaximum(channel), value);
 }
 
 export function effectiveColorEntryHsv(hex: string, hint: ColorEntryHint | null): HsvColor {

@@ -5,7 +5,7 @@ import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { encodeLinear, percentileSorted, SRGB8_TO_LINEAR } from './color';
 import type { LayoutTransform } from './layout';
 import { dilate, erode, nearestSiteIndex, squaredDistanceTransform } from './morphology';
-import { estimateStudioSweepField, sampleStudioSweepAt, studioSweepCutout } from './plainBackgroundCutout';
+import { estimateStudioSweepField, studioSweepCutout } from './plainBackgroundCutout';
 import { maskSanity } from './subject';
 import type { Rect, RgbaImage, Size } from './types';
 
@@ -316,7 +316,9 @@ export function measureSourceObjectEnvelope(source: {
   const { width, height, data } = source;
   if (width < 160 || height < 160 || data.length !== width * height * 4) return null;
 
-  const sweepCutout = studioSweepCutout(source);
+  // One field serves both arms: `studioSweepCutout`'s default argument is this same call and never mutates the field.
+  const sweep = estimateStudioSweepField(source);
+  const sweepCutout = studioSweepCutout(source, sweep);
   if (sweepCutout) {
     const sanity = maskSanity(sweepCutout.alpha, { width, height });
     if (!sanity.sane || sanity.borderContact > 0.12) return null;
@@ -339,26 +341,38 @@ export function measureSourceObjectEnvelope(source: {
   }
 
   // Fallback for high-key sweeps with sharp borders where studioSweepCutout rejected multi-part scatter.
-  const sweep = estimateStudioSweepField(source);
   if (!sweep) return null;
   const n = width * height;
-  const bPix = new Float64Array(3);
   const fg = new Uint8Array(n);
   const span = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 320)));
-  for (let y = 0; y < height; y += 1) {
-    const yu = Math.max(0, y - span), yd = Math.min(height - 1, y + span);
-    for (let x = 0; x < width; x += 1) {
-      sampleStudioSweepAt(sweep, x, y, bPix);
-      const i = y * width + x, p = i * 4;
-      const xl = Math.max(0, x - span), xr = Math.min(width - 1, x + span);
-      let diff = 0, grad = 0;
-      for (let c = 0; c < 3; c += 1) {
-        diff = Math.max(diff, Math.abs(data[p + c]! - bPix[c]!));
-        const gx = Math.abs(data[(y * width + xr) * 4 + c]! - data[(y * width + xl) * 4 + c]!);
-        const gy = Math.abs(data[(yd * width + x) * 4 + c]! - data[(yu * width + x) * 4 + c]!);
-        grad = Math.max(grad, Math.hypot(gx, gy));
+  {
+    // The sweep sample is `sampleStudioSweepAt`'s expression inlined with its operands in the same order (bit-identical).
+    const { gw, grid, x0T, x1T, fxT, y0T, y1T, fyT } = sweep;
+    for (let y = 0; y < height; y += 1) {
+      const yu = y < span ? 0 : y - span, yd = y + span > height - 1 ? height - 1 : y + span;
+      const r0 = y0T[y]! * gw, r1 = y1T[y]! * gw, fy = fyT[y]!, gy = 1 - fy;
+      const row = y * width, upRow = yu * width, downRow = yd * width;
+      for (let x = 0; x < width; x += 1) {
+        const i = row + x, p = i * 4;
+        const xl = x < span ? 0 : x - span, xr = x + span > width - 1 ? width - 1 : x + span;
+        const pl = (row + xl) * 4, pr = (row + xr) * 4, pu = (upRow + x) * 4, pd = (downRow + x) * 4;
+        // Byte differences are integers, so the squared gradient is exact and hypot(gx, gy) >= 7 iff it is >= 49.
+        let grad2 = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const ex = data[pr + c]! - data[pl + c]!, ey = data[pd + c]! - data[pu + c]!;
+          const g2 = ex * ex + ey * ey;
+          if (g2 > grad2) grad2 = g2;
+        }
+        // The sweep difference only decides pixels whose gradient already passes.
+        if (grad2 < 49) continue;
+        const x0 = x0T[x]!, x1 = x1T[x]!, fx = fxT[x]!, gx = 1 - fx;
+        const i00 = (r0 + x0) * 3, i01 = (r0 + x1) * 3, i10 = (r1 + x0) * 3, i11 = (r1 + x1) * 3;
+        for (let c = 0; c < 3; c += 1) {
+          const b = (grid[i00 + c]! * gx + grid[i01 + c]! * fx) * gy + (grid[i10 + c]! * gx + grid[i11 + c]! * fx) * fy;
+          const d = data[p + c]! - b;
+          if ((d < 0 ? -d : d) >= 5) { fg[i] = 1; break; }
+        }
       }
-      if (grad >= 7 && diff >= 5) fg[i] = 1;
     }
   }
   const closed = erode(dilate(fg, width, height, 3), width, height, 3);

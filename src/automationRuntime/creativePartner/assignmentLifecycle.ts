@@ -30,6 +30,8 @@ export interface AssignmentLifecycleV1 {
    * photo offers nothing to keep, so Keep is refused for it. Absent: no such rule (older callers).
    */
   readonly keptGraph?: CreativeAssignmentGraphV1 | null;
+  /** The frame whose Keep check could not read the photo, so Keep says it is blocked rather than still checking. */
+  readonly uncheckedFrameId?: string | null;
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
@@ -67,7 +69,7 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (state.disposed) return refused('cancelled');
     if ((id === 'start-taste' || id === 'answer-taste' || id === 'view-taste' || id === 'finish-taste') && !state.tasteAvailable) return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
-    if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
+    if (id === 'stop') return stopped ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
       ? refused('recovery-required') : view.sourceStatus === 'current' ? refused('stale-source') : { enabled: true };
     if (id === 'accept-demonstration') return busy || committing ? refused('busy')
@@ -75,8 +77,10 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
     if (unavailable) return refused(unavailable);
     if (id === 'continue') return busy || committing ? refused('busy')
       : view.execution === 'paused' || view.execution === 'stopped' || view.decision?.kind === 'permission' ? { enabled: true } : refused('busy');
-    if (stopped) return refused('cancelled');
+    // Stopping is how a person asks for something else, so new words need no Continue first. They get no permission
+    // from it: Stop revoked the allowance, and the sharing boundary asks again before anything is sent.
     if (id === 'submit' || id === 'steer') return { enabled: true };
+    if (stopped) return refused('cancelled');
     // MAGIC1 L2: like a typed follow-up, a strength change may arrive while a draft renders and
     // supersedes it; it needs an unkept change to scale and never runs during a Keep.
     if (id === 'set-strength') return committing ? refused('busy') : view.strength !== null ? { enabled: true } : refused('needs-target');
@@ -96,7 +100,7 @@ export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1
       // MAGIC1 L2 item 3: "undo that" back to the photo, or a strength of 0 %: the draft is the photo,
       // so there is nothing to keep. Checked last, so every earlier reason keeps its own word.
       ? state.keptGraph && creativeAssignmentGraphsLookAlikeV1(view.currentDraft!.graph, state.keptGraph) ? refused('invalid-input') : { enabled: true }
-      : refused('proof-unavailable');
+      : refused(view.displayedFrame && state.uncheckedFrameId === view.displayedFrame.frameId ? 'busy' : 'proof-unavailable');
     if (id === 'choose-direction' && state.tasteAvailable && view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed) return refused('needs-clarification');
     if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'revision-choice' || view.decision.kind === 'taste')
       ? { enabled: true } : refused('needs-clarification');

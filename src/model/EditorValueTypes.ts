@@ -69,7 +69,8 @@ export type ShapeKind = VectorShapeKind;
 
 export type PaintCoverageEffect =
   | { type: 'dodge-burn'; exposure: number; range: DodgeBurnRange }
-  | { type: 'sponge'; mode: SpongeMode; rate: number };
+  | { type: 'sponge'; mode: SpongeMode; rate: number }
+  | { type: 'convolve'; mode: BlurSharpenMode; centerWeight: number };
 
 export interface NewLayerOptions {
   name?: string;
@@ -137,6 +138,8 @@ export interface ToolOptionsState {
   wandPreview: boolean;
   brushSize: number;
   brushHardness: number;
+  /** Heal keeps its own hardness so moving one slider never changes the other tool. */
+  healHardness: number;
   brushOpacity: number;
   brushFlow: number;
   brushPressure?: BrushPressureMode;

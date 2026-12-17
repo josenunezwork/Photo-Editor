@@ -5,7 +5,7 @@ import type { SubjectCutoutWorkerRequest } from './subjectCutoutWorkerClient';
 class FakeWorker {
   static instances: FakeWorker[] = [];
   onmessage: ((event: MessageEvent) => void) | null = null;
-  onerror: (() => void) | null = null;
+  onerror: ((event?: { message: string }) => void) | null = null;
   postMessage = vi.fn<(request: SubjectCutoutWorkerRequest) => void>();
   terminate = vi.fn();
   constructor() { FakeWorker.instances.push(this); }
@@ -93,4 +93,38 @@ it('routes opt-in scene evidence to the requesting cutout only', async () => {
   worker.onmessage!({ data: { id: catalogueRequest!.id, ok: true, result: null, busyScene: scene } } as MessageEvent);
   await Promise.all([ordinary, catalogue]);
   expect(report).toHaveBeenCalledExactlyOnceWith(scene);
+});
+
+it('ends every request with the reason when the worker could not start, and starts a new worker for the next one', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const { isModelStartFailure, modelStartError } = await import('@/lib/segmentation/modelStart');
+  const source = { width: 2, height: 2, documentId: 'photo', rgba: new Uint8Array(16), renderer: () => undefined };
+  const cutout = runSubjectCutoutWorker(source, new AbortController().signal), warm = runSubjectCutoutWorker(null, new AbortController().signal);
+  FakeWorker.instances[0]!.onerror!({ message: modelStartError('failed', 'Failed to fetch dynamically imported module').message });
+  await expect(cutout).rejects.toSatisfy(isModelStartFailure);
+  await expect(warm).rejects.toSatisfy(isModelStartFailure);
+  expect(FakeWorker.instances[0]!.terminate).toHaveBeenCalled();
+  // Back online: the next request starts a new worker, without a reload.
+  const again = runSubjectCutoutWorker(null, new AbortController().signal), live = FakeWorker.instances[1]!;
+  live.onmessage!({ data: { id: live.postMessage.mock.calls[0]![0].id, ok: true, result: null } } as MessageEvent);
+  await expect(again).resolves.toBeNull();
+});
+
+it('keeps a crash after the start a plain failure', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const pending = runSubjectCutoutWorker(null, new AbortController().signal);
+  FakeWorker.instances[0]!.onerror!({ message: 'Uncaught RangeError: Array buffer allocation failed' });
+  await expect(pending).rejects.toThrow('subject-cutout-unavailable');
+});
+
+it('passes on a model the worker could not load (a 404, a damaged file, WebAssembly blocked) as the worker said it', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const { isModelStartFailure, modelStartError } = await import('@/lib/segmentation/modelStart');
+  const pending = runSubjectCutoutWorker(null, new AbortController().signal), worker = FakeWorker.instances[0]!;
+  const error = modelStartError('failed', 'WebAssembly.instantiate(): Refused to compile or instantiate WebAssembly module').message;
+  worker.onmessage!({ data: { id: worker.postMessage.mock.calls[0]![0].id, ok: false, error } } as MessageEvent);
+  await expect(pending).rejects.toSatisfy(isModelStartFailure);
 });

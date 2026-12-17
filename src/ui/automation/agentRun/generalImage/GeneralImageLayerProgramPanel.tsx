@@ -1,4 +1,9 @@
 import { useRef, useState } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
+import { Select } from '@/ui/primitives/Select';
+import { FillBar } from '@/ui/panels/properties/custom/FillBar';
+import { RadiusGlyph, type RadiusGlyphVariant } from '@/ui/panels/properties/custom/RadiusGlyph';
+import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -6,9 +11,9 @@ import {
   type AssetPlacementMap,
   type AssetSteerEdit,
   type ProgramSteerEdit,
-  type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 
 export interface GeneralImageLayerProgramPanelProps {
@@ -33,19 +38,22 @@ function sameNormRect(a: NormRect | null | undefined, b: NormRect | null | undef
   return !!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
 }
 
-function formatSteerValue(control: SteerableProgramControl): string {
-  if (control.kind === 'adjust-opacity') return `${Math.round(control.value * 100)}%`;
-  if (control.kind === 'reframe-margin') return `${(control.value * 100).toFixed(1)}%`;
-  if (control.kind === 'reframe-rotation') return `${control.value.toFixed(1)}${control.suffix}`;
-  if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
-    return `${Math.round(control.value * 100)}%`;
-  }
-  if (control.kind === 'asset-finish') return control.value;
-  if (typeof control.value === 'number') {
-    const decimals = control.step !== undefined && control.step < 0.1 ? 2 : control.step !== undefined && control.step < 1 ? 1 : 0;
-    return `${control.value.toFixed(decimals)}${control.suffix ?? ''}`;
-  }
-  return String(control.value);
+/** A unit-interval value as whole percent (0.08 reads 8%). */
+const percentText = (value: number): string => `${String(Math.round(value * 100))}%`;
+
+/** Radius-like parameters get the glyph that grows with the value; every other amount gets the fill bar. */
+const GLYPH_PARAMS: Readonly<Record<string, RadiusGlyphVariant>> = { radius: 'radius', stdDev: 'radius', feather: 'blur', blur: 'blur', size: 'size' };
+
+/**
+ * One steer per tick, as the kit slider sent it. A drag or key step previews through `send`; Escape mid-drag sends the
+ * value the gesture began from, so cancelling puts the draft back.
+ */
+function steerGesture(send: (value: number) => void, restore: number): EffectGestureFactory<number> {
+  return () => ({
+    preview: value => { if (!Number.isFinite(value)) return false; send(value); return true; },
+    commit: () => true,
+    cancel: () => { send(restore); return true; },
+  });
 }
 
 function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
@@ -56,17 +64,24 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
   if (checking && !verdict) {
     return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'checking' };
   }
+  const unchecked = hasDraft
+    ? { label: `${COPY.intentDone} · ${FAILURE_COPY.notChecked.toLowerCase()}`, tone: 'text-secondary', Icon: Clock3, state: 'unchecked' }
+    : { label: null, tone: 'text-muted', Icon: Clock3, state: 'pending' };
   switch (verdict?.state) {
     case 'clean':
-      return verdict.productConcerns?.length
-        ? { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' }
-        : { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
+      // Check measured productConcerns before reviewIncomplete so an incomplete review never hides a product warning.
+      if (verdict.productConcerns?.length) {
+        return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' };
+      }
+      if (verdict.reviewIncomplete === true) return unchecked;
+      return { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
     case 'look':
       return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'look' };
     case 'partial':
       return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', Icon: AlertCircle, state: 'partial' };
     default:
-      return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'pending' };
+      // Never claim "Checking…" once nothing is running; an unchecked draft reads "Done · not checked", and with no draft drop the badge.
+      return unchecked;
   }
 }
 
@@ -85,14 +100,19 @@ function intentRowStatus(
     }
     return { label: COPY.intentNeedsLook, tone: 'text-warn', Icon: AlertTriangle, key: 'look' };
   }
+  // A review that ended without a verdict on any step (failed, held, timed out) never reads as done.
   if (verdict) {
-    return { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
+    return verdict.reviewIncomplete === true || verdict.state === 'partial'
+      ? { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' }
+      : { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
   }
-  if (checking) {
-    return hasDraft
-      ? { label: COPY.intentChecking, tone: 'text-secondary', Icon: Clock3, key: 'checking' }
-      : { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
+  if (hasDraft) {
+    // The draft is made; only its review is still out. While it runs the step is done with a quiet line.
+    return checking
+      ? { label: `${COPY.intentDone} · ${FAILURE_COPY.checkingResult}`, tone: 'text-success', Icon: CheckCircle2, key: 'done-checking' }
+      : { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' };
   }
+  if (checking) return { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
   return { label: COPY.intentPending, tone: 'text-muted', Icon: Clock3, key: 'pending' };
 }
 
@@ -219,13 +239,15 @@ export function GeneralImageLayerProgramPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-[12px] font-medium text-primary">{COPY.planTitle}</h4>
-        <span
-          data-general-image-verdict-badge={banner.state}
-          className={`inline-flex items-center gap-1 text-[11px] font-medium ${banner.tone}`}
-        >
-          <BannerIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>{banner.label}</span>
-        </span>
+        {banner.label ? (
+          <span
+            data-general-image-verdict-badge={banner.state}
+            className={`inline-flex items-center gap-1 text-[11px] font-medium ${banner.tone}`}
+          >
+            <BannerIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>{banner.label}</span>
+          </span>
+        ) : null}
       </div>
 
       {program.intent.length > 0 ? (
@@ -306,83 +328,74 @@ export function GeneralImageLayerProgramPanel({
                     : control.kind;
               if (control.kind === 'asset-finish') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <select
-                      aria-label={control.label}
-                      data-general-image-steer-asset-finish={control.layerId}
-                      value={control.value}
-                      disabled={steeringDisabled}
-                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
-                      onChange={event => sendAssetSteer(key, {
-                        kind: 'asset-finish', layerId: control.layerId, finish: event.target.value === 'decal' ? 'decal' : 'print',
-                      })}
-                    >
-                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                    <div data-general-image-steer-asset-finish={control.layerId}>
+                      <Select
+                        label={control.label}
+                        value={control.value}
+                        disabled={steeringDisabled}
+                        options={[...control.options]}
+                        onChange={next => sendAssetSteer(key, {
+                          kind: 'asset-finish', layerId: control.layerId, finish: next === 'decal' ? 'decal' : 'print',
+                        })}
+                      />
+                    </div>
+                  </div>
                 );
               }
               if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
                 const shown = assetDragValues[key] ?? control.value;
+                const sendAsset = (nextVal: number) => {
+                  const edit: AssetSteerEdit = control.kind === 'asset-scale'
+                    ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
+                    : control.kind === 'asset-offset-x'
+                      ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
+                      : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
+                  sendAssetSteer(key, edit, nextVal);
+                };
                 return (
-                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>{control.label}</span>
-                      <span className="numeric text-[11px] text-secondary">{formatSteerValue({ ...control, value: shown })}</span>
-                    </div>
-                    <input
-                      type="range"
-                      data-general-image-steer-slider={key}
-                      aria-label={control.label}
+                  <div key={key} className="text-[12px] text-primary" data-general-image-steer-slider={key}>
+                    <FillBar
+                      label={control.label}
                       min={control.min}
                       max={control.max}
                       step={control.step}
+                      format={percentText}
                       value={shown}
+                      defaultValue={control.value}
                       disabled={steeringDisabled}
-                      className="w-full accent-[var(--ask)]"
-                      onChange={event => {
-                        const nextVal = Number(event.target.value);
-                        if (!Number.isFinite(nextVal)) return;
-                        const edit: AssetSteerEdit = control.kind === 'asset-scale'
-                          ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
-                          : control.kind === 'asset-offset-x'
-                            ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
-                            : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
-                        sendAssetSteer(key, edit, nextVal);
-                      }}
+                      createGesture={steerGesture(sendAsset, control.value)}
                     />
-                  </label>
+                  </div>
                 );
               }
               if (control.kind === 'adjust-param' && control.paramKind === 'checkbox' && typeof control.value === 'boolean') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      label={<span className="sr-only">{control.label}</span>}
                       aria-label={control.label}
                       checked={control.value}
                       disabled={steeringDisabled}
                       onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.checked })}
                     />
-                  </label>
+                  </div>
                 );
               }
               if (control.kind === 'adjust-param' && control.paramKind === 'choice' && control.options && typeof control.value === 'string') {
                 return (
-                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                  <div key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
                     <span>{control.label}</span>
-                    <select
-                      aria-label={control.label}
+                    <Select
+                      label={control.label}
                       value={control.value}
                       disabled={steeringDisabled}
-                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
-                      onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.value })}
-                    >
-                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                      options={[...control.options]}
+                      onChange={next => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: next })}
+                    />
+                  </div>
                 );
               }
               if (
@@ -395,37 +408,53 @@ export function GeneralImageLayerProgramPanel({
                 const max = control.max!;
                 const step = control.step ?? 0.01;
                 const numericValue = control.value as number;
+                const send = (nextVal: number) => {
+                  if (control.kind === 'reframe-margin') {
+                    onSteer({ kind: 'reframe-margin', margin: nextVal });
+                  } else if (control.kind === 'reframe-rotation') {
+                    onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
+                  } else if (control.kind === 'adjust-opacity') {
+                    onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
+                  } else {
+                    onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
+                  }
+                };
+                const gesture = steerGesture(send, numericValue);
+                const defaultNumber = typeof control.defaultValue === 'number' ? control.defaultValue : undefined;
+                const isUnit = control.kind === 'adjust-opacity' || control.kind === 'reframe-margin' || (control.kind === 'adjust-param' && max <= 1 && min >= 0 && !control.suffix);
+                const glyph = control.kind === 'adjust-param' ? GLYPH_PARAMS[control.paramName] : undefined;
                 return (
-                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>{control.label}</span>
-                      <span className="numeric text-[11px] text-secondary">{formatSteerValue(control)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      data-general-image-steer-slider={key}
-                      aria-label={control.label}
-                      min={min}
-                      max={max}
-                      step={step}
-                      value={numericValue}
-                      disabled={steeringDisabled}
-                      className="w-full accent-[var(--ask)]"
-                      onChange={event => {
-                        const nextVal = Number(event.target.value);
-                        if (!Number.isFinite(nextVal)) return;
-                        if (control.kind === 'reframe-margin') {
-                          onSteer({ kind: 'reframe-margin', margin: nextVal });
-                        } else if (control.kind === 'reframe-rotation') {
-                          onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
-                        } else if (control.kind === 'adjust-opacity') {
-                          onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
-                        } else {
-                          onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
-                        }
-                      }}
-                    />
-                  </label>
+                  <div key={key} className="text-[12px] text-primary" data-general-image-steer-slider={key} {...(steeringDisabled ? { inert: '', 'aria-disabled': true } : {})}>
+                    {glyph ? (
+                      <div className="rounded-floating bg-inset pr-2 [&_[role=slider]]:!bg-transparent">
+                      <RadiusGlyph
+                        label={control.label}
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={numericValue}
+                        defaultValue={defaultNumber}
+                        variant={glyph}
+                        suffix={control.kind === 'adjust-param' ? control.suffix : undefined}
+                        createGesture={gesture}
+                        onSet={send}
+                      />
+                      </div>
+                    ) : (
+                      <FillBar
+                        label={control.label}
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={numericValue}
+                        defaultValue={defaultNumber}
+                        suffix={control.kind === 'adjust-param' || control.kind === 'reframe-rotation' ? control.suffix : undefined}
+                        format={isUnit ? percentText : undefined}
+                        disabled={steeringDisabled}
+                        createGesture={gesture}
+                      />
+                    )}
+                  </div>
                 );
               }
               return null;

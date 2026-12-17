@@ -20,6 +20,7 @@ import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects
 import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/projects/project-methods-lazy/ProjectMethodRequest';
 import { createProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
+import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
 import type { ImportedProjectLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix,
@@ -85,14 +86,22 @@ async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels 
   } catch { return null; }
 }
 
-function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
+export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
   if (photos.length <= SAMPLE_READ_BATCH) return photos;
   const selectedSet = new Set(selected);
   const first = photos.filter(photo => selectedSet.has(photo.id));
-  const remaining = photos.filter(photo => !selectedSet.has(photo.id));
+  const unchosen = photos.filter(photo => !selectedSet.has(photo.id));
+  const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
+  // Culled rejects stay out of the first reads when enough others exist, or two rejects in the seed would leave
+  // too few others (MIN_SUGGESTED_SAMPLES) for suggestProjectSamples to skip them. With fewer others than the batch, read
+  // every one of them and fill up with rejects; with none, read as before.
+  const notRejected = unchosen.filter(photo => photo.flag !== 'reject');
+  if (notRejected.length > 0 && notRejected.length < count) {
+    return [...first, ...notRejected, ...unchosen.filter(photo => photo.flag === 'reject').slice(0, count - notRejected.length)];
+  }
+  const remaining = notRejected.length >= count ? notRejected : unchosen;
   const size = representativeProjectMethodSize(photos);
   const matching = size ? remaining.filter(photo => withinProjectMethodSizeGroup(photo, size)) : remaining;
-  const count = Math.max(0, SAMPLE_READ_BATCH - first.length);
   const pool = matching.length >= count ? matching : remaining;
   // Spread the initial reads across the scope so a sorted catalogue offers more than its first few entries.
   const spread = Array.from({ length: count }, (_, index) =>
@@ -183,9 +192,29 @@ export interface ProjectLookAuthoringHost {
   readonly setMessage: (message: string | null) => void;
   readonly rereadSaved: (passive: boolean) => Promise<{ readonly methods: readonly SavedProjectMethod[] } | null | undefined>;
   readonly onLookSaved: (saved: ProjectLookSaved) => void;
+  /**
+   * The host tries the suggested samples on its own once they are chosen (the project page's proposal), so its first
+   * trial will load the object model: start that load, download included, when sample setup starts instead.
+   */
+  readonly fetchObjectModelEarly?: boolean;
 }
 
-export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, view, setView, setMessage, rereadSaved, onLookSaved }: ProjectLookAuthoringHost) {
+/** How the hook reaches the page's object-segmentation worker; tests pass a fake. */
+export type LoadPageObjectSegmentation = () => Promise<Pick<typeof import('@/ui/canvas/segmentation-lazy/objectSegmentationClient'), 'fetchPageObjectModelEarly'>>;
+const loadPageObjectSegmentation: LoadPageObjectSegmentation = () => import('@/ui/canvas/segmentation-lazy/objectSegmentationClient');
+
+/**
+ * Starts the object model's load (and its one-time download) in the page's worker now, rather than inside the first
+ * sample trial. Returns a stop for a screen that goes before any trial asked for the model.
+ */
+export function fetchLookObjectModelEarly(load: LoadPageObjectSegmentation = loadPageObjectSegmentation): () => void {
+  let stopped = false, stop: (() => void) | null = null;
+  void load().then(client => { if (!stopped) stop = client.fetchPageObjectModelEarly(); }, () => undefined);
+  return () => { stopped = true; stop?.(); };
+}
+
+export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, view, setView, setMessage, rereadSaved, onLookSaved,
+  fetchObjectModelEarly = false }: ProjectLookAuthoringHost) {
   const [reproof, setReproof] = useState<NonNullable<Awaited<ReturnType<typeof prepareProjectLookReproof>>> | null>(null);
   const [importedLook, setImportedLook] = useState<(ImportedProjectLook & {
     readonly returnView: 'list' | 'other-projects';
@@ -382,6 +411,12 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const inSampleSetup = view === 'samples' || view === 'request' || view === 'proof';
   // Warm one trial worker while samples are being picked, so the first Try skips the worker module load.
   useEffect(() => inSampleSetup ? prewarmProjectMethodSampleTrials() : undefined, [inSampleSetup]);
+  // And start the cached object model the first sample's subject evidence needs, so that sample only infers.
+  const warmObjectModel = shouldWarmLookObjectModel({ inSampleSetup, photoCount: projectPhotos.length, newLook: !base && !reproof && !importedLook });
+  // The proposal tries its samples without a click, so it starts the model (downloading it on first use) right away.
+  const earlyObjectModel = warmObjectModel && fetchObjectModelEarly;
+  useEffect(() => warmObjectModel && !earlyObjectModel ? warmLookObjectModel() : undefined, [warmObjectModel, earlyObjectModel]);
+  useEffect(() => earlyObjectModel ? fetchLookObjectModelEarly() : undefined, [earlyObjectModel]);
   const selectedSamples = manualSamples ?? continuedSuggestions?.ids ?? null;
   const failedSuggestedTrials = view === 'proof' && version
     && trialProgress === null && continuedSuggestions

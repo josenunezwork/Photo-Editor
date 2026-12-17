@@ -11,6 +11,7 @@ import {
   OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM,
   runPostEditOverlayPlateRestore,
 } from './overlayPlateRestore';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 const W = 8;
 const H = 8;
@@ -133,9 +134,7 @@ sticker[mask, :3] = (210, 28, 28)
 print(json.dumps({'translucent': measure(translucent), 'sticker': measure(sticker), 'clean': measure(source)}))
 `;
 
-const pythonReady = spawnSync('python3', ['-c', 'import numpy, scipy'], { encoding: 'utf8' }).status === 0;
-
-describe.skipIf(!pythonReady)('substrate evidence program in the real sandbox toolkit', () => {
+describe('substrate evidence program in the real sandbox toolkit', () => {
   it('measures translucent ink as transmitting and an opaque sticker or a clean mask as not', async () => {
     const { mkdtempSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -145,7 +144,7 @@ describe.skipIf(!pythonReady)('substrate evidence program in the real sandbox to
     const harness = join(dir, 'harness.py');
     writeFileSync(program, OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM);
     writeFileSync(harness, PYTHON_HARNESS);
-    const result = spawnSync('python3', [harness, program], { encoding: 'utf8', timeout: 60_000 });
+    const result = spawnSync(resolveIsolatedPython(), [harness, program], { encoding: 'utf8', timeout: 60_000 });
     expect(result.stderr).toBe('');
     expect(JSON.parse(result.stdout)).toEqual({ translucent: 1, sticker: 0, clean: 0 });
   });

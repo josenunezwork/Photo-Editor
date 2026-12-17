@@ -151,3 +151,18 @@ describe('Keep preparation window', () => {
     for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
   });
 });
+
+describe('Keep pool core scaling', () => {
+  it('scales workers with cores up to sixteen and leaves the byte budget alone', () => {
+    const GiB = 1024 ** 3;
+    const at = (hardwareConcurrency: number, deviceMemory = 8) =>
+      projectMethodKeepPoolLimits(40, { hardwareConcurrency, deviceMemory });
+    expect([4, 8, 16, 30].map(c => at(c).workers)).toEqual([2, 6, 14, 16]); // before: 2, 4, 4, 4
+    expect(at(8).workers).toBeGreaterThanOrEqual(4);
+    expect(at(30).workers).toBe(16);
+    expect(at(30).window).toBe(32);
+    expect(at(30, 2).budget).toBe(at(4, 2).budget);
+    expect(at(30, 2).budget).toBe(0.5 * GiB);
+    expect(projectMethodKeepPoolLimits(3, { hardwareConcurrency: 30, deviceMemory: 8 }).workers).toBe(3);
+  });
+});

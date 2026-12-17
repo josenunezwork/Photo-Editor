@@ -1,0 +1,89 @@
+import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+// engineProblem.ts is a small leaf and platformHost is already in the shell; nothing of the request panel is imported,
+// so Ask's Send card can read these words without pulling the panel's modules into Ask's chunk.
+
+/** How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools. */
+const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string }>>> = Object.freeze({
+  'claude-cli': { name: 'Claude', command: 'claude' },
+  'codex-cli': { name: 'Codex', command: 'codex' },
+  'agy-cli': { name: 'Antigravity', command: 'agy' },
+  gemini: { name: 'Gemini' },
+  openai: { name: 'OpenAI' },
+  anthropic: { name: 'Anthropic' },
+});
+
+/** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
+const ACCOUNTS = 'Preferences › Accounts…';
+const RESTART = 'choose Restart Engine';
+
+/** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Engine button. */
+export function engineProblemOnDesktop(): boolean {
+  return Boolean(getPlatformHost().accounts);
+}
+
+/** "3:40 PM" within the next 20 hours, otherwise with the day ("Fri 3:40 PM"), in the person's own locale and time zone. */
+function resetTime(until: number, now: number, locale?: string): string {
+  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  return new Date(until).toLocaleString(locale, until - now < 20 * 3_600_000 ? time : { ...time, weekday: 'short' });
+}
+
+export interface EngineProblemWordsOptions {
+  readonly now?: number;
+  readonly locale?: string;
+  /** Defaults to this window: the desktop app names its Accounts and Restart Engine instead of Terminal. */
+  readonly desktop?: boolean;
+}
+
+/**
+ * What went wrong and the one next step, from the engine's closed problem only: the single place its words live, read
+ * before Send (the Send card) and after it (the failure card). Nothing here comes from the engine but the kind, the
+ * tool's id and a reset time, so no log line, path, key or token can reach the page through it.
+ *
+ * "Restart the engine" is said only where the engine cannot pick the fix up by itself: a key and the planner are read
+ * when it starts, while a command-line tool's sign-in, a newly installed tool and the sandbox are checked again on each
+ * request.
+ */
+export function engineProblemSentence(problem: GeneralImageEngineProblem, options: EngineProblemWordsOptions = {}): string {
+  const now = options.now ?? Date.now();
+  const desktop = options.desktop ?? engineProblemOnDesktop();
+  const tool = problem.tool ? TOOLS[problem.tool] : null;
+  const name = tool?.name ?? null;
+  switch (problem.kind) {
+    case 'cli-signed-out':
+      if (desktop) return `The ${name ?? 'engine’s'} command-line tool isn’t signed in. In ${ACCOUNTS}, choose Sign in… for ${name ?? 'it'}, then send again.`;
+      return tool?.command
+        ? `The ${name} command-line tool isn’t signed in. Run ${tool.command} in Terminal and sign in, then send again.`
+        : 'The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.';
+    case 'cli-missing':
+      return desktop
+        ? `The ${name ?? 'engine’s'} command-line tool isn’t installed on this Mac. Install it and sign in under ${ACCOUNTS}, then send again.`
+        : `The ${name ?? 'engine’s'} command-line tool isn’t installed on this computer. Install it and sign in, then send again.`;
+    case 'usage-limit': {
+      const who = name ?? 'The model';
+      const until = generalImageEngineProblemResetAt(problem, now);
+      const other = desktop ? `choose another under Ask plans with in ${ACCOUNTS} and ${RESTART}` : 'restart the engine with a different model';
+      return until !== null
+        ? `${who} has reached its usage limit until ${resetTime(until, now, options.locale)}. Try again then, or ${other}.`
+        : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;
+    }
+    case 'key-missing':
+      return desktop
+        ? `The engine has no ${name ?? 'model service'} key. Add it in ${ACCOUNTS}, then ${RESTART}.`
+        : `The engine has no ${name ?? 'model service'} key. Add the key, then restart the engine.`;
+    case 'key-refused':
+      return desktop
+        ? `${name ?? 'The model service'} didn’t accept the engine’s key. Check it in ${ACCOUNTS}, then ${RESTART}.`
+        : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.`;
+    case 'sandbox-down':
+      return desktop
+        ? `The engine’s sandbox isn’t running. In ${ACCOUNTS}, choose Start helper, then send again.`
+        : 'The engine’s sandbox isn’t running. Start Docker, then send again.';
+    case 'offline':
+      return `The engine couldn’t reach ${name ?? 'the model service'}. Check this computer’s internet connection, then try again.`;
+    case 'provider-refused':
+      return `${name ?? 'The model service'} refused this request. Change the request, then send it again.`;
+    case 'timed-out':
+      return `${name ?? 'The model'} took too long to answer. Try again in a moment.`;
+  }
+}

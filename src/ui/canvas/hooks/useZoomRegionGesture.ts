@@ -22,6 +22,8 @@ export interface ZoomRegionGesturePort {
 export interface ZoomRegionPreview {
   rect: RectShape | null;
   message: string;
+  /** Zoom the frame would apply (while dragging) or applied (once confirmed). */
+  zoom?: number;
 }
 
 interface Session {
@@ -199,7 +201,10 @@ export function useZoomRegionGesture(ports: {
       || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
       cancel();
     } else {
-      setPreview({ rect: normalizedRect(session.start, point, false, false), message: '' });
+      const rect = normalizedRect(session.start, point, false, false);
+      const source = session.source.deref();
+      const next = source ? navigatorFitRectViewport(rect, source.width, source.height, session.width, session.height) : null;
+      setPreview(next ? { rect, message: '', zoom: next.zoom } : { rect, message: '' });
     }
     return true;
   }, [cancel, tabOperationBusyRef]);
@@ -240,7 +245,8 @@ export function useZoomRegionGesture(ports: {
       const confirmed = sourceMatches(session) && current.viewport === session.publishedCamera?.deref()
         && cameraMatches(current.viewport, next) && !current.pendingInitialFit && !current.viewportFollowsCanvas;
       if (lifecycleRef.current.mounted && lifecycleRef.current.enabled && !session.retired) {
-        setPreview({ rect: null, message: confirmed ? COPY.completed : COPY.refused });
+        setPreview(confirmed ? { rect: null, message: COPY.completed(next.zoom), zoom: next.zoom }
+          : { rect: null, message: COPY.refused });
       }
     } catch {
       if (lifecycleRef.current.mounted && lifecycleRef.current.enabled && !session.retired) {

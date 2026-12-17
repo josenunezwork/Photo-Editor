@@ -2,7 +2,7 @@ import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
-import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
+import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
   Suspense,
   memo,
@@ -98,6 +98,7 @@ import {
   APP_SHELL_HISTORY_COPY,
   HISTORY_ANNOUNCEMENT_REPEAT_MARK,
 } from '@/ui/layout/appShellHistoryCopy';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -441,7 +442,7 @@ export function AgentWorkspaceLoadingSurface({
         className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
         role="status"
       >
-        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
         {`Loading ${loadingName}…`}
       </div>
     </div>
@@ -487,7 +488,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
         className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
         role="status"
       >
-        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
         Loading Creative Studio…
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -236,6 +237,58 @@ describe('live guard ratchet counts', () => {
   });
 });
 
+/**
+ * Wraps a composition so byte-identical inputs run it once: the key is SHA-256 over every typed-array byte and scalar field
+ * of the input (checkTrace excluded), hashed before the call because composition zeroes the frame. A hit restores what the
+ * replay reads from the real call: the checkTrace writes, the returned result or the thrown error, and each fetch attempt.
+ */
+function memoiseComposition<I extends { checkTrace?: Record<string, number | string> }, R>(compose: (input: I) => R): { compose: (input: I) => R; calls: () => number } {
+  type Outcome = { trace: Record<string, number | string>; fetches: number } & ({ ok: true; value: R } | { ok: false; error: unknown });
+  const memo = new Map<string, Outcome>();
+  let calls = 0;
+  const feed = (hash: ReturnType<typeof createHash>, value: unknown): void => {
+    if (ArrayBuffer.isView(value)) { hash.update(`<${value.constructor.name}:${value.byteLength}>`); hash.update(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)); return; }
+    if (Array.isArray(value)) { hash.update(`[${value.length}`); for (const item of value) feed(hash, item); hash.update(']'); return; }
+    if (value !== null && typeof value === 'object') {
+      hash.update('{');
+      for (const key of Object.keys(value).sort()) { hash.update(JSON.stringify(key)); feed(hash, (value as Record<string, unknown>)[key]); }
+      hash.update('}');
+      return;
+    }
+    hash.update(value === undefined ? 'u' : `${typeof value}:${JSON.stringify(value)}`);
+  };
+  return {
+    calls: () => calls,
+    compose: input => {
+      const hash = createHash('sha256');
+      feed(hash, { ...input, checkTrace: undefined });
+      const key = hash.digest('hex');
+      let outcome = memo.get(key);
+      if (!outcome) {
+        calls++;
+        const replayFetch = globalThis.fetch;
+        let fetches = 0;
+        globalThis.fetch = ((...args: Parameters<typeof fetch>) => { fetches++; return replayFetch(...args); }) as typeof fetch;
+        try {
+          const value = compose(input);
+          outcome = { ok: true, value, trace: { ...input.checkTrace }, fetches };
+        } catch (error) {
+          outcome = { ok: false, error, trace: { ...input.checkTrace }, fetches };
+        } finally {
+          globalThis.fetch = replayFetch;
+        }
+        memo.set(key, outcome);
+        if (outcome.ok) return outcome.value;
+        throw outcome.error;
+      }
+      if (input.checkTrace) Object.assign(input.checkTrace, outcome.trace);
+      for (let i = 0; i < outcome.fetches; i++) void globalThis.fetch('offline://replay').catch(() => undefined);
+      if (outcome.ok) return outcome.value;
+      throw outcome.error;
+    },
+  };
+}
+
 describe('paid carrier cassette replay check', () => {
   // The synthetic bank is generated once; every replay case copies it instead of regenerating it, and the five replays
   // (pass, two mutated compositions, two mutated generators) run together because each owns a temp dir.
@@ -248,23 +301,27 @@ describe('paid carrier cassette replay check', () => {
     extra: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
     missing: Awaited<ReturnType<typeof runPaidCarrierCassetteReplayCheck>>;
   };
+  let realComposeCalls = 0;
   beforeAll(async () => {
     const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
     const { generateBank } = await import('./generatePaidCarrierCassetteBank');
     sharedDir = await mkdtemp(join(tmpdir(), 'paid-carrier-shared-'));
     entries = await generateBank(sharedDir);
     const shared = async (dir: string) => { await cp(sharedDir, dir, { recursive: true }); return entries; };
+    // pass, extra and missing replay the same cassettes with the real composition: it runs once per cassette for all three.
+    const real = memoiseComposition(composePaidCarrierResult);
     const [pass, stricter, looser, extra, missing] = await Promise.all([
-      runPaidCarrierCassetteReplayCheck({ generate: shared }),
+      runPaidCarrierCassetteReplayCheck({ generate: shared, compose: real.compose }),
       runPaidCarrierCassetteReplayCheck({ generate: shared, compose: input => {
         input.checkTrace!.rejectedCheck = 'drift';
         throw new Error('stricter drift');
       } }),
       runPaidCarrierCassetteReplayCheck({ generate: shared, compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) }),
-      runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await shared(dir), { name: 'unpinned-extra', verdict: 'accepted' } as (typeof entries)[number]] }),
-      runPaidCarrierCassetteReplayCheck({ generate: async dir => (await shared(dir)).slice(1) }),
+      runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await shared(dir), { name: 'unpinned-extra', verdict: 'accepted' } as (typeof entries)[number]], compose: real.compose }),
+      runPaidCarrierCassetteReplayCheck({ generate: async dir => (await shared(dir)).slice(1), compose: real.compose }),
     ]);
     results = { pass, stricter, looser, extra, missing };
+    realComposeCalls = real.calls();
   }, 300_000);
   afterAll(async () => { if (sharedDir) await rm(sharedDir, { recursive: true, force: true }); });
 
@@ -273,6 +330,8 @@ describe('paid carrier cassette replay check', () => {
     expect(check.reason).toBeNull();
     expect(check.executed).toMatchObject({ acceptedCassettes: 8, refusedCassettes: 4 });
     expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
+    // The real composition ran once per distinct cassette input across pass, extra and missing.
+    expect(realComposeCalls).toBe(12);
   });
 
   it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', () => {

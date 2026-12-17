@@ -157,8 +157,8 @@ describe('photos still over the file-size limit at the end of an export', () => 
     const results = runs.map(run => ({ presetName: run.presetName, folderName: run.folderName, status: 'completed' as const, exported: 5, failed: 0 }));
     expect(summaries).toEqual([[
       COPY.presets.several.summary(results, false),
-      COPY.presets.several.templateProblem('Site', COPY.fileSize.overCapSummary(['p0.jpg', 'p4.jpg'], 300)),
-      COPY.presets.several.templateProblem('Market', COPY.fileSize.overCapSummary(['m-p0.jpg', 'm-p4.jpg'], 1500)),
+      COPY.presets.several.overCap('Site', COPY.fileSize.overCapSummary(['p0.jpg', 'p4.jpg'], 300)),
+      COPY.presets.several.overCap('Market', COPY.fileSize.overCapSummary(['m-p0.jpg', 'm-p4.jpg'], 1500)),
     ].join(' ')]);
     expect(single).toEqual([]);
   });

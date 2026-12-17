@@ -1,3 +1,4 @@
+import { TriangleAlert, X } from 'lucide-react';
 import { DOCUMENT_TAB_RECOVERY_COPY as COPY } from './documentTabRecoveryCopy';
 import type { DocumentTabRecoveryView } from './useDocumentTabRecovery';
 
@@ -19,7 +20,10 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
               event.preventDefault(); event.stopPropagation(); onDismiss(view);
             }
           }}>
-          <p className="break-words font-medium">{view.heading}</p>
+          <p className="flex items-start gap-1.5 break-words font-medium">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 shrink-0 text-warn" data-document-tab-recovery-icon size={14} />
+            <span>{view.heading}</span>
+          </p>
           <p className="mt-1 break-words text-secondary">{view.reason}</p>
           {view.disposition === 'refused' && view.action === 'close' ? <p className="mt-1 text-secondary">{COPY.closeHint}</p> : null}
           {view.blocked && view.disposition === 'refused' ? <p className="mt-1 text-secondary">{COPY.busy}</p> : null}
@@ -31,8 +35,9 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
                 {view.pending ? COPY.retrying : COPY.retry}
               </button>
             ) : null}
-            <button className="focus-ring min-h-7 rounded border border-control px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onDismiss(view)} type="button">{COPY.dismiss}</button>
+            <button aria-label={COPY.dismiss} title={COPY.dismiss}
+              className="focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-control text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              onClick={() => onDismiss(view)} type="button"><X aria-hidden="true" size={14} /></button>
           </div>
         </section>
       ) : null}

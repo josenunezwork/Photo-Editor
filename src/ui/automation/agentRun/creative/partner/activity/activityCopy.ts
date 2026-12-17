@@ -1,27 +1,28 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { ASK_STATUS_COPY as STATUS } from './askStatusCopy';
 
 export type ActivitySavedReadState = 'idle' | 'loading' | 'ready' | 'partial' | 'unavailable';
 
 export const ACTIVITY_COPY = {
-  restoreMetadata: 'Saved Version Restore', restoreOnly: 'Only this restore record is available; the original series outcomes are unavailable.',
-  title: 'Activity', empty: 'No requests or saved jobs to review.',
-  emptyChecking: 'Checking saved activity on this device…',
-  emptyPartial: 'Some saved activity could not be read. No reviewable items are shown.',
-  emptyUnavailable: 'Saved activity could not be read on this device.',
-  history: 'Activity records request and Library results. Native document Undo and History remain in the editor.',
-  attention: 'Needs Attention', current: 'Current Work', parked: 'Parked Work', completed: 'Completed Results',
+  restoreMetadata: 'Earlier Version Put Back', restoreOnly: 'Only the put-back was kept; the rest of this series is no longer on record.',
+  title: 'Activity', empty: 'Nothing here yet. What you ask for shows up here.',
+  emptyChecking: 'Looking for earlier work…',
+  emptyPartial: 'Some earlier work couldn’t be read, so nothing is shown yet.',
+  emptyUnavailable: 'Earlier work couldn’t be read on this device.',
+  history: 'What Ask has done for your photos. Undo and History stay in the editor.',
+  attention: STATUS.needsYou, current: 'Working Now', parked: 'Set Aside', completed: 'Done',
   openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
-  liveReviewUnavailable: 'This live Series review is no longer available. Activity remains open.',
-  liveStopUnavailable: 'This Series no longer has remaining work that can be stopped.',
-  live: 'Live request', metadata: 'Saved job metadata', preparation: 'Series preparation metadata', needsDecision: 'Needs a decision', unavailable: 'Source unavailable', unknown: 'Completion unconfirmed',
-  snapshotsUnavailable: 'Historical snapshots are unavailable. Saved metadata does not restart work.',
-  partial: 'Some requested work remains unfinished.', draft: 'Checked draft; not saved',
-  kept: 'Kept in the editor', developingDraft: 'Draft in progress; not saved', saved: 'Saved version confirmed', stopped: 'Work stopped',
-  working: 'Work in progress', paused: 'Work paused', queued: 'Waiting to start',
-  failed: 'Could not complete', unreviewed: 'Result needs review', putBack: 'Previous version restored',
-  noPublication: 'No saved-version receipt', unchanged: 'Unchanged recommendation',
-  savedSeries: (id: string) => `Saved Series ${id}`,
-  savedAt: (time: string) => `Saved activity updated ${time}`,
+  liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
+  liveStopUnavailable: 'Nothing is left to stop in this series.',
+  live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,
+  snapshotsUnavailable: 'Earlier previews weren’t kept. Opening this won’t restart anything.',
+  partial: 'Part of what you asked for isn’t done yet.', draft: STATUS.draftReady,
+  kept: 'Kept on your photo', developingDraft: STATUS.draftOnTheWay, saved: STATUS.saved, stopped: 'Stopped',
+  working: 'Working on your photo', paused: 'Paused', queued: 'Up next',
+  failed: STATUS.couldNotFinish, unreviewed: 'Ready for you to look at', putBack: STATUS.putBack,
+  noPublication: 'Not saved as a version', unchanged: STATUS.leftAsItWas,
+  savedSeries: 'Saved Series',
+  savedAt: (time: string) => `Last changed ${time}`,
 } as const;
 export function activityEmptyCopy(savedReadState: ActivitySavedReadState): string {
   if (savedReadState === 'idle' || savedReadState === 'loading') return ACTIVITY_COPY.emptyChecking;
@@ -30,8 +31,10 @@ export function activityEmptyCopy(savedReadState: ActivitySavedReadState): strin
   return ACTIVITY_COPY.empty;
 }
 export function activityProgressCopy(completed: number, total: number): string {
-  return `${completed} of ${countNoun(total, 'target')} settled`;
+  return `${completed} of ${countNoun(total, 'photo')} done`;
 }
 export function activityOutcomeCopy(saved: number, uncertain: number, notStarted: number, skipped: number): string {
-  return `${saved} saved · ${uncertain} unconfirmed · ${notStarted} not started · ${skipped} skipped`;
+  // Only what happened is listed; a zero adds nothing for the person reading the card.
+  const parts = [[saved, 'saved'], [uncertain, 'may not have finished'], [notStarted, 'not started'], [skipped, 'skipped']] as const;
+  return parts.filter(([count]) => count > 0).map(([count, words]) => `${count} ${words}`).join(' · ');
 }

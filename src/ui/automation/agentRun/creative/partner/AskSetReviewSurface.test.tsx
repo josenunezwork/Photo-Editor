@@ -145,7 +145,7 @@ describe('AskSetReviewSurface', () => {
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
     expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
-    expect((fidelity as HTMLSelectElement).value).toBe('editable');
+    expect(fidelity.textContent).toContain(ASK_SET_COPY.editable);
     expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
@@ -347,7 +347,7 @@ it('pans native pixels without browser image dragging, browses adjacent photos a
   expect(viewport.scrollLeft).toBe(1300); expect(viewport.scrollTop).toBe(2430);
   fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectBottom }));
   expect(scrollTo).toHaveBeenLastCalledWith({ left: 1600, top: 5250 });
-  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectPrevious }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectPrevious }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.keyDown(viewport, { key: 'ArrowRight' });
   expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
   fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }));
@@ -355,7 +355,7 @@ it('pans native pixels without browser image dragging, browses adjacent photos a
   mounted.rerender(<AskSetReviewSurface {...props} view={{ ...base, inspection: { ...inspection, tileId: 't-3', ordinal: 3 } }} />);
   fireEvent.keyDown(viewport, { key: 'ArrowLeft' });
   expect(onInspectTile100).toHaveBeenLastCalledWith('t-2');
-  expect((screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.inspectNext }).getAttribute('aria-disabled')).toBe('true');
   vi.unstubAllGlobals();
 });
 
@@ -407,7 +407,7 @@ it.each(['current', 'changed in storage'] as const)('reviews three sources and g
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: LOOK_COPY.action }));
     const accept = await screen.findByRole<HTMLButtonElement>('button', { name: LOOK_COPY.acceptAndSave });
-    await waitFor(() => expect(accept.disabled).toBe(false));
+    await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
     expect(learn.mock.calls[0]?.[0].documents).toEqual(originals);
     expect(read.mock.calls.map(([, id]) => id)).toEqual(sources.map(source => source.identity));
     expect(await readSavedProjectMethods(project.id)).toEqual({ methods: [] });
