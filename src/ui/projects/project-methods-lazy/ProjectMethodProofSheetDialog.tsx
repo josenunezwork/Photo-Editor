@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileText, TriangleAlert } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { downloadBlob } from '@/lib/export/encode';
@@ -30,6 +30,7 @@ import {
   PROOF_SHEET_PAGE_WIDTH,
   renderProofSheetPageToContext,
   type ProofSheetDataset,
+  type ProofSheetEntry,
   type ProofSheetFormat,
   type ProofSheetPairsPerPage,
   type ProofSheetPhotoScope,
@@ -48,6 +49,163 @@ const PAGER_BUTTON_CLASS =
 
 const RETRY_BUTTON_CLASS =
   `focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center justify-center rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-hover active:scale-[.98]`;
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const subscribeStill = (listener: () => void) => {
+  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
+  query?.addEventListener?.('change', listener);
+  return () => { query?.removeEventListener?.('change', listener); };
+};
+const prefersStill = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
+/** True under prefers-reduced-motion: nothing in the summary moves, it only shows its final state. */
+function useStill(): boolean {
+  return useSyncExternalStore(subscribeStill, prefersStill, () => false);
+}
+
+const EASE = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+/** Web Animations take no var(): the same curve as `--ease-pro`, written out. */
+const EASE_WAAPI = 'cubic-bezier(0.2, 0, 0, 1)';
+const RING_RADIUS = 23;
+const RING_LENGTH = 100;
+const RING_GAP = 1.5;
+/** Tiles stamp in 30ms apart; only the first few are staggered so a long run still settles in well under a second. */
+const STAMP_STAGGER_MS = 30;
+const STAMP_STAGGERED_TILES = 14;
+const STAMP_MS = 200;
+const TILE_LIMIT = 42;
+
+type ProofBucket = ProofSheetEntry['bucket'];
+const BUCKET_TONE: Readonly<Record<ProofBucket, string>> = {
+  kept: 'var(--success)',
+  ready: 'var(--success)',
+  'needs-check': 'var(--warn)',
+};
+const BUCKET_WORD: Readonly<Record<ProofBucket, string>> = {
+  kept: 'Kept',
+  ready: 'Ready',
+  'needs-check': 'Needs a check',
+};
+
+interface RingArc {
+  readonly bucket: ProofBucket;
+  readonly start: number;
+  readonly length: number;
+}
+
+/** Arcs for kept, ready and needs-check in that order, as shares of a 100-unit path, with a small gap between neighbours. */
+export function proofSheetRingArcs(kept: number, ready: number, checks: number): readonly RingArc[] {
+  const total = kept + ready + checks;
+  if (total === 0) return [];
+  const present = ([['kept', kept], ['ready', ready], ['needs-check', checks]] as const).filter(([, count]) => count > 0);
+  const gap = present.length > 1 ? RING_GAP : 0;
+  let start = 0;
+  return present.map(([bucket, count]) => {
+    const share = (count / total) * RING_LENGTH;
+    const arc = { bucket, start, length: Math.max(0.5, share - gap) };
+    start += share;
+    return arc;
+  });
+}
+
+/** Drawn 16-unit glyphs, 1.5px strokes: a check for photos that passed, a flag for the ones that need a look. */
+function ProofGlyph({ bucket }: Readonly<{ bucket: ProofBucket }>) {
+  return (
+    <svg aria-hidden="true" data-proof-sheet-glyph={bucket} focusable="false" height="14" viewBox="0 0 16 16" width="14">
+      <rect
+        fill={bucket === 'ready' ? 'none' : `color-mix(in srgb, ${BUCKET_TONE[bucket]} 18%, transparent)`}
+        height="14" rx="4" stroke={bucket === 'ready' ? `color-mix(in srgb, ${BUCKET_TONE[bucket]} 70%, transparent)` : 'none'}
+        strokeDasharray={bucket === 'ready' ? '2.5 2' : undefined} strokeWidth="1.5" width="14" x="1" y="1"
+      />
+      {bucket === 'needs-check' ? (
+        <g fill="none" stroke={BUCKET_TONE[bucket]} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5">
+          <path d="M5.5 12.5V3.5" />
+          <path d="M5.5 4h5.5l-1.5 2.25L11 8.5H5.5" />
+        </g>
+      ) : (
+        <path d="M4.75 8.4 7.1 10.75 11.4 5.5" fill="none" stroke={BUCKET_TONE[bucket]} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      )}
+    </svg>
+  );
+}
+
+/** The run at a glance: a ring of kept, ready and needs-check arcs around "n/N", then one stamped glyph per photo. */
+export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDataset }>) {
+  const still = useStill();
+  const total = dataset.entries.length;
+  const passed = dataset.keptTotal + dataset.readyTotal;
+  const arcs = useMemo(
+    () => proofSheetRingArcs(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal),
+    [dataset.checksTotal, dataset.keptTotal, dataset.readyTotal],
+  );
+  const [drawn, setDrawn] = useState(still);
+  const tilesRef = useRef<HTMLDivElement>(null);
+  const stampedFor = useRef<ProofSheetDataset | null>(null);
+
+  // The arcs grow once, right after the results load.
+  useEffect(() => {
+    if (still) { setDrawn(true); return undefined; }
+    const frame = window.requestAnimationFrame(() => { setDrawn(true); });
+    return () => { window.cancelAnimationFrame(frame); };
+  }, [still]);
+
+  // Each tile stamps in once per loaded run; a scope or page change does not replay it.
+  useEffect(() => {
+    if (still || stampedFor.current === dataset) return;
+    stampedFor.current = dataset;
+    const tiles = tilesRef.current?.querySelectorAll<HTMLElement>('[data-proof-sheet-tile]');
+    if (!tiles) return;
+    tiles.forEach((tile, index) => {
+      if (typeof tile.animate !== 'function') return;
+      tile.animate(
+        [{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }],
+        { duration: STAMP_MS, delay: Math.min(index, STAMP_STAGGERED_TILES) * STAMP_STAGGER_MS, easing: EASE_WAAPI, fill: 'backwards' },
+      );
+    });
+  }, [dataset, still]);
+
+  if (total === 0) return null;
+  const shown = dataset.entries.slice(0, TILE_LIMIT);
+  const hidden = total - shown.length;
+  return (
+    <div className="grid gap-2.5 rounded-floating bg-control-fill p-3" data-proof-sheet-results="true">
+      <div className="flex items-center gap-3">
+        <div className="relative h-14 w-14 shrink-0" data-proof-sheet-ring={`${passed}/${total}`}>
+          <svg aria-hidden="true" className="absolute inset-0" focusable="false" height="56" viewBox="0 0 56 56" width="56">
+            <circle cx="28" cy="28" fill="none" r={RING_RADIUS} stroke="var(--border-control)" strokeWidth="4" />
+            <g transform="rotate(-90 28 28)">
+              {arcs.map((arc, index) => (
+                <circle
+                  cx="28" cy="28" data-proof-sheet-arc={arc.bucket} fill="none" key={arc.bucket} pathLength={RING_LENGTH} r={RING_RADIUS}
+                  stroke={BUCKET_TONE[arc.bucket]} strokeLinecap="butt" strokeOpacity={arc.bucket === 'ready' ? 0.6 : 1} strokeWidth="4"
+                  strokeDasharray={`${drawn ? arc.length : 0} ${RING_LENGTH}`} strokeDashoffset={-arc.start}
+                  style={still ? undefined : { transition: `stroke-dasharray 320ms ${EASE} ${String(index * 80)}ms` } as CSSProperties}
+                />
+              ))}
+            </g>
+          </svg>
+          <span className="absolute inset-0 flex items-baseline justify-center gap-px pt-[18px] tabular-nums text-primary">
+            <span className="text-[15px] font-semibold leading-none">{passed}</span>
+            <span className="text-[9px] leading-none text-secondary">/{total}</span>
+          </span>
+        </div>
+        <div className="min-w-0 text-[12px] leading-5">
+          <p className="font-medium text-primary">{`${String(passed)} of ${String(total)} passed`}</p>
+          <p className="text-secondary tabular-nums" data-proof-sheet-legend="true">
+            {COPY.sheetCounts(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal)}
+          </p>
+        </div>
+      </div>
+      <div aria-hidden="true" className="flex flex-wrap gap-[3px]" data-proof-sheet-tiles="true" ref={tilesRef}>
+        {shown.map((entry) => (
+          <span data-proof-sheet-tile={entry.bucket} key={`${entry.jobId}:${String(entry.ordinal)}`} title={`${entry.title}: ${BUCKET_WORD[entry.bucket]}`}>
+            <ProofGlyph bucket={entry.bucket} />
+          </span>
+        ))}
+        {hidden > 0 ? <span className="self-center pl-1 text-[11px] tabular-nums text-secondary">{`+${String(hidden)}`}</span> : null}
+      </div>
+    </div>
+  );
+}
 
 export function ProjectMethodProofSheetDialog({
   project,
@@ -306,6 +464,7 @@ export function ProjectMethodProofSheetDialog({
         tabIndex={-1}
       >
         <div className="grid content-start gap-4">
+          {dataset ? <ProofSheetSummary dataset={dataset} /> : null}
           <div className="grid gap-1.5">
             <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.photosLabel}</span>
             <RadioGroup

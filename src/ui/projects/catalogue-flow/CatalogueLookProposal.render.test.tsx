@@ -230,3 +230,77 @@ it('shows the look model download with three photos, in place of the too-few lin
   act(() => reportObjectModelDownload(null));
   expect(screen.getByText(COPY.tooFew(2))).toBeTruthy();
 });
+
+// The living preview and the glyph chips (ux-pjlookproposal).
+const fakePixels = { width: 4, height: 4, rgba: new Uint8Array(64) };
+vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async importOriginal => ({
+  ...await importOriginal<typeof import('@/ui/projects/project-methods-lazy/ProjectMethodComparison')>(),
+  prepareMethodComparison: () => ({ whole: { before: fakePixels, after: fakePixels } }),
+}));
+
+function withPassedSample() {
+  const proposal = mocks.proposal as { authoring: Record<string, unknown> };
+  proposal.authoring = { ...proposal.authoring, trials: [{ refId: 'a', trial: { result: { status: 'checks-passed', candidate: {} } } }] };
+}
+
+it('draws the look\'s background, crop and shadow as aria-hidden glyph chips beside the plain words', () => {
+  setup({ settings: { ...settings, background: '#FFEEDD', margin: 0.125, shadow: 'add' } });
+  renderPanel();
+  const glyphs = document.querySelector<HTMLElement>('[data-catalogue-look-glyphs]')!;
+  expect(glyphs.getAttribute('aria-hidden')).toBe('true');
+  expect(glyphs.querySelector<HTMLElement>('[data-catalogue-look-glyph="background"] span')!.style.backgroundColor).toBe('rgb(255, 238, 221)');
+  expect(glyphs.querySelector('[data-catalogue-look-glyph="crop"]')!.textContent).toBe('12.5%');
+  expect(glyphs.querySelector('[data-catalogue-look-glyph="shadow-add"] svg')).not.toBeNull();
+  // The words stay, for the screen reader.
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
+  cleanup();
+  setup();
+  renderPanel();
+  expect(document.querySelector('[data-catalogue-look-glyph^="shadow"]')).toBeNull();
+});
+
+it('rests on After with a Before tab, and no preview until a sample has a result', () => {
+  renderPanel();
+  expect(document.querySelector('[data-catalogue-look-preview]')).toBeNull();
+  cleanup();
+  withPassedSample();
+  renderPanel();
+  const preview = screen.getByRole('slider', { name: 'Preview of the look, before and after' });
+  expect(preview.getAttribute('aria-valuenow')).toBe('0');
+  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!.style.clipPath).toBe('inset(0 100% 0 0)');
+  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!.textContent).toBe('Before');
+});
+
+it('wipes Before across the preview with the pointer, and rests again on leave', () => {
+  withPassedSample();
+  renderPanel();
+  const preview = screen.getByRole('slider');
+  preview.getBoundingClientRect = () => ({ left: 100, width: 50, top: 0, height: 50, right: 150, bottom: 50, x: 100, y: 0, toJSON: () => ({}) });
+  const before = document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!;
+  // jsdom's PointerEvent drops clientX, so send a mouse event under the pointer event's name.
+  fireEvent(preview, new MouseEvent('pointermove', { bubbles: true, clientX: 125 }));
+  expect(before.style.clipPath).toBe('inset(0 50% 0 0)');
+  expect(preview.getAttribute('aria-valuenow')).toBe('50');
+  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!.style.opacity).toBe('0');
+  fireEvent.pointerLeave(preview);
+  expect(before.style.clipPath).toBe('inset(0 100% 0 0)');
+  expect(preview.getAttribute('aria-valuenow')).toBe('0');
+});
+
+it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it, blur rests it', () => {
+  withPassedSample();
+  renderPanel();
+  const preview = screen.getByRole('slider');
+  const before = document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!;
+  fireEvent.focus(preview);
+  expect(preview.getAttribute('aria-valuenow')).toBe('50');
+  fireEvent.keyDown(preview, { key: 'ArrowRight' });
+  expect(before.style.clipPath).toBe('inset(0 40% 0 0)');
+  fireEvent.keyDown(preview, { key: 'End' });
+  expect(preview.getAttribute('aria-valuenow')).toBe('100');
+  fireEvent.keyDown(preview, { key: 'Home' });
+  expect(preview.getAttribute('aria-valuenow')).toBe('0');
+  fireEvent.keyDown(preview, { key: 'ArrowRight' });
+  fireEvent.blur(preview);
+  expect(preview.getAttribute('aria-valuenow')).toBe('0');
+});

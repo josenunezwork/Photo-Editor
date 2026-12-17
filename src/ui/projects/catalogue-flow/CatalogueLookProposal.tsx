@@ -12,7 +12,7 @@ import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/Proj
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
+import { RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
@@ -232,6 +232,100 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   });
 }
 
+// Local to this file (the shared copy file belongs to another lane); move into catalogueLookProposalCopy.ts when it frees up.
+const PREVIEW_COPY = { label: 'Preview of the look, before and after', before: 'Before', valueText: (percent: number) => percent < 5 ? 'After' : percent > 95 ? 'Before' : `Before ${Math.round(percent)}% across` };
+const PREVIEW_EDGE = 120;
+const WIPE_MS = 160;
+const WIPE_KEY_STEP = 10;
+
+/** `inset` hides the right part of the Before layer, so it shows from the left edge to `percent`. */
+const wipeClip = (percent: number) => `inset(0 ${100 - percent}% 0 0)`;
+
+/**
+ * A small living preview of the look on the first sample that passed: it rests on After with a Before tab; pointer x
+ * (or the arrow keys, once focused) wipes Before across it. Nothing moves at rest; the wipe follows the pointer
+ * directly and eases back in 160 ms when it leaves. A slider, so the keyboard has the same path as the pointer.
+ */
+function LookPreviewFor({ candidate }: { readonly candidate: LocalMethodCandidate }) {
+  const pixels = useMemo(() => prepareMethodComparison(candidate, PREVIEW_EDGE, undefined, false).whole, [candidate]);
+  return <LookPreview pixels={pixels} />;
+}
+
+export function LookPreview({ pixels }: { readonly pixels: { readonly before: RgbaPixels; readonly after: RgbaPixels } }) {
+  const host = useRef<HTMLDivElement>(null);
+  const before = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+  const tab = useRef<HTMLSpanElement>(null);
+  const at = useRef(0);
+  const show = (percent: number, animate: boolean) => {
+    if (!Number.isFinite(percent)) return;
+    const value = Math.min(100, Math.max(0, percent));
+    at.current = value;
+    const transition = animate && !reducedMotion() ? `${WIPE_MS}ms ${EASE}` : 'none';
+    if (before.current) { before.current.style.transition = `clip-path ${transition === 'none' ? '0s' : transition}`; before.current.style.clipPath = wipeClip(value); }
+    if (line.current) {
+      line.current.style.transition = transition === 'none' ? 'opacity 0s' : `left ${transition}, opacity ${transition}`;
+      line.current.style.left = `${value}%`;
+      line.current.style.opacity = value > 0 && value < 100 ? '1' : '0';
+    }
+    if (tab.current) { tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`; tab.current.style.opacity = value > 6 ? '0' : '1'; }
+    host.current?.setAttribute('aria-valuenow', String(Math.round(value)));
+    host.current?.setAttribute('aria-valuetext', PREVIEW_COPY.valueText(value));
+  };
+  return <div aria-label={PREVIEW_COPY.label} aria-valuemax={100} aria-valuemin={0} aria-valuenow={0} aria-valuetext={PREVIEW_COPY.valueText(0)}
+    className={`focus-ring relative grid h-12 w-12 shrink-0 cursor-ew-resize place-items-center overflow-hidden ${FRAME_LINE}`}
+    data-catalogue-look-preview
+    onBlur={() => show(0, true)}
+    onFocus={() => show(50, true)}
+    onKeyDown={event => {
+      const step = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? WIPE_KEY_STEP : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -WIPE_KEY_STEP
+        : event.key === 'Home' ? -100 : event.key === 'End' ? 100 : 0;
+      if (!step) return;
+      event.preventDefault();
+      show(at.current + step, true);
+    }}
+    onPointerLeave={() => { if (document.activeElement !== host.current) show(0, true); }}
+    onPointerMove={event => {
+      if (event.pointerType === 'touch') return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width > 0) show(((event.clientX - rect.left) / rect.width) * 100, false);
+    }}
+    ref={host} role="slider" tabIndex={0}>
+    <div aria-hidden="true" className="absolute inset-0 grid place-items-center">
+      <RgbaView className="max-h-full max-w-full" fit label="" pixels={pixels.after} />
+    </div>
+    <div aria-hidden="true" className="absolute inset-0 grid place-items-center" data-catalogue-look-preview-before ref={before} style={{ clipPath: wipeClip(0) }}>
+      <RgbaView className="max-h-full max-w-full" fit label="" pixels={pixels.before} />
+    </div>
+    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.35)]" ref={line} style={{ left: '0%', opacity: 0 }} />
+    <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1 text-[9px] leading-3 text-secondary"
+      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.before}</span>
+  </div>;
+}
+
+const GLYPH_SVG = { 'aria-hidden': true, className: 'h-4 w-4 shrink-0', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.5, viewBox: '0 0 16 16' } as const;
+const GLYPH_CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border border-border bg-input px-1.5 text-[11px] tabular-nums text-secondary';
+
+/** The crop glyph: the frame, and the product's box inside it, inset by the look's margin (3 to 6 on the 16 grid). */
+function CropGlyph({ margin }: { readonly margin: number }) {
+  const inset = 3 + (Math.min(0.4, Math.max(0, margin)) / 0.4) * 3;
+  return <svg {...GLYPH_SVG}><rect height="13" rx="2" width="13" x="1.5" y="1.5" />
+    <rect fill="currentColor" fillOpacity="0.25" height={16 - 2 * inset} rx="1" width={16 - 2 * inset} x={inset} y={inset} /></svg>;
+}
+
+/** The look's key adjustments as three small marks (background swatch, crop, shadow), beside the plain words. */
+export function LookGlyphs({ settings }: { readonly settings: HandBuiltMethodSettings }) {
+  const shadow = settings.shadow === 'add' || settings.shadow === 'remove' ? settings.shadow : null;
+  return <span aria-hidden="true" className="inline-flex items-center gap-1" data-catalogue-look-glyphs>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="background"><span className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
+      style={{ backgroundColor: settings.background }} /></span>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="crop"><CropGlyph margin={settings.margin} />{Math.round(settings.margin * 1000) / 10}%</span>
+    {shadow ? <span className={GLYPH_CHIP} data-catalogue-look-glyph={`shadow-${shadow}`}>
+      <svg {...GLYPH_SVG}><rect height="7" rx="1.5" width="8" x="4" y="2.5" /><ellipse cx="8" cy="13" fill="currentColor" fillOpacity="0.35" rx="5" ry="1.5" stroke="none" />
+        {shadow === 'remove' ? <path d="M2.5 13.5 13.5 2.5" /> : null}</svg></span> : null}
+  </span>;
+}
+
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
 // A refusal's suggestions: small, rounded and quiet, so the reply line stays one line high.
 const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
@@ -375,6 +469,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const nothingToShow = step.kind === 'stuck' && samples.length === 0;
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
   const slots = sampleSlots;
+  // The living preview shows the first sample whose result is on screen now.
+  const previewCandidate = samples.map(trialFor).map(trial => trial?.trial?.result).map(result => result?.status === 'checks-passed' ? result.candidate : undefined).find(Boolean);
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="grid min-w-0 grid-cols-3 gap-3">
@@ -391,9 +487,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </li>) : null}
     </ul>}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
-      <div className="flex min-w-[240px] flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <div className="flex min-w-[240px] flex-1 items-center gap-3">
+      {previewCandidate ? <LookPreviewFor candidate={previewCandidate} /> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
         {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried)}</p> : null}
+        {tried ? <LookGlyphs settings={tried} /> : null}
         {/* The exact size and margin, for the person who needs the numbers; closed by default so the line stays plain. */}
         {tried ? <details className="group self-baseline text-[11px] text-secondary" data-catalogue-look-proposal-details>
           <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded underline decoration-dotted underline-offset-2 hover:text-primary [&::-webkit-details-marker]:hidden">
@@ -423,6 +522,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           </p> : null}
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
         </div>
+      </div>
       </div>
       <div className="grid shrink-0 gap-1">
         <div className="flex flex-wrap items-center gap-1">

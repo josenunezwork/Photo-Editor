@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2244db6736b9a9a530950578bce2c004ab44cba9",
-  "editorRevision": "2244db6736b9a9a530950578bce2c004ab44cba9",
+  "qualifiedBase": "79d05d727f06a55347e7025dc75df89bcb1f3e0c",
+  "editorRevision": "79d05d727f06a55347e7025dc75df89bcb1f3e0c",
   "files": [
     {
       "path": "index.html",
@@ -18271,8 +18271,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridTile.tsx",
-      "sha256": "98268614bb67cf369ed2f9826f2205578adbdff18bff571376712932a95c67dc",
-      "bytes": 24433
+      "sha256": "a4b76af362cb3915411ba6ded15f3e414055cac906276fa0db4c2ee2c9410b28",
+      "bytes": 30484
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
@@ -18541,8 +18541,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "09ee5f9aedcd057ec26bb1e62ea4b226900452ad44fa1f3017fa5d7938979340",
-      "bytes": 32161
+      "sha256": "eaba112cbfc54f5a7f6d51dbd966d36da5bf2508a8d1325afc1d02b592492a9f",
+      "bytes": 39147
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -18886,8 +18886,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx",
-      "sha256": "aff8e54af42203901328a24cdb8f42280befc229eb5739f847aebfda53ca6a05",
-      "bytes": 11776
+      "sha256": "09f5b4d3e38bc21ab168f1f00829b1af5571e89af41eb1b1d4269468bd89ec4f",
+      "bytes": 14918
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodComparison.tsx",
@@ -18971,8 +18971,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProofSheetDialog.tsx",
-      "sha256": "9353bddd6d570b240d77fb876f437aee2f4ce7cdbea3a78a70b00ec9223985f9",
-      "bytes": 18850
+      "sha256": "55b5452b3cb9f2f038fe85ef90343d011ad36ba2508f839f069acf00a1892958",
+      "bytes": 26747
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRecoveredReceipt.tsx",
