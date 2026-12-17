@@ -16,10 +16,13 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => canvasActionsMock.current,
 }));
 
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import type {
+import {
   WholeLayerFilterWorkerHost,
-  WholeLayerFilterWorkerRunInput,
+  type WholeLayerFilterWorkerRunInput,
 } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
 import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
@@ -337,6 +340,157 @@ describe('PhotoActionPreviewHost', () => {
       fireEvent.keyUp(compare, { key: ' ' });
       expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
       expect(painted[painted.length - 1]?.first).toBe(42);
+    });
+  });
+
+  describe('selection-clipped preview', () => {
+    afterEach(() => {
+      useEditorStore.setState({ document: null });
+    });
+
+    function setDocumentWithSelection(layerOffsetX = 0) {
+      const width = 40;
+      const height = 20;
+      const layer = createRasterLayer({ name: 'Photo', width, height, offset: { x: layerOffsetX, y: 0 } });
+      const data = new Float32Array(width * height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 10; x < 30; x += 1) data[y * width + x] = 1;
+      }
+      const selection: Selection = {
+        id: 'sel',
+        width,
+        height,
+        data,
+        bounds: { x: 10, y: 0, w: 20, h: height },
+      } as Selection;
+      const doc = {
+        ...createDocument({
+          name: 'Selection Preview',
+          width,
+          height,
+          layers: [layer],
+          activeLayerId: layer.id,
+        }),
+        selection,
+      };
+      useEditorStore.setState({ document: doc });
+      return { width, height };
+    }
+
+    it.each([
+      ['denoiseImage', { patchRadius: 2, searchRadius: 5, h: 32 }],
+      ['oilPaintImage', { radius: 6, tensorRadius: 2, anisotropy: 2 }],
+    ] as const)('%s: blends preview output inside the active selection using the same host coverage path', async (method, values) => {
+      const { width, height } = setDocumentWithSelection(0);
+      const src = new Uint8Array(width * height * 4);
+      for (let i = 0; i < src.length; i += 4) {
+        src[i] = 100; src[i + 1] = 100; src[i + 2] = 100; src[i + 3] = 255;
+      }
+      canvasActionsMock.current = {
+        sampleActiveLayerPixels: () => ({ pixels: { width, height, data: src }, sourceWidth: width, sourceHeight: height }),
+      };
+
+      const paintedFrames: Uint8ClampedArray[] = [];
+      class FakeImageData {
+        constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+      }
+      vi.stubGlobal('ImageData', FakeImageData);
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+        putImageData(image: { data: Uint8ClampedArray }) {
+          paintedFrames.push(image.data.slice());
+        },
+      })) as never);
+
+      // Fake worker that replaces every pixel with 200 so mergeInsideSelection's boundary is exact.
+      const host = new WholeLayerFilterWorkerHost(() => {
+        const listeners: Array<(event: { data: unknown }) => void> = [];
+        return {
+          addEventListener(_type: string, fn: (event: { data: unknown }) => void) { listeners.push(fn); },
+          removeEventListener() { /* unused */ },
+          postMessage(msg: { identity: unknown; width: number; height: number }) {
+            const out = new Uint8ClampedArray(msg.width * msg.height * 4).fill(200);
+            for (let i = 3; i < out.length; i += 4) out[i] = 255;
+            queueMicrotask(() => {
+              for (const fn of listeners) {
+                fn({ data: { kind: 'ok', identity: msg.identity, width: msg.width, height: msg.height, pixels: out.buffer } });
+              }
+            });
+          },
+          terminate() { /* unused */ },
+        } as unknown as Worker;
+      }, { hardwareConcurrency: 1 });
+
+      try {
+        render(
+          <PhotoActionPreviewHost
+            createWorkerHost={() => Promise.resolve(host)}
+            label="Filter"
+            method={method}
+            values={values}
+          />,
+        );
+
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        const last = paintedFrames[paintedFrames.length - 1];
+        expect(last).toBeDefined();
+        // Outside selection (x=5): unchanged original (100). Inside selection (x=15): filtered (200).
+        expect(last![(5 * width + 5) * 4]).toBe(100);
+        expect(last![(5 * width + 15) * 4]).toBe(200);
+        expect(last![(5 * width + 35) * 4]).toBe(100);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('keeps whole-layer coverage for unclipped filters and reports none when selection misses the layer', async () => {
+      const runs: WholeLayerFilterWorkerRunInput[] = [];
+      const makeSpyHost = () => ({
+        generation: 0,
+        busy: false,
+        nextIdentity: (d: string, l: string, r: number) => ({ requestId: 1, generation: 0, documentId: d, layerId: l, revision: r }),
+        run: (input: WholeLayerFilterWorkerRunInput) => {
+          runs.push(input);
+          return Promise.resolve({ kind: 'failed' as const, reason: 'stopped' });
+        },
+        cancel() { /* unused */ },
+        dispose() { /* unused */ },
+      }) as unknown as WholeLayerFilterWorkerHost;
+
+      // Unclipped filter with active selection -> 'whole'
+      const { width, height } = setDocumentWithSelection(0);
+      canvasActionsMock.current = {
+        sampleActiveLayerPixels: () => ({ pixels: { width, height, data: new Uint8Array(width * height * 4) }, sourceWidth: width, sourceHeight: height }),
+      };
+      const first = render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(makeSpyHost())}
+          label="Pixel Sort"
+          method="pixelSortImage"
+          values={{ direction: 'horizontal', low: 60, high: 200, ascending: true }}
+        />,
+      );
+      await act(async () => { await Promise.resolve(); });
+      expect(runs[0]?.coverage).toBe('whole');
+      first.unmount();
+
+      // Clipped filter whose selection misses the moved layer -> 'none'
+      setDocumentWithSelection(40);
+      render(
+        <PhotoActionPreviewHost
+          createWorkerHost={() => Promise.resolve(makeSpyHost())}
+          label="Surface Blur"
+          method="surfaceBlur"
+          values={{ radius: 4, rangeSigma: 30 }}
+        />,
+      );
+      await act(async () => { await Promise.resolve(); });
+      expect(runs[1]?.coverage).toBe('none');
     });
   });
 });

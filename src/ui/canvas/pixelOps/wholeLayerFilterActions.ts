@@ -8,30 +8,43 @@ import {
   type WholeLayerFilterMethod,
 } from './wholeLayerFilterCatalog';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+import type { WholeLayerFilterSelectionScope } from './wholeLayerFilterSelection';
 
 type RunWholeLayerPixelOp = (
   entry: WholeLayerFilterCatalogEntry,
   method: WholeLayerFilterMethod,
   params: EditorCommandParameters,
+  selectionScope: WholeLayerFilterSelectionScope,
   options?: CanvasMutationOptions,
 ) => Promise<CanvasActionOutcome>;
 
-export type WholeLayerFilterActions = {
+export type WholeLayerFilterAction = {
   /**
    * `options` STAYS FIRST. This type is structurally assigned to `AgentCanvasGatewayCommands`, whose
-   * members are `(options?) => …`, so appending `params` in second position is what keeps the agent
-   * bridge, recipes, and every existing caller compiling AND behaving identically — they pass no
-   * params and get the descriptor defaults.
+   * members are `(options?) => …`, so omitting `params` is what keeps the agent bridge, recipes,
+   * project batches, and every existing caller compiling AND running on the whole layer with
+   * `savedDefaults ?? defaults`.
    *
    * That is also the authority boundary, not just an ergonomic one: an agent calling this action
    * cannot reach the parameters at all, because it only ever supplies `options`. Per IMP32's
    * correction 3, per-pixel parameter authority is a human/`EDITOR_COMMAND_PARAMETERS_V1` capability
    * and granting it to a provider path would need an ADR. Do not reorder these arguments.
    */
-  readonly [Method in WholeLayerFilterMethod]: (
-    options?: CanvasMutationOptions,
-    params?: EditorCommandParameters,
-  ) => Promise<CanvasActionOutcome>;
+  (options?: CanvasMutationOptions): Promise<CanvasActionOutcome>;
+  /**
+   * Parameterized callers must pass `selectionScope` explicitly so a new caller cannot forget:
+   * `'selection'` for the filter window Apply button, `'whole'` for headless commands that name no
+   * selection of their own.
+   */
+  (
+    options: CanvasMutationOptions | undefined,
+    params: EditorCommandParameters,
+    selectionScope: WholeLayerFilterSelectionScope,
+  ): Promise<CanvasActionOutcome>;
+};
+
+export type WholeLayerFilterActions = {
+  readonly [Method in WholeLayerFilterMethod]: WholeLayerFilterAction;
 };
 
 /**
@@ -54,12 +67,30 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
   return Object.fromEntries(
     (Object.keys(WHOLE_LAYER_FILTER_CATALOG) as WholeLayerFilterMethod[]).map((method) => [
       method,
-      async (options?: CanvasMutationOptions, params?: EditorCommandParameters) => run(
-        WHOLE_LAYER_FILTER_CATALOG[method],
-        method,
-        params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.savedDefaults ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
-        options,
-      ),
+      async (
+        options?: CanvasMutationOptions,
+        params?: EditorCommandParameters,
+        selectionScope?: WholeLayerFilterSelectionScope,
+      ) => {
+        const baseParams = params
+          ?? WHOLE_LAYER_FILTER_PARAMS[method]?.savedDefaults
+          ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults
+          ?? {};
+        // Only a parameterized caller that explicitly passes `'selection'` (the filter window)
+        // clips; parameterless automation calls, saved recipes (`savedKernel`), and `'whole'`
+        // callers always run on the whole layer.
+        const effectiveScope: WholeLayerFilterSelectionScope =
+          params !== undefined && selectionScope === 'selection' && baseParams.savedKernel === undefined
+            ? 'selection'
+            : 'whole';
+        return run(
+          WHOLE_LAYER_FILTER_CATALOG[method],
+          method,
+          baseParams,
+          effectiveScope,
+          options,
+        );
+      },
     ]),
   ) as WholeLayerFilterActions;
 }

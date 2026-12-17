@@ -7,22 +7,29 @@
  */
 import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
-import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { eraseCoverageForTarget, type SelectionEditCoverage } from './coverage';
 
 /** `whole`: write every pixel. `none`: a selection is active and misses the layer, so there is nothing to change. */
 export type WholeLayerFilterCoverage = SelectionEditCoverage | 'whole' | 'none';
 
+/**
+ * Explicit caller intent for whether a whole-layer filter may clip to the active selection.
+ *
+ * The selection belongs to the person at the filter window (`'selection'`), never to a replayed
+ * recipe, project batch, agent `apply-photo-action`, or headless `run-editor-command` (`'whole'`).
+ */
+export type WholeLayerFilterSelectionScope = 'selection' | 'whole';
+
+/** Computes layer coverage for a whole-layer filter given the caller's explicit selection scope. */
 export function wholeLayerFilterCoverage(
   method: string,
-  params: EditorCommandParameters,
+  selectionScope: WholeLayerFilterSelectionScope,
   layer: Layer,
   size: { readonly width: number; readonly height: number },
   selection: Selection | null,
 ): WholeLayerFilterCoverage {
-  // A recipe saved before filters could follow a selection goes on changing the whole layer.
-  if (!selection || params.savedKernel !== undefined || !WHOLE_LAYER_FILTER_PARAMS[method]?.clipsToSelection) return 'whole';
+  if (selectionScope !== 'selection' || !selection || !WHOLE_LAYER_FILTER_PARAMS[method]?.clipsToSelection) return 'whole';
   const coverage = eraseCoverageForTarget({ layer, kind: 'layer', ...size, offset: { x: 0, y: 0 } }, selection);
   if (!coverage) return 'none';
   const { rect, bytes } = coverage;
