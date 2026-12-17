@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select } from '@/ui/primitives';
-import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CircleCheck, CirclePause, Download, FolderDown, GalleryThumbnails, Images, Info, Play, Scan, ScanSearch, SquareArrowOutUpRight, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
@@ -73,7 +75,7 @@ const BUTTON = 'focus-ring inline-flex min-h-8 shrink-0 items-center justify-cen
 const EXPORT_ALL_READY = 'Export all ready';
 /** The folder Export Ready Photos… makes inside the picked one; reused by later exports, whose files never replace it. */
 const EDITED_PHOTOS_FOLDER = 'Edited Photos';
-const GLYPH = { width: 14, height: 14, strokeWidth: 2, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
+const GLYPH = { width: 14, height: 14, strokeWidth: 1.5, absoluteStrokeWidth: true, 'aria-hidden': true, className: 'inline-block shrink-0 align-[-2px]' } as const;
 const PEOPLE_REASONS = new Set(['person-detected', 'people-unchecked']);
 const OUTLINE_REASONS = new Set(['required-role-missing', 'subject-unreliable', 'outside-matte-delta']);
 /** Held-reason glyph: person, outline (scan), or a general alert; the sentence stays the visible text and title. */
@@ -116,20 +118,23 @@ function recordedHoldGroups(rows: readonly RecordedProjectRunRowV1[], textStepId
   }
   return [...groups].map(([sentence, { reason, photoIds }]) => ({ key: sentence, reason, photoIds, textStep: onText.has(sentence), sentence }));
 }
-/** Three sample slots, one filled (lucide grid: 24, stroke 1.75, round, currentColor). */
-const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
-  <rect x="3" y="6" width="5" height="12" rx="1.5" fill="currentColor" /><rect x="9.5" y="6" width="5" height="12" rx="1.5" /><rect x="16" y="6" width="5" height="12" rx="1.5" />
+/** Ask glyph family stroke for a 14 px glyph on the 16 grid: 1.5 screen px. */
+const STROKE_14 = Math.round(askGlyphStrokeWidth(14) * 1000) / 1000;
+/** Three sample sheets on the 16 grid, the first one filled. */
+const SamplesGlyph = () => <svg data-glyph="samples" aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+  strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round" className="mr-1 inline-block shrink-0 align-[-2px]">
+  <rect x="2.25" y="4.25" width="3.25" height="7.5" rx="1" fill="currentColor" /><rect x="6.375" y="4.25" width="3.25" height="7.5" rx="1" /><rect x="10.5" y="4.25" width="3.25" height="7.5" rx="1" />
 </svg>;
-/** Photo with a second photo behind it, for the empty state. */
-const EmptyGlyph = () => <svg data-glyph="empty" aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor"
-  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-secondary">
-  <path d="M7 4h11a3 3 0 0 1 3 3v10" /><rect x="3" y="8" width="14" height="12" rx="2" /><path d="m3 17 4-4 3 3 3-3 4 4" /><circle cx="8.5" cy="11.5" r="0.75" fill="currentColor" />
-</svg>;
+/** The open photo frame with the Ask spark, drawn once, for the empty state. */
+const EmptyGlyph = () => <span data-glyph="empty" className="inline-flex shrink-0 text-secondary"><AskGlyph name="photoSpark" size={32} motion="draw" /></span>;
 
-const RUN_RAIL_ICONS: Readonly<Record<ProjectRunRailKeyV1, LucideIcon>> = { samples: GalleryThumbnails, check: ScanSearch, review: CirclePause, export: FolderDown };
-/** An image-off glyph (one path, so a 300-row held list stays cheap to build) with the words for screen readers. */
-const NO_RESULT_TILE = <><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.4 5H19a2 2 0 0 1 2 2v8.6M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 1.2-1.8M3 16l5-5 3 3" /></svg><span className="sr-only">{COPY.noResult}</span></>;
+/** The rail's stock icons at a true 1.5 px; `StepRailV1` renders them with its own size only. */
+const railIcon = (Icon: LucideIcon): LucideIcon => forwardRef<SVGSVGElement, LucideProps>(function RailIcon(props, ref) {
+  return <Icon {...props} ref={ref} strokeWidth={1.5} absoluteStrokeWidth />;
+});
+const RUN_RAIL_ICONS: Readonly<Record<ProjectRunRailKeyV1, LucideIcon>> = { samples: railIcon(GalleryThumbnails), check: railIcon(ScanSearch), review: railIcon(CirclePause), export: railIcon(FolderDown) };
+/** The photo frame struck through (one path, so a 300-row held list stays cheap to build) with the words for screen readers. */
+const NO_RESULT_TILE = <><svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round"><path d="M5 2.25H11A2.75 2.75 0 0 1 13.75 5V11A2.75 2.75 0 0 1 11 13.75H5A2.75 2.75 0 0 1 2.25 11V5A2.75 2.75 0 0 1 5 2.25ZM4.5 4.5L11.5 11.5" /></svg><span className="sr-only">{COPY.noResult}</span></>;
 const CHIP = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums';
 const CHIP_TONE = { plain: 'bg-control-fill text-secondary' } as const;
 /**
