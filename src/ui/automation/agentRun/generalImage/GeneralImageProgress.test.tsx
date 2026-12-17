@@ -3,6 +3,7 @@ import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/gene
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
@@ -119,7 +120,15 @@ describe('GeneralImageProgress', () => {
     // Three spine segments join four dots; none is filled while the first step is live.
     expect(fills(rendered.container)).toEqual(['empty', 'empty', 'empty']);
     expect(marks(rendered.container)).toEqual(['todo', 'todo', 'todo']);
-    expect(rendered.container.querySelector('[data-general-image-rail-halo]')).toBeTruthy();
+    // The live row wears its own step's glyph, moving, with a light on its spine segment and an unseen energy mark
+    // that keeps the top-bar Ask button lit.
+    const liveRow = () => rendered.container.querySelector('[data-general-image-rail-status="live"]')!;
+    expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('reading');
+    expect(liveRow().querySelector('[data-general-image-rail-glyph-status="live"] animate')).toBeTruthy();
+    expect(liveRow().querySelector('[data-energy-mark="working"]')).toBeTruthy();
+    expect(rendered.container.querySelectorAll('[data-general-image-rail-heartbeat]')).toHaveLength(1);
+    expect(liveRow().querySelector('[data-general-image-rail-spine] [data-general-image-rail-heartbeat]')).toBeTruthy();
+    expect([...rendered.container.querySelectorAll('[data-general-image-rail-glyph]')].map(item => item.getAttribute('data-general-image-rail-glyph'))).toEqual(['reading', 'planning', 'painting', 'checking']);
     for (const spine of rendered.container.querySelectorAll('[data-general-image-rail-spine]')) expect(spine.getAttribute('aria-hidden')).toBe('true');
     for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
       act(() => { vi.setSystemTime(at); });
@@ -127,7 +136,14 @@ describe('GeneralImageProgress', () => {
     }
     expect(fills(rendered.container)).toEqual(['full', 'full', 'empty']);
     expect(marks(rendered.container)).toEqual(['done', 'done', 'todo']);
-    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!.style.transition).toContain('height 320ms');
+    const filled = rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')!;
+    expect(filled.style.transition).toContain('transform 320ms');
+    expect(filled.style.transform).toBe('scaleY(1)');
+    expect(rendered.container.querySelector<HTMLElement>('[data-general-image-rail-fill="empty"]')!.style.transform).toBe('scaleY(0)');
+    expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('painting');
+    // No transition in the rail animates a layout property.
+    const source = readFileSync('src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx', 'utf8');
+    expect(source.match(/transition:[^\n]*?\bheight\b[^\n]*?ms/g)).toBeNull();
     expect(rendered.container.querySelector('[data-general-image-rail-duration]')?.className).toContain('animate-fade-in');
     rendered.unmount();
     // Reduced motion removes every transition and fade.
@@ -141,6 +157,10 @@ describe('GeneralImageProgress', () => {
     }
     expect(calm.container.querySelector<HTMLElement>('[data-general-image-rail-fill="full"]')?.style.transition).toBe('none');
     expect(calm.container.querySelector('[data-general-image-rail-duration]')?.className).not.toContain('animate-fade-in');
+    // The still rail keeps every state by shape and colour: the live glyph is there and lit, and nothing moves.
+    expect(calm.container.querySelector('[data-general-image-rail-status="live"] [data-general-image-rail-glyph-status="live"]')).toBeTruthy();
+    expect(calm.container.querySelector('[data-general-image-rail-status="live"] [data-energy-mark="working"]')).toBeTruthy();
+    expect(calm.container.querySelector('[data-general-image-rail] animate, [data-general-image-rail-glyph] animateTransform, [data-general-image-rail-heartbeat]')).toBeNull();
     vi.unstubAllGlobals();
   });
 

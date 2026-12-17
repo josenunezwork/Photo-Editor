@@ -6,6 +6,7 @@ import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
@@ -108,27 +109,23 @@ function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionMedia()?.matches === true, () => false);
 }
 
-const RAIL_EASE = 'var(--ease-out)';
-
-/** A finished step: a ring and a tick that draws itself in once (220 ms) when the step finishes, never on a still page. */
+/**
+ * A finished step: the shared ring and tick. When the step finishes while the rail is on screen the tick draws itself
+ * (220 ms) and the mark swells once to 1.06; a rail that mounts finished, or a still page, shows it simply there.
+ */
 function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolean }>) {
+  const mark = useRef<SVGSVGElement>(null);
   const tick = useRef<SVGPathElement>(null);
   useEffect(() => {
     const path = tick.current;
     if (still || !drawn || !path || typeof path.animate !== 'function') return;
-    const run = path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
-    return () => { run.cancel(); };
+    const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' }),
+      mark.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' })];
+    return () => { for (const run of runs) run?.cancel(); };
   }, [still, drawn]);
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-success" data-general-image-rail-mark="done">
-    <circle cx="8" cy="8" r="6.25" />
+  return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
+    <circle cx="8" cy="8" r="5.75" />
     <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
-  </svg>;
-}
-
-/** A step still to come: a hollow ring on the 16-unit grid. */
-function RailTodoMark() {
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-secondary" data-general-image-rail-mark="todo">
-    <circle cx="8" cy="8" r="3.25" />
   </svg>;
 }
 
@@ -145,21 +142,21 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
       const ms = track?.totals[step];
       const duration = status === 'done' && ms !== undefined && ms >= 500 ? COPY.stepDuration(ms) : null;
       const round = step === 'painting' && (track?.drafts ?? 0) > 1 ? COPY.repairRound(track!.drafts) : null;
-      const nextTodo = index < lastIndex && generalImageRailStatus(track, GENERAL_IMAGE_RAIL_STEPS[index + 1]!) === 'todo';
       const spoken = status === 'done' ? COPY.stepDone(word, duration) : status === 'live' ? COPY.stepLive(word) : COPY.stepTodo(word);
       return <li key={step} data-general-image-rail-step={step} data-general-image-rail-status={status} aria-label={spoken}
-        className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
-        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : status === 'live' ? 14 : 12, height: `calc(100% + 10px + ${nextTodo ? 4 : 1}px - ${status === 'done' ? 15 : status === 'live' ? 14 : 12}px)`, background: 'var(--text-secondary)' }}>
-          <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block w-full bg-ask"
-            style={{ height: status === 'done' ? '100%' : '0%', transition: still ? 'none' : `height 320ms ${RAIL_EASE}` }} />
+        className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}${still ? '' : ' transition-colors duration-[160ms]'}`}>
+        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : 13, height: `calc(100% + 11px - ${status === 'done' ? 15 : 13}px)`, background: 'var(--text-secondary)' }}>
+          <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block h-full w-full bg-ask"
+            style={{ transform: `scaleY(${status === 'done' ? 1 : 0})`, transformOrigin: 'top', transition: still ? 'none' : 'transform 320ms var(--ease-ai-settle)' }} />
+          {status === 'live' && !paused && !still ? <GeneralImageRailHeartbeat /> : null}
         </span> : null}
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
-            : status === 'live' ? <>
-              <span data-general-image-rail-halo="true" className="absolute inset-0 rounded-full" style={{ border: '1px solid color-mix(in srgb, var(--ask) 60%, transparent)' }} />
-              <span className="relative flex items-center justify-center"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
-            </>
-            : <RailTodoMark />}
+            : <span data-general-image-rail-mark={status === 'todo' ? 'todo' : undefined} className="relative flex items-center justify-center">
+              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still} />
+              {/* Mounting a lit energy mark is what lights the top-bar Ask button, so one stays here unseen. */}
+              {status === 'live' ? <span className="pointer-events-none absolute opacity-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span> : null}
+            </span>}
         </span>
         <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-secondary">{round}</span> : null}</span>
         {duration ? <span aria-hidden="true" data-general-image-rail-duration="true" className={`numeric shrink-0 text-[11px] text-secondary ${still ? '' : 'animate-fade-in'}`}>{duration}</span> : <span />}
