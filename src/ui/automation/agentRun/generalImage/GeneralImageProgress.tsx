@@ -17,6 +17,7 @@ import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, general
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/askWorkingCopy';
+import { AskStopControl, ASK_STOPPING_LABEL } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
@@ -244,7 +245,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
         {running && view.holdRequested ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.pausing}</p> : null}
       </div>
       {stopShown || (running && onHold && stage !== 'saving') ? <div data-general-image-run-controls="true" className="grid shrink-0 justify-items-end gap-1">
-        {stopShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
+        {stopShown ? <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_STOPPING_LABEL} onStop={onStop} /> : null}
         {running && onHold && stage !== 'saving' ? <button type="button" className={`${ASK_CONTROL_CLASS} text-[11px]`} disabled={view.transitionPending}
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </div> : null}
