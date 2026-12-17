@@ -600,7 +600,7 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
  */
 export function lightBackgroundProductMaskV1(sample: LightBackgroundSample, reference: LightBackgroundReference, cached?: LightBackgroundMask | null): LightBackgroundProductDecisionV1 {
   // The same pixels, backdrop and stored subject mask always give the same answer; a preview asks again on each change.
-  const key = `${sample.width}x${sample.height}:${reference.rgb.join(',')}`;
+  const key = `${sample.width},${sample.height}:${reference.rgb.join(',')}`;
   const stored = productDecisions.get(sample.data);
   const decision = stored && stored.key === key && stored.cached === (cached?.alpha ?? null) ? stored.decision : decideProductMask(sample, reference, cached ?? null);
   if (decision !== stored?.decision) productDecisions.set(sample.data, { key, cached: cached?.alpha ?? null, decision });

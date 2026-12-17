@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cd42972834d7a6f77350a0cd0713135dbc2499f4",
-  "editorRevision": "cd42972834d7a6f77350a0cd0713135dbc2499f4",
+  "qualifiedBase": "268a32534fee166beacaa207fe14141995df9105",
+  "editorRevision": "268a32534fee166beacaa207fe14141995df9105",
   "files": [
     {
       "path": "index.html",
@@ -3976,7 +3976,7 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/lightBackground.ts",
-      "sha256": "6f77a35719d059ea135e9c253b22dbc559bf300851504c2a540982acd09763f4",
+      "sha256": "cdeabae114654e81dcf24cc3b7d6db5858aab6339839613e94a1feb4c039335e",
       "bytes": 52881
     },
     {
