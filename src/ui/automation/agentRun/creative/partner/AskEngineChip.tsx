@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -45,7 +46,9 @@ export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const [ownCheck, setOwnCheck] = useState(false);
   const looked = useRef(false);
   if (connection.phase !== 'checking') looked.current = true;
-  const kind = askEngineChipKind(state, connection.phase === 'checking' && (ownCheck || looked.current));
+  // The one fact "a check is really running"; another source of it is OR-ed in here.
+  const checkRunning = ownCheck || looked.current;
+  const kind = askEngineChipKind(state, connection.phase === 'checking' && checkRunning);
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
   const tip = kind === 'unchecked' ? ASK_ENGINE_CHIP_COPY.uncheckedTip : askEngineChipTip(ENGINE_CONNECTION_STATES[state].label, images);
@@ -100,6 +103,7 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
     if (kind === 'attention') dotRef.current?.animate?.([{ transform: 'scale(0)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.enter, easing: EASE_OUT });
   }, [kind, reduced]);
   const loop = !reduced;
+  useSvgLoopsHeldWhileHidden(svgRef, loop && (kind === 'linking' || kind === 'checking' || kind === 'working'));
   const sparkTone = imagesOn && (kind === 'ready' || kind === 'working') ? { fill: 'var(--ask)', stroke: 'var(--ask)' } : undefined;
   return <svg ref={svgRef} data-ask-engine-chip={kind} viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" focusable="false"
     fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${GLYPH_COLOUR[kind]}`}>

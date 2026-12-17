@@ -1,4 +1,6 @@
 import { ASK_CROSS_PATH, ASK_RING_RADIUS, ASK_TICK_PATH, askGlyphStrokeWidth, type AskGlyphSize } from './askSpark';
+import { useRef } from 'react';
+import { useSvgLoopsHeldWhileHidden } from './askLoopPause';
 import { usePrefersReducedMotion } from './compareSplit';
 
 export { ASK_CROSS_PATH, ASK_TICK_PATH } from './askSpark';
@@ -35,8 +37,10 @@ export function AskStatusGlyph({ state, size = 14, motion, className }: Readonly
   const reduced = usePrefersReducedMotion();
   const orbit = state === 'pending' && motion === 'orbit' && !reduced;
   const draw = state === 'met' && motion === 'draw' && !reduced;
+  const root = useRef<SVGSVGElement>(null);
+  useSvgLoopsHeldWhileHidden(root, orbit);
   const ring = <circle cx="8" cy="8" r={ASK_RING_RADIUS} {...(state === 'pending' ? { strokeDasharray: '3 3.02' } : {})} />;
-  return <svg data-ask-status-glyph={state} aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 16 16"
+  return <svg ref={root} data-ask-status-glyph={state} aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 16 16"
     fill="none" stroke="currentColor" strokeWidth={Math.round(askGlyphStrokeWidth(size) * 1000) / 1000} strokeLinecap="round" strokeLinejoin="round"
     {...(className ? { className } : {})}>
     {state === 'review' ? <>

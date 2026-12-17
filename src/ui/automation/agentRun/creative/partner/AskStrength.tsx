@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
+import { MOTION_MS } from '@/ui/primitives/motion';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -157,6 +159,9 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readon
   const [held, setHeld] = useState(false);
   const percent = value / ASK_STRENGTH_MAX * 100;
   const direction = value < ASK_STRENGTH_DETENT ? 'less' : value > ASK_STRENGTH_DETENT ? 'more' : 'none';
+  // The sheen and its loop exist only while a chosen value is still landing.
+  const sheenRuns = pending && !still && direction !== 'none';
+  useSvgLoopsHeldWhileHidden(track, sheenRuns);
   const fillX = direction === 'less' ? percent : 50;
   const fillWidth = Math.abs(percent - 50);
 
@@ -214,13 +219,13 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readon
         <defs>
           <linearGradient id={sheenId} gradientUnits="objectBoundingBox" x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" stopColor="#fff" stopOpacity="0" /><stop offset="0.5" stopColor="#fff" stopOpacity="0.6" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
-            {still ? null : <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur="1.8s" repeatCount="indefinite" />}
+            {sheenRuns ? <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </linearGradient>
         </defs>
         <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--control-track)" />
         {direction === 'none' ? null : <rect data-ask-dose-fill={direction} x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1"
           fill="var(--ask-action)" fillOpacity={direction === 'less' ? 0.45 : 1} />}
-        {pending && !still && direction !== 'none' ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}
+        {sheenRuns ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}
         <line data-ask-dose-detent="true" x1="50%" x2="50%" y1="-5" y2="5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity={0.7} />
         <svg x={`${percent.toString()}%`} overflow="visible" width="1" height="1">
           <g ref={thumb} data-ask-dose-thumb="true" data-ask-dose-scale={scale} style={{ transform: `scale(${scale.toString()})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>

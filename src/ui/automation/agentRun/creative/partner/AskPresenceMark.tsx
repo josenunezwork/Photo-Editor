@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
@@ -139,6 +140,7 @@ export function AskPresenceMark() {
 
   const thinking = state === 'thinking';
   const moving = thinking && !reduced;
+  useSvgLoopsHeldWhileHidden(svg, moving);
   const hue = held ? 'var(--border-control)' : 'var(--ask)';
   const faint = held ? hue : 'color-mix(in srgb, var(--ask) 30%, transparent)';
   // Done makes room for the satellite by shrinking toward the lower left; listening leans in.

@@ -1,5 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
+import { MOTION_MS } from '@/ui/primitives/motion';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -93,8 +95,8 @@ export const ASK_STARTER_ENTER_MS = 220;
 export const ASK_STARTER_ENTER_STAGGER_MS = 40;
 /** The chosen tile's badge pops in once, right after the click. */
 export const ASK_STARTER_BADGE_MS = 180;
-/** One sheen crosses a placeholder tile every 1.4 s while its look is being made. */
-export const ASK_STARTER_SHEEN_SECONDS = 1.4;
+/** One sheen crosses a placeholder tile every half loop tempo (1.2 s) while its look is being made. */
+export const ASK_STARTER_SHEEN_SECONDS = MOTION_MS.tempo / 2000;
 /** Each waiting tile's sheen starts this much later than the previous tile's. */
 export const ASK_STARTER_SHEEN_PHASE_S = 0.18;
 
@@ -142,6 +144,8 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
   }, [lookUrl, develop, plainUrl, index]);
   const sheenId = useId().replace(/:/g, '');
   const reduced = prefersReducedMotion();
+  const sheenRef = useRef<SVGSVGElement>(null);
+  useSvgLoopsHeldWhileHidden(sheenRef, placeholder && !reduced);
   const state = placeholder ? 'placeholder' : lookUrl ? 'ready' : 'empty';
   return <>
     <span ref={thumbRef} aria-hidden="true" data-ask-starter-thumb={state} data-ask-starter-id={id ?? undefined}
@@ -157,7 +161,7 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
       {/* The label rises over a soft scrim on hover; drawn from the attribute so the tile's text stays its label alone. */}
       {lookUrl ? <span data-ask-starter-scrim={label}
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-center text-[11px] font-medium leading-4 truncate text-white opacity-0 transition-[opacity,transform] duration-200 ease-pro after:content-[attr(data-ask-starter-scrim)] motion-safe:translate-y-1 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:group-hover:translate-y-0 motion-safe:group-focus-visible:translate-y-0 [@media(pointer:coarse)]:hidden" /> : null}
-      {placeholder ? <svg data-ask-starter-sheen="true" aria-hidden="true"
+      {placeholder ? <svg ref={sheenRef} data-ask-starter-sheen="true" aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-[2] size-full opacity-[0.24] [:root[data-theme=light]_&]:opacity-100" preserveAspectRatio="none" viewBox="0 0 100 100">
         <defs><linearGradient id={`${sheenId}-g`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="white" stopOpacity="0" />
