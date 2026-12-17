@@ -32,12 +32,10 @@ import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWor
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
-import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { ASK_OPEN_PHOTO_COPY } from '@/ui/automation/agentRun/creative/partner/askOpenPhotoCopy';
 import { ASK_ENGINE_CHIP_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineChipCopy';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -644,7 +642,9 @@ describe('Ask production workspace host', () => {
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         // The header's engine chip comes first: a found engine needs a look, and its name is its visible words.
-        .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention, ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
+        .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention, ASK_COPY.showEditorPanels, // The job list above the box (engine jobs say they need the engine), then the box's Ideas, Add Image and Brush (Point left with live-photo).
+        'Clean up', 'White background', 'Remove something…Needs the image engine', 'Blur background', 'Add a shadowNeeds the image engine', 'Looks',
+        ASK_COMPOSER_COPY.ideas, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
@@ -1899,8 +1899,10 @@ describe('Ask production workspace host', () => {
       const fixture = sessionFixture();
       act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
       const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
-      await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      const starter = within(screen.getByRole('group', { name: ASK_COPY.starters })).getByRole('button', { name: warmer.label });
+      const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      // The job list is the starting points; typing "warm" brings up Warmer, whose row previews and sends like a tile did.
+      fireEvent.change(box, { target: { value: 'warm' } });
+      const starter = document.querySelector<HTMLButtonElement>(`[data-ask-job-row="${warmer.id}"]`)!;
       return { ...fixture, rendered, starter };
     }
 
@@ -2073,84 +2075,7 @@ describe('Ask production workspace host', () => {
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   });
 
-  it('hides image-service starting points while the engine gives no route signal, without changing the remembered sharing choice', async () => {
-    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
-    engineConnection.state = { phase: 'connected', worker: null };
-    sessionFixture();
-    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
-    render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    const remembered = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
-    try {
-      act(() => generalImageSessionSetup.set(remembered));
-      expect(screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
-      expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
-      act(() => generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' }));
-      for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
-      act(() => generalImageSessionSetup.clear());
-      expect(screen.queryByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label })).toBeNull();
-      expect(generalImageSessionSetup.get()?.allowImageServices ?? false).toBe(false);
-    } finally { generalImageSessionSetup.clear(); }
-  });
 
-  describe('image route signal from the paired engine', () => {
-    const service = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 400_000, executionRevision: 'gemini-image-v1' };
-    const routeWorker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'terra', providerReady: true,
-      modelRouting: { plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1', policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 },
-        repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 },
-        maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: service };
-    const granted = { pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'gemini / image-model' };
-    const workerWithoutService: GeneralImageWorkerStatus = { ...routeWorker, imageService: null };
-    const mount = async (worker: GeneralImageWorkerStatus | null, setup: typeof granted, paidImageChoice: boolean | null) => {
-      const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
-      const { usePaidImageGenerationPreference } = await import('@/lib/shell/paidImageGenerationPreference');
-      usePaidImageGenerationPreference.setState({ choice: paidImageChoice });
-      generalImageSessionSetup.set(setup);
-      engineConnection.state = { phase: 'connected', worker };
-      sessionFixture();
-      useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
-      render(<CreativePartnerWorkspaceHost active presentation="column" />);
-      await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      return async () => { generalImageSessionSetup.clear(); usePaidImageGenerationPreference.setState({ choice: null }); };
-    };
-
-    it('offers Remove (and no Place in a Scene) when the engine has an image service, consent is on and one regional call fits', async () => {
-      const restore = await mount(routeWorker, granted, null);
-      try {
-        for (const starter of [...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS]) expect(screen.getByRole('button', { name: starter.label })).toBeTruthy();
-        expect(screen.queryByRole('button', { name: /place in a scene/i })).toBeNull();
-        expect(document.querySelector('[data-ask-engine-note]')).toBeNull();
-      } finally { await restore(); }
-    });
-
-    it.each([
-      ['consent-off', 'paid image generation is off in Preferences', routeWorker, granted, false],
-      ['consent-declined', 'the last request declined the image service', routeWorker, { ...granted, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null as unknown as string }, null],
-      ['service-unavailable', 'the engine names no image service', workerWithoutService, granted, null],
-      ['service-unavailable', 'the engine runtime is unavailable', { ...routeWorker, runtime: 'unavailable' }, granted, null],
-      ['provider-error', 'the provider refuses requests', { ...routeWorker, imageProviderRefusal: { provider: 'gemini', reason: 'quota' } }, granted, null],
-      ['no-headroom', 'the remembered allowance cannot cover one regional call', routeWorker, { ...granted, maxImageCostMicros: 100_000 }, null],
-    ] as const)('hides them with one plain line for %s: %s', async (blocker, _why, worker, setup, choice) => {
-      const restore = await mount(worker as GeneralImageWorkerStatus, setup as typeof granted, choice);
-      try {
-        expect(screen.getByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label })).toBeTruthy();
-        for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
-        const note = document.querySelector('[data-ask-engine-note]');
-        expect(note?.textContent).toBe(ASK_IMAGE_ROUTE_BLOCKED_COPY[blocker]);
-        // The line is words only: it carries no control that could not work.
-        expect(note?.querySelector('button, a')).toBeNull();
-      } finally { await restore(); }
-    });
-
-    it('says nothing and offers nothing while the engine has not described itself', async () => {
-      const restore = await mount(null, granted, null);
-      try {
-        for (const starter of ASK_IMAGE_STARTERS) expect(screen.queryByRole('button', { name: starter.label })).toBeNull();
-        expect(document.querySelector('[data-ask-engine-note]')).toBeNull();
-      } finally { await restore(); }
-    });
-  });
 
   it('preserves newer same-text editing across initial source admission', async () => {
     const { dispatch, admitSource } = sessionFixture();
@@ -2182,7 +2107,9 @@ describe('Ask production workspace host', () => {
     expect(composer.value).toBe('');
     // The working line shows once the request has run 150 ms.
     const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
-    const cancel = within(working).getByRole('button', { name: ASK_COPY.stop }); cancel.focus(); fireEvent.click(cancel);
+    expect(working).not.toBeNull();
+    // The turn's Stop is the send button's seat.
+    const cancel = await screen.findByTestId('drive-ask-stop'); cancel.focus(); fireEvent.click(cancel);
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(screen.getByText(HOST_COPY.pendingRequestCancelledChecking)).toBeTruthy();
@@ -2233,8 +2160,8 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Make it warmer' } });
     fireEvent.keyDown(composer, { key: 'Enter' });
-    const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
-    fireEvent.click(within(working).getByRole('button', { name: ASK_COPY.stop }));
+    await waitFor(() => expect(document.querySelector('[data-ask-working="true"]')).not.toBeNull());
+    fireEvent.click(await screen.findByTestId('drive-ask-stop'));
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(document.querySelector('[data-ask-working="true"]')).toBeNull();
@@ -2707,15 +2634,16 @@ it('updates selected-area Enhance when cached statistics become ready without a 
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') });
   const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox');
-  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
+  expect(document.querySelector('[data-ask-job-row="clean-up"]')).toBeNull();
   const pixels = new Uint8Array(400).fill(45);
   for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
   act(() => { statistics = analysePhotoStatistics(pixels); for (const listener of listeners) listener(); });
-  const enhance = await screen.findByRole('button', { name: ASK_STARTERS[0]!.label });
+  // The measured Enhance is the job list's Clean up row once the area admits it.
+  const enhance = await waitFor(() => { const row = document.querySelector<HTMLButtonElement>('[data-ask-job-row="clean-up"]'); expect(row).not.toBeNull(); return row!; });
   fireEvent.pointerEnter(enhance, { pointerType: 'mouse' });
   expect(audition).not.toHaveBeenCalled();
   act(() => { statistics = null; for (const listener of listeners) listener(); });
-  expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
+  expect(document.querySelector('[data-ask-job-row="clean-up"]')).toBeNull();
   mounted.unmount();
   expect(listeners.size).toBe(0);
 });
@@ -2734,7 +2662,7 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
   expect(session.prepareSource).not.toHaveBeenCalled();
   if (gesture === 'focus') fireEvent.focus(composer);
-  else if (gesture === 'hover') fireEvent.pointerOver(rendered.container.querySelector('[data-ask-starter]')!);
+  else if (gesture === 'hover') fireEvent.pointerOver(rendered.container.querySelector('[data-ask-job-row]')!);
   else fireEvent.click(composer);
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
@@ -2794,114 +2722,19 @@ it('sends a connected engine starter directly after sharing choices are confirme
     pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
   try {
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
-    fireEvent.click(await screen.findByRole('button', { name: ASK_ENGINE_STARTERS[0]!.label }));
+    // An engine job (Add a shadow) opens the engine with its words.
+    const shadow = ASK_ENGINE_STARTERS.find(starter => starter.id === 'contact-shadow')!;
+    await screen.findByRole('textbox');
+    fireEvent.click(await waitFor(() => { const row = document.querySelector<HTMLButtonElement>('[data-ask-job-row="shadow"]'); expect(row).not.toBeNull(); return row!; }));
     const task = await screen.findByTestId('engine-task');
     expect(task.dataset.express).toBe('true');
-    expect(task.textContent).toBe(ASK_ENGINE_STARTERS[0]!.text);
+    expect(task.textContent).toBe(shadow.text);
     expect(dispatch).not.toHaveBeenCalled();
   } finally { generalImageSessionSetup.clear(); }
 });
 
-it('fills live starter tiles lazily without blocking composer typing, ranks extra starting points on demand, and ignores non-visual store ticks', async () => {
-  const { session } = sessionFixture();
-  const renderJobs: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0][] = [];
-  let contentKey = 'photo-content-v1';
-  session.peekStarterThumbnailKey = () => contentKey;
-  session.renderStarterThumbnails = vi.fn(async (job: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0]) => {
-    renderJobs.push(job);
-    await new Promise(resolve => setTimeout(resolve, 10));
-    if (job.signal.aborted) return;
-    job.onPlain?.(`data:image/jpeg;base64,PLAIN-${contentKey}`);
-    job.onRanked?.(['enhance', 'golden hour', 'vignette', ...job.starters.map(starter => starter.text).filter(text => !['enhance', 'golden hour', 'vignette'].includes(text))]);
-    for (const starter of job.starters) {
-      if (job.signal.aborted) return;
-      job.onLook(starter.text, `data:image/jpeg;base64,LOOK-${contentKey}-${starter.text}`);
-    }
-  });
-
-  const initialDoc = createBlankDocument(4000, 3000, 'Photo');
-  useEditorStore.setState({ document: initialDoc });
-
-  render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
-
-  // Composer accepts typing immediately before thumbnail batch resolves, and typing cancels the background batch.
-  expect(renderJobs).toHaveLength(1);
-  fireEvent.change(composer, { target: { value: 'a' } });
-  expect(composer.value).toBe('a');
-  expect(renderJobs[0]!.signal.aborted).toBe(true);
-
-  // Clearing composer resumes and settles the visible starter tiles.
-  fireEvent.change(composer, { target: { value: '' } });
-  await waitFor(() => {
-    const golden = screen.getByRole('button', { name: 'Golden hour' });
-    expect(golden.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-golden hour');
-  });
-  const jobsAfterInitial = renderJobs.length;
-
-  // Non-visual store ticks (viewport pan/zoom, tool change, layer rename, document rename) do not re-render thumbnails.
-  act(() => {
-    useEditorStore.setState(state => ({
-      viewport: { ...state.viewport, zoom: 0.75, panX: 40, panY: 20 },
-      activeTool: 'move',
-      document: state.document ? {
-        ...state.document,
-        name: 'Renamed Photo',
-        revision: state.document.revision + 1,
-        layers: state.document.layers.map(layer => ({ ...layer, name: 'Renamed Layer' })),
-      } : null,
-    }));
-  });
-  expect(renderJobs).toHaveLength(jobsAfterInitial);
-
-  // Opening alternatives re-ranks the whole set so new moods cannot duplicate an existing tile.
-  fireEvent.click(screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.moreStartingPoints }));
-  await waitFor(() => {
-    const vintage = screen.getByRole('button', { name: 'Vintage' });
-    expect(vintage.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v1-vintage');
-  });
-  expect(renderJobs.at(-1)!.starters).toHaveLength(20);
-
-  // A genuine visual content change re-renders thumbnails with the new content identity.
-  contentKey = 'photo-content-v2';
-  act(() => {
-    useEditorStore.setState(state => ({
-      document: state.document ? {
-        ...state.document,
-        layers: state.document.layers.map(layer => ({ ...layer, opacity: 0.8 })),
-      } : null,
-    }));
-  });
-  await waitFor(() => {
-    const golden = screen.getByRole('button', { name: 'Golden hour' });
-    expect(golden.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,LOOK-photo-content-v2-golden hour');
-  });
-});
 
 
-it('finishes one ranked batch across plain and no-op callbacks without restarting on host renders', async () => {
-  const { session } = sessionFixture();
-  const jobs: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0][] = [];
-  session.renderStarterThumbnails = vi.fn(async (job: Parameters<NonNullable<CreativePartnerCanvasSessionV1['renderStarterThumbnails']>>[0]) => {
-    jobs.push(job);
-    job.onPlain?.('data:image/jpeg;base64,PLAIN');
-    await new Promise(resolve => setTimeout(resolve, 10));
-    if (job.signal.aborted) return;
-    job.onLook('grain', null);
-    await new Promise(resolve => setTimeout(resolve, 10));
-    if (job.signal.aborted) return;
-    job.onRanked?.(['golden hour']);
-    job.onLook('golden hour', 'data:image/jpeg;base64,READY');
-  });
-  useEditorStore.setState({ document: createBlankDocument(4000, 3000, 'Photo') });
-  const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,READY'));
-  expect(jobs).toHaveLength(1);
-  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
-  fireEvent.change(composer, { target: { value: 'Make it brighter' } });
-  expect(jobs.at(-1)!.signal.aborted).toBe(true);
-  rendered.unmount();
-});
 
 it('switches conversation and composer with the document and disposes each outgoing native session', async () => {
   const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
@@ -2936,36 +2769,6 @@ it('switches conversation and composer with the document and disposes each outgo
   } finally { useDocumentTabsStore.setState({ tabs: [], activeTabId: null }); }
 });
 
-it('renders starter previews for an automatically opened Ask before preparing its editing session', async () => {
-  const { session } = sessionFixture();
-  session.prepareSource = vi.fn();
-  session.renderStarterThumbnails = vi.fn(async job => {
-    expect(job.subjectStarters).toBeUndefined();
-    for (const starter of job.starters) {
-      job.onLook(starter.text, `data:image/jpeg;base64,${starter.id}`);
-    }
-  });
-  useAgentWorkspaceStore.setState({ automatic: true });
-  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
-  vi.useFakeTimers();
-  render(<CreativePartnerWorkspaceHost active presentation="column" />);
-  await act(async () => { await Promise.resolve(); });
-  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
-  composer.setAttribute('data-workspace-opening-focus', 'true');
-  fireEvent.focus(composer);
-  composer.removeAttribute('data-workspace-opening-focus');
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(actions.sampleMergedPixels).not.toHaveBeenCalled();
-  expect(session.prepareSource).not.toHaveBeenCalled();
-  expect(session.renderStarterThumbnails).toHaveBeenCalledOnce();
-  expect(screen.getByRole('button', { name: 'Golden hour' }).querySelector('[data-ask-starter-thumb="ready"] img')?.getAttribute('src'))
-    .toBe('data:image/jpeg;base64,golden-hour');
-  fireEvent.click(composer);
-  expect(session.prepareSource).toHaveBeenCalledOnce();
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(session.renderStarterThumbnails).toHaveBeenCalled();
-  vi.useRealTimers();
-});
 
 it('keeps Apply to Other Photos open while its sheet moves Ask to another photo', async () => {
   const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
@@ -4021,9 +3824,9 @@ describe('Stop, with the real coordinator behind Ask', () => {
     await act(async () => { fireEvent.change(box, { target: { value: 'undo that and try cooler' } }); });
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
     await waitFor(() => expect(fixture.admitSource).toHaveBeenCalledOnce(), { timeout: 2000 });
-    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    options.open = true;
-    await act(async () => { fireEvent.click(await within(options).findByRole('button', { name: ASK_COPY.stop })); });
+    // The words waiting on the photo are stopped from the send button's seat, not More Options.
+    const stop = await screen.findByTestId('drive-ask-stop', undefined, { timeout: 2000 });
+    await act(async () => { fireEvent.click(stop); });
     await act(async () => { ready(); await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(fixture.dispatch.mock.calls.map(call => ((call as unknown[])[0] as { type: string }).type)).toEqual(['stop']);
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toMatch(/cooler$/);
