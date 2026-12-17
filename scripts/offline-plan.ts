@@ -80,8 +80,6 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'heic-lazy/*': background('opening HEIC photos'),
-  // Not background: most browsers never reach these (canvas encodes WebP itself; MozJPEG is an explicit choice).
-  'codec-ondemand/*': onlineOnce('Safari lossy WebP export and high-compression JPEG export (each fetched on first use, then kept)'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
   'lut-lazy/*': background('loading a .cube colour lookup'),

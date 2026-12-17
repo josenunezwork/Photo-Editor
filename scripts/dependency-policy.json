@@ -16,9 +16,7 @@
     "prettier"
   ],
   "allowed": {
-    "@jsquash/avif": "libavif + aom AVIF encoder (Apache-2.0 wrapper, BSD codecs), Node CLI only (`webpAvifEncode.ts` via `exportImage.ts` `encodeModernOutput`); never reachable from src/ bundles, so the web build never emits its 3.5 MB WASM.",
     "@jsquash/jpeg": "mozjpeg's JPEG WASM codecs: CLI/Method source decoder (libjpeg accurate IDCT, ~4x faster than jpeg-js) and lazy high-compression JPEG encoder (`mozjpegEncode.ts`, loaded only when high-compression mode is chosen, never in boot bytes).",
-    "@jsquash/webp": "libwebp lossy WebP encoder (Apache-2.0 wrapper, BSD codec): lazy export-worker fallback when the canvas cannot write WebP (Safari), loaded only on that first use and never in boot or install-precache bytes; also the CLI's WebP encoder.",
     "@litertjs/core": "On-device (WebGPU/Wasm) model runtime for local segmentation; keeps inference in the browser.",
     "@radix-ui/react-context-menu": "Accessible context menus for the editor UI.",
     "@radix-ui/react-dialog": "Accessible modal dialogs.",

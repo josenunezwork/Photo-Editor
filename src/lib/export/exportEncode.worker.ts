@@ -1,7 +1,7 @@
 import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { encodeDeepPixelsToBlob, encodePixelsToBlob, setWebpWasmEncoder } from './encoding';
+import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './encode';
 import { installSizePackWorker } from './pngSizePack/sizePack.worker';
@@ -41,28 +41,6 @@ async function ensureMozjpegRegistered(options: EncoderRequest['options']): Prom
     console.warn('High-compression JPEG could not be loaded; exporting with the standard JPEG encoder.', error);
   }
 }
-
-/** Set once the lazy WebP glue fails to load; later requests in this worker session keep the canvas-only result. */
-let webpWasmImportFailed = false;
-
-/**
- * Lossy WebP where the canvas cannot write it (Safari): encoding.ts calls this only after the canvas declined, so the
- * libwebp glue (its own on-demand chunk, never install-precached) and its pinned WASM are fetched on that first use
- * only. A load failure is logged once and latched; the export then reports that this browser cannot save WebP.
- */
-setWebpWasmEncoder(async (data, width, height, quality) => {
-  if (webpWasmImportFailed) return null;
-  let encode = null as typeof import('./webpAvifEncode')['encodeWebpWasm'] | null;
-  try {
-    ({ encodeWebpWasm: encode } = await import('./webpAvifEncode'));
-  } catch (error) {
-    webpWasmImportFailed = true;
-    // eslint-disable-next-line no-console -- deliberate, once per worker session, like the MozJPEG fallback line.
-    console.warn('The WebP encoder could not be loaded; this browser cannot save WebP without it.', error);
-    return null;
-  }
-  return encode(data, width, height, quality);
-});
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<EncoderRequest>) => void) | null;
