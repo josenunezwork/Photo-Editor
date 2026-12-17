@@ -86,6 +86,11 @@ describe('editor Guard correction candidates', () => {
     expect(editorGuardCandidateCodeV1('shadow-clipping-introduced')).toBeNull();
   });
 
+  it('reads the visible verb object from the shipped command label, never a retyped string', () => {
+    expect(EDITOR_GUARD_CORRECTIONS_V1['white-balance-drifted'].commandLabel).toBe('Auto White Balance');
+    expect(EDITOR_GUARD_CORRECTIONS_V1['zone-contrast-collapsed'].commandLabel).toBe('Auto Contrast');
+  });
+
   describe('byte-identity with the shipped editor command', () => {
     beforeEach(() => {
       useEditorStore.setState({
