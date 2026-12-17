@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
+import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
@@ -168,12 +170,15 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
   const { done, total } = batch;
   const failed = new Set(batch.failedAt ?? []);
   const segmented = total <= SEGMENT_LIMIT;
+  // The live segment shimmers only while a photo is in work; the track's timeline is held while the tab is hidden.
+  const track = useRef<SVGSVGElement>(null);
+  useSvgLoopsHeldWhileHidden(track, segmented && !sweeping && !still && done < total);
   const gap = 2;
   const width = (TRACK_WIDTH - gap * (total - 1)) / total;
   return <span className="inline-flex shrink-0 items-center" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>
     <span aria-hidden="true" className="relative inline-flex overflow-hidden rounded-full" data-catalogue-band-track={sweeping ? 'done' : 'live'}
       style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
-      <svg viewBox={`0 0 ${String(TRACK_WIDTH)} ${String(TRACK_HEIGHT)}`} width={TRACK_WIDTH} height={TRACK_HEIGHT} focusable="false">
+      <svg ref={track} viewBox={`0 0 ${String(TRACK_WIDTH)} ${String(TRACK_HEIGHT)}`} width={TRACK_WIDTH} height={TRACK_HEIGHT} focusable="false">
         {segmented ? Array.from({ length: total }, (_, index) => {
           const isFailed = index < done && failed.has(index);
           const live = index === done && !sweeping;
@@ -183,7 +188,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
             data-segment={state}
             style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--border-control)',
               opacity: live ? 0.45 : 1, transition: 'fill 160ms var(--ease-out)' }}>
-            {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur="1.2s" repeatCount="indefinite" /> : null}
+            {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </rect>;
         }) : <>
           <defs>

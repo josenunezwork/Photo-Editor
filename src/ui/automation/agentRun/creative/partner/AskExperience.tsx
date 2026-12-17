@@ -34,6 +34,7 @@ import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -949,11 +950,13 @@ export function AskExperience(props: AskExperienceProps) {
   if (view.currentDraft !== null) retainedTransparentCutout.current = draftHasTransparentCutout;
   if (view.currentDraft === null && view.publication !== 'committed' && view.publication !== 'committing') retainedTransparentCutout.current = false;
   const exportsPng = !taskWorkspaceActive && retainedTransparentCutout.current;
+  // Kept is the calm moment: Export and Undo are quiet words on its line, and the set action is the last chip of the Next row.
+  const applyToOthersWithNext = kept && !undone && !setReviewOpen;
   const keptAction = kept && !undone && (exportCommand || keptUndo?.available || props.onApplyToOtherPhotos)
-    ? <>{exportCommand ? <button type="button" data-ask-export-png={exportsPng ? 'true' : undefined} className={ASK_CONTROL_CLASS} disabled={!exportCommand.enabled} onClick={openKeptExport}>{exportsPng ? ASK_COPY.exportPng : ASK_COPY.export}</button> : null}{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_CONTROL_CLASS} onClick={event => {
+    ? <>{exportCommand ? <button type="button" data-ask-export-png={exportsPng ? 'true' : undefined} className={ASK_QUIET_ACTION_CLASS} disabled={!exportCommand.enabled} onClick={openKeptExport}>{exportsPng ? ASK_COPY.exportPng : ASK_COPY.export}</button> : null}{keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
       if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
       keptUndo.onUndo();
-    }}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
+    }}>{ASK_COPY.undoKeep}</button> : null}{props.onApplyToOtherPhotos && !applyToOthersWithNext ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null}</> : null;
   const engineOneLineLink = enginePrompt.kind === 'one-line' ? (
     <button key="engine-one-line-link" type="button" data-ask-engine-link="true"
       className="focus-ring w-fit border-0 bg-transparent p-0 text-left text-[12px] leading-5 text-secondary underline underline-offset-2 hover:text-primary"
@@ -1105,7 +1108,8 @@ export function AskExperience(props: AskExperienceProps) {
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} limit={nextMoment === 'draft' ? Math.max(1, 3 - followUpChips.length) : undefined}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : sendWords}
-    onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }} /> : null;
+    onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
+    trailing={nextMoment === 'kept' && props.onApplyToOtherPhotos ? <button type="button" data-ask-apply-to-others="true" className={ASK_CHIP_CLASS} onClick={props.onApplyToOtherPhotos}>{ASK_SET_COPY.action}</button> : null} /> : null;
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}

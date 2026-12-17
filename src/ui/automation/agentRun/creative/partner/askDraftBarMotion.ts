@@ -25,7 +25,7 @@ export function askDraftBarKept(previous: boolean, keep: Readonly<{ pending: boo
   return previous;
 }
 
-/** The family tick, as `MotionTick` draws it, for a copy that React does not own. */
+/** The family tick, built as DOM nodes for a copy that React does not own. */
 function tickNode(): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
   for (const [name, value] of [['width', '14'], ['height', '14'], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['aria-hidden', 'true'], ['focusable', 'false']]) svg.setAttribute(name, value);

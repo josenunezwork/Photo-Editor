@@ -250,8 +250,8 @@ export function ToolOptionsBar() {
           className="flex min-w-0 shrink-0 items-center gap-2"
           role="status"
         >
-          <AskModeIcon size={16} armed className="text-accent" />
-          <span className="truncate text-[12px] font-medium text-accent">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
+          <AskModeIcon size={16} armed className="text-ask" />
+          <span className="truncate text-[12px] font-medium text-ask">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
         </div>
         <Separator orientation="vertical" />
         <span className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</span>

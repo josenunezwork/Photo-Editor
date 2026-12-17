@@ -49,7 +49,7 @@ import {
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
-import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
+import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import {
@@ -93,6 +93,8 @@ export interface MarkGeometry {
 }
 
 const markGeometryCache = new WeakMap<Float32Array, MarkGeometry>();
+/** Marks made by brushing onto a Point pick (or onto such a mark): the pick's outline is part of them as picked. */
+const strokesOnPointPick = new WeakSet<Float32Array>();
 
 /** The first and last rows holding any non-zero weight; stops at the first hit from each end. */
 export function markRows(weights: Float32Array, width: number, height: number): MarkRows {
@@ -705,8 +707,14 @@ export function AskAreaCanvasOverlay({
   const [resolvingMark, setResolvingMark] = useState<Float32Array | null>(null);
   const brushMark = showsArea && area.source === 'ask' && !liveBrushMask && isAskAreaBrushStroke(area.featheredMask)
     ? area.featheredMask : null;
+  // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
+  // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
+  const brushUse = useAskAreaBrushUse(brushMark);
+  // A stroke added to a Point pick keeps the pick's own outline: the object is not guessed again from the two
+  // together (that guess is looser, and the outline the person saw would move). A request that used an object shows it.
+  const previewsObject = brushMark !== null && (!strokesOnPointPick.has(brushMark) || brushUse === 'object');
   useEffect(() => {
-    if (!brushMark) return undefined;
+    if (!brushMark || !previewsObject) return undefined;
     const abort = new AbortController();
     setResolvingMark(brushMark);
     void resolveAskAreaBrushObject(brushMark, abort.signal).then((object) => {
@@ -715,12 +723,9 @@ export function AskAreaCanvasOverlay({
       if (object) setResolvedObject({ mark: brushMark, object });
     });
     return () => abort.abort();
-  }, [brushMark]);
-  const findingObject = brushMark !== null && resolvingMark === brushMark;
-  const objectMask = brushMark && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
-  // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
-  // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
-  const brushUse = useAskAreaBrushUse(brushMark);
+  }, [brushMark, previewsObject]);
+  const findingObject = brushMark !== null && previewsObject && resolvingMark === brushMark;
+  const objectMask = brushMark && previewsObject && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
   const [objectShown, setObjectShown] = useState(false);
   useEffect(() => {
     if (!objectMask) {
@@ -1080,6 +1085,7 @@ export function AskAreaCanvasOverlay({
     target.releasePointerCapture?.(pointerId);
     const committed = strokeMask(stroke);
     setLiveBrushMask(null);
+    if (stroke.baseMask && (isAskAreaPointPick(stroke.baseMask) || strokesOnPointPick.has(stroke.baseMask))) strokesOnPointPick.add(committed);
     if (!stroke.erase && sampleMergedPixels) {
       // An object-level request may later ask which object this rough stroke points at (askAreaBrushObject.ts).
       noteAskAreaBrushStroke(committed, stroke.width, stroke.height, async (seed, signal) => {

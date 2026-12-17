@@ -95,10 +95,10 @@ describe('Ask area glyphs', () => {
     const brush = render(<BrushGlyph />).container;
     const band = brush.querySelector('[data-ask-area-glyph-band]');
     const line = brush.querySelector('[data-ask-area-glyph-line]');
-    expect(band?.getAttribute('d')).toBe('M4 10.75Q6 5.5 8 8T12 5.75');
+    expect(band?.getAttribute('d')).toBe('M2.75 11Q5.5 4.5 8 8T13.25 5');
     expect(line?.getAttribute('d')).toBe(band?.getAttribute('d'));
-    expect(band?.getAttribute('stroke-width')).toBe('4.5');
-    expect(band?.getAttribute('stroke-opacity')).toBe('0.22');
+    expect(band?.getAttribute('stroke-width')).toBe('3.5');
+    expect(band?.getAttribute('stroke-opacity')).toBe('0.16');
     expect(band?.compareDocumentPosition(line as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 

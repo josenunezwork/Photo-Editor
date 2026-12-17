@@ -77,4 +77,15 @@ describe('PartialTally', () => {
     expect(segments(container, 'done')).toHaveLength(2);
     expect(container.querySelector('animate, animateTransform')).toBeNull();
   });
+
+  it('closes into the family ring and tick, in the heading\'s own colour, once every part is done', () => {
+    const { container } = render(<PartialTally done={2} total={2} />);
+    const ring = container.querySelector('circle[data-tally-segment="done"]')!;
+    expect(ring.getAttribute('r')).toBe('5.75');
+    expect(container.querySelectorAll('[data-tally-segment]')).toHaveLength(1);
+    expect(container.querySelector('[data-tally-tick]')!.getAttribute('d')).toBe('M5.2 8.3l2 2 3.6-4');
+    // No success green and no gaps: two half arcs read as a refresh icon.
+    expect(container.innerHTML).not.toContain('text-success');
+    expect(render(<PartialTally done={1} total={2} />).container.querySelector('[data-tally-tick]')).toBeNull();
+  });
 });

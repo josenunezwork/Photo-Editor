@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 /** Motion tokens this leaf uses; a later lane swaps this const for the shared motion module. */
@@ -38,7 +39,7 @@ export function reducedMotionNow(): boolean {
 type Segment = Readonly<{ key: string; done: boolean; d: string | null }>;
 
 function segments(done: number, total: number): readonly Segment[] {
-  if (total <= 1 || (total > PARTIAL_TALLY_MAX_SEGMENTS && (done <= 0 || done >= total))) {
+  if (total <= 1 || done >= total || (total > PARTIAL_TALLY_MAX_SEGMENTS && done <= 0)) {
     return [{ key: 'ring', done: done >= total, d: null }];
   }
   if (total > PARTIAL_TALLY_MAX_SEGMENTS) {
@@ -51,9 +52,10 @@ function segments(done: number, total: number): readonly Segment[] {
 
 /**
  * How much of a request the draft did, as a 16 px ring cut into one segment per part: done parts solid in the success
- * hue, the rest dotted and muted, so the count reads by shape as well as colour. Done parts draw themselves clockwise
- * once when they arrive; under reduced motion the ring mounts in its final shape. Decorative: the list beside it says
- * the same in words.
+ * hue, the rest dotted and muted, so the count reads by shape as well as colour. Once every part is done it is the
+ * family's closed ring and tick in the heading's own colour (two half arcs read as a refresh icon). Done parts draw
+ * themselves clockwise once when they arrive; under reduced motion the ring mounts in its final shape. Decorative:
+ * the list beside it says the same in words.
  */
 export function PartialTally({ done, total }: Readonly<{ done: number; total: number }>) {
   const still = usePrefersReducedMotion();
@@ -66,7 +68,7 @@ export function PartialTally({ done, total }: Readonly<{ done: number; total: nu
     drawn.current = doneCount;
     const svg = root.current;
     if (still || reducedMotionNow() || !svg || doneCount <= from) return;
-    const paths = [...svg.querySelectorAll<SVGGeometryElement>('[data-tally-segment="done"]')].slice(total > PARTIAL_TALLY_MAX_SEGMENTS ? 0 : from);
+    const paths = [...svg.querySelectorAll<SVGGeometryElement>('[data-tally-segment="done"]')].slice(doneCount >= total || total > PARTIAL_TALLY_MAX_SEGMENTS ? 0 : from);
     paths.forEach((path, index) => {
       if (typeof path.animate !== 'function') return;
       path.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }],
@@ -74,13 +76,15 @@ export function PartialTally({ done, total }: Readonly<{ done: number; total: nu
     });
   }, [doneCount, total, still]);
   if (total <= 0) return null;
+  const complete = doneCount >= total;
   return <svg ref={root} data-ask-partial-tally="true" data-done={doneCount} data-total={total} width={SIZE} height={SIZE} viewBox="0 0 16 16"
     fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={STROKE}
     aria-hidden="true" focusable="false" className="shrink-0">
     {segments(doneCount, total).map(segment => {
-      const props = { 'data-tally-segment': segment.done ? 'done' : 'open', className: segment.done ? 'text-success' : 'text-muted',
+      const props = { 'data-tally-segment': segment.done ? 'done' : 'open', className: complete ? undefined : segment.done ? 'text-success' : 'text-muted',
         stroke: 'currentColor', ...(segment.done ? { pathLength: 1 } : { strokeDasharray: OPEN_DASH }) };
       return segment.d === null ? <circle key={segment.key} cx={C} cy={C} r={R} transform="rotate(-90 8 8)" {...props} /> : <path key={segment.key} d={segment.d} {...props} />;
     })}
+    {complete ? <path data-tally-tick="true" d={ASK_TICK_PATH} /> : null}
   </svg>;
 }

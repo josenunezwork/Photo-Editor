@@ -632,7 +632,8 @@ describe('Ask production workspace host', () => {
     try {
       render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only')
+      // A control kept mounted for its fade (the composer's clear) is out of sight, focus and the accessibility tree by `visibility`.
+      const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only') && getComputedStyle(element).visibility !== 'hidden'
         && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);

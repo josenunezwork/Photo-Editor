@@ -76,7 +76,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     {onRequestPeek ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_TEXT_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} compact={!taskWorkspaceActive} />}
     {taskWorkspaceActive ? null : options}
-    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button></AskTip> : null}
+    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
   </>;
 
   if (taskWorkspaceActive) {
@@ -124,7 +124,7 @@ function AskEditorPanelsButton({ onShowEditorPanels, compact }: Pick<AskExperien
   const shown = useAgentWorkspaceStore(state => state.askDockExpanded);
   const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
   return <AskTip content={label}><button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
-    onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button></AskTip>;
+    onClick={onShowEditorPanels}><PanelsLeftRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {

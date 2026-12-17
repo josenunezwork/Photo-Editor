@@ -25,7 +25,7 @@ export const POINT_GLYPH_TICKS = [
   { d: 'M11.25 8H13.75', toward: '-1px, 0px' },
 ] as const;
 /** Brush's swath: drawn once wide and faint (the band a stroke leaves) and once as the line on top. */
-export const BRUSH_GLYPH_SWATH = 'M4 10.75Q6 5.5 8 8T12 5.75';
+export const BRUSH_GLYPH_SWATH = 'M2.75 11Q5.5 4.5 8 8T13.25 5';
 
 function motionAllowed(): boolean {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return false;
@@ -97,7 +97,7 @@ export function PointGlyph({ size = 16, armed = false, className }: AskAreaGlyph
 export function BrushGlyph({ size = 16, armed = false, className }: AskAreaGlyphProps) {
   const ref = useArmedMotion(armed, playBrush);
   return <svg ref={ref} {...rootProps('brush', size, className)}>
-    <path data-ask-area-glyph-band="true" d={BRUSH_GLYPH_SWATH} strokeWidth={4.5} strokeOpacity={0.22} />
+    <path data-ask-area-glyph-band="true" d={BRUSH_GLYPH_SWATH} strokeWidth={3.5} strokeOpacity={0.16} />
     <path data-ask-area-glyph-line="true" d={BRUSH_GLYPH_SWATH} pathLength={1} />
   </svg>;
 }

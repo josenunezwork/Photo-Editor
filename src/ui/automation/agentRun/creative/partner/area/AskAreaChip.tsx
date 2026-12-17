@@ -1,13 +1,16 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { ASK_BARE_CROSS_PATH, AskGlyph } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { ASK_AREA_CHIP_COPY } from './askAreaChipCopy';
 import { askAreaChipShape } from './askAreaChipShape';
 
-const SHAPE_CELLS = 12;
+/** The silhouette's box in its own units; it is drawn at 16 px. */
+const SHAPE_BOX = 12;
+/** A round-joined stroke in the fill's colour: it softens the outline's corners and keeps a thin mark visible. */
+const SHAPE_STROKE = 0.75;
 
 export interface AskAreaChipProps {
   /** The marked area's mask at the photo's size; null (or a mask that draws nothing) shows the plain dot. */
@@ -25,7 +28,7 @@ export interface AskAreaChipProps {
   readonly marking?: boolean;
 }
 
-/** The 12 px clear cross of the family (1.25 px stroke), shared by the chip and the tag on the photo. */
+/** The 12 px clear cross of the family, drawn bare at full size, shared by the chip and the tag on the photo. */
 export function AskAreaCrossGlyph() {
   return (
     <svg
@@ -41,7 +44,7 @@ export function AskAreaCrossGlyph() {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25" />
+      <path d={ASK_BARE_CROSS_PATH} />
     </svg>
   );
 }
@@ -63,7 +66,7 @@ function motionAllowed(node: Element | null): node is Element {
 export function AskAreaChip({ mask, width, height, source, disabled = false, onRemove, linked = false, onLinkChange, marking = false }: AskAreaChipProps) {
   const draftShowing = useCanvasDraftPresent();
   const reducedMotion = usePrefersReducedMotion();
-  const shape = useMemo(() => (mask ? askAreaChipShape(mask, width, height, SHAPE_CELLS) : null), [mask, width, height]);
+  const shape = useMemo(() => (mask ? askAreaChipShape(mask, width, height, SHAPE_BOX) : null), [mask, width, height]);
   const chipRef = useRef<HTMLSpanElement>(null);
   const shapeRef = useRef<SVGPathElement>(null);
   const leavingRef = useRef<SVGPathElement>(null);
@@ -100,7 +103,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
       title={draftShowing ? ASK_AREA_CHIP_COPY.hiddenUnderDraft : undefined}
       className={`inline-flex min-h-6 origin-left items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[var(--mo-exit)] ease-pro motion-reduce:transition-none ${
         shape === null ? 'pl-2.5' : 'pl-1.5'
-      } ${linked ? 'shadow-[0_0_0_2px_var(--ask-muted)]' : ''}`}
+      } ${linked ? 'shadow-[0_0_0_2px_color-mix(in_srgb,var(--ask)_45%,transparent)]' : ''}`}
       onPointerEnter={onLinkChange ? () => onLinkChange(true) : undefined}
       onPointerLeave={onLinkChange ? () => onLinkChange(false) : undefined}
       onFocus={onLinkChange ? () => onLinkChange(true) : undefined}
@@ -117,10 +120,12 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
           focusable="false"
           width={16}
           height={16}
-          viewBox={`0 0 ${SHAPE_CELLS} ${SHAPE_CELLS}`}
-          shapeRendering="geometricPrecision"
-          className="shrink-0 overflow-hidden rounded-[2px] bg-ask-muted"
-          style={{ fill: 'var(--ask)', opacity: draftShowing ? 0.6 : undefined }}
+          viewBox={`0 0 ${SHAPE_BOX} ${SHAPE_BOX}`}
+          fillRule="evenodd"
+          strokeWidth={SHAPE_STROKE}
+          strokeLinejoin="round"
+          className="shrink-0"
+          style={{ fill: 'var(--ask)', stroke: 'var(--ask)', opacity: draftShowing ? 0.6 : undefined }}
         >
           {leavingShape !== null && !reducedMotion ? <path ref={leavingRef} data-ask-area-chip-shape-leaving="true" d={leavingShape} style={{ opacity: 0 }} /> : null}
           <path ref={shapeRef} d={shape} />

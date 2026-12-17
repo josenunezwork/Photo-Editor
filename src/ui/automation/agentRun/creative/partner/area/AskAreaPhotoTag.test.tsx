@@ -213,7 +213,7 @@ describe('AskAreaPhotoTag', () => {
     expect(chip().dataset.askAreaChipLinked).toBeUndefined();
     fireEvent.pointerEnter(pill());
     expect(chip().dataset.askAreaChipLinked).toBe('true');
-    expect(chip().className).toContain('shadow-[0_0_0_2px_var(--ask-muted)]');
+    expect(chip().className).toContain('shadow-[0_0_0_2px_color-mix(in_srgb,var(--ask)_45%,transparent)]');
     expect(pill().dataset.askAreaTagLinked).toBe('true');
     expect(section().hasAttribute('data-ask-area-linked')).toBe(true);
     fireEvent.pointerLeave(pill());

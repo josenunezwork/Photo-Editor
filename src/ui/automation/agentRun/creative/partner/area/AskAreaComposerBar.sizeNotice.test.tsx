@@ -81,7 +81,9 @@ describe('AskAreaComposerBar while Point prepares', () => {
     act(() => noteAskAreaSelectorProgress(token, { loaded: 0, total: 200 }, () => undefined));
     render(<AskAreaComposerBar />);
     const fill = () => document.querySelector<HTMLElement>('[data-ask-area-selector-hairline] [data-ask-area-selector-hairline-fill]');
-    expect(screen.getByText(ASK_AREA_COPY.selectorDownload(0)).querySelector('[data-ask-area-hint-lead="busy"] [data-busy-mark]')).toBeTruthy();
+    // The hairline is the one sign of progress: no ring turns beside it, and nothing in the row takes the blue accent.
+    expect(screen.getByText(ASK_AREA_COPY.selectorDownload(0)).querySelector('[data-ask-area-hint-lead]')).toBeNull();
+    expect(document.querySelector('[data-ask-area-bar] [data-busy-mark]')).toBeNull();
     expect(fill()?.style.transform).toBe('scaleX(0)');
     // Nothing counted yet: the sheen says the line is alive.
     expect(document.querySelector('[data-ask-area-selector-hairline] [data-skeleton-sheen]')).toBeTruthy();
