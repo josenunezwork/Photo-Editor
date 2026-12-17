@@ -15,9 +15,21 @@ describe('resultGridOrder', () => {
     expect(result.order.slice(0, 3)).toEqual(['a', 'f', 'h']);
   });
 
-  it('orders ready photos most changed first, ties in run order', () => {
-    const result = order(['a', 'b', 'c', 'd'], { a: 'ready', b: 'ready', c: 'ready', d: 'ready' }, { a: 0.2, b: 1.4, c: 0.2, d: 3 });
-    expect(result.ready).toEqual(['d', 'b', 'a', 'c']);
+  it('orders ready photos most changed first when a difference was measured, ties in the grid\'s order', () => {
+    const result = order(['c', 'b', 'a', 'd'], { a: 'ready', b: 'ready', c: 'ready', d: 'ready' }, { a: 0.2, b: 1.4, c: 0.2, d: 3 });
+    expect(result.ready).toEqual(['d', 'b', 'c', 'a']);
+  });
+
+  it('keeps the person\'s sort for ready photos when nothing was measured: results never shuffle the grid into run order', () => {
+    // Newest first on the page (h … a); the run listed them a … h.
+    const sorted = ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+    const allReady = order(sorted, Object.fromEntries(sorted.map(id => [id, 'ready' as const])));
+    expect(allReady.order).toEqual(sorted);
+    // The same order once they are kept, so Keep does not flip the grid back.
+    expect(order(sorted, Object.fromEntries(sorted.map(id => [id, 'kept' as const]))).order).toEqual(sorted);
+    // Only the photos that need the person move, to the front.
+    expect(order(sorted, { ...Object.fromEntries(sorted.map(id => [id, 'ready' as const])), c: 'needs-check', f: 'held' }).order)
+      .toEqual(['c', 'f', 'h', 'g', 'e', 'd', 'b', 'a']);
   });
 
   it('puts the divider at the first ready photo under the threshold, counting the pinned row', () => {

@@ -65,10 +65,13 @@ describe('askSetGridResults', () => {
     expect(askSetBarLine({ drafts: 0, kept: 6 }, 'warmer')).toBe('6 kept · Warmer');
   });
 
-  it('orders the grid through the shared result order: drafts in set order first, the rest as the grid had them', () => {
+  it('orders the grid through the shared result order: drafts first, in the grid\'s own order, never the set\'s', () => {
     const tiles = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' })];
     const order = askSetGridOrder(['a', 'b', 'c'], id => id, tiles, askSetGridResults(tiles));
-    expect(order.order).toEqual(['c', 'a', 'b']);
+    expect(order.order).toEqual(['a', 'c', 'b']);
+    // Drafts on every photo leave the grid exactly as the person sorted it.
+    const all = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' }), tile(3, { projectRefId: 'b' })];
+    expect(askSetGridOrder(['a', 'b', 'c'], id => id, all, askSetGridResults(all)).order).toEqual(['a', 'b', 'c']);
     expect(order.pinned).toEqual([]);
   });
 

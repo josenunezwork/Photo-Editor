@@ -2,8 +2,10 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 
 /**
  * Where each photo sits on the project grid once a look run has finished: the grid itself is the result. Photos that
- * need the person come first (in run order), then the ready ones with the most changed first, then everything else
- * (kept, fixed, left out, untouched) in the order the grid had. Pure: the page builds the pinned row and the rest from it.
+ * need the person come first (in run order), then the ready ones, then everything else (kept, fixed, left out,
+ * untouched). Ready photos keep the order the grid had (the person's sort) unless a measured difference is given, which
+ * puts the most changed first; they are never re-sorted into run order, which shuffled the tiles on every run, set of
+ * drafts and Keep while the sort still read "Added". Pure: the page builds the pinned row and the rest from it.
  */
 export interface ResultGridOrderInput<T> {
   /** The photos as the grid would show them without a run (the current sort and filter). */
@@ -66,7 +68,8 @@ export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOr
   }
   pinned.sort(byRun);
   const amount = (photo: T) => difference?.get(idOf(photo)) ?? 0;
-  ready.sort((a, b) => amount(b) - amount(a) || byRun(a, b));
+  // Stable: equal amounts (every photo, when nothing was measured) stay in the grid's own order.
+  ready.sort((a, b) => amount(b) - amount(a));
   const firstSmall = ready.findIndex(photo => amount(photo) < threshold);
   const dividerIndex = firstSmall > 0 ? pinned.length + firstSmall : null;
   return { pinned, ready, rest, order: [...pinned, ...ready, ...rest], dividerIndex };

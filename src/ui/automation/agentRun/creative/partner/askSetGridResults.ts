@@ -91,7 +91,7 @@ export function askSetGridKeep(results: Pick<AskSetGridResults, 'keepAllTileIds'
   return { label: ASK_SET_GRID_COPY.keepAll, meaning: ASK_SET_GRID_COPY.keepEveryMeaning(every.length), count: every.length, tickFirst: every };
 }
 
-/** The grid's order with set drafts on it, by the shared result order: drafts in set order, then everything else. */
+/** The grid's order with set drafts on it, by the shared result order: drafts as the grid had them, then everything else. */
 export function askSetGridOrder<T>(photos: readonly T[], idOf: (photo: T) => string, tiles: readonly GridTile[],
   results: AskSetGridResults): ResultGridOrder<T> {
   const ordinal = new Map(tiles.flatMap(tile => tile.projectRefId ? [[tile.projectRefId, tile.ordinal] as const] : []));
