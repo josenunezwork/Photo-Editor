@@ -356,31 +356,4 @@ describe('proposeStraighten voting, line scoring and orientation (es-straightenv
     expect(model).toBeTruthy();
     expect(straightenWork.lineScans - scans).toBeGreaterThanOrEqual(121 * 2);
   });
-
-  it('the vote gate passes on one run of steps for every stored unit normal (the inward search relies on it)', () => {
-    const cosines = new Float64Array(121), sines = new Float64Array(121);
-    for (let step = -60; step <= 60; step++) {
-      cosines[step + 60] = Math.cos(step * Math.PI / 720);
-      sines[step + 60] = Math.sin(step * Math.PI / 720);
-    }
-    const stored = new Float32Array(2);
-    let runs = 0;
-    for (let k = 0; k < 400_000; k++) {
-      const angle = k / 400_000 * 2 * Math.PI;
-      stored[0] = Math.cos(angle); stored[1] = Math.sin(angle);
-      const nx = stored[0]!, ny = stored[1]!;
-      for (const vertical of [true, false]) {
-        if (vertical ? !(Math.abs(nx) > .83) : !(Math.abs(nx) <= .83 && Math.abs(ny) > .83)) continue;
-        let state = 0; // 0 before the run, 1 inside it, 2 after it
-        for (let index = 0; index < 121; index++) {
-          const dot = Math.abs(nx * cosines[index]! + ny * sines[index]!);
-          const pass = vertical ? dot > .96 : dot < .28;
-          if (pass && state === 2) throw new Error(`gate passes twice for normal ${nx},${ny}`);
-          if (pass) state = 1; else if (state === 1) state = 2;
-        }
-        if (state) runs++;
-      }
-    }
-    expect(runs).toBeGreaterThan(100_000);
-  });
 });

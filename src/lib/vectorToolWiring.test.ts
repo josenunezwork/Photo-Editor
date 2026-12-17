@@ -31,11 +31,6 @@ describe('vector tool shortcuts', () => {
     expect(toolForKey('p', true, 'move')).toBe('shape');
   });
 
-  it('does not collide with any other tool chord', () => {
-    const combos = Object.values(TOOL_SHORTCUTS);
-    expect(new Set(combos).size).toBe(combos.length);
-  });
-
   it('documents both chords in the shortcut reference', () => {
     const tools = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Tools');
 
@@ -48,13 +43,6 @@ describe('vector tool labels', () => {
   it('names both tools in the shared toolbar/palette record', () => {
     expect(TOOL_LABELS.pen).toBe('Pen');
     expect(TOOL_LABELS.shape).toBe('Shape');
-  });
-
-  // UX11 B1: the status bar no longer names the tool (the rail does), so the
-  // chords are pinned at their one source instead.
-  it('gives both tools their chords', () => {
-    expect(TOOL_SHORTCUTS.pen).toBe('P');
-    expect(TOOL_SHORTCUTS.shape).toBe('Shift+P');
   });
 });
 

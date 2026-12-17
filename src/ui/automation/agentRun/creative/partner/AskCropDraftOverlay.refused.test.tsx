@@ -57,11 +57,17 @@ describe('AskCropDraftOverlay refused moves', () => {
   });
 
   it('snaps a refused drag back to the committed position', () => {
-    render(<AskCropDraftOverlay crop={crop as never} onReposition={() => false} />);
+    const onReposition = vi.fn(() => false);
+    render(<AskCropDraftOverlay crop={crop as never} onReposition={onReposition} />);
     const before = frame().getAttribute('data-ask-crop-x');
-    fireEvent.pointerDown(frame(), { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
-    fireEvent.pointerMove(frame(), { pointerId: 1, clientX: 140, clientY: 100 });
-    fireEvent.pointerUp(frame(), { pointerId: 1, clientX: 140, clientY: 100 });
+    // jsdom has no PointerEvent, so fireEvent.pointer* drops button and coordinates; a MouseEvent of the same name carries them.
+    const pointer = (type: string, clientX: number) => act(() => {
+      frame().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY: 100 }));
+    });
+    pointer('pointerdown', 100);
+    pointer('pointermove', 140);
+    pointer('pointerup', 140);
+    expect(onReposition).toHaveBeenCalledTimes(1);
     expect(frame().getAttribute('data-ask-crop-x')).toBe(before);
   });
 });
