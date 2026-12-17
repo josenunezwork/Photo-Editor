@@ -107,6 +107,7 @@ export const FAILURE_BRIEF_INLINE_REASONS: Readonly<Record<string, readonly (rea
     ['The repair leaves the same pixels at full size.', 'no-improvement'],
     ['The proposed repair has already been tried for this finding.', 'no-improvement'],
     ['The paid patch did not improve the checked removal.', 'no-improvement'],
+    ['The paid image came back with the object still in place.', 'no-improvement'],
     ['Paid image service is unavailable or outside consent/allowance.', 'paid-unavailable'],
   ],
 });

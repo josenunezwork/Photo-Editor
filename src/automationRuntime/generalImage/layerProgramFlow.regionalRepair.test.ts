@@ -80,7 +80,7 @@ it('(a) a review finding on a removal layer, with capacity, dispatches exactly o
   const [call] = dispatches;
   expect(call!.scope, 'the paid source must be registered with the layer matte').toBeDefined();
   expect(call!.source).toMatchObject({ generative: { kind: 'remove' } });
-  // The brief is built from the target's name, not the critic's sentence, so its words do not change run to run.
+  // This plan has no text find, so the part's label names the target; the critic's sentence and the typed request never do.
   const prompt = ('generative' in call!.source) ? call!.source.generative.prompt : '';
   expect(prompt).not.toContain(FINDING);
   expect(prompt).toBe('the surface continuing unbroken where the cable was');
@@ -108,6 +108,9 @@ it('(b) bytes outside the matte equal the source after the paid patch lands', as
   expect(changedOutside).toBe(0);
   expect(repairedInside, 'the paid patch should have won and landed inside the matte').toBeGreaterThan(0);
 });
+
+/** What a regional call for the fixture's layer says: its part label, whatever prompted the call. */
+const CABLE_BRIEF = { generative: { prompt: 'the surface continuing unbroken where the cable was' } };
 
 it('(c) a planner-authored full-frame generative source is never dispatched in removal repair', async () => {
   // The planner keeps the target id; its generative layer carries no host-registered matte.
@@ -137,10 +140,11 @@ it('(c) a planner-authored full-frame generative source is never dispatched in r
     }
     expect(dispatches, JSON.stringify(trace)).toHaveLength(allowed ? 1 : 0);
     if (allowed) expect(trace).toContainEqual(expect.objectContaining({ route: 'planner-repair', admitted: true }));
+    if (allowed) expect(dispatches[0]!.source, 'the planner\'s prompt is not sent').toMatchObject(CABLE_BRIEF);
   }
 });
 
-it('(d) the follow-up words reach one regional dispatch instead of a diff, and stay refused without consent', async () => {
+it('(d) a follow-up starts one regional dispatch without its words instead of a diff, and stay refused without consent', async () => {
   // Local draft first, as the follow-up session holds it.
   const first = setup({ review: async () => ({ state: 'clean', doubts: [] }) }, 'textured');
   const local = await runLayerProgramFlow(first.input);
@@ -162,6 +166,7 @@ it('(d) the follow-up words reach one regional dispatch instead of a diff, and s
   expect(allowed.proposeModes).not.toContain('diff');
   expect(allowed.run.dispatches).toHaveLength(1);
   expect(allowed.run.dispatches[0]!.scope).toBeDefined();
+  expect(allowed.run.dispatches[0]!.source).toMatchObject(CABLE_BRIEF);
   expect(allowed.run.trace).toContainEqual(expect.objectContaining({ route: 'followup', admitted: true }));
   expect(outcome.status).toBe('completed');
 

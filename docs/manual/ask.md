@@ -50,6 +50,7 @@ checked through the local planner; whether a draft can be shown also depends on 
 | Shadows and highlights | “lift the shadows”, “open shadows”, “deepen the shadows”, “recover the highlights”, “tame highlights”, “the sky is blown out”, “more dynamic range” | Lift or deepen dark tones and soften bright tones; dynamic range combines shadow lift and highlight recovery. This cannot recreate clipped detail. |
 | Moods | “golden hour”, “noir”, “cinematic”, “pastel”, “vintage”, “night look”, “high key”, “low key”, “winter”, “autumn”, “moody”, “matte fade” | Try a named combination of light, contrast and colour settings. See the mood guide below. |
 | Finishing touches | “vignette”, “grain”, “glow”, “sepia”, “film grain”, “white vignette”, “dreamy”, “invert”, “sharper”, “clarity” | Add a vignette, monochrome grain, sepia or glow; invert colours, sharpen detail or adjust clarity. |
+| Noise | “reduce noise”, “too noisy”, “denoise” | Clean up noise with the same filter as **Image ▸ Repair & Detail ▸ Denoise…**. **Keep** cleans every pixel at full size; the draft shows a smaller copy. |
 | Combinations | “noir with vignette”, “golden hour with grain”, “warm it up and lift the shadows a little” | Put supported changes together in one draft. |
 | Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colours”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and colour, instead of applying one fixed look. |
 
@@ -211,7 +212,10 @@ Memory and renderer limits can still refuse a photo within these dimensions.
 
 Whole-photo edits can sit above a supported opaque layer stack while preserving its text,
 groups, masks and existing effects. Single-layer cutouts are eligible within the ordinary source
-limits. Completely locked stacks, unsupported structures and other transparent sources can
+limits. A single photo layer whose own mask hides part of it (a mask you painted or inverted, or a
+cutout with a mask added) takes looks, crops and turns; Ask leaves the layer and its mask as they
+are. Noise reduction, mark removal and subject or background work are refused there, with the mask
+as the reason: choose **Layer ▸ Masks ▸ Apply Layer Mask**, then ask again. Completely locked stacks, unsupported structures and other transparent sources can
 require another workflow. Ask can explain when to use a smaller copy, an editor tool or an
 opaque source. Flattening is an explicit editor action.
 
