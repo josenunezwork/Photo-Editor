@@ -1,12 +1,28 @@
+// @vitest-environment jsdom
 import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
-import { describe, expect, it } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
+vi.mock('@/ui/automation/aiTreatment/AiTreatmentRunOverlay', async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  AiTreatmentRunOverlay: () => createElement('div', { 'data-test-ai-treatment-overlay': 'true' }),
+}));
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  useAutomationJobCoordinator: () => ({
+    runner: { capability: { available: true }, latestPumpFailure: null },
+    submitProjectBatch: vi.fn(),
+  }),
+}));
+
 import {
   AUTOMATION_JOBS_LAUNCHER_BASE_CLASS,
+  AutomationWorkspaceHost,
   automationJobsOpenRequest,
   automationJobsExactTargetMatches,
   hubActivityLine,
@@ -129,6 +145,16 @@ describe('openJobProjectDestination', () => {
     );
 
     expect(calls).toEqual(['close-jobs', 'close-workspace', 'route:project-42', 'focus:project-42']);
+  });
+});
+
+describe('AutomationWorkspaceHost mount', () => {
+  afterEach(cleanup);
+
+  it('mounts the transient AI treatment overlay inside the global automation host', () => {
+    const { container } = render(createElement(AutomationWorkspaceHost));
+    const host = container.querySelector('[data-automation-workspace-host="true"]');
+    expect(host?.querySelector('[data-test-ai-treatment-overlay="true"]')).not.toBeNull();
   });
 });
 
