@@ -64,7 +64,8 @@ it('shows the header signal: warning arcs while lost, arcs lighting in turn whil
   const onReconnect = vi.fn();
   const rendered = render(<GeneralImageReconnect phase="interrupted" reconnecting={false} onReconnect={onReconnect} />);
   expect(tone(rendered.container)).toBe('action');
-  expect(rendered.container.querySelector('[data-engine-signal-arc]')?.getAttribute('stroke-dasharray')).toBeTruthy();
+  expect(rendered.container.querySelector('[data-engine-signal-arc]')?.getAttribute('opacity')).toBe('0.45');
+  expect(rendered.container.querySelector('[data-engine-signal-bang]')).toBeTruthy();
   const button = screen.getByRole('button', { name: COPY.engineReconnect });
   expect(button.querySelector('[data-busy-mark]')).toBeNull();
   rendered.rerender(<GeneralImageReconnect phase="interrupted" reconnecting onReconnect={onReconnect} />);

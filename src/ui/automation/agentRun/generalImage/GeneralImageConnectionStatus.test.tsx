@@ -184,14 +184,17 @@ it.each(STATES)('renders %s honestly', async (state, connection, working, button
   expect(dotClass).not.toMatch(/\b(?:bg|text)-(?:ask|danger)\b/u);
   expect(dot.tagName.toLowerCase()).toBe('svg');
   expect(dot.getAttribute('aria-hidden')).toBe('true');
-  expect(dot.querySelectorAll('[data-engine-signal-arc]')).toHaveLength(3);
   const tone = state === 'checking' ? 'checking' : state === 'connected' || state === 'working' || state === 'replay' ? 'ready' : 'action';
+  expect(dot.querySelectorAll('[data-engine-signal-arc]')).toHaveLength(tone === 'action' ? 2 : 3);
   expect(dot.getAttribute('data-engine-connection-tone')).toBe(tone);
   expect(dotClass).toContain({ ready: 'text-success', action: 'text-warn', checking: 'text-muted' }[tone]);
-  // Each look has its own shape: ready is solid, checking lights its arcs in turn, action is dashed over a "!".
+  // Each look has its own shape: ready is solid, checking lights its arcs in turn, action is two faint arcs over a solid "!".
+  // No look is dashed: a dash is a speck at 12 px.
   expect(dot.querySelectorAll('[data-engine-signal-bang]')).toHaveLength(tone === 'action' ? 1 : 0);
   expect(dot.querySelectorAll('animate')).toHaveLength(tone === 'checking' ? 3 : 0);
-  expect(dot.querySelectorAll('[stroke-dasharray]')).toHaveLength(tone === 'action' ? 3 : 0);
+  expect(dot.querySelectorAll('[stroke-dasharray]')).toHaveLength(0);
+  expect([...dot.querySelectorAll('[data-engine-signal-arc]')].every(arc => arc.getAttribute('opacity') === (tone === 'action' ? '0.45' : tone === 'ready' ? '1' : arc.getAttribute('opacity')))).toBe(true);
+  if (tone === 'action') expect(dot.querySelector('[data-engine-signal-bang]')!.hasAttribute('opacity')).toBe(false);
   // Hovering the dot reads the status sentence.
   expect(dot.parentElement!.getAttribute('title')).toBeNull();
   expect(await tipOf(dot.parentElement!)).toBe(sentence);

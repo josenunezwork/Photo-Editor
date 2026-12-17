@@ -14,6 +14,12 @@ const SIGNAL_ARCS = [3, 6, 9].map(r => {
   return `M${8 - dx} ${13 - dy}A${r} ${r} 0 0 1 ${8 + dx} ${13 - dy}`;
 });
 
+/**
+ * Needs action: the two outer arcs go faint and solid (a dash is a speck at 12 px) and the bang takes the inner arc's
+ * place at full strength, as the `offline` state mark fades its arcs under a slash.
+ */
+const ACTION_ARC_OPACITY = 0.45;
+
 function subscribeReducedMotion(notify: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
   const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,7 +33,7 @@ function useStill(): boolean {
 
 /**
  * The engine's status as a 12px signal glyph: ready = three solid arcs (one soft ping when it becomes ready), checking =
- * arcs lighting in turn, needs action = dashed warn arcs over a "!". Decorative: the sentence beside it carries the words.
+ * arcs lighting in turn, needs action = two faint warn arcs over a solid "!". Decorative: the sentence beside it carries the words.
  * Under reduced motion nothing moves; the state still reads by shape and colour. `still` draws the still form regardless,
  * for an engine nobody is checking yet (a muted, resting "checking").
  */
@@ -52,13 +58,13 @@ export function EngineSignal({ tone, live, still: forceStill = false }: Readonly
     fill="none" stroke="currentColor" strokeWidth={askGlyphStrokeWidth(12)} strokeLinecap="round" strokeLinejoin="round" style={{ transition: `color 200ms ${SIGNAL_EASE}` }}>
     {tone === 'ready' ? <circle ref={ring} data-engine-signal-ping="true" cx="8" cy="13" r="7" stroke="none" fill="currentColor"
       style={{ opacity: 0, transformBox: 'fill-box', transformOrigin: 'center' }} /> : null}
-    {SIGNAL_ARCS.map((d, index) => <path key={d} d={d} data-engine-signal-arc={index}
-      strokeDasharray={tone === 'action' ? '1.6 2.2' : undefined} opacity={tone === 'checking' ? (still ? 0.5 : 0.25) : 1}>
+    {SIGNAL_ARCS.map((d, index) => (tone === 'action' && index === 0 ? null : <path key={d} d={d} data-engine-signal-arc={index}
+      opacity={tone === 'checking' ? (still ? 0.5 : 0.25) : tone === 'action' ? ACTION_ARC_OPACITY : 1}>
       {looping ? <animate attributeName="opacity" values="0.25;1;1;0.25" keyTimes="0;0.25;0.6;1" calcMode="spline"
         keySplines="0.2 0 0 1;0 0 1 1;0.4 0 1 1" dur={MOTION_LOOP_DUR.half} begin={`${index * 0.2}s`} repeatCount="indefinite" /> : null}
-    </path>)}
+    </path>))}
     {tone === 'action' ? <>
-      <path d="M8 9.5V12" data-engine-signal-bang="true" />
+      <path d="M8 9.75V12" data-engine-signal-bang="true" />
       <circle cx="8" cy="14.5" r="0.4" fill="currentColor" stroke="currentColor" strokeWidth="1" />
     </> : <circle cx="8" cy="13.5" r="1.2" fill="currentColor" stroke="none" />}
   </svg>;
