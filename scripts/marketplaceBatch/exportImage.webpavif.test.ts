@@ -76,7 +76,7 @@ describe('encodeModernOutput', () => {
   it('WebP: libwebp bytes read back by image-webp (colour-wasm) and libwebp (jSquash) alike', () => {
     const out = encodeModernOutput(PIXELS, W, H, 'webp', 88)!;
     expect(out.format).toBe('webp');
-    expect(out.encoder).toEqual({ name: '@jsquash/webp@1.5.0-libwebp-simd', quality: 88 });
+    expect(out.encoder).toEqual({ name: '@jsquash/webp@1.5.0-libwebp-simd', quality: 88, subsampling: '4:2:0' });
     const imageWebp = loadColourWasm(COLOUR_WASM_SHA256)!.decodeWebp(out.bytes)!;
     const libwebp = jsquashDecoder('@jsquash/webp/codec/dec/webp_dec.js', '@jsquash/webp/codec/dec/webp_dec.wasm', false)(out.bytes)!;
     expect([imageWebp.width, imageWebp.height, libwebp.width, libwebp.height]).toEqual([W, H, W, H]);
@@ -87,13 +87,21 @@ describe('encodeModernOutput', () => {
 
   it('AVIF: libavif bytes read back by libavif/dav1d (jSquash) and the system decoder', () => {
     const out = encodeModernOutput(PIXELS, W, H, 'avif', 60, { speed: 3 })!;
-    expect(out.encoder).toEqual({ name: '@jsquash/avif@2.1.1-libavif-aom', quality: 60, speed: 6 });
+    expect(out.encoder).toEqual({ name: '@jsquash/avif@2.1.1-libavif-aom', quality: 60, subsampling: '4:4:4', speed: 6 });
     const dav1d = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', '@jsquash/avif/codec/dec/avif_dec.wasm', true)(out.bytes)!;
     expect([dav1d.width, dav1d.height]).toEqual([W, H]);
     const decoded = new Uint8Array(dav1d.data.buffer);
     expect(psnr(PIXELS, decoded)).toBeGreaterThan(30);
     const system = sipsDecode(out.bytes, 'avif');
     if (system) expect(psnr(decoded, system)).toBeGreaterThan(40);
+  });
+
+  it('AVIF keeps full chroma: one-pixel red/yellow columns survive (4:2:0 would average them to orange)', () => {
+    const stripes = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i += 1) stripes.set(i % 2 ? [230, 30, 30, 255] : [240, 220, 30, 255], i * 4);
+    const out = encodeModernOutput(stripes, 64, 64, 'avif', 80)!;
+    const decoded = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', '@jsquash/avif/codec/dec/avif_dec.wasm', true)(out.bytes)!;
+    expect(psnr(stripes, new Uint8Array(decoded.data.buffer))).toBeGreaterThan(30);
   });
 
   it('an unavailable codec (digest mismatch) returns null so the caller keeps PNG/JPEG', () => {

@@ -16,7 +16,7 @@ import {
   type MozjpegRawOptions,
 } from '@/lib/export/mozjpegEncode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { avifSpeed as avifSpeedFor, createSyncCodec, type EmscriptenFactory, type ModernCodec, type SyncCodec, type SyncCodecHost } from '@/lib/export/webpAvifEncode';
+import { MODERN_SUBSAMPLING, avifSpeed as avifSpeedFor, createSyncCodec, type EmscriptenFactory, type ModernCodec, type SyncCodec, type SyncCodecHost } from '@/lib/export/webpAvifEncode';
 import { activeJpegDecoder, decodeJpegRgbaFast, JPEG_WASM_PACKAGE } from './jpegWasmDecode';
 import { JPEG_WASM_ENCODER_NAME, jpegEncoderSetting, jpegWasmMode, loadJpegWasmEncoder, type JpegWasmEncoder } from './jpegWasmEncoder';
 
@@ -186,7 +186,7 @@ export function encodeOutput(rgba: Uint8Array, width: number, height: number, fo
 export interface ModernExportedImage {
   readonly format: ModernCodec;
   readonly bytes: Uint8Array;
-  readonly encoder: Readonly<{ name: string; quality: number; speed?: number }>;
+  readonly encoder: Readonly<{ name: string; quality: number; subsampling: '4:2:0' | '4:4:4'; speed?: number }>;
 }
 
 /** The CLI's host for the lazy WebP/AVIF codecs: package files resolved from here, read and required synchronously. */
@@ -212,7 +212,7 @@ export function setModernCodecForTests(codec: ModernCodec, value: SyncCodec | nu
 }
 
 /**
- * Lossy WebP (libwebp, method 4) or AVIF (libavif + aom, 8-bit 4:2:0, speed capped at 6 or faster) from RGBA8, opt-in
+ * Lossy WebP (libwebp, method 4, always 4:2:0) or AVIF (libavif + aom, 8-bit 4:4:4, speed 6 or faster) from RGBA8, opt-in
  * and separate from `encodeOutput`, whose PNG/JPEG bytes and `ExportedImage` shape stay as they are. Returns null when
  * the codec is unavailable (pinned digest mismatch, load failure, trap): the caller keeps PNG/JPEG, never a mislabelled
  * file. `quality` is 0-100; `speed` applies to AVIF only.
@@ -223,7 +223,7 @@ export function encodeModernOutput(rgba: Uint8Array, width: number, height: numb
   const bytes = codec?.encode(rgba, width, height, quality, options.speed) ?? null;
   if (!codec || !bytes) return null;
   const speed = format === 'avif' ? avifSpeedFor(options.speed) : undefined;
-  return { format, bytes, encoder: { name: codec.name, quality, ...(speed === undefined ? {} : { speed }) } };
+  return { format, bytes, encoder: { name: codec.name, quality, subsampling: MODERN_SUBSAMPLING[format], ...(speed === undefined ? {} : { speed }) } };
 }
 
 /** Decodes the written bytes back to RGBA8 (the checker's input). */

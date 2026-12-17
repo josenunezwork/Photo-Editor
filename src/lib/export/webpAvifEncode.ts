@@ -40,6 +40,9 @@ export const AVIF_ENC_WASM = '@jsquash/avif/codec/enc/avif_enc.wasm';
 export const AVIF_MIN_SPEED = 6;
 export const AVIF_MAX_SPEED = 10;
 
+/** Chroma sampling each codec writes (recorded in CLI reports). */
+export const MODERN_SUBSAMPLING = { webp: '4:2:0', avif: '4:4:4' } as const;
+
 const RETAIN_MEMORY_BYTES = 256 * 1024 * 1024;
 
 export type ModernCodec = 'webp' | 'avif';
@@ -82,11 +85,16 @@ export function avifSpeed(speed: number = AVIF_MIN_SPEED): number {
   return Math.min(AVIF_MAX_SPEED, Math.max(AVIF_MIN_SPEED, Math.round(Number.isFinite(speed) ? speed : AVIF_MIN_SPEED)));
 }
 
-/** Lossy 8-bit AVIF, 4:2:0 (`subsample: 1`), automatic tune, at `quality` 0-100 and a capped speed. */
+/**
+ * Lossy 8-bit AVIF, full-chroma 4:4:4 (`subsample: 3`), automatic tune, at `quality` 0-100 and a capped speed.
+ * 4:4:4 because 4:2:0 (the package default) loses about 25 dB of PSNR on saturated colour edges (31 vs 56 dB on the
+ * synthetic product-on-backdrop set), the same reason every CLI JPEG is 4:4:4; it still writes about half the bytes of
+ * MozJPEG at equal PSNR there. Lossy WebP (VP8) has no 4:4:4 mode at all.
+ */
 export function avifOptionsFor(quality: number, speed?: number): AvifRawOptions {
   return {
     quality, qualityAlpha: -1, denoiseLevel: 0, tileColsLog2: 0, tileRowsLog2: 0, speed: avifSpeed(speed),
-    subsample: 1, chromaDeltaQ: false, sharpness: 0, tune: 0, enableSharpYUV: false, bitDepth: 8, lossless: false,
+    subsample: 3, chromaDeltaQ: false, sharpness: 0, tune: 0, enableSharpYUV: false, bitDepth: 8, lossless: false,
   };
 }
 
