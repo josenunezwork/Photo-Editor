@@ -82,6 +82,8 @@ describe('ProjectMethodEngineSteps', () => {
     expect(container.querySelectorAll('[data-project-engine-tick]')).toHaveLength(3);
     expect(container.querySelector('[data-energy-mark]')).toBeNull();
     expect(container.querySelector<HTMLElement>('[data-project-engine-steps]')?.dataset.projectEngineSteps).toBe('done');
+    // Done is the success hue, as in Ask's rail; the Ask hue is kept for the live node and the filled line.
+    for (const glyph of container.querySelectorAll('[data-project-engine-step-glyph="done"]')) expect(glyph.getAttribute('class')).toBe('text-success');
   });
 
   it('draws the tick only for a step that finishes on screen, never for one that was already done', () => {

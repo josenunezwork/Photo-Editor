@@ -59,7 +59,7 @@ export function projectEngineSegmentStates(states: readonly ProjectEngineStepSta
 
 /** 1.25 screen px on the 12 px glyph, in the 16-unit grid. */
 const STROKE_12 = (1.25 * 16) / 12;
-const NODE_HUE: Readonly<Record<Exclude<ProjectEngineStepState, 'active'>, string>> = { waiting: 'text-muted', done: 'text-[var(--ask)]', failed: 'text-warn' };
+const NODE_HUE: Readonly<Record<Exclude<ProjectEngineStepState, 'active'>, string>> = { waiting: 'text-muted', done: 'text-success', failed: 'text-warn' };
 
 /** One 12 px node on the family grid: the shared ring, plus the shared tick (done) or needs-a-look stem and dot (failed). */
 function StepGlyph({ state, still, settled }: Readonly<{ state: Exclude<ProjectEngineStepState, 'active'>; still: boolean; settled: RefObject<boolean> }>) {
