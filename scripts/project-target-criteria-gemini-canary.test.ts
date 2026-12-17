@@ -66,9 +66,12 @@ describe('Project Mission criteria Gemini canary', () => {
     vi.resetModules();
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
-      await import('./project-target-criteria-gemini-canary');
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(log).not.toHaveBeenCalled();
+      await withStubbedFetch(async (calls) => {
+        await import('./project-target-criteria-gemini-canary');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(log).not.toHaveBeenCalled();
+        expect(calls).not.toHaveBeenCalled();
+      });
     } finally { log.mockRestore(); }
   });
 
