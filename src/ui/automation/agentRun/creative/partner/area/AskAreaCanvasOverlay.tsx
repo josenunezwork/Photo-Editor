@@ -48,6 +48,7 @@ import {
   type AskMarkedAreaBinding,
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
+import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
 import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import {
@@ -630,6 +631,8 @@ export function AskAreaCanvasOverlay({
   }, [marking, quickPhotoDocument, quickPhotoKey]);
 
   const interactive = area.toolMode !== 'idle';
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const panPassing = useAskAreaPanPassThrough(interactive, surfaceRef);
   // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
   // adjustment), the photo has changed under the same mark.
   const markKey = area.source === 'selection' ? openDocument?.selection ?? null : area.featheredMask;
@@ -994,7 +997,7 @@ export function AskAreaCanvasOverlay({
     : rasterizeRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!interactive || event.button !== 0) return;
+    if (!interactive || event.button !== 0 || panPassing) return;
     event.preventDefault();
     event.stopPropagation();
     const grounding = area.pendingRequest?.pointTarget === 'grounding';
@@ -1111,6 +1114,9 @@ export function AskAreaCanvasOverlay({
     }
   };
 
+  // A stroke in progress holds pointer capture, so stepping aside never cuts it short.
+  const passesToCanvas = panPassing && strokeRef.current === null;
+
   return createPortal(
     <section
       aria-label={ASK_AREA_COPY.canvasOverlayRegion}
@@ -1118,12 +1124,13 @@ export function AskAreaCanvasOverlay({
       className="pointer-events-none absolute inset-0 z-[7] overflow-hidden"
     >
       <div
+        ref={surfaceRef}
         data-ask-area-surface={interactive ? area.toolMode : undefined}
         // Keyboard marking: the surface takes focus, arrows place a box, Shift+arrows size it, Enter marks it.
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'application' : undefined}
         aria-label={interactive ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark) : undefined}
-        className={`absolute ${interactive ? `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'} touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0` : 'pointer-events-none'}`}
+        className={`absolute ${interactive ? `${passesToCanvas ? 'pointer-events-none' : `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'}`} touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0` : 'pointer-events-none'}`}
         style={frame}
         onKeyDown={handleKeyDown}
         onFocus={() => { if (interactive) setAskAreaSurfaceFocused(true); }}
