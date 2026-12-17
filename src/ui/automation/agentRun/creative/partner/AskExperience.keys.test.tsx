@@ -152,15 +152,18 @@ describe('Ask review keys', () => {
     expect(onKeep).not.toHaveBeenCalled();
   });
 
-  it('Esc leaves the box for the draft bar and a separate press there discards the photo draft', async () => {
+  it('Esc clears the words, then leaves the box for the draft bar, and a separate press there discards the photo draft', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
-    const draft = { text: 'cooler', context: checked.inputContext };
-    render(<AskExperience {...props(checked, { onInput, onDraftChange, draft })} />);
+    const mounted = render(<AskExperience {...props(checked, { onInput, onDraftChange, draft: { text: 'cooler', context: checked.inputContext } })} />);
     composer().focus();
     fireEvent.keyDown(composer(), { key: 'Escape' });
-    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+    expect(document.activeElement).toBe(composer());
+    mounted.rerender(<AskExperience {...props(checked, { onInput, onDraftChange, draft: { text: '', context: null } })} />);
+    fireEvent.keyDown(composer(), { key: 'Escape' });
+    expect(onDraftChange).toHaveBeenCalledOnce();
     expect(onInput).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(bar());
     expect(fireEvent.keyDown(bar(), { key: 'Escape', repeat: true })).toBe(false);
@@ -170,15 +173,21 @@ describe('Ask review keys', () => {
     expect(document.activeElement).toBe(composer());
   });
 
-  it.each(['', 'Preserve the original shadows\nand texture.'])('Esc returns the keyboard to the canvas with unsent text %j', (text) => {
+  it.each(['', 'Preserve the original shadows\nand texture.'])('Esc returns the keyboard to the canvas, after clearing unsent text %j', (text) => {
     workspace.tabIndex = -1;
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
-    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text, context: null } })} />);
+    const mounted = render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text, context: null } })} />);
     composer().focus();
+    if (text) {
+      expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
+      expect(document.activeElement).toBe(composer());
+      expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+      mounted.rerender(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, onDraftChange, draft: { text: '', context: null } })} />);
+    }
     expect(fireEvent.keyDown(composer(), { key: 'Escape' })).toBe(false);
     expect(document.activeElement).toBe(workspace);
-    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenCalledTimes(text ? 1 : 0);
     expect(onInput).not.toHaveBeenCalled();
   });
 

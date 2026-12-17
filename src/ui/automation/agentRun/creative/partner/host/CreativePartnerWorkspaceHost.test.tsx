@@ -39,7 +39,7 @@ import { ASK_ENGINE_CHIP_COPY } from '@/ui/automation/agentRun/creative/partner/
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
-import { ASK_REFERENCE_ATTACHMENT_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
@@ -641,7 +641,7 @@ describe('Ask production workspace host', () => {
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
         // The header's engine chip comes first: a found engine needs a look, and its name is its visible words.
-        .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention,ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
+        .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention, ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_COMPOSER_COPY.addImage, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
