@@ -26,7 +26,7 @@ vi.mock('@/lib/automation/agent/creativePartner/regions/subjectBackgroundPrepara
       isSubjectLowConfidence: matte.low,
       hasFace: matte.face,
       getRefusalReason: matte.refusal,
-      modelStartFailed: matte.startFailed,
+      needsConnection: matte.startFailed,
       getRefined: matte.full,
       dispose: matte.dispose,
     };

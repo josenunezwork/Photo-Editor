@@ -2,7 +2,7 @@ import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPo
 import { createId } from '@/model/Layer';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
-import { isModelStartFailure } from '@/lib/segmentation/modelStart';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 /** Converts trusted alpha coverage and measures its bounds in one pass at document size. */
@@ -68,7 +68,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
               ? SUBJECT_SELECTION_COPY.moreThanOneProduct
               : preparation.getStatus() === 'no-subject'
                 ? SUBJECT_SELECTION_COPY.noSubject
-                : preparation.modelStartFailed()
+                : preparation.needsConnection()
                   ? MODEL_START_COPY.message
                   : SUBJECT_SELECTION_COPY.unavailable,
           );
@@ -86,7 +86,7 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
         return { status: publication === 'review' ? 'review' as const : 'applied' as const };
       } catch (error) {
         if (abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
-        return refused(isModelStartFailure(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable);
+        return refused(needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable);
       }
       finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
     },

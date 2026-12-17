@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Compositor } from '@/engine/Compositor';
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
-import { asModelStartFailure, isModelStartFailure } from '@/lib/segmentation/modelStart';
+import { asModelStartFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -100,7 +100,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
         choose('all');
       } : undefined, next?.accept);
     } catch (error) {
-      const reason = isModelStartFailure(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
+      const reason = needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
       ports.current.notify(reason);
       return { status: 'no-op' as const, reason };
     }

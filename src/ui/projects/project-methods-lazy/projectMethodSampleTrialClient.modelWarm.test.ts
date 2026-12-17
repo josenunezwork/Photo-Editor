@@ -143,7 +143,7 @@ describe('when the look starts the model', () => {
   it('asks the same page worker that sample subject evidence uses, after attaching to it', async () => {
     const created = vi.fn();
     const post = vi.fn();
-    class ModelWorker { constructor() { created(); } postMessage = post; }
+    class ModelWorker extends EventTarget { constructor() { super(); created(); } postMessage = post; terminate = vi.fn(); }
     class WorkerUrl extends URL { static createObjectURL = vi.fn(() => 'blob:local-model-worker'); static revokeObjectURL = vi.fn(); }
     vi.stubGlobal('Worker', ModelWorker);
     vi.stubGlobal('MessageChannel', MessageChannel);

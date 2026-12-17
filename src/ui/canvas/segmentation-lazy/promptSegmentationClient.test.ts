@@ -187,11 +187,19 @@ describe('the object selector client', () => {
     expect(counts.downloads).toBe(0);
   });
 
-  it('answers offline when the worker could not start, and starts a fresh worker for the next call', async () => {
+  it('answers failed, not offline, when the worker could not start for another reason (a 404, a damaged file)', async () => {
+    const { client, handle } = await connectedClient();
+    const { modelStartError } = await import('@/lib/segmentation/modelStart');
+    const pending = client.prepare();
+    handle.onerror?.(new ErrorEvent('error', { message: modelStartError('failed', 'Failed to fetch dynamically imported module (HTTP 404)').message }));
+    expect(await pending).toEqual({ ok: false, reason: 'failed' });
+  });
+
+  it('answers offline when the worker could not start offline, and starts a fresh worker for the next call', async () => {
     const { client, handle, createWorker } = await connectedClient();
     const { modelStartError } = await import('@/lib/segmentation/modelStart');
     const pending = client.prepare();
-    handle.onerror?.(new ErrorEvent('error', { message: modelStartError('failed', 'Failed to fetch dynamically imported module').message }));
+    handle.onerror?.(new ErrorEvent('error', { message: modelStartError('offline', 'Failed to fetch dynamically imported module').message }));
     expect(await pending).toEqual({ ok: false, reason: 'offline' });
     expect(handle.terminate).toHaveBeenCalledOnce();
     await client.isCached();

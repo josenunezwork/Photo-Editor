@@ -32,19 +32,26 @@ cross-origin isolated page.
 - **Who uses threads.** Only the cut-out worker and the upscale worker. One CPU model holds the threads at a time.
 - **How many.** Half the cores, at most four; one when the device reports 4 GB of memory or less. Four is where the
   cut-out model stops gaining enough to take more cores from the page.
-- **One thread remains the fallback.** It is used when the page is not isolated, when the threaded files fail or do not
-  start within 30 s, and when a model cannot be prepared with threads. If a run with threads fails or is busy for 60 s,
-  the page ends that worker, that request fails with the usual message, and every later worker in the tab uses one
-  thread.
-- **Every start ends, and the page hears how.** A model worker's start ends ready, failed with a reason, or timed out.
-  Its first code reports a script that could not load (offline before it was stored, a 404, a damaged file), because a
-  failed import inside a worker never reaches the page as an error and every request would wait forever. The page ends a
-  start that reports nothing for a minute, and times the runtime load the same way. A runtime that does not load (also
-  WebAssembly blocked) is a model-start failure too (`src/lib/segmentation/modelStart.ts`). Callers say "This feature
-  needs to load once while you're online" in their own place: Select Subject and Select Background, Ask's Point mark,
-  Ask's subject and background areas, the subject cut-out step of recipes, and on-device upscale. The next request
-  starts a new worker, so trying again needs no reload. Saved-Look methods that use the object model fail and retry as
-  before; their wording is unchanged because that code is covered by the method digest.
+- **One thread remains the fallback.** It is used when the page is not isolated, when the threaded files fail or, once
+  their bytes are here, do not start within 30 s, and when a model cannot be prepared with threads. If a run with
+  threads fails or is busy for 60 s, the page ends that worker, that request fails with the usual message, and every
+  later worker in the tab uses one thread.
+- **Every start ends, and the page hears how; no download is ever cut off.** A download that is still moving, or may
+  still move, is never a failure. A model worker's script is imported untimed. Its runtime's script and `.wasm` are
+  fetched whole first, untimed, with progress to the page, and LiteRT is handed those bytes. Workers that start together
+  take turns on each file (Web Locks), so one downloads it and the rest read the service worker's copy. Only the start
+  is timed, from all bytes being here to ready: a minute, and the clock waits while the worker has any download open, so
+  it never ends a worker that is downloading a model. A stall with no error keeps waiting, as before, until the person
+  cancels. A fetch or import that errors ends the start at once, with its reason. The worker's first code reports a
+  script that could not load, because a failed import inside a worker never reaches the page as an error and every
+  request would wait forever. Whether the device lacked a connection is asked of the server itself with a HEAD request,
+  which the service worker never answers from its store: only when the server cannot be reached do callers say "This
+  feature needs to load once while you're online", in their own place (Select Subject and Select Background, Ask's
+  Point mark, Ask's subject and background areas, the subject cut-out step of recipes, and on-device upscale). A
+  missing or damaged file, WebAssembly blocked, or a start that timed out gives each caller's usual failure message
+  (`src/lib/segmentation/modelStart.ts`). The next request starts a new worker, so trying again needs no reload.
+  Saved-Look methods that use the object model fail and retry as before; their wording is unchanged because that code
+  is covered by the method digest.
 - **No deadlock on a full pool.** LiteRT normally starts another worker when its pool is empty, and then waits for it
   on the thread that has to start it. After start-up that is refused, so it becomes an error instead.
 - **Service worker.** An isolated page refuses a worker script that lacks the header, and stored files may predate it.

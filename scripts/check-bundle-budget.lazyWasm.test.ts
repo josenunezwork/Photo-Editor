@@ -213,9 +213,11 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const tamperedLiteRt = liteRtFiles();
     tamperedLiteRt['litert-wasm/litert_wasm_internal.wasm'] = { ...LITERT_SIZE, sha256: 'c'.repeat(64) };
     expect(gate({ files: tamperedLiteRt }, [])).toEqual(evaluateWasmBudget({ files: tamperedLiteRt }, budget()));
-    // The LiteRT total sits just under its fence; the lazy copies must not push it over.
+    // The LiteRT total sits just under its fence, however many LiteRT builds are approved; the lazy copies must not
+    // push it over.
     const nearFence = liteRtFiles();
-    for (const size of Object.values(nearFence)) size.rawBytes = Math.floor(TOTAL_WASM_RAW_BUDGET_BYTES / 2) - 1_000;
+    const liteRtCount = Object.keys(nearFence).length;
+    for (const size of Object.values(nearFence)) size.rawBytes = Math.floor(TOTAL_WASM_RAW_BUDGET_BYTES / liteRtCount) - 1_000;
     const withLazy = { files: { ...nearFence, 'assets/filters-BvgGWjci.wasm': { ...filtersSize }, 'worker-lazy/filters-BvgGWjci.wasm': { ...filtersSize } } };
     expect(evaluateWasmBudget(withLazy, budget(LAZY_WASM_MODULES))).toEqual([]);
   });

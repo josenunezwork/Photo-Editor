@@ -79,9 +79,18 @@ describe('one-click local subject selection', () => {
     finish(f.alpha); await pending;
     expect(f.publish).not.toHaveBeenCalled(); service.dispose();
   });
-  it('says the model needs a connection once when it could not start, and selects on the next try once it can', async () => {
+  it('says a model that is not on this device yet needs a connection, and does not say so when the device is online', async () => {
+    for (const [end, reason] of [['failed', SUBJECT_SELECTION_COPY.unavailable], ['timed-out', SUBJECT_SELECTION_COPY.unavailable], ['offline', MODEL_START_COPY.message]] as const) {
+      const f = fixture();
+      f.cutout.mockRejectedValueOnce(modelStartError(end, 'litert_wasm_internal.wasm: HTTP 404'));
+      const service = createSubjectSelection(f.ports);
+      await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason });
+      service.dispose();
+    }
+  });
+  it('says the model needs a connection once when it could not start offline, and selects on the next try once it can', async () => {
     const f = fixture();
-    f.cutout.mockRejectedValueOnce(modelStartError('failed', 'Failed to fetch dynamically imported module'));
+    f.cutout.mockRejectedValueOnce(modelStartError('offline', 'Failed to fetch dynamically imported module'));
     const service = createSubjectSelection(f.ports);
     await expect(service.select('subject', 'replace')).resolves.toMatchObject({ status: 'no-op', reason: MODEL_START_COPY.message });
     expect(f.notify).toHaveBeenCalledWith(MODEL_START_COPY.message);

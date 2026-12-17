@@ -106,8 +106,15 @@ describe('local subject proposal host', () => {
     f.host.clearFailure(); expect(f.host.getFailure()).toBeNull();
     expect(f.cutout).toHaveBeenCalledOnce();
   });
-  it('says the model needs a connection once when it could not start, and tries again on the next request', async () => {
-    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('timed-out', 'The model worker did not load in time.'));
+  it('does not ask an online device for a connection when the model start timed out', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('timed-out', 'The model runtime did not start in time.'));
+    const pending = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.getFailure()).not.toBe(MODEL_START_COPY.message);
+  });
+  it('says the model needs a connection once when it could not start offline, and tries again on the next request', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('offline', 'Failed to fetch dynamically imported module'));
     const pending = f.host.resolve('background', new AbortController().signal);
     await vi.runAllTimersAsync();
     expect(await pending).toBeNull();

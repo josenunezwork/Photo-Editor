@@ -116,7 +116,7 @@ export async function isolateRecipeSubject(
     if (!isCurrent()) throw new Error('The photo changed during subject isolation.');
     if (!working) {
       return needsCheck(preparation.getRefusalReason?.() === 'more-than-one-product' ? COPY.moreThanOneProduct
-        : preparation.modelStartFailed() ? MODEL_START_COPY.message : COPY.needsCheck);
+        : preparation.needsConnection() ? MODEL_START_COPY.message : COPY.needsCheck);
     }
     if (preparation.isSubjectLowConfidence()) return needsCheck(COPY.needsCheck);
     // A catalogue recipe cannot infer whether the person or a carried/displayed product is the intended subject.

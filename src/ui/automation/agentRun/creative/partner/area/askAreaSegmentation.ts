@@ -6,7 +6,7 @@ import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushR
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { noteAskAreaModelObject } from './askAreaBrushObject';
 import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
-import { isModelStartFailure } from '@/lib/segmentation/modelStart';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -166,7 +166,7 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
   } catch (error) {
     if (signal.aborted) return null;
     // A model that could not start is said, whatever this thread's pick then finds.
-    if (isModelStartFailure(error)) options.onPickWarning?.('needs-connection');
+    if (needsConnection(error)) options.onPickWarning?.('needs-connection');
     // A worker that failed (it could not start, it crashed) hands the pick back to this thread. A reader reads the
     // pixels again; pixels handed over as an array have moved to the worker and cannot be.
     return read && typeof sample !== 'function' ? null : undefined;

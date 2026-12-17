@@ -74,13 +74,23 @@ describe('on-device upscale delivery', () => {
     } finally { fixture.controller.dispose(); }
   });
 
-  it('says the upscaler needs a connection once when its model could not start', async () => {
-    const fixture = setup({ upscale: async () => { throw modelStartError('failed', 'Failed to fetch dynamically imported module'); } });
+  it('says the upscaler needs a connection once when its files could not be fetched offline', async () => {
+    const fixture = setup({ upscale: async () => { throw modelStartError('offline', 'Failed to fetch dynamically imported module'); } });
     try {
       await fixture.start();
       expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: MODEL_START_COPY.message, candidates: [] });
       expect(fixture.publish).not.toHaveBeenCalled();
     } finally { fixture.controller.dispose(); }
+  });
+
+  it('gives its usual unavailable message, not the connection one, for a missing or damaged file or a start that timed out', async () => {
+    for (const end of ['failed', 'timed-out'] as const) {
+      const fixture = setup({ upscale: async () => { throw modelStartError(end, 'litert_wasm_internal.wasm: HTTP 404'); } });
+      try {
+        await fixture.start();
+        expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: GENERAL_IMAGE_UPSCALE_COPY.unavailable, candidates: [] });
+      } finally { fixture.controller.dispose(); }
+    }
   });
 
   it('checks the actual output against the original before making it keepable', async () => {

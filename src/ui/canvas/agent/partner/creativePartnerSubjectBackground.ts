@@ -37,7 +37,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       return;
     }
     const status = cache.getStatus();
-    if (cache.modelStartFailed()) { failure = MODEL_START_COPY.message; return; }
+    if (cache.needsConnection()) { failure = MODEL_START_COPY.message; return; }
     failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
       ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
       : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered

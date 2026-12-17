@@ -1,6 +1,6 @@
 import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
-import { isModelStartFailure } from '@/lib/segmentation/modelStart';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 import type {
   PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
@@ -36,7 +36,7 @@ export class PromptSegmentationClient {
       if (this.worker !== worker) return;
       this.worker = null;
       worker.terminate();
-      const reason = event && 'message' in event && isModelStartFailure(event.message) ? 'offline' : 'failed';
+      const reason = event && 'message' in event && needsConnection(event.message) ? 'offline' : 'failed';
       const calls = [...this.calls.entries()]; this.calls.clear();
       for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason });
     };

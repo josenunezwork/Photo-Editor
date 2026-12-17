@@ -17,12 +17,21 @@ const pick = async (warnings: string[]) => {
     onPickWarning: warning => warnings.push(warning) });
 };
 
-it('says a Point pick ran without its model when the model could not start, and still answers on this thread', async () => {
-  worker.pick.mockRejectedValueOnce(modelStartError('failed', 'Failed to fetch dynamically imported module'));
+it('says a Point pick ran without its model when the model could not start offline, and still answers on this thread', async () => {
+  worker.pick.mockRejectedValueOnce(modelStartError('offline', 'Failed to fetch dynamically imported module'));
   const warnings: string[] = [];
   const mask = await pick(warnings);
   expect(warnings).toEqual(['needs-connection']);
   expect(mask).toHaveLength(16);
+});
+
+it('asks for no connection when the model failed for another reason (a missing or damaged file, a start that timed out)', async () => {
+  for (const end of ['failed', 'timed-out'] as const) {
+    worker.pick.mockRejectedValueOnce(modelStartError(end, 'litert_wasm_internal.wasm: HTTP 404'));
+    const warnings: string[] = [];
+    expect(await pick(warnings)).toHaveLength(16);
+    expect(warnings).toEqual([]);
+  }
 });
 
 it('adds nothing for a worker that crashed after it started', async () => {
