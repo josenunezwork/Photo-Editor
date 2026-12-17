@@ -51,8 +51,6 @@ const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform
 const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
 const MOZJPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'mozjpeg-encode')!;
 const mozjpegSize = { rawBytes: 251_524, gzipBytes: 58_953, sha256: MOZJPEG.sha256 };
-const WEBP = LAZY_WASM_MODULES.find((module) => module.feature === 'webp-encode')!;
-const webpSize = { rawBytes: 345_584, gzipBytes: 125_956, sha256: WEBP.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
 const healSize = { rawBytes: 30_137, gzipBytes: 11_282, sha256: HEAL.sha256 };
 /**
@@ -71,7 +69,6 @@ const mainBuild = (): WasmReport => ({
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
     'assets/mozjpeg_enc-24d4177f.wasm': { ...mozjpegSize },
-    'codec-ondemand/webp_enc_simd-39c27926.wasm': { ...webpSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -100,7 +97,6 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'heic-lazy/libheif-BfiPCEgt.wasm',
       'heic-lazy/icc_transform-12345678.wasm',
       'assets/mozjpeg_enc-24d4177f.wasm',
-      'codec-ondemand/webp_enc_simd-39c27926.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -114,7 +110,6 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       ['heal', 'worker-lazy/heal-HeAlHaSh.wasm', healSize],
       ['icc-transform', 'worker-lazy/icc_transform-12345678.wasm', iccSize],
       ['mozjpeg-encode', 'worker-lazy/mozjpeg_enc-24d4177f.wasm', mozjpegSize],
-      ['webp-encode', 'worker-lazy/webp_enc_simd-39c27926.wasm', webpSize],
       ['heic-decode', 'worker-lazy/libheif-BfiPCEgt.wasm', heicSize],
     ];
     for (const [feature, duplicatePath, size] of duplicates) {
@@ -365,21 +360,6 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(bytes.byteLength).toBeLessThanOrEqual(MOZJPEG.rawBudgetBytes);
     expect(measureGzipBytes(bytes)).toBeLessThanOrEqual(MOZJPEG.gzipBudgetBytes);
   });
-
-  it('pins the installed libwebp encoder binary to the loader\'s digest and budget, and keeps it out of install precache', async () => {
-    const { createHash } = await import('node:crypto');
-    const { readFileSync } = await import('node:fs');
-    const { WEBP_ENC_WASM_SHA256, WEBP_ENC_WASM_BYTES } = await import('@/lib/export/webpAvifEncode');
-    const bytes = readFileSync(new URL(`../${WEBP.sourcePath}`, import.meta.url));
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(WEBP.sha256);
-    expect(WEBP_ENC_WASM_SHA256).toBe(WEBP.sha256);
-    expect(bytes.byteLength).toBe(WEBP_ENC_WASM_BYTES);
-    expect(measureGzipBytes(bytes)).toBe(webpSize.gzipBytes);
-    expect(bytes.byteLength).toBeLessThanOrEqual(WEBP.rawBudgetBytes);
-    expect(measureGzipBytes(bytes)).toBeLessThanOrEqual(WEBP.gzipBudgetBytes);
-    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['./codec-ondemand/webp_enc_simd-39c27926.wasm'] }))
-      .toEqual([expect.stringContaining('in the install precache')]);
-  });
 });
 
 function callPluginHook(plugin: Plugin, hook: 'buildStart' | 'transform' | 'generateBundle', ctx: unknown, ...args: unknown[]): unknown {
@@ -397,7 +377,6 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     { sourcePath: 'native/png-wasm/png_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'pngWasmEncode.ts'] },
     { sourcePath: 'native/colour-wasm/icc_transform.wasm', loaderPath: ['src', 'lib', 'image', 'iccTransformWasm.ts'] },
     { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', loaderPath: ['src', 'lib', 'export', 'mozjpegEncode.ts'] },
-    { sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm', loaderPath: ['src', 'lib', 'export', 'webpAvifEncode.ts'] },
   ] as const;
 
   it('registers every non-reviewed LAZY_WASM_MODULES entry in SHARED_LAZY_WASM_SPECS and keeps >64 kB gzip modules out of precache', () => {
@@ -490,11 +469,6 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     expect(mozGluePage!.code).not.toContain('import.meta.url="https://localhost"');
     expect(mozGlueWorker!.code).not.toContain('import.meta.url="https://localhost"');
     expect(mozGlueWorker!.code).toContain(`new URL("../${sharedLazyWasmFileName('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', root)}", self.location.href)`);
-    // The libwebp encoder glue (pf-webpavif) gets the same treatment: one shared asset, no import.meta.url assignment.
-    const webpGlue = resolve(root, 'node_modules', '@jsquash', 'webp', 'codec', 'enc', 'webp_enc_simd.js');
-    const webpGlueWorker = callPluginHook(workerPlugin, 'transform', workerCtx, readFileSync(webpGlue, 'utf8'), webpGlue) as { code: string } | null;
-    expect(webpGlueWorker!.code).not.toContain('import.meta.url="https://localhost"');
-    expect(webpGlueWorker!.code).toContain(`new URL("../${sharedLazyWasmFileName('node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm', root)}", self.location.href)`);
     expect(pageEmitted).toHaveLength(loaders.length);
     expect(workerEmitted).toEqual([]);
 

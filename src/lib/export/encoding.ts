@@ -194,14 +194,6 @@ let mozjpegEncoder = null as MozjpegEncoderFn | null;
 /** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
 export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
 
-type WebpWasmEncoderFn = (data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number) => Promise<Uint8Array | null>;
-let webpWasmEncoder = null as WebpWasmEncoderFn | null;
-/**
- * Registered by the export worker (a lazy loader for webpAvifEncode.ts). Used only after the canvas has declined lossy
- * WebP, so browsers that encode WebP natively never fetch it. Null restores canvas-only behaviour.
- */
-export function setWebpWasmEncoder(encoder: WebpWasmEncoderFn | null): void { webpWasmEncoder = encoder; }
-
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
@@ -327,16 +319,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   } else {
     encoded = await encodeBrowserRaster(raster, mimeType, quality, alpha);
     // A canvas that cannot write the format silently hands back PNG; never ship those bytes under this name.
-    // Lossy WebP then goes to the pinned libwebp WASM encoder when one is registered (Safari); null keeps the error.
-    let matches = await blobMatchesExportFormat(encoded, options.format);
-    if (!matches && options.format === 'webp' && quality !== undefined && webpWasmEncoder) {
-      const wasmWebp = await webpWasmEncoder(raster.data, raster.width, raster.height, Math.round(quality * 100));
-      if (wasmWebp) {
-        encoded = new Blob([wasmWebp as BlobPart], { type: mimeType });
-        matches = await blobMatchesExportFormat(encoded, 'webp');
-      }
-    }
-    if (!matches) {
+    if (!(await blobMatchesExportFormat(encoded, options.format))) {
       throw new Error(`This browser cannot save as ${options.format.toUpperCase()}. Choose ${options.format === 'jpeg' ? 'PNG' : 'PNG or JPEG'}.`);
     }
   }
