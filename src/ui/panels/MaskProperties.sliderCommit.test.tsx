@@ -95,6 +95,31 @@ describe('MaskProperties slider commits', () => {
     expect(slider.getAttribute('aria-valuenow')).toBe('25');
   });
 
+  it('a feather above the glyph span reports and steps from its real value', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { feather: 200 };
+    useEditorStore.getState().setDocument(doc);
+    function Host() {
+      const live = useEditorStore((state) => state.document);
+      return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    expect(slider.getAttribute('aria-valuenow')).toBe('200');
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    fireEvent.keyUp(slider, { key: 'ArrowUp' });
+    expect(feather()).toBe(201);
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyUp(slider, { key: 'ArrowDown' });
+    expect(feather()).toBe(200);
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyUp(slider, { key: 'ArrowDown' });
+    expect(feather()).toBe(199);
+  });
+
   it('a feather drag is one History entry, written on release', () => {
     setupMask();
     const slider = screen.getByRole('slider', { name: COPY.feather });
