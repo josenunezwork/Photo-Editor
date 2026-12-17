@@ -19,6 +19,7 @@ import {
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { ASK_TICK_PATH } from '@/ui/primitives/askStatusGlyphs';
+import { MOTION_EASE } from '@/ui/primitives/motion';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -64,8 +65,6 @@ function useStill(): boolean {
 }
 
 const EASE = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
-/** Web Animations take no var(): the same curve as `--ease-pro`, written out. */
-const EASE_WAAPI = 'cubic-bezier(0.2, 0, 0, 1)';
 const RING_RADIUS = 23;
 const RING_LENGTH = 100;
 const RING_GAP = 1.5;
@@ -159,7 +158,7 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
       if (typeof tile.animate !== 'function') return;
       tile.animate(
         [{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.7 }, { opacity: 1, transform: 'scale(1)' }],
-        { duration: STAMP_MS, delay: Math.min(index, STAMP_STAGGERED_TILES) * STAMP_STAGGER_MS, easing: EASE_WAAPI, fill: 'backwards' },
+        { duration: STAMP_MS, delay: Math.min(index, STAMP_STAGGERED_TILES) * STAMP_STAGGER_MS, easing: MOTION_EASE.out, fill: 'backwards' },
       );
     });
   }, [dataset, still]);

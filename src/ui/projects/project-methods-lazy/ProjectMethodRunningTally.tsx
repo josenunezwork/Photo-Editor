@@ -1,11 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import type { ProjectMethodRunningReason } from './ProjectMethodRunningView';
 
-/** Local copy of the shared motion tokens until the shared module lands. */
-const MO = { swap: 160, enter: 240, arrive: 320 } as const;
-const SETTLE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 /** The view passes its own limit; this default only keeps the type-only import from the view cycle-free. */
 const DEFAULT_REASON_LIMIT = 4;
 const MIN_REASON_BAR_PX = 8;
@@ -34,9 +32,9 @@ function useRankMotion(keys: readonly string[], reduced: boolean) {
         const before = tops.current.get(key);
         const after = next.get(key)!;
         if (before === undefined) {
-          if (tops.current.size > 0) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: SETTLE });
+          if (tops.current.size > 0) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.settle });
         } else if (before !== after) {
-          node.animate([{ transform: `translateY(${before - after}px)` }, { transform: 'translateY(0)' }], { duration: MO.enter, easing: SETTLE });
+          node.animate([{ transform: `translateY(${before - after}px)` }, { transform: 'translateY(0)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
         }
       }
     }
@@ -75,7 +73,7 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
       {drawn.map(segment => <div className={`h-full min-w-0 rounded-full ${segment.className}`} data-project-method-running-segment={segment.key}
         key={segment.key} style={{
           flexGrow: segment.count, flexBasis: 0, background: segment.style,
-          transition: reduced ? 'none' : `flex-grow ${MO.arrive}ms ${SETTLE}`,
+          transition: reduced ? 'none' : `flex-grow ${MOTION_MS.arrive}ms ${MOTION_EASE.settle}`,
         }} />)}
     </div>
     <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-secondary" data-project-method-running-legend="true">
@@ -107,7 +105,7 @@ export function ProjectMethodRunningReasons({ holdReasons, limit = DEFAULT_REASO
           <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-warn" data-project-method-running-reason-bar="true"
             style={{
               transform: `scaleX(${Math.max(row.count / largest, MIN_REASON_BAR_PX / 96)})`,
-              transition: reduced ? 'none' : `transform ${MO.enter}ms ${SETTLE}`,
+              transition: reduced ? 'none' : `transform ${MOTION_MS.enter}ms ${MOTION_EASE.settle}`,
             }} />
         </span>
         <span className="text-right text-[11px] tabular-nums text-secondary">{row.count}</span>

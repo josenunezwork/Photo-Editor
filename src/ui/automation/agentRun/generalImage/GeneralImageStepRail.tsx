@@ -2,10 +2,8 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-/** Motion tokens this rail uses; a later lane swaps this const for the shared motion module. */
-const MO = { swap: 160 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
 /** The full Ask spark on its 16-unit grid (identical to `AskMark`), drawn here at half scale. */
 const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
@@ -23,7 +21,7 @@ function motionStill(): boolean {
 
 function grow(node: Element | null | undefined): void {
   if (!node || motionStill() || typeof (node as HTMLElement).animate !== 'function') return;
-  (node as HTMLElement).animate([{ transform: 'scale(0.6)' }, { transform: 'scale(1)' }], { duration: MO.swap, easing: EASE_OUT });
+  (node as HTMLElement).animate([{ transform: 'scale(0.6)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
 }
 
 type StepRailProps = Readonly<{ count: number; selected: number; busy: boolean; onSelect: (index: number) => void }>;

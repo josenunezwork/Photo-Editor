@@ -5,6 +5,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
 import { engineProblemFix, type EngineProblemFixAction } from './engineProblemFix';
 import { ENGINE_PROBLEM_FIX_COPY as COPY, engineProblemWaitLabel } from './engineProblemFixCopy';
@@ -15,10 +16,6 @@ import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine } from './des
 // card can mount it without pulling either into Ask's chunk. The Accounts dialog loads only when a person opens it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
-/** Motion tokens this lane uses; a later lane swaps this for the shared motion module. */
-const MO = { swap: 160, arrive: 320, draw: 320, stagger: 40 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_AI = 'cubic-bezier(0.32, 0.72, 0, 1)';
 /** A re-check that answers at once still shows its busy mark this long, so the button never flickers. */
 export const ENGINE_PROBLEM_CHECK_MIN_MS = 400;
 /** The usage-limit chip re-reads the clock on this beat, aligned to the clock so it never drifts. */
@@ -145,9 +142,9 @@ function CheckAgain({ className, arrived }: Readonly<{ className: string; arrive
   // Arriving from the countdown: the button crossfades in where the chip was and its glyph swells once (confirm).
   useLayoutEffect(() => {
     if (!arrived || still) return;
-    if (typeof button.current?.animate === 'function') button.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: EASE_OUT });
+    if (typeof button.current?.animate === 'function') button.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     if (typeof glyph.current?.animate === 'function') {
-      glyph.current.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.arrive, easing: EASE_AI });
+      glyph.current.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.ai });
     }
   }, [arrived, still]);
   const check = async () => {
@@ -174,7 +171,7 @@ function useDrawOnMount(root: { readonly current: SVGSVGElement | null }) {
     if (still.current || !root.current) return;
     root.current.querySelectorAll<SVGElement>('[data-draw]').forEach((path, index) => {
       if (typeof path.animate !== 'function') return;
-      path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MO.draw, delay: index * MO.stagger, easing: EASE_OUT, fill: 'backwards' });
+      path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.arrive, delay: index * MOTION_MS.stagger, easing: MOTION_EASE.out, fill: 'backwards' });
     });
   }, [root]);
 }
