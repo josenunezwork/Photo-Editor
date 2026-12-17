@@ -127,7 +127,7 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
 
 /** A step still to come: a hollow ring on the 16-unit grid. */
 function RailTodoMark() {
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" XX>
+  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-secondary" data-general-image-rail-mark="todo">
     <circle cx="8" cy="8" r="3.25" />
   </svg>;
 }
