@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a8bdd922890e8b1e27bf54f888004869fe7c672b",
-  "editorRevision": "a8bdd922890e8b1e27bf54f888004869fe7c672b",
+  "qualifiedBase": "a9eb3e892be5c4699d7026e3a3cbe848a18a4b38",
+  "editorRevision": "a9eb3e892be5c4699d7026e3a3cbe848a18a4b38",
   "files": [
     {
       "path": "index.html",
@@ -3061,8 +3061,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "b84ddf9009b613bb06f5b95896760a51e9096b914cdc8e9390b0a983789972ad",
-      "bytes": 310117
+      "sha256": "eacb047c434e688f7422aa3694c8eb2a6c3837c425c6df62d8f4094fe87aeabf",
+      "bytes": 312969
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3101,8 +3101,8 @@
     },
     {
       "path": "src/engine/askDraftPreview.ts",
-      "sha256": "edfb47d33116d4af7de157e27a67465d3e1438bd0d23f54d9f69d30dd54ad93e",
-      "bytes": 14818
+      "sha256": "d5c74dcc6144e4890afbec34df3903114286be6f40953caf99bfeca836f0a067",
+      "bytes": 15823
     },
     {
       "path": "src/engine/asyncTextureReadback.ts",
@@ -3163,6 +3163,11 @@
       "path": "src/engine/gl/creativePartnerTileReadback.ts",
       "sha256": "eea3ee5235629c18dd632cb73606d13d0b6d44d7078b13e9fec0b4f5da73b739",
       "bytes": 8772
+    },
+    {
+      "path": "src/engine/gl/draftDownsample.ts",
+      "sha256": "64d47411b52ae8ed8b37da6efdd2d89511a59e7dfafdfa86d83c85ca7a6f39b4",
+      "bytes": 6222
     },
     {
       "path": "src/engine/gl/drawableDifference.ts",
