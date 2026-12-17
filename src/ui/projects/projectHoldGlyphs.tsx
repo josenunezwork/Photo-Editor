@@ -28,11 +28,10 @@ const stillRequested = () => typeof window !== 'undefined' && typeof window.matc
 
 function holdGlyphShapes(family: ProjectHoldGlyphFamily) {
   switch (family) {
-    // The photo's frame is not there yet at the size asked for: a small solid photo with an arrow out to the dashed one.
+    // The photo's frame is not there yet at the size asked for: the dashed frame, and one arrow growing out to its corner.
     case 'size': return <>
       <rect {...FRAME} {...FRAME_DASH} />
-      <path d="M2.25 8.75H6.25A1 1 0 0 1 7.25 9.75V13.75H5A2.75 2.75 0 0 1 2.25 11Z" {...TINT} />
-      <path d="M8.75 7.25L11.25 4.75M8.75 4.75H11.25V7.25" />
+      <path d="M6 10L10.25 5.75M6.75 5.75H10.25V9.25" />
     </>;
     // The product, cut in half by the right edge of the photo.
     case 'edge': return <>

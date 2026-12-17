@@ -60,6 +60,13 @@ describe('ProjectHoldGlyph', () => {
     expect(new Set(drawings).size).toBe(9);
   });
 
+  it('draws the size reason as the dashed frame and one arrow, with nothing else inside', () => {
+    const svg = draw('size');
+    expect(svg.querySelectorAll('rect[stroke-dasharray]')).toHaveLength(1);
+    expect(svg.querySelectorAll('path')).toHaveLength(1);
+    expect(svg.querySelector('[fill-opacity]')).toBeNull();
+  });
+
   it('keeps every stroke centre on the family grid and tints at most one shape', () => {
     for (const family of HOLD_GLYPH_FAMILIES) {
       const svg = draw(family);
