@@ -11,7 +11,7 @@ import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './proje
 import { createPairedProjectMethodAuthoringClient, projectMethodRunPending, readLastProjectMethodRun, rememberProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { ProjectMethodEngineSteps, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
+import { ProjectMethodEngineSteps, ProjectMethodEngineStop, ProjectMethodSampleSkeletons } from './ProjectMethodEngineSteps';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
@@ -281,13 +281,13 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
   return <div className={showTerms ? 'grid content-start gap-2 rounded border border-border bg-panel-raised p-3' : 'grid gap-2 border-t border-border pt-3'}
     data-project-method-engine-choice={showTerms ? 'true' : 'idle'}>
-    {showTerms || activity ? <div className="flex items-center justify-between gap-3">
-      <p className="text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+    {showTerms || activity ? <div className="flex min-h-6 items-center justify-between gap-3">
+      <p className="mr-auto text-[12px] font-medium text-primary">{COPY.engineTitle}</p>
+      {activity === 'writing' ? <ProjectMethodEngineStop onStop={stop} /> : null}
       <EngineLearningGlyph count={samples.length} previews={previewsMatch ? previews : null}
         state={refusal && !activity ? 'failed' : working || activity === 'preparing' ? 'working' : authoredOk ? 'done' : 'idle'} />
     </div> : null}
-    {showTerms || activity ? <ProjectMethodEngineSteps activity={activity} call={call} done={authoredOk} failed={Boolean(refusal) && !activity}
-      onStop={activity === 'writing' ? stop : undefined} ready={previewsMatch} /> : null}
+    {showTerms || activity ? <ProjectMethodEngineSteps activity={activity} call={call} done={authoredOk} failed={Boolean(refusal) && !activity} ready={previewsMatch} /> : null}
     {!client && !activity ? <ProjectEngineStatusLazy active={false}
       methodStatus={checkingAuthoring ? 'checking' : connection.phase === 'connected' ? 'unavailable' : undefined}
       onUseOnDevice={showFallback ? undefined : onUseOnDevice} /> : null}

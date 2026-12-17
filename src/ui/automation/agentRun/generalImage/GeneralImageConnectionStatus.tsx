@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
@@ -16,6 +16,9 @@ import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
 import { EngineCopyCommand } from './EngineCopyCommand';
 
 // The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
+/** The shortest time a check the person started shows as checking; the fix row's Check Again holds the same 400 ms. */
+export const ENGINE_CHECK_MIN_MS = 400;
+
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
 export { ENGINE_COPY_CONFIRM_MS } from './EngineCopyCommand';
@@ -124,10 +127,13 @@ export function GeneralImageConnectionStatus({
 
   const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
 
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const check = async (connect = false) => {
     statusRef.current?.focus();
     setChecking(true);
     setChecked(true);
+    const started = Date.now();
     try {
       if (connect) {
         await generalImageConnection.connect();
@@ -135,7 +141,13 @@ export function GeneralImageConnectionStatus({
       } else {
         await generalImageConnection.discover();
       }
-    } finally { setChecking(false); }
+    } finally {
+      // A local probe answers in about 20 ms and often with the same sentence; the checking look holds long enough to
+      // be seen, so a press shows that something was checked. Connect settles at once: its result is the news.
+      const left = connect ? 0 : ENGINE_CHECK_MIN_MS - (Date.now() - started);
+      if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
+      if (mounted.current) setChecking(false);
+    }
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
@@ -155,7 +167,7 @@ export function GeneralImageConnectionStatus({
   const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
-      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
+      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
         {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
           : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
@@ -195,8 +207,10 @@ export function GeneralImageConnectionStatus({
         <EngineCopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
         </EngineCopyCommand>
-        {variant !== 'project' ? <details className="min-w-0">
-          <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
+        {variant !== 'project' ? <details className="group min-w-0">
+          <summary className="focus-ring inline-flex w-fit cursor-pointer list-none items-center gap-1 rounded text-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-secondary transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.troubleshooting}
+          </summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
             {fixKind === 'doctor' ? null : <>

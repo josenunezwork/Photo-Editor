@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import type { GeneralImageRequirement } from '@/lib/automation/generalImage/types';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { generalImagePlainNote } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_LIVE_REQUIREMENTS_COPY as COPY, type GeneralImageLiveRequirementState } from './generalImageLiveRequirementsCopy';
 
@@ -21,20 +21,14 @@ function rowState(requirement: GeneralImageRequirement, active: ReadonlySet<stri
 
 /**
  * The 12 px status mark on the shared family grid. The root carries `data-general-image-requirement-mark` so the shared
- * status glyphs can replace it later. The in-hand ring orbits only while it is mounted and motion is allowed; under
- * reduced motion no animate node exists and the dashes alone say "in progress".
+ * status glyphs can replace it later. The part in hand is a still dashed ring in the Ask hue: the rail's live glyph
+ * above it is the column's one loop, and the dashes alone say "in progress".
  */
-function RequirementMark({ state, still, tick }: Readonly<{ state: GeneralImageLiveRequirementState; still: boolean; tick: RefObject<SVGPathElement> }>) {
-  const svg = useRef<SVGSVGElement>(null);
-  const orbiting = state === 'active' && !still;
-  useSvgLoopsPauseWhenHidden(svg, orbiting);
+function RequirementMark({ state, tick }: Readonly<{ state: GeneralImageLiveRequirementState; tick: RefObject<SVGPathElement> }>) {
   const tone = state === 'done' ? 'text-success' : state === 'active' ? 'text-ask' : state === 'declined' ? 'text-muted' : 'text-secondary';
-  return <svg ref={svg} viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
+  return <svg viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false" className={`shrink-0 ${tone}`} data-general-image-requirement-mark={state}>
-    {state === 'declined' ? <path d="M5 8H11" /> : state === 'active' ? <g>
-      <circle cx="8" cy="8" r="5.75" strokeDasharray="3 3.02" />
-      {orbiting ? <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={MOTION_LOOP_DUR.tempo} repeatCount="indefinite" /> : null}
-    </g> : RING}
+    {state === 'declined' ? <path d="M5 8H11" /> : state === 'active' ? <circle cx="8" cy="8" r="5.75" strokeDasharray="3 3.02" /> : RING}
     {state === 'done' ? <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} /> : null}
   </svg>;
 }
@@ -62,14 +56,14 @@ function RequirementRow({ row, still }: Readonly<{ row: Row; still: boolean }>) 
     className="relative flex min-w-0 items-start gap-2 rounded text-[12px] leading-4">
     <span ref={wash} aria-hidden="true" data-general-image-requirement-wash="true"
       className="pointer-events-none absolute inset-0 rounded opacity-0" style={{ background: 'color-mix(in srgb, var(--ask) 10%, transparent)' }} />
-    <span className="relative mt-0.5 inline-flex w-4 shrink-0 justify-center" aria-hidden="true"><RequirementMark state={row.state} still={still} tick={tick} /></span>
+    <span className="relative mt-0.5 inline-flex w-4 shrink-0 justify-center" aria-hidden="true"><RequirementMark state={row.state} tick={tick} /></span>
     <span className={`relative min-w-0 break-words ${textTone}`}>{row.text}</span>
   </li>;
 }
 
 /**
  * A multi-part request's parts under the step rail while the engine runs, each ticking off as the engine reports it met;
- * the one in hand (`activeRequirementIds`) carries the orbiting dashed ring. Nothing renders for a single part (the
+ * the one in hand (`activeRequirementIds`) carries the dashed ring. Nothing renders for a single part (the
  * quote already shows it) or before the planner has stated any part itself (`basis === 'model'`).
  */
 export function GeneralImageLiveRequirements({ requirements, activeRequirementIds, still = false }: Readonly<{

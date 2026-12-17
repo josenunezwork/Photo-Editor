@@ -34,6 +34,13 @@ describe('the rail sentence for the running step', () => {
     expect(line).toEqual({ key: `request:${kind}:1000`, text, quietSeconds: null });
   });
 
+  it('reads, as the rail step does, on the planner\u2019s first call before any part is named', () => {
+    expect(generalImageLiveLine(running('planner', 1_000, { requirements: [] }), 2_000)?.text).toBe('Looking at your photo and your words');
+    expect(generalImageLiveLine(running('planner', 1_000, { requirements: [{}] }), 2_000)?.text).toBe('Working out the steps');
+    // A check that came back means the planner is revising, whatever the parts.
+    expect(generalImageLiveLine(running('planner', 5_000, { requirements: [], journal: [entry(1, 'verdict', 4_000)] }), 9_000)?.text).toBe('Rethinking the steps');
+  });
+
   it('says the planner is rethinking once a check has come back', () => {
     const line = generalImageLiveLine(running('planner', 5_000, { journal: [entry(1, 'verdict', 4_000)] }), 9_000);
     expect(line?.text).toBe('Rethinking the steps');

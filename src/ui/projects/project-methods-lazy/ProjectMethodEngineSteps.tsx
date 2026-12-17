@@ -59,7 +59,7 @@ export function projectEngineSegmentStates(states: readonly ProjectEngineStepSta
 
 /** 1.25 screen px on the 12 px glyph, in the 16-unit grid. */
 const STROKE_12 = (1.25 * 16) / 12;
-const NODE_HUE: Readonly<Record<Exclude<ProjectEngineStepState, 'active'>, string>> = { waiting: 'text-muted', done: 'text-[var(--ask)]', failed: 'text-warn' };
+const NODE_HUE: Readonly<Record<Exclude<ProjectEngineStepState, 'active'>, string>> = { waiting: 'text-muted', done: 'text-success', failed: 'text-warn' };
 
 /** One 12 px node on the family grid: the shared ring, plus the shared tick (done) or needs-a-look stem and dot (failed). */
 function StepGlyph({ state, still, settled }: Readonly<{ state: Exclude<ProjectEngineStepState, 'active'>; still: boolean; settled: RefObject<boolean> }>) {
@@ -88,7 +88,10 @@ function StepNode({ name, state, still, settled }: Readonly<{ name: ProjectEngin
   </span>;
 }
 
-/** One engine call. It fades in once; the pip standing for every call past the cap pulses while writing is live. */
+/**
+ * One engine call: a 5 px dot in its own row just under the line, where it is not lost against the line. It fades in
+ * once; the pip standing for every call past the cap pulses while writing is live.
+ */
 function CallPip({ index, pulse, still }: Readonly<{ index: number; pulse: boolean; still: boolean }>) {
   const dot = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -103,7 +106,7 @@ function CallPip({ index, pulse, still }: Readonly<{ index: number; pulse: boole
     const loop = node ? playLoop(node, [{ opacity: 0.5, easing: MOTION_EASE.out }, { opacity: 1, easing: MOTION_EASE.out }, { opacity: 0.5 }], { duration: MOTION_MS.tempo / 2 }) : null;
     return () => { loop?.cancel(); };
   }, [pulse, still]);
-  return <span className="absolute top-[calc(50%-2px)] -ml-0.5 size-1 rounded-full bg-[var(--ask)]" data-project-engine-pip={pulse ? 'more' : 'call'}
+  return <span className="absolute top-[calc(50%+3px)] -ml-[2.5px] size-[5px] rounded-full bg-[var(--ask)]" data-project-engine-pip={pulse ? 'more' : 'call'}
     data-project-engine-pip-motion={pulse && !still ? 'pulsing' : 'still'} ref={dot}
     style={{ left: `${String(((index + 1) / (PROJECT_ENGINE_PIP_CAP + 1)) * 100)}%` }} />;
 }
@@ -120,7 +123,22 @@ function Segment({ state, still, pips = 0, over = false }: Readonly<{ state: Pro
   </span>;
 }
 
-const STOP_BUTTON = 'focus-ring inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-transparent px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11';
+const STOP_BUTTON = 'focus-ring group inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel px-2 text-[11px] leading-4 text-primary mo-press ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11';
+
+/**
+ * Stop for the card's header row, while writing can be stopped. It wears Ask's Stop drawing (the shared ring with the
+ * small square) rather than a bare square, and it stays off the step track, where it shortened the line it stood on.
+ */
+export function ProjectMethodEngineStop({ onStop }: Readonly<{ onStop: () => void }>) {
+  return <button className={STOP_BUTTON} data-project-engine-stop="true" onClick={onStop} type="button">
+    <svg aria-hidden="true" className="shrink-0" data-project-engine-stop-glyph="true" fill="none" focusable="false" height="12" stroke="currentColor"
+      strokeLinecap="round" strokeLinejoin="round" strokeWidth={STROKE_12} viewBox="0 0 16 16" width="12">
+      <circle cx="8" cy="8" r="5.75" />
+      <rect fill="currentColor" height="4.5" rx="1.25" stroke="none" width="4.5" x="5.75" y="5.75" />
+    </svg>
+    {COPY.engineStop}
+  </button>;
+}
 const LABEL_HUE: Readonly<Record<ProjectEngineStepState, string>> = { waiting: 'text-muted', active: 'text-primary', done: 'text-secondary', failed: 'text-warn' };
 const LABEL_ALIGN = ['text-left', 'text-center', 'text-right'] as const;
 
@@ -132,17 +150,15 @@ export interface ProjectMethodEngineStepsProps {
   readonly done: boolean;
   /** The sample previews are already read. */
   readonly ready?: boolean;
-  /** Given while the run can be stopped; the button sits on the step it stops. */
-  readonly onStop?: () => void;
 }
 
 /**
  * How far the engine is in writing a Look: three nodes that light in turn (read the samples, write, try on the
- * samples), a line that fills as each finishes, and one pip per engine call while it writes. Stop sits beside
- * the writing node, the only step it stops. The nodes are drawings; the labels under them and the card's status
+ * samples), a line that fills as each finishes, and one pip per engine call while it writes. Stop is the card
+ * header's (`ProjectMethodEngineStop`). The nodes are drawings; the labels under them and the card's status
  * line carry the meaning. Under reduced motion every fill and tick is simply there.
  */
-export function ProjectMethodEngineSteps({ activity, call, failed, done, ready = false, onStop }: ProjectMethodEngineStepsProps) {
+export function ProjectMethodEngineSteps({ activity, call, failed, done, ready = false }: ProjectMethodEngineStepsProps) {
   const still = useSyncExternalStore(subscribeStill, prefersStillNow, () => false);
   const [last, setLast] = useState<ProjectEngineActivity | null>(activity);
   if (activity && activity !== last) setLast(activity);
@@ -157,16 +173,7 @@ export function ProjectMethodEngineSteps({ activity, call, failed, done, ready =
       <StepNode name="preparing" settled={settled} still={still} state={states[0] ?? 'waiting'} />
       <span className="flex h-full min-w-0"><Segment state={first ?? 'empty'} still={still} /></span>
       <StepNode name="writing" settled={settled} still={still} state={states[1] ?? 'waiting'} />
-      <span className="flex h-full min-w-0 items-center gap-1">
-        {writing && onStop ? <button className={STOP_BUTTON} data-project-engine-stop="true" onClick={onStop} type="button">
-          <svg aria-hidden="true" data-project-engine-stop-glyph="true" fill="none" focusable="false" height="12" viewBox="0 0 16 16" width="12">
-            {/* The shared stop square, scaled about the centre to 8 px on screen; no ring at this size. */}
-            <rect fill="currentColor" height="4.5" rx="1.25" transform="translate(8 8) scale(2.37) translate(-8 -8)" width="4.5" x="5.75" y="5.75" />
-          </svg>
-          {COPY.engineStop}
-        </button> : null}
-        <Segment over={calls > PROJECT_ENGINE_PIP_CAP} pips={writing ? Math.min(calls, PROJECT_ENGINE_PIP_CAP) : 0} state={second ?? 'empty'} still={still} />
-      </span>
+      <span className="flex h-full min-w-0"><Segment over={calls > PROJECT_ENGINE_PIP_CAP} pips={writing ? Math.min(calls, PROJECT_ENGINE_PIP_CAP) : 0} state={second ?? 'empty'} still={still} /></span>
       <StepNode name="trial" settled={settled} still={still} state={states[2] ?? 'waiting'} />
     </div>
     <ol className="grid grid-cols-3 gap-2 text-[11px] leading-4">

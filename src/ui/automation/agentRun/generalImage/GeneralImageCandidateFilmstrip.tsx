@@ -72,6 +72,12 @@ function DraftingSlot() {
   </span>;
 }
 
+/**
+ * A chooser thumbnail fills its frame: fitted whole, any photo that is not the frame's shape got dark letterbox bars
+ * from the transparency checkerboard. The checkerboard still shows through a draft's own transparent pixels.
+ */
+const THUMB_IMAGE = 'h-full w-full object-cover checkerboard';
+
 function Thumbnail({ candidate, number, local, selected, disabled, compact, arrives, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; local: boolean; selected: boolean; disabled: boolean; compact: boolean; arrives: boolean; onSelect: () => void }>) {
   const url = useCandidateImageUrl(candidate.pixels);
   const button = useRef<HTMLButtonElement>(null);
@@ -79,15 +85,15 @@ function Thumbnail({ candidate, number, local, selected, disabled, compact, arri
   const label = local ? COPY.localOption(number, candidate.localVariant?.option) : COPY.option(number);
   if (compact) {
     return <button type="button" className={`focus-ring relative h-8 w-9 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
-      {url ? <img src={url} alt="" className="h-full w-full object-contain checkerboard" /> : null}
+      {url ? <img src={url} alt="" className={THUMB_IMAGE} /> : null}
       {selected ? <SelectedCheck /> : null}
       <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[10px] text-primary">{String(number)}</span>
     </button>;
   }
   return <button ref={button} type="button" {...{ [GLIDE_TARGET_ATTRIBUTE]: candidate.id }} className="focus-ring relative h-12 w-16 shrink-0 overflow-hidden rounded border border-border transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0" aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
-    {url ? <img src={url} alt="" className="h-full w-full object-contain checkerboard" /> : null}
+    {url ? <img src={url} alt="" className={THUMB_IMAGE} /> : null}
     {selected ? <SelectedCheck /> : null}
-    <span className="absolute bottom-0 left-0 rounded-tr bg-panel/85 px-1 text-[11px] leading-4 text-primary">{String(number)}</span>
+    <span className="absolute bottom-0 right-0 rounded-tl bg-panel/85 px-1 text-[11px] leading-4 text-primary">{String(number)}</span>
   </button>;
 }
 

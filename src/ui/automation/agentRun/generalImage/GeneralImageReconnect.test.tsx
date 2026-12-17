@@ -58,13 +58,17 @@ it('offers the restart command with its own Copy button when the engine refuses 
   render(<GeneralImageReconnect phase="origin-refused" reconnecting={false} onReconnect={vi.fn()} />);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copyRestart })); });
   expect(writeText).toHaveBeenCalledWith(ENGINE_CONNECTION_COPY.command);
+  // The sentence says to restart with the command below, so the command and its Copy come before Reconnect.
+  const copy = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copyRestart });
+  expect(copy.compareDocumentPosition(screen.getByRole('button', { name: COPY.engineReconnect })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it('shows the header signal: warning arcs while lost, arcs lighting in turn while reconnecting, with the button still focusable', () => {
   const onReconnect = vi.fn();
   const rendered = render(<GeneralImageReconnect phase="interrupted" reconnecting={false} onReconnect={onReconnect} />);
   expect(tone(rendered.container)).toBe('action');
-  expect(rendered.container.querySelector('[data-engine-signal-arc]')?.getAttribute('stroke-dasharray')).toBeTruthy();
+  expect(rendered.container.querySelector('[data-engine-signal-arc]')?.getAttribute('opacity')).toBe('0.45');
+  expect(rendered.container.querySelector('[data-engine-signal-bang]')).toBeTruthy();
   const button = screen.getByRole('button', { name: COPY.engineReconnect });
   expect(button.querySelector('[data-busy-mark]')).toBeNull();
   rendered.rerender(<GeneralImageReconnect phase="interrupted" reconnecting onReconnect={onReconnect} />);

@@ -13,6 +13,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   },
   studioShadowBaseUnavailable: 'I couldn’t find a clear product base on a plain backdrop bright enough to show the shadow.',
   planTitle: 'What Ask is doing',
+  planTitleDone: 'What Ask did',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
   protectedContentUnresolved: 'I couldn’t separate what you want to keep from the area to edit.',

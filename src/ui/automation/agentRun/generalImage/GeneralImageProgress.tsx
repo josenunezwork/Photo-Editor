@@ -6,7 +6,8 @@ import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
+import { EngineStateMark } from './EngineStateMark';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
@@ -15,7 +16,7 @@ import { GeneralImageAboutNumbers, GeneralImagePerformance } from './GeneralImag
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageSpendCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { ASK_CONTROL_CLASS, ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/askWorkingCopy';
 import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
@@ -121,7 +122,7 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
   }, [line.key, still]);
   const quiet = railLineQuietSeconds(line);
   return <span ref={host} data-general-image-rail-latest="true" aria-hidden="true" title={line.text}
-    className={`col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary ${still ? '' : 'animate-fade-in'}`} style={still ? undefined : { animationDuration: `${String(LIVE_LINE_MO.swap)}ms` }}>
+    className={`col-start-2 col-end-4 line-clamp-2 break-words text-[11px] font-normal leading-4 text-secondary ${still ? '' : 'animate-fade-in'}`} style={still ? undefined : { animationDuration: `${String(LIVE_LINE_MO.swap)}ms` }}>
     {line.text}{quiet !== null ? <span data-general-image-rail-quiet="true" className="numeric text-secondary"> · {askWorkingElapsed(quiet)}</span> : null}
   </span>;
 }
@@ -166,13 +167,16 @@ function useReducedMotion(): boolean {
 function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolean }>) {
   const mark = useRef<SVGSVGElement>(null);
   const tick = useRef<SVGPathElement>(null);
+  // Latched at this mark's own mount: the rail's `drawn` flips true one render after the rail mounts, and a step that
+  // was already finished then must not replay its tick.
+  const drawnAtMount = useRef(drawn);
   useEffect(() => {
     const path = tick.current;
-    if (still || !drawn || !path || typeof path.animate !== 'function') return;
+    if (still || !drawnAtMount.current || !path || typeof path.animate !== 'function') return;
     const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out, fill: 'backwards' }),
       mark.current?.animate([{ transform: 'scale(1)' }, { transform: `scale(${String(MOTION_SCALE.confirm)})` }, { transform: 'scale(1)' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.out })];
     return () => { for (const run of runs) run?.cancel(); };
-  }, [still, drawn]);
+  }, [still]);
   return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
     <circle cx="8" cy="8" r="5.75" />
     <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
@@ -198,7 +202,6 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
         {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : 13, height: `calc(100% + 11px - ${status === 'done' ? 15 : 13}px)`, background: 'var(--text-secondary)' }}>
           <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block h-full w-full bg-ask"
             style={{ transform: `scaleY(${status === 'done' ? 1 : 0})`, transformOrigin: 'top', transition: still ? 'none' : 'transform 320ms var(--ease-ai-settle)' }} />
-          {status === 'live' && !paused && !still ? <GeneralImageRailHeartbeat /> : null}
         </span> : null}
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
@@ -231,9 +234,12 @@ export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goa
   </div>;
 }
 
+/** Pause is a quiet text button: Stop is the one bordered control beside the rail. */
+const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded px-1 text-[11px] leading-4 text-secondary underline decoration-border underline-offset-2 mo-press ease-pro hover:text-primary hover:decoration-current disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
 /**
  * Current work and its deadline stay visible while cost and receipt details stay in the disclosure. While work runs it
- * is the step rail with the one control group (Stop, and Pause After This Draft); it stays pinned at the top of the
+ * is the step rail with Stop beside it and Pause After This Draft under it; it stays pinned at the top of the
  * panel's scrolling body, so Stop is never scrolled under the composer.
  */
 export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold }: Readonly<ProgressProps> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void }) {
@@ -249,23 +255,29 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
   const stopShown = !!onStop && running && generalImageProgressStopShown(view);
-  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface' : 'bg-panel'}`}>
-    {stage ? <div className="flex items-start gap-2">
-      <div className="min-w-0 flex-1">
-        {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
-          : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
-        {stage === 'paused' ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
-        {running && view.holdRequested ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.pausing}</p> : null}
+  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
+    {stage ? <div className="grid gap-1">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
+            : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
+          {stage === 'paused' ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
+        </div>
+        {stopShown ? <div data-general-image-run-controls="true" className="shrink-0">
+          <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} />
+        </div> : null}
       </div>
-      {stopShown || (running && onHold && stage !== 'saving') ? <div data-general-image-run-controls="true" className="grid shrink-0 justify-items-end gap-1">
-        {stopShown ? <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} /> : null}
-        {running && onHold && stage !== 'saving' ? <button type="button" className={`${ASK_CONTROL_CLASS} text-[11px]`} disabled={view.transitionPending}
+      {/* Pause sits under the rail, on the step words' own left edge, so only Stop narrows the running sentence. */}
+      {running && (view.holdRequested || (onHold && stage !== 'saving')) ? <p data-general-image-pause-row="true" className="flex flex-wrap items-center gap-x-2 pl-6 text-[11px] leading-4 text-secondary">
+        {view.holdRequested ? <span>{COPY.pausing}</span> : null}
+        {onHold && stage !== 'saving' ? <button type="button" className={PAUSE_CLASS} disabled={view.transitionPending}
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
-      </div> : null}
+      </p> : null}
     </div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
-    {deadlineWarning ? <p className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-primary">
-      <Clock3 size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" className="text-warn" />
+    {/* Only this line takes the warning tint; the rail above it keeps the panel's own surface. */}
+    {deadlineWarning ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
+      <EngineStateMark kind="timed-out" size={14} className="text-warn" />
       {SHARED_COPY.finalMinuteWarning}
       <output aria-label={timeLeftLabel} aria-live="off" className="tabular-nums">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output>
     </p> : null}

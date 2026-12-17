@@ -46,7 +46,9 @@ const RING = <circle data-draw="" cx="8" cy="8" r="5.75" />;
 /** The engine signal's three arcs (50 degrees either side of up), scaled to radius 2.5, 5 and 7.5 about (8, 12.5) to stay on the grid. */
 const OFFLINE_ARCS = ['M6.08 10.89A2.5 2.5 0 0 1 9.92 10.89', 'M4.17 9.29A5 5 0 0 1 11.83 9.29', 'M2.25 7.68A7.5 7.5 0 0 1 13.75 7.68'];
 
-function glyph(kind: EngineStateMarkKind, absent: boolean): ReactNode {
+const OFFLINE_ARCS_SMALL = ['M5.32 10.25A3.5 3.5 0 0 1 10.68 10.25', OFFLINE_ARCS[2]!];
+
+function glyph(kind: EngineStateMarkKind, absent: boolean, small: boolean): ReactNode {
   switch (kind) {
     case 'signed-out': return <>
       <circle cx="8" cy="5.5" r="2.25" />
@@ -62,9 +64,10 @@ function glyph(kind: EngineStateMarkKind, absent: boolean): ReactNode {
       <path data-draw="" d="M8 9L12.2 6.4" />
       <path data-draw="" d="M12.68 6.1L13.53 5.58" />
     </>;
+    // At 12 px the stroke is 1.67 units, so the head opens to radius 3 or its eye closes to a blob.
     case 'key': return <>
-      <circle data-draw="" cx="5.25" cy="8" r="2.5" strokeDasharray={absent ? ABSENT_DASH : undefined} />
-      <path data-draw="" d="M7.75 8H13.5" />
+      <circle data-draw="" cx="5.25" cy="8" r={small ? 3 : 2.5} strokeDasharray={absent ? ABSENT_DASH : undefined} />
+      <path data-draw="" d={small ? 'M8.25 8H13.5' : 'M7.75 8H13.5'} />
       <path data-draw="" d="M11 8V10.25" />
       <path data-draw="" d="M13.5 8V9.75" />
     </>;
@@ -72,13 +75,15 @@ function glyph(kind: EngineStateMarkKind, absent: boolean): ReactNode {
       <rect data-draw="" x="3" y="3" width="10" height="10" rx="2" />
       <path data-draw="" d="M6.75 5.75L10.5 8L6.75 10.25Z" />
     </>;
+    // At 12 px two arcs: three leave no air between them under the slash.
     case 'offline': return <>
-      <g opacity="0.45">{OFFLINE_ARCS.map(d => <path key={d} data-draw="" d={d} />)}</g>
+      <g opacity="0.45">{(small ? OFFLINE_ARCS_SMALL : OFFLINE_ARCS).map(d => <path key={d} data-draw="" d={d} />)}</g>
       <path data-draw="" d="M3.5 3.5L12.5 12.5" />
     </>;
+    // The no-entry sign: a turned-back arrow read as Redo, a real verb in this editor.
     case 'refused': return <>
-      <path data-draw="" d="M11.5 5.5H6.5A3 3 0 0 0 6.5 11.5H9" />
-      <path data-draw="" d="M9.5 3.5L11.5 5.5L9.5 7.5" />
+      {RING}
+      <path data-draw="" d="M5.5 8H10.5" />
     </>;
     case 'timed-out': return <>
       <path d="M8 2.25A5.75 5.75 0 1 1 2.25 8" />
@@ -152,6 +157,6 @@ export function EngineStateMark({ kind, absent = false, size = 20, className }: 
     data-engine-state-mark={kind} data-engine-state-mark-absent={kind === 'key' && absent ? 'true' : undefined}
     className={`shrink-0 ${className ?? 'text-secondary'}`} fill="none" stroke="currentColor"
     strokeWidth={(size === 12 ? 1.25 : size === 24 ? 1.75 : size === 32 ? 2 : 1.5) * 16 / size} strokeLinecap="round" strokeLinejoin="round">
-    {glyph(kind, absent)}
+    {glyph(kind, absent, size === 12)}
   </svg>;
 }

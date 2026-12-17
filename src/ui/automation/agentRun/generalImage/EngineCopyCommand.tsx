@@ -7,7 +7,8 @@ import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 export const ENGINE_COPY_CONFIRM_MS = 2_000;
 
 /**
- * An engine command and the button that copies it. `hideCommand` drops the command block for a caller whose sentence
+ * An engine command and the button that copies it. The command stays on its own lines and scrolls sideways when the
+ * column is narrow: wrapped, it broke after a hyphen inside a folder name and read as two commands. `hideCommand` drops the command block for a caller whose sentence
  * already shows the command inline, so it is never printed twice.
  */
 export function EngineCopyCommand({ command, label, onOutcome, hideCommand = false, children }: Readonly<{
@@ -27,10 +28,12 @@ export function EngineCopyCommand({ command, label, onOutcome, hideCommand = fal
   };
   const Icon = outcome === 'copied' ? Check : Copy;
   return <div className="grid min-w-0 gap-1">
-    {hideCommand ? null : <code className="break-words whitespace-pre-wrap text-primary">{command}</code>}
+    {hideCommand ? null : <code className="block max-w-full overflow-x-auto whitespace-pre pb-0.5 text-primary">{command}</code>}
     <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} inline-flex w-fit items-center gap-1.5`} onClick={async () => {
-      try { await navigator.clipboard.writeText(command); settle('copied'); }
-      catch { settle('failed'); }
+      // Only the clipboard write is guarded: a caller's `onOutcome` that throws must not turn a real copy into a failure.
+      let copied = true;
+      try { await navigator.clipboard.writeText(command); } catch { copied = false; }
+      settle(copied ? 'copied' : 'failed');
     }}><Icon aria-hidden="true" data-engine-copy-icon={outcome === 'copied' ? 'check' : 'copy'} strokeWidth={1.5} absoluteStrokeWidth className={`h-3.5 w-3.5 shrink-0 ${outcome === 'copied' ? 'text-success' : ''}`} />{label}</button>{children}
       {outcome ? <span role="status" className={outcome === 'failed' ? 'basis-full' : 'sr-only'}>{outcome === 'copied' ? COPY.copied : COPY.copyFailed}</span> : null}</div>
   </div>;

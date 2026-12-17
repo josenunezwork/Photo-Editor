@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MOTION_MS } from '@/ui/primitives/motion';
-import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
+import { afterEach, describe, expect, it } from 'vitest';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { GENERAL_IMAGE_RAIL_STEPS } from './generalImageStageTiming';
 
 afterEach(cleanup);
@@ -64,6 +63,19 @@ describe('GeneralImagePhaseGlyph', () => {
     expect(drawings.size).toBe(GENERAL_IMAGE_RAIL_STEPS.length);
   });
 
+  it('gives the spark to Drafting alone and draws Planning as a list with no diagonal stroke', () => {
+    for (const step of GENERAL_IMAGE_RAIL_STEPS) {
+      const svg = glyph(render(<GeneralImagePhaseGlyph step={step} status="todo" paused={false} still={false} />).container);
+      expect(svg.querySelectorAll('[data-general-image-rail-glyph-spark]')).toHaveLength(step === 'painting' ? 1 : 0);
+      cleanup();
+    }
+    const plan = glyph(render(<GeneralImagePhaseGlyph step="planning" status="todo" paused={false} still={false} />).container);
+    const lines = [...plan.querySelectorAll('path')].map(path => pathPoints(path.getAttribute('d')!));
+    expect(lines).toHaveLength(3);
+    for (const [from, to] of lines) expect(from![1]).toBe(to![1]);
+    expect(plan.querySelectorAll('circle')).toHaveLength(3);
+  });
+
   it('moves only on the live step, each glyph in its own way at the one tempo', () => {
     for (const step of GENERAL_IMAGE_RAIL_STEPS) {
       const todo = glyph(render(<GeneralImagePhaseGlyph step={step} status="todo" paused={false} still={false} />).container);
@@ -119,31 +131,5 @@ describe('GeneralImagePhaseGlyph', () => {
       expect(paused.getAttribute('data-general-image-rail-glyph-status')).toBe('paused');
       cleanup();
     }
-  });
-});
-
-describe('GeneralImageRailHeartbeat', () => {
-  it('rests out of sight above its segment where animations do not run, and is hidden from assistive technology', () => {
-    const light = render(<GeneralImageRailHeartbeat />).container.querySelector<HTMLElement>('[data-general-image-rail-heartbeat]')!;
-    expect(light.getAttribute('aria-hidden')).toBe('true');
-    expect(light.style.transform).toBe('translateY(-100%)');
-    expect(light.querySelector<HTMLElement>('span')!.style.height).toBe('6px');
-  });
-
-  it('travels on the loop tempo and pauses while the tab is hidden', () => {
-    const realAnimate = HTMLElement.prototype.animate;
-    const loop = { playState: 'running', pause: vi.fn(), play: vi.fn(), cancel: vi.fn(), addEventListener: vi.fn() };
-    const animate = vi.fn(() => loop);
-    HTMLElement.prototype.animate = animate as unknown as typeof HTMLElement.prototype.animate;
-    const view = render(<GeneralImageRailHeartbeat />);
-    expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: MOTION_MS.tempo, iterations: Infinity }));
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    expect(loop.pause).toHaveBeenCalled();
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    view.unmount();
-    expect(loop.cancel).toHaveBeenCalled();
-    HTMLElement.prototype.animate = realAnimate;
   });
 });

@@ -1,19 +1,21 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { MOTION_LOOP_DUR, MOTION_MS, playLoop, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
-/** One loop period for every glyph and the spine light: the grammar's loop tempo. */
+/** One loop period for every glyph: the grammar's loop tempo. The live glyph is the rail's only loop. */
 const LOOP = { dur: MOTION_LOOP_DUR.tempo, repeatCount: 'indefinite' } as const;
 // SMIL keySplines take bare control points, so the grammar's curves are spelled out here.
 const EASE_OUT = '0.2 0 0 1';
 const EASE_SETTLE = '0.16 1 0.3 1';
 const LINEAR = '0 0 1 1';
 
-/** The corner spark: where the engine acts. Nothing else in a glyph that carries it enters x > 8.25, y < 7.75. */
+/** The corner spark: where the engine acts, so only Drafting carries it. Nothing else in that glyph enters x > 8.25, y < 7.75. */
 const CORNER_SPARK = 'M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z';
 const LENS = 'M2.25 8Q8 2.75 13.75 8Q8 13.25 2.25 8Z';
-const ROUTE = 'M3 12.25L6.25 8L8.75 10.5L10.5 7.75';
-const ROUTE_STOPS: readonly (readonly [number, number])[] = [[3, 12.25], [6.25, 8], [8.75, 10.5]];
+/** The plan as a list of steps: a dot heads each of three lines. No diagonal, so it never reads as the drafting swath. */
+const PLAN_STEPS: readonly (readonly [y: number, end: number])[] = [[4.25, 13.5], [8, 11], [11.75, 12.5]];
+const PLAN_DOT_X = 3.25;
+const PLAN_LINE_X = 6.5;
 const SWATH = 'M3.25 12Q4.75 7 7 9.25T9.75 7.75';
 const LOUPE_HANDLE = 'M10.4 10.4L13.75 13.75';
 const LOUPE_TICK = 'M4.9 7.1L6.4 8.6L9.1 5.5';
@@ -33,15 +35,21 @@ function ReadGlyph({ moving }: Readonly<{ moving: boolean }>) {
   </>;
 }
 
-/** Planning: a route to the spark. Live, the route draws in, holds, dims and draws again; its stops stay put. */
+/**
+ * Planning: a short list of steps. Live, the lines write themselves one after another under their dots, rest, fade
+ * and are written again; the dots stay put. The opacity track hides the round cap a fully offset dash would leave.
+ */
 function PlanGlyph({ moving }: Readonly<{ moving: boolean }>) {
   return <>
-    <path d={ROUTE} {...drawable(moving)}>
-      {moving && <animate attributeName="stroke-dashoffset" values="1;0;0" keyTimes="0;0.375;1" calcMode="spline" keySplines={`${EASE_OUT};${LINEAR}`} {...LOOP} />}
-      {moving && <animate attributeName="opacity" values="1;1;0.3" keyTimes="0;0.75;1" {...LOOP} />}
-    </path>
-    {ROUTE_STOPS.map(([cx, cy]) => <circle key={cx} cx={cx} cy={cy} r="1" fill="currentColor" stroke="none" />)}
-    {spark}
+    {PLAN_STEPS.map(([y, end], index) => {
+      // Hundredths, so binary float noise never reaches a keyTimes list.
+      const at = (offset: number) => String(Math.round((0.05 + index * 0.2 + offset) * 100) / 100);
+      return <path key={y} d={`M${String(PLAN_LINE_X)} ${String(y)}L${String(end)} ${String(y)}`} {...drawable(moving)}>
+        {moving && <animate attributeName="stroke-dashoffset" values="1;1;0;0" keyTimes={`0;${at(0)};${at(0.2)};1`} calcMode="spline" keySplines={`${LINEAR};${EASE_OUT};${LINEAR}`} {...LOOP} />}
+        {moving && <animate attributeName="opacity" values="0;0;1;1;0" keyTimes={`0;${at(0)};${at(0.02)};0.88;1`} {...LOOP} />}
+      </path>;
+    })}
+    {PLAN_STEPS.map(([y]) => <circle key={y} cx={PLAN_DOT_X} cy={y} r="1" fill="currentColor" stroke="none" />)}
   </>;
 }
 
@@ -80,7 +88,7 @@ const GLYPHS: Readonly<Record<GeneralImagePhotoWorkStep, (props: Readonly<{ movi
 };
 
 /**
- * The drawing beside one step of the engine rail: an eye (reading), a route (planning), a swath (drafting) or a
+ * The drawing beside one step of the engine rail: an eye (reading), a list of steps (planning), a swath (drafting) or a
  * loupe (checking), 16 px on the 16-unit glyph grid. A step still to come is quiet grey; the step being worked takes
  * the Ask hue and moves in its own way at the one loop tempo; a paused step is a still control-grey drawing. The
  * same element serves both statuses, so todo to live is a colour crossfade that starts a beat after the previous
@@ -102,26 +110,4 @@ export function GeneralImagePhaseGlyph({ step, status, paused, still }: Readonly
     data-general-image-rail-glyph={step} data-general-image-rail-glyph-status={live ? (paused ? 'paused' : 'live') : 'todo'}>
     <Glyph moving={moving} />
   </svg>;
-}
-
-const HEARTBEAT_PX = 6;
-
-/**
- * The light on the live step's spine segment: a short Ask-hue dash that travels the segment top to bottom once per
- * loop. It fills its parent (which must clip) and moves by `transform` alone, so the segment's unknown height never
- * enters a keyframe. Mount it only while the step is live, not paused and motion is allowed; it has no still form
- * because the still rail shows the live step by its glyph's colour.
- */
-export function GeneralImageRailHeartbeat() {
-  const light = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const element = light.current;
-    if (!element) return undefined;
-    const run = playLoop(element, [{ transform: 'translateY(-100%)' }, { transform: `translateY(${String(HEARTBEAT_PX)}px)` }]);
-    return () => { run?.cancel(); };
-  }, []);
-  return <span ref={light} aria-hidden="true" data-general-image-rail-heartbeat="true" className="pointer-events-none absolute inset-0 flex items-end"
-    style={{ transform: 'translateY(-100%)' }}>
-    <span className="block w-full bg-ask" style={{ height: HEARTBEAT_PX, opacity: 0.55 }} />
-  </span>;
 }
