@@ -275,6 +275,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
   'mark-removal-not-isolated': 'I couldn’t isolate the mark on a plain background.',
   'mask-hides-photo': 'The mask on this photo hides part of it, so Ask can only change its look, crop it or turn it. Choose Apply Layer Mask, then ask again.',
+  'turn-hides-backdrop': 'Ask can’t turn a photo with a see-through background and add a vignette, grain or pixel pattern in one step. Turn it and Keep, then ask for the look.',
   'needs-source': ASK_COPY.noSource,
   'needs-target': 'Choose and review an area for this part of your request.',
   'needs-clarification': 'A detail in your request needs your answer.',
@@ -298,6 +299,10 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'invalid-plan': 'I couldn’t turn this request into an edit I can check. Try saying it another way.',
   'internal-failure': 'Something went wrong while preparing this edit. Try again.',
 };
+
+/** A request refused on an open draft names a reason a person can act on after saying the earlier draft is still there. */
+export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined): string => reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
+  ? `${ASK_COPY.previousDraftStillReady} ${ASK_REFUSAL_COPY[reason]}` : ASK_COPY.previousDraftStillReady;
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
   'revision-choice': 'Try Another Revision',

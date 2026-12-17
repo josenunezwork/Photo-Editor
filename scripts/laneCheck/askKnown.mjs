@@ -68,4 +68,34 @@ export const KNOWN = [
   'large: Mask add > Mask paint > make it warmer > Strength 50 > Keep > Undo > Redo > Reload > brighten it > Keep',
   'textured: Mask add > Mask paint > crop to square > Keep > brighten it > Keep > Undo > Undo > Redo > Redo > Reload',
   'tilted: Mask add > Mask paint > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  // 2026-12-16: a look asked for on an open crop or turn, or a crop or turn on an open look, was refused.
+  'masked: rotate it 3 degrees > add a vignette > Keep > Undo > Redo > Reload',
+  'masked: rotate it 3 degrees > brighten it > Keep > Undo > Redo',
+  'masked: brighten it > crop to square > Keep > Undo > Redo',
+  'plain: brighten it > rotate it 3 degrees > Keep > Undo > Redo',
+  'plain: remove the background > Keep > Reload > crop to square > add a vignette > Keep > Undo > Redo',
+  'plain: remove the background > Keep > Reload > rotate it 3 degrees and add a vignette > Keep',
+  // 2026-12-16: a look kept to the product spread over a white background once a turn joined it, and the draft showed
+  // the mask of an earlier look in the wrong place.
+  'white: make it warmer > rotate it 3 degrees > Keep > Undo > Redo',
+  'white: darken it > rotate it 3 degrees > Keep',
+  'white: make it warmer > Keep > rotate it 3 degrees > Keep > Undo > Redo',
+  'white: rotate it 3 degrees and make it warmer > Keep > Undo > Redo',
+  'white: rotate it 3 degrees > brighten it > Keep',
+  'white: make it warmer > crop to square > Keep',
+  'masked: crop to square > add a vignette > Keep > Undo > Redo',
+  'masked: rotate it 3 degrees > add a vignette > Keep',
+  // 2026-12-17: a crop and a look said in one message showed the whole photo with no crop frame, yet Keep cropped it.
+  'white: make it warmer and crop to square > Keep > Undo > Redo',
+  'white: crop to square and make it warmer > Keep',
+  'white: rotate it 3 degrees, crop to square and make it warmer > Keep',
+  'white: crop to square > make it warmer > Keep',
+  'white: make it warmer > Keep > crop to square > Keep',
+  'plain: make it warmer and crop to square > Keep',
+  'large: make it warmer and crop to square > Keep',
+  // 2026-12-16: a look on a white product changed only the faces its mask held, with hard steps between them.
+  'cabinet: darken it > Keep > Undo > Redo',
+  'cabinet: make it warmer > Keep',
+  'cabinet: darken it and crop to square > Keep',
+  'cabinet: crop to square > brighten it > Keep',
 ];

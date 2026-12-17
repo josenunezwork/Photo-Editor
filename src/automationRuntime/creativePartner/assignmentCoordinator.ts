@@ -1774,6 +1774,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         // it holds the one live region this withdrawal has to speak through. Refusals about the
         // source, the allowance or the provider say nothing about clauses and are left alone.
         const answered = state.view.refusal === 'unsupported' || state.view.refusal === 'mark-removal-not-isolated' || state.view.refusal === 'mask-hides-photo'
+          || state.view.refusal === 'turn-hides-backdrop'
           || state.view.refusal === 'needs-clarification' || state.view.refusal === 'needs-target';
         update({ brief: next, refusal: answered ? null : state.view.refusal, announcement: announce('clause-withdrawn') });
         break;

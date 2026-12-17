@@ -8,7 +8,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -46,6 +46,7 @@ import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/c
 import {
   cropOperationFromRectV1,
   cropRectFromOperationV1,
+  creativeAssignmentFrameFollowUpV1,
   findWholePhotoCropV1,
   isStraightenRequestV1,
   readCropIntentV1,
@@ -119,6 +120,9 @@ async function yieldForLargePhotoPaint(pixels: number, signal?: AbortSignal): Pr
   }
   await yieldToAskInput(signal);
 }
+
+/** The darkest channel of a light backdrop Ask treats as white. */
+const WHITE_BACKDROP_MIN_CHANNEL = 245;
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -1511,6 +1515,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
         }
         if (interpreted.code === 'interpreted') {
+          // Built on the open draft, a frame change and a look in the order asked: the compound one message makes.
+          const sorted = interpreted;
+          const followed = request.attempt.origin === 'local' ? creativeAssignmentFrameFollowUpV1(interpreted.graph, interpretGraph) : interpreted.graph;
           if (
             markedAreaRegion
             && !unmasked.graph.regions.some(item => item.regionId === markedAreaRegion!.regionId)
@@ -1524,8 +1531,17 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               },
             };
           }
-          const framedCompound = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
+          const framing = interpreted.graph.operationOrder === 'request' && interpreted.graph.operations.some(operation =>
             operation.kind === 'crop' || operation.kind === 'straighten' || operation.kind === 'frame-subject' || operation.kind === 'floor-shadow');
+          // On a white backdrop a crop or turn said with looks alone keeps each look on the product, as the look asked
+          // alone is, since over the whole photo it would tint the white: Keep cuts its mask with the frame. On any other
+          // backdrop the looks lie on the new frame over the whole photo, as before.
+          const whiteBackdrop = () => {
+            const reference = sample ? analyseLightBackground(sample.sample) : null;
+            return reference !== null && Math.min(...reference.rgb) >= WHITE_BACKDROP_MIN_CHANNEL;
+          };
+          const framedCompound = framing && !(adapter?.frameCarriesProductLook?.(interpreted.graph) && whiteBackdrop());
+          const unscoped = interpreted;
           if ((!framedCompound || briefWhite) && !markedAreaRegion && !automaticProtectionOff && (briefWhite || !wholeFrame.includingBackground && !lookRequestsMood(request.text)) && !lightBackgroundRegion && sample
             && request.scope.kind === 'whole-photo' && adapter
             && request.graph.regions.length === 0
@@ -1535,15 +1551,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
-              const working = lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking());
-              const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
-              if (alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
+              // A look asked alone keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or
+              // turn, the look keeps to the product only where the mask holds it whole, and otherwise lies on the whole
+              // photo, as before. A brief that keeps the backdrop white keeps the flood by tone.
+              const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, subjectBackground?.peekWorking());
+              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking())
+                : framing && !decided.whole ? null : decided.mask;
+              const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
+              if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
                 if (adopted.code !== 'accepted') return adopted;
                 if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
                 lightBackgroundRegion = adopted.region;
                 lightBackgroundMask = { working, selection: sample.source.document.selection };
-              } else if (!alpha8.some(value => value > 0)) {
+              } else if (alpha8 && !alpha8.some(value => value > 0)) {
                 const submitted = new Set(interpreted.submittedClauseIds);
                 interpreted = { ...interpreted, graph: request.graph, brief: { ...interpreted.brief,
                   clauses: interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) ? { ...clause, support: 'already-satisfied', assessment: 'unattempted' } : clause) } };
@@ -1552,6 +1573,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           if (wholeFrame.includingBackground && !briefWhite) automaticProtectionOff = true;
           if ((!framedCompound || briefWhite) && lightBackgroundRegion && !automaticProtectionOff) interpreted = scopeLightBackgroundLook(interpreted, lightBackgroundRegion, true, briefWhite, wholePhotoKeptLooks());
+          // A look left on the whole photo beside one on the product cannot go through the frame change together.
+          if (framing && !framedCompound && !briefWhite && interpreted !== unscoped && interpreted.code === 'interpreted'
+            && !adapter?.frameCarriesProductLook?.(interpreted.graph)) interpreted = unscoped;
+          // Sorted by kind, the looks lie on the old frame. Where the frame change cannot carry a vignette, grain or pattern
+          // there, the draft keeps the order asked instead, which lays them on the new frame, as one message does.
+          if (followed !== sorted.graph && !markedAreaRegion && !briefWhite && interpreted.code === 'interpreted'
+            && adapter?.frameNeedsRequestOrder?.(interpreted.graph)) interpreted = { ...sorted, graph: followed };
         }
       }
       return interpreted;
@@ -2453,7 +2481,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundSubjectMask(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }
