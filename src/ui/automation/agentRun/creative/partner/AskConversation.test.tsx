@@ -450,3 +450,35 @@ describe('the mark on each reply', () => {
     expect(screen.queryByRole('separator')).toBeNull();
   });
 });
+
+describe('the outcome row mark', () => {
+  const view = creativeAssignmentViewFixtureV1();
+  const messages = [{ id: 'm1', role: 'user' as const, text: 'Add a balloon' }];
+  const line = 'Ask can’t make part of this change yet. Try a starting point.';
+
+  it('puts a still mark before the words, hidden from screen readers, and leaves the words as they were', () => {
+    render(<AskConversation view={view} messages={messages} outcome={{ line, action: null }} />);
+    const row = document.querySelector('[data-ask-outcome="true"]')!;
+    const mark = row.querySelector('[data-ask-outcome-mark]')!;
+    expect(mark.getAttribute('data-ask-outcome-mark')).toBe('cannot');
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(row.textContent).toBe(line);
+    const sentence = row.querySelector('p')!;
+    expect(sentence.textContent).toBe(line);
+    expect(sentence.firstElementChild?.getAttribute('data-ask-outcome-seat')).toBe('still');
+    expect(sentence.className).toContain('text-primary');
+  });
+
+  it('turns the mark into the working mark when Try Again is pressed, without stopping the press', () => {
+    const onRetry = vi.fn();
+    render(<AskConversation view={view} messages={messages} outcome={{ line: 'Something went wrong while preparing this edit. Try again.',
+      action: <button type="button" data-ask-outcome-retry="true" onClick={onRetry}>{ASK_COPY.tryAgain}</button> }} />);
+    const row = document.querySelector('[data-ask-outcome="true"]')!;
+    expect(row.querySelector('[data-ask-outcome-mark]')?.getAttribute('data-ask-outcome-mark')).toBe('retry');
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(row.querySelector('[data-ask-outcome-seat]')?.getAttribute('data-ask-outcome-seat')).toBe('working');
+    expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).not.toBeNull();
+  });
+});
