@@ -16,7 +16,7 @@ import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
 import { reviseHandBuiltLook } from './handBuiltLookWords';
 import { HAND_BUILT_LOOK_WORDS_COPY } from './handBuiltLookWordsCopy';
-import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
+import { MethodValueGlyph, ProjectMethodLogoControl } from './ProjectMethodLogoControl';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
@@ -489,6 +489,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
             </div>
             {enlargementOpen ? (
               <div className="flex items-center gap-3 text-[11px] text-secondary">
+                <MethodValueGlyph
+                  disabled={engineBusy}
+                  kind="scale"
+                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
+                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
+                  onChange={value => onSettingsChange({ ...settings, maxEnlargement: Math.round(value * 100) / 100 })}
+                  step={0.05}
+                  value={maxEnlargement}
+                />
                 <div className="w-56">
                   <Slider
                     disabled={engineBusy}
@@ -508,6 +517,15 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         ) : null}
         <FormRow label={COPY.margin}>
           <div className="flex items-center gap-3">
+            <MethodValueGlyph
+              disabled={engineBusy}
+              kind="margin"
+              max={HAND_BUILT_MAX_MARGIN * 100}
+              min={HAND_BUILT_MIN_MARGIN * 100}
+              onChange={value => onSettingsChange({ ...settings, margin: Math.round(value * 10) / 1000 })}
+              step={0.5}
+              value={marginPercent(settings.margin)}
+            />
             <div className="w-56">
               <Slider
                 describedBy={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined}

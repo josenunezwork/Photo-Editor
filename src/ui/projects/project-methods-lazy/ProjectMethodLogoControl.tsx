@@ -37,6 +37,115 @@ function roundPercent(fraction: number): number {
   return Math.round(fraction * 1000) / 10;
 }
 
+export type MethodGlyphKind = 'margin' | 'size' | 'inset' | 'scale';
+
+const GLYPH_FRAME = { x: 4, y: 4, w: 56, h: 40 } as const;
+const GLYPH_SCALE_UNIT = 14;
+
+function glyphReducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+/**
+ * A small decorative picture of one project-method number: a photo frame with the margin, the logo block or the
+ * enlargement drawn to scale. Dragging its handle sets the same value the slider beside it holds (the slider keeps
+ * the role, the name and the keyboard path), so the picture is aria-hidden and not a tab stop.
+ */
+export function MethodValueGlyph({ kind, value, min, max, step, disabled = false, onChange }: {
+  readonly kind: MethodGlyphKind;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly disabled?: boolean;
+  readonly onChange: (value: number) => void;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [active, setActive] = useState(false);
+  const { x, y, w, h } = GLYPH_FRAME;
+  const snap = (raw: number) => Math.min(max, Math.max(min, Math.round((raw - min) / step) * step + min));
+  const point = (event: { clientX: number; clientY: number }) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box || box.width === 0 || box.height === 0) return null;
+    return { px: (event.clientX - box.left) / box.width * 64, py: (event.clientY - box.top) / box.height * 48 };
+  };
+  const read = (event: { clientX: number; clientY: number }): number | null => {
+    const at = point(event);
+    if (!at) return null;
+    if (kind === 'margin') return snap((at.px - x) / w * 100);
+    if (kind === 'size') return snap((x + w - 3 - at.px) / w * 100);
+    if (kind === 'inset') return snap((x + w - at.px) / w * 100);
+    return snap(((at.px - 6) / GLYPH_SCALE_UNIT + (42 - at.py) / GLYPH_SCALE_UNIT) / 2);
+  };
+  const move = (event: { clientX: number; clientY: number }) => {
+    const next = read(event);
+    if (next !== null && next !== value) onChange(next);
+  };
+  const fraction = max > min ? (value - min) / (max - min) : 0;
+  let body;
+  let handle: { cx: number; cy: number };
+  if (kind === 'margin') {
+    const mx = (value / 100) * w;
+    const my = (value / 100) * h;
+    body = <rect height={Math.max(2, h - 2 * my)} rx="1" strokeDasharray="2 2" width={Math.max(2, w - 2 * mx)} x={x + mx} y={y + my} />;
+    handle = { cx: x + mx, cy: y + my };
+  } else if (kind === 'size') {
+    const bw = (value / 100) * w;
+    const bh = Math.max(3, bw * 0.3);
+    body = <rect className="fill-current opacity-30" height={bh} rx="1" width={bw} x={x + w - 3 - bw} y={y + h - 3 - bh} />;
+    handle = { cx: x + w - 3 - bw, cy: y + h - 3 - bh };
+  } else if (kind === 'inset') {
+    const off = (value / 100) * w;
+    body = <rect className="fill-current opacity-30" height="5" rx="1" width="14" x={x + w - off - 14} y={y + h - (value / 100) * h - 5} />;
+    handle = { cx: x + w - off, cy: y + h - (value / 100) * h };
+  } else {
+    const side = GLYPH_SCALE_UNIT * value;
+    body = (
+      <>
+        <rect className="fill-current opacity-30" height={GLYPH_SCALE_UNIT} stroke="none" width={GLYPH_SCALE_UNIT} x="6" y={42 - GLYPH_SCALE_UNIT} />
+        <rect height={side} rx="1" strokeDasharray="2 2" width={side} x="6" y={42 - side} />
+      </>
+    );
+    handle = { cx: 6 + side, cy: 42 - side };
+  }
+  const instant = glyphReducedMotion();
+  return (
+    <svg
+      aria-hidden="true"
+      className={`h-9 w-12 shrink-0 touch-none text-secondary ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
+      data-project-method-glyph={kind}
+      data-project-method-glyph-fraction={fraction.toFixed(3)}
+      fill="none"
+      onPointerDown={event => {
+        if (disabled) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        setActive(true);
+        move(event);
+      }}
+      onPointerMove={event => { if (active && !disabled) move(event); }}
+      onPointerUp={event => { event.currentTarget.releasePointerCapture?.(event.pointerId); setActive(false); }}
+      onPointerCancel={() => setActive(false)}
+      ref={ref}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      style={{ vectorEffect: 'non-scaling-stroke' }}
+      viewBox="0 0 64 48"
+    >
+      <rect height={h} rx="2" width={w} x={x} y={y} />
+      <g className="text-accent" stroke="currentColor">{body}</g>
+      <circle
+        className="fill-current text-accent"
+        cx={handle.cx}
+        cy={handle.cy}
+        r={active ? 3.5 : 2.5}
+        stroke="none"
+        style={instant ? undefined : { transition: 'r 120ms cubic-bezier(0.2, 0, 0, 1)' }}
+      />
+    </svg>
+  );
+}
+
 export function ProjectMethodDetectedMarks({
   markSet,
   scopeLabel,
@@ -382,6 +491,15 @@ export function ProjectMethodLogoControl({
 
               <FormRow label={COPY.logoWidthLabel}>
                 <div className="flex items-center gap-3">
+                  <MethodValueGlyph
+                    disabled={disabled || matchOriginal}
+                    kind="size"
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
+                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
+                    onChange={value => onChange({ policy: 'replace', mark: { ...activeMark, size: Math.round(value * 10) / 1000 } })}
+                    step={1}
+                    value={widthPercent}
+                  />
                   <div className="w-56">
                     <Slider
                       disabled={disabled || matchOriginal}
@@ -403,6 +521,15 @@ export function ProjectMethodLogoControl({
 
               <FormRow label={COPY.logoInsetLabel}>
                 <div className="flex items-center gap-3">
+                  <MethodValueGlyph
+                    disabled={disabled || matchOriginal}
+                    kind="inset"
+                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
+                    min={0}
+                    onChange={value => onChange({ policy: 'replace', mark: withReplacementMarkInset(activeMark, value / 100) })}
+                    step={0.5}
+                    value={insetPercent}
+                  />
                   <div className="w-56">
                     <Slider
                       disabled={disabled || matchOriginal}
