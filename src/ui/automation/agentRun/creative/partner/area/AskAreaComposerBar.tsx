@@ -1,10 +1,11 @@
-import { Brush, MousePointerClick, X } from 'lucide-react';
+import { Brush, MousePointerClick } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { AskAreaPhotoTag } from './AskAreaPhotoTag';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
+import { AskAreaChip } from './AskAreaChip';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import {
   cancelAskAreaPendingRequest,
@@ -181,29 +182,17 @@ export function AskAreaComposerBar({
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (
-            <span
-              data-ask-area-chip="true"
-              data-ask-area-source={area.source ?? 'ask'}
-              data-ask-area-chip-linked={linkedFromTag ? 'true' : undefined}
-              className={`inline-flex min-h-6 items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pl-2.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[120ms] ease-pro motion-reduce:transition-none ${linkedFromTag ? 'shadow-[0_0_0_2px_var(--ask-muted)]' : ''}`}
-              onPointerEnter={() => setAskAreaLinked('chip')}
-              onPointerLeave={() => setAskAreaLinked(null)}
-              onFocus={() => setAskAreaLinked('chip')}
-              onBlur={() => setAskAreaLinked(null)}
-            >
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-ask" />
-              <span>{ASK_AREA_COPY.thisArea}</span>
-              <button
-                type="button"
-                aria-label={ASK_AREA_COPY.removeArea}
-                title={ASK_AREA_COPY.removeAreaTooltip}
-                disabled={disabled}
-                className="focus-ring ask-focus-ring inline-flex h-5 w-5 items-center justify-center rounded-full text-primary hover:bg-hover disabled:opacity-50"
-                onClick={() => clearAskMarkedArea(openDocument)}
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            </span>
+            <AskAreaChip
+              // An editor selection's mask is feathered only when read; the chip must not be what reads it.
+              mask={area.source === 'ask' ? area.featheredMask : null}
+              width={openDocument.width}
+              height={openDocument.height}
+              source={area.source ?? 'ask'}
+              disabled={disabled}
+              onRemove={() => clearAskMarkedArea(openDocument)}
+              linked={linkedFromTag}
+              onLinkChange={(on) => setAskAreaLinked(on ? 'chip' : null)}
+            />
           ) : null}
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
