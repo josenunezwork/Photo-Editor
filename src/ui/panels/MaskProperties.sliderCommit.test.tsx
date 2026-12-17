@@ -85,7 +85,7 @@ describe('MaskProperties slider commits', () => {
     const pointer = glyph(slider);
     pointer.send('pointerdown', 16);
     pointer.send('pointermove', 40);
-    expect(spin.value).toBe('500');
+    expect(spin.value).toBe('25');
     pointer.send('pointermove', 16);
     pointer.send('pointerup', 16);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -104,7 +104,7 @@ describe('MaskProperties slider commits', () => {
     pointer.send('pointermove', 40);
     expect(feather()).toBe(0);
     pointer.send('pointerup', 40);
-    expect(feather()).toBe(500);
+    expect(feather()).toBe(25);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 

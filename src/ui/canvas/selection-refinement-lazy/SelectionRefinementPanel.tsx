@@ -12,6 +12,8 @@ import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementN
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
 
+const RADIUS_GLYPH_SPAN = 50;
+
 export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
   view: SelectionRefinementView;
@@ -60,16 +62,14 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
             ))}
           </div>
         </div>
-        <div className="flex items-start gap-2">
-          {/* The glyph is the control; its own label and field are hidden because the radius field beside it has both. */}
-          <div className="shrink-0 [&_[data-radius-glyph]>div>div:last-child]:hidden">
-            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={1024} step={1} suffix="px" variant="blur"
+        <div className="space-y-1.5">
+          <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
+            value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
+          {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
+          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={RADIUS_GLYPH_SPAN} step={1} suffix="px" variant="blur"
               onSet={(radius) => workflow.change(view.token, view.kind, radius)}
-              value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
-              value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
+              value={Number.isFinite(currentRadius) ? Math.min(RADIUS_GLYPH_SPAN, Math.max(0, currentRadius)) : 0} />
           </div>
         </div>
         {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
