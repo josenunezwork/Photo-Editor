@@ -218,12 +218,13 @@ export interface LazyWasmModule {
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
 /** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
-// Measured after adding lazy MozJPEG high-compression encoder (pf-mozjpeg, 2026-12-16): 891.91 kB raw / 327.13 kB
-// gzip across all seven non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform,
-// MozJPEG encode), headroom ~10%. Each module is emitted once and shared by the page and workers; lazy WASM is
-// fetched only on first use, so this total does not affect startup and entry/boot budgets are untouched.
-export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 982 * KB;
-export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 360 * KB;
+// Raised for the lazy libwebp fallback encoder (pf-webpavif, 2026-12-17): 1,237.50 kB raw / 453.43 kB gzip across all
+// eight non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform, MozJPEG encode, WebP
+// encode), was 891.91 / 327.48 before it; headroom ~10%, so a duplicate copy still fails. Each module is emitted once
+// and shared by the page and workers; lazy WASM is fetched only on first use (the WebP encoder only where the canvas
+// cannot write WebP), so this total does not affect startup and entry/boot budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1362 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 499 * KB;
 /** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
@@ -309,6 +310,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     sha256: '24d4177f1c4963e2058b107189249651c61fdef125570e79b1dfb63c8bb49326',
     rawBudgetBytes: 280 * KB,
     gzipBudgetBytes: 64 * KB,
+  },
+  {
+    // Lossy WebP fallback encoder (pf-webpavif): @jsquash/webp 1.5.0 (Apache-2.0 wrapper around libwebp, BSD-3-Clause),
+    // the SIMD build unmodified from node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm. 345,584 B raw /
+    // 125,661 B gzip (-9), over the 64 kB precache ceiling, so it ships in heic-lazy/ and is fetched only when the
+    // canvas cannot write WebP (Safari). The AVIF encoder (3.49 MB) is Node-only and never emitted.
+    feature: 'webp-encode',
+    sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm',
+    sha256: '39c279269ec1163b987b6d69749458e3d5b03b9585f58b6ca5455b76b504a305',
+    rawBudgetBytes: 360 * KB,
+    gzipBudgetBytes: 132 * KB,
   },
 ];
 
