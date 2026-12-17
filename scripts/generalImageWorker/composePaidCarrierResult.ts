@@ -51,7 +51,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowDropped', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -715,7 +715,26 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
  * The post-decode pipeline: drift measurement, the mask paste-back, screened-Poisson seam integration,
  * detail and spectral grain restoration, the detail guard, the focus-window paste and the optional gate.
  */
-export function composePaidCarrierResult(input: PaidCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
+export function composePaidCarrierResult(input: PaidCarrierComposition): PaidCarrierResult {
+  if (!input.follow?.some(share => share > 0)) return composeOnce(input);
+  // The later checks judge a followed shadow's pixels too, and may refuse a reply they accept without them. Following is
+  // an extra, so it never costs the person a result. Composing wipes the reply, so the second try needs its own copy.
+  const frame = input.frame.slice(), shadow = { followed: false };
+  try {
+    return composeOnce(input, shadow);
+  } catch (error) {
+    if (!shadow.followed || !(error instanceof ImageServiceFailure)) throw error;
+    if (input.checkTrace) delete input.checkTrace.rejectedCheck;
+    const plain = composeOnce({ ...input, frame, follow: null });
+    return { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1 } };
+  } finally {
+    frame.fill(0);
+  }
+}
+
+type PaidCarrierResult = { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null };
+
+function composeOnce(input: PaidCarrierComposition, followState?: { followed: boolean }): PaidCarrierResult {
   const { frame, source, width, height, focus, fullFrame, gateMode } = input;
   // Both grow together when the zone follows a lifted shadow: every later reader (soft zone, ring, locks) sees one zone.
   let { mask, target } = input;
@@ -865,6 +884,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       target = { ...target, mask: zoneMask };
       mask = focus && mask ? widenFocusMask(mask, followed, focus, width) : zoneMask;
       lockMeasurements.followedShadowPixels = shadow.pixels;
+      if (followState) followState.followed = true;
     }
     // Soft zone: narrow the write scope to core plus the soft-zone pixels the carrier really changed, minus protected.
     let lockMask = target.mask;
