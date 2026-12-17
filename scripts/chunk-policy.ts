@@ -418,6 +418,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectNouns.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts',
   'src/lib/automation/agent/creativePartner/spellingRepair.ts',
   'src/lib/automation/agent/creativePartner/treatmentMapping.ts',
