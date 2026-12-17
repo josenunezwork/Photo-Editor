@@ -3,7 +3,7 @@ import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, ChevronDown, Download, LoaderCircle, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Download, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
@@ -51,6 +51,7 @@ import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
@@ -1589,7 +1590,7 @@ export function ExportDialog({
       {sourceCurrent && (avifSupportPending || displayedPreview.status === 'loading' && !samplePreview) ? (
         <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
           <div className="flex items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary shadow-xl">
-            <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+            <BusyMark size={16} />
             {avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Rendering preview…'}
           </div>
         </div>
@@ -2291,7 +2292,7 @@ export function ExportDialog({
                     }}
                     type={settledComplete ? 'button' : 'submit'}
                   >
-                    {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
+                    {exporting ? <BusyMark size={16} onFill progress={exportBatchProgress && exportBatchProgress.completed > 0 ? exportBatchProgress.completed / exportBatchProgress.total : null} /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
                     {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportPrimaryLabel}
                   </button>
                 </Tooltip>
