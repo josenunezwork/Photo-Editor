@@ -53,7 +53,7 @@ describe('AskSentNoteV1', () => {
     const svg = container.querySelector('svg');
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe(glyph);
-    if (glyph === 'sending') expect(svg?.getAttribute('class')).toContain('motion-safe:');
+    if (glyph === 'sending') expect(svg?.getAttribute('data-ask-mark-working')).toBe('true');
   });
   it('the on-device sentence is unchanged', () => {
     render(<AskSentNoteV1 attempt={null} lastSent={null} matches={false} phase="never" />);

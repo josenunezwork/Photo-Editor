@@ -9,6 +9,9 @@ import {
   DIALOG_SUBTITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import { contentAwareScaleCancelButtonText } from './contentAwareScaleCopy';
 import { geometryEditProgressTitle } from './geometryEditCopy';
@@ -106,7 +109,8 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
                 {displayOperationText(operation)}
               </span>
               {percent !== null ? (
-                <span aria-hidden="true" className="shrink-0 text-[12px] font-semibold tabular-nums leading-4 text-secondary">
+                <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold tabular-nums leading-4 text-secondary">
+                  <EnergyMark ask={false} view={energyView('working', percent / 100)} />
                   {percent}%
                 </span>
               ) : null}
@@ -119,7 +123,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
               aria-valuemax={100}
               aria-valuemin={0}
               aria-valuenow={percent ?? undefined}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-control-track"
+              className="relative h-1.5 w-full overflow-hidden rounded-full bg-control-track"
               role="progressbar"
             >
               {percent !== null ? (
@@ -128,7 +132,9 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
                   style={{ width: `${percent > 0 ? percent : 4}%` }}
                 />
               ) : (
-                <div className="h-full w-2/5 animate-pulse rounded-full bg-accent motion-reduce:animate-none" />
+                <div className="relative h-full w-full rounded-full bg-accent/40" data-geometry-progress-waiting="true">
+                  <SkeletonSheen />
+                </div>
               )}
             </div>
           </div>

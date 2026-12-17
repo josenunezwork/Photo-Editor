@@ -1,3 +1,4 @@
+import { SkeletonLabelBar, SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
 export function ProjectsLoading() {
@@ -20,7 +21,12 @@ export function ProjectsLoading() {
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))' }}
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
-              <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised motion-reduce:animate-none" key={index} />
+              <div aria-hidden="true" data-projects-loading-tile="true" key={index}>
+                <div className="relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
+                  <SkeletonSheen index={index} />
+                </div>
+                <SkeletonLabelBar index={index} />
+              </div>
             ))}
           </div>
         </div>
