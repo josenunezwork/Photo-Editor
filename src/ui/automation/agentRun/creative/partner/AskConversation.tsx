@@ -11,13 +11,14 @@ import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
+import { AskChangeList, type AskChangeDoneRow } from './AskChangeList';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
@@ -399,11 +400,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
   // A step "Undo that" set to zero is still in the graph but not on the photo, so it is not listed as a draft step.
-  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
+  // Each step carries its clause's operation kind, so the change list can draw a per-kind mark; one row per wording.
+  const draftStepWordings = new Set<string>();
+  const draftSteps: readonly AskChangeDoneRow[] = draftGraph ? draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
     view.brief?.clauses.filter(clause => clause.support === 'executable' && clause.operation?.kind === operation.kind
       && (clause.scope.kind === 'whole-photo' ? operation.scope.kind === 'whole-photo'
-        : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).map(clause => clause.wording) ?? []
-  ))] : [];
+        : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).flatMap(clause => clause.operation ? [{ wording: clause.wording, kind: clause.operation.kind }] : []) ?? []
+  ).filter(step => { const first = !draftStepWordings.has(step.wording); draftStepWordings.add(step.wording); return first; }) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   const listed: readonly AskMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
@@ -455,27 +458,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : outcome && !question ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
-    {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
-      data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
-      <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
-      <ol className="list-decimal space-y-0.5 pl-5">{draftSteps.map(step => <li key={step} className="break-words">{step}</li>)}</ol>
-    </section> : null}
-    {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining} data-ask-unmet-steps="true">
-      {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
-          clauses listed below. A clause carried in from an earlier submission that the current
-          request never claimed leaves the result complete, so the card goes back to naming what
-          is still to address — which is also what its own accessible name says. */}
-      <h3 className="font-medium">{view.decision?.kind === 'partial' ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
-      <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId} className="grid gap-1">
-        <p className="break-words">{clause.wording}</p>
-        <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
-        {/* CP1 §5: "ignore the dress constraint" removes only that clause. The same correction as
-            a control, so an unmet clause a person has stopped wanting has one honest way out. */}
-        {withdrawable && askWithdrawableClause(clause) ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
-          aria-label={askWithdrawLabel(clause.wording)} disabled={!view.actions['withdraw-clause'].enabled}
-          onClick={() => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); }}>{ASK_COPY.withdraw}</button> : null}
-      </li>)}</ul>
-    </section> : null}
+    <AskChangeList done={draftSteps} partial={view.decision?.kind === 'partial'} withdrawEnabled={view.actions['withdraw-clause'].enabled}
+      open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
+        onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {followUps}
   </div>;
 }
