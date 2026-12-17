@@ -13,6 +13,7 @@ export const PROJECT_METHOD_RUNNING_COPY = {
   stillOnNext: 'Still on the next photo…',
   ready: (count: number) => `Ready (${count})`,
   needsCheck: (count: number) => `Need a check (${count})`,
+  settled: (count: number) => `Kept or set aside (${count})`,
   retried: (count: number) => `Retried (${count})`,
   reasonsLead: 'Why photos need a check so far:',
   reason: (title: string, count: number) => `${title} (${count})`,
