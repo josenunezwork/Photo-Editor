@@ -28,7 +28,10 @@ export type CatalogueStageName =
 export type CataloguePrimary =
   /** Opens what the old waiting strip opened: Review, Apply to N, Try again, or a cull filter. */
   | { readonly kind: 'waiting'; readonly label: string; readonly waiting: ProjectWaiting }
-  /** Keeps every ready result of one finished run, the way Review's Keep All Ready does; Review stays beside it. */
+  /**
+   * Keeps every ready result of one finished run, the way Review's Keep All Ready does. The results are on the grid,
+   * so Review is no longer beside it: `review` opens it from Details as Full Review….
+   */
   | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting }
   | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
@@ -39,7 +42,7 @@ export type CataloguePrimary =
   | { readonly kind: 'show-proposal'; readonly label: string };
 
 /** What Details holds, in this order. */
-export type CatalogueDetail = 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+export type CatalogueDetail = 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
 
 export type CatalogueTone = 'quiet' | 'active' | 'attention';
 
@@ -88,8 +91,13 @@ export interface CatalogueStageInputs {
   readonly canChooseLook: boolean;
   /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
   readonly firstRun?: boolean;
-  /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
+  /**
+   * Read by older callers only: a finished run's ready photos always get Keep in the band now, and the band holds it
+   * with the page's own refusal while the page cannot keep.
+   */
   readonly canKeepReady?: boolean;
+  /** Photos on the grid that need the person (a check or a held draft): the pinned row's count, named in the band. */
+  readonly needYou?: number;
   /** A Keep All Ready started from the band, while it runs. */
   readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
@@ -132,6 +140,8 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery } = inputs;
   const details: CatalogueDetail[] = [];
+  // Results waiting on the grid: Review is no longer the band's destination, so it is offered from Details.
+  if (waiting?.destination.kind === 'review' && waiting.destination.section === 'ready') details.push('full-review');
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
   if (importResult) details.push('import');
   if (exportRun && !exportRun.pending) details.push('export-run');
@@ -162,12 +172,17 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
     const { destination } = waiting;
     // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
-    const keepReady: CataloguePrimary | null = inputs.canKeepReady && destination.kind === 'review' && destination.section === 'ready'
-      && waiting.readyCount ? { kind: 'keep-ready', label: COPY.keepAllReady(waiting.readyCount), count: waiting.readyCount,
-        jobId: destination.jobId, review: waiting } : null;
+    const results = destination.kind === 'review' && destination.section === 'ready';
+    const keepReady: CataloguePrimary | null = results && waiting.readyCount ? { kind: 'keep-ready',
+      label: COPY.keepReady(waiting.readyCount), count: waiting.readyCount, jobId: destination.jobId, review: waiting } : null;
+    if (keepReady && !(exportRun && !exportRun.problem)) {
+      // The grid is the result: one line with both counts, the one Keep, and a muted clause that nothing changed yet.
+      return result('ready', COPY.results(keepReady.count, inputs.needYou ?? 0), waitingTone(waiting), keepReady, COPY.nothingChangedYet);
+    }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
-    const primary = keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting };
+    // Held drafts alone: they are pinned on the grid, and Full Review sits in Details, so the band has no button.
+    const primary = keepReady ?? (results ? undefined : { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting });
     // A finished, clean export is the news until it is dismissed: its line leads, and the waiting item (its action
     // unchanged) follows as the secondary line, so the person sees the export landed and what is still left.
     const exported = exportRun && !exportRun.problem;
@@ -186,7 +201,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'
-      ? result('no-look', COPY.proposalShowing, 'active', undefined, importNote, cullWaiting)
+      ? result('no-look', '', 'active', undefined, importNote, cullWaiting)
       : result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
   }
   if (cullWaiting) {
@@ -209,9 +224,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
-    // The header's Looks… is the one way in, so the band points at it instead of repeating it.
+    // The header's Looks… is the one way in, so the band points at it instead of repeating it. The suggested look
+    // under the band speaks for itself, so the band has no headline of its own while it shows.
     if (inputs.canChooseLook && inputs.proposal === 'showing') {
-      return result('no-look', COPY.proposalShowing, 'active', undefined, importNote);
+      return result('no-look', '', 'active', undefined, importNote);
     }
     if (inputs.canChooseLook && inputs.proposal === 'dismissed') {
       return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
@@ -224,9 +240,12 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
 }
 
-/** The band shows for every stage except an empty project with nothing to report. */
+/**
+ * The band shows whenever it has something to say: a headline, or (beside the suggested look, which has no headline)
+ * a note or a follow-up. An empty project with nothing to report has none.
+ */
 export function catalogueBandShown(stage: CatalogueStage): boolean {
-  return stage.headline.length > 0;
+  return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
 }
 
 /** The band's action is an export: the header's own Export Photos… would be a second way in. */

@@ -22,7 +22,9 @@ export const CATALOGUE_BAND_COPY = {
   noLook: (count: number) => `${countNoun(count, 'photo')} · no look yet`,
   /** The no-look line points at the header button by name; the band holds no button of its own for it. */
   noLookNext: 'Next: open Looks… to give these photos one look.',
-  /** The suggested look sits under the band; the band names it instead of pointing at the header. */
+  /**
+   * Kept for older callers: the band no longer says this while the suggested look shows (the look speaks for itself).
+   */
   proposalShowing: 'Suggested look below. Nothing changes until you use it.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
@@ -54,6 +56,15 @@ export const CATALOGUE_BAND_COPY = {
   upToDate: 'Every photo is in the last export',
   /** The same words Review's own button uses, so one action has one name. */
   keepAllReady: (count: number) => `Keep All Ready (${count})`,
+  /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
+  keepReady: (count: number) => `Keep ${count.toString()}`,
+  /** The band's line over a finished run's results: what is ready and how many photos wait on the person. */
+  results: (ready: number, needYou: number) => needYou > 0 ? `${ready.toString()} ready · ${needYou.toString()} need you` : `${ready.toString()} ready`,
+  /** Muted beside the results line: the results are drafts until Keep. */
+  nothingChangedYet: 'nothing in the project has changed yet',
+  /** Review stays reachable from Details, no longer from the band itself. */
+  fullReview: 'Full Review…',
+  fullReviewSection: 'Review',
   /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
   keeping: (done: number, total: number, pace?: ExportPace | null) =>
     pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
@@ -67,4 +78,15 @@ export const CATALOGUE_BAND_COPY = {
   /** Names the check strip if it fails to load. */
   checksSurface: 'Photo Checks',
   openChecks: (label: string) => `${label}: check them here`,
+} as const;
+
+/** The project grid once a run's results are on it: the pinned row, the small-changes divider and the Before hold. */
+export const RESULT_GRID_COPY = {
+  /** The pinned row's small heading. */
+  needYou: (count: number) => `${count.toString()} need you`,
+  needYouRegion: 'Photos that need you',
+  smallChanges: 'From here on, small changes',
+  /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
+  before: 'Before',
+  beforeHint: 'Hold to see the originals (or hold B)',
 } as const;
