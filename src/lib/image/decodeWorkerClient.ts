@@ -1,8 +1,24 @@
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 
+export type DeepDecodedPixelFormat = 'rgba16-srgb' | 'rgba16f-linear';
+
+export interface DeepDecodedPixels {
+  readonly format: DeepDecodedPixelFormat;
+  readonly width: number;
+  readonly height: number;
+  /**
+   * Top-down, straight-alpha, 4 channels per pixel:
+   * - `'rgba16-srgb'`: unsigned 16-bit sRGB codes (0..65535), alpha 0..65535.
+   * - `'rgba16f-linear'`: IEEE 754 binary16 bit patterns in linear sRGB, alpha `0x3c00` = 1.0.
+   */
+  readonly data: Uint16Array;
+}
+
 export interface DecodedImageSurface {
   bitmap: TexImageSource;
   pixels?: { width: number; height: number; data: Uint8Array };
+  /** Present only when the caller opted into `deepSource: true` and the source carried > 8-bit data. */
+  deepPixels?: DeepDecodedPixels;
 }
 
 export interface ImageDecodeRequest {
@@ -16,19 +32,58 @@ export interface ImageDecodeRequest {
    * transferred, not copied, and is empty afterwards) instead of reading the file again.
    */
   bytes?: Uint8Array;
+  /**
+   * Opt-in deep-source decode flag (defaults to false). When true at full size (`!preview && !resized`),
+   * 16-bit/float TIFF, 16-bit PNG, and DNG RAW sources return `deepPixels` instead of reducing to 8 bits.
+   */
+  deepSource?: boolean;
+  /** Optional RAW decoder WASM bytes (used in Node/worker tests when `deepSource` decodes a DNG). */
+  rawWasm?: Uint8Array;
+  /** Optional RAW demosaic mode when `deepSource` decodes a DNG (defaults to `'bilinear'`). */
+  rawDemosaic?: 'bilinear' | 'rcd';
 }
 
 export type DecodedImagePayload =
   | { pixels: NonNullable<DecodedImageSurface['pixels']> }
+  | { deepPixels: DeepDecodedPixels }
   | { bitmap: ImageBitmap };
 
 export function unpackDecodedImageSurface(payload: DecodedImagePayload): DecodedImageSurface {
   if ('bitmap' in payload) return payload;
+  if ('deepPixels' in payload) {
+    const { width, height, data, format } = payload.deepPixels;
+    const rgba8 = new Uint8ClampedArray(width * height * 4);
+    if (format === 'rgba16-srgb') {
+      for (let i = 0; i < data.length; i += 1) rgba8[i] = Math.round((data[i]! * 255) / 65_535);
+    } else {
+      for (let i = 0; i < data.length; i += 1) {
+        const linear = halfBitsToFloat(data[i]!);
+        const clamped = linear > 0 ? (linear < 1 ? linear : 1) : 0;
+        const encoded = (i & 3) === 3
+          ? clamped
+          : clamped <= 0.003_130_8 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+        rgba8[i] = Math.round(encoded * 255);
+      }
+    }
+    return {
+      bitmap: new ImageData(rgba8, width, height, { colorSpace: 'srgb' }),
+      deepPixels: payload.deepPixels,
+    };
+  }
   const { width, height, data } = payload.pixels;
   return {
     bitmap: new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height, { colorSpace: 'srgb' }),
     pixels: payload.pixels,
   };
+}
+
+function halfBitsToFloat(half: number): number {
+  const sign = half & 0x8000 ? -1 : 1;
+  const exponent = (half >> 10) & 0x1f;
+  const fraction = half & 0x3ff;
+  if (exponent === 0) return sign * fraction * 2 ** -24;
+  if (exponent === 31) return fraction ? 0 : sign * Infinity;
+  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
 }
 
 /**
@@ -161,7 +216,7 @@ function createDecodeExchange(): DecodeExchange {
 }
 
 function hasSurface(data: object): data is DecodedImagePayload {
-  return 'pixels' in data || 'bitmap' in data;
+  return 'pixels' in data || 'deepPixels' in data || 'bitmap' in data;
 }
 
 /** Reuses the decoder for sequential batch reads. A corrupt file leaves it available for the next photo; a dead, silent or garbled worker is replaced on the next decode. */
@@ -216,9 +271,9 @@ export async function decodeImageInWorker(request: ImageDecodeRequest): Promise<
     surface = await session.decode(request);
     return surface;
   } finally {
-    // A reply without `pixels` carries a bitmap made in the worker; it dies with the worker, so the
+    // A reply without `pixels` or `deepPixels` carries a bitmap made in the worker; it dies with the worker, so the
     // worker outlives the reply long enough for the caller's upload (same rule as a HEIC bitmap).
-    if (surface && !surface.pixels) setTimeout(session.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
+    if (surface && !surface.pixels && !surface.deepPixels) setTimeout(session.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
     else session.dispose();
   }
 }
