@@ -3,13 +3,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SHARED_LAZY_WASM_SPECS, emittedChunkFileName, manualChunkForPinnedSource, pageAssetFileName } from '../../../vite.config';
-import { LAZY_WASM_MODULES } from '../../../scripts/check-bundle-budget';
-import { offlineTier } from '../../../scripts/offline-plan';
-import { buildPrecacheManifest } from '../../../scripts/sw-build';
-import { WEBP_ENC_WASM_SHA256 } from './webpAvifEncode';
+import { SHARED_LAZY_WASM_SPECS, emittedChunkFileName, manualChunkForPinnedSource, pageAssetFileName } from '../vite.config';
+import { LAZY_WASM_MODULES } from './check-bundle-budget';
+import { offlineTier } from './offline-plan';
+import { buildPrecacheManifest } from './sw-build';
+import { WEBP_ENC_WASM_SHA256 } from '@/lib/export/webpAvifEncode';
 
-const root = resolve(import.meta.dirname, '../../..');
+const root = resolve(import.meta.dirname, '..');
 
 describe('WebP/AVIF encoder chunk placement', () => {
   it('webpAvifEncode.ts is pinned to its own on-demand chunk, outside the install precache', () => {
