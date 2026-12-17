@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
-import { ASK_CORNER_SPARK, askSparkPath } from './askSpark';
+import { ASK_CORNER_SPARK, ASK_RING_RADIUS, askGlyphStrokeWidth, askSparkPath, type AskGlyphSize } from './askSpark';
 import { usePrefersReducedMotion } from './compareSplit';
 
 /**
@@ -14,7 +14,7 @@ export type AskGlyphName =
   | 'area' | 'whole' | 'reference' | 'referenceAdd' | 'referenceUsed' | 'draft' | 'fullSize' | 'onDevice'
   | 'engine' | 'spark' | 'photoSpark';
 
-export type AskGlyphSize = 12 | 14 | 16 | 20 | 24 | 32;
+export type { AskGlyphSize } from './askSpark';
 export type AskGlyphMotion = 'draw' | 'twinkle' | 'march';
 
 export interface AskGlyphProps {
@@ -33,8 +33,7 @@ export interface AskGlyphProps {
   readonly className?: string;
 }
 
-/** Stroke weight in screen px for each size; the attribute is this times 16 / size. */
-export const ASK_GLYPH_STROKE_PX: Readonly<Record<AskGlyphSize, number>> = { 12: 1.25, 14: 1.5, 16: 1.5, 20: 1.5, 24: 1.75, 32: 2 };
+export { ASK_GLYPH_STROKE_PX } from './askSpark';
 
 const MO = { enter: 240, arrive: 320, swap: 160, stagger: 40, staggerSteps: 5, sparkDelay: 200, halfTempo: 1200 } as const;
 /** The app's ease-out (`--ease-out`), spelled out because Web Animations cannot read the custom property. */
@@ -91,7 +90,7 @@ const GLYPHS: Readonly<Record<AskGlyphName, readonly Mark[]>> = {
   background: [FRAME_OPEN, path('M5.25 13.75V10.5A2.75 2.75 0 0 1 10.75 10.5V13.75'), C],
   cleanUp: [circle(6.25, 9.75, 1, 'dot'), circle(4.25, 11.75, 0.8, 'dot'), circle(2.75, 13.25, 0.6, 'dot'), spark(askSparkPath(10.5, 5.5, 4))],
   reframe: [BRACKET_TOP_LEFT, BRACKET_BOTTOM_LEFT, BRACKET_BOTTOM_RIGHT, rect(5.25, 6.75, 4, 1.25, 'tint'), C],
-  tone: [circle(8, 8, 5.75), path('M8 2.25A5.75 5.75 0 0 1 8 13.75Z', 'tint')],
+  tone: [circle(8, 8, ASK_RING_RADIUS), path('M8 2.25A5.75 5.75 0 0 1 8 13.75Z', 'tint')],
   retry: [path('M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41'), C],
   area: [AREA],
   whole: [FRAME('tint')],
@@ -183,7 +182,7 @@ export function AskGlyph({ name, size = 14, tone = 'current', motion, live = fal
   const paint = tone === 'ask' ? 'var(--ask)' : 'currentColor';
   return <svg ref={root} data-ask-glyph={name} data-ask-glyph-live={live ? 'true' : undefined} aria-hidden="true" focusable="false"
     width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
-    strokeWidth={Math.round(ASK_GLYPH_STROKE_PX[size] * 16 / size * 1000) / 1000} strokeLinecap="round" strokeLinejoin="round"
+    strokeWidth={Math.round(askGlyphStrokeWidth(size) * 1000) / 1000} strokeLinecap="round" strokeLinejoin="round"
     className={className ? `shrink-0 ${className}` : 'shrink-0'}>
     {marks.map((mark, index) => shapeNode(mark, index, paint, drawing, motion === 'twinkle'))}
   </svg>;

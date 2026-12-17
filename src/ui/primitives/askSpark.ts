@@ -1,7 +1,29 @@
 /**
- * Ask's spark as a path string, for any drawing on the 16-unit glyph grid. Strings only (no React, no imports) so
- * boot chrome may use it without pulling the glyph set into its chunk.
+ * Ask's spark as a path string, and the construction constants every drawing on the 16-unit glyph grid shares (the
+ * action glyphs in `askGlyphs.tsx` and the status rings in `askStatusGlyphs.tsx`). Strings and numbers only (no
+ * React, no imports) so boot chrome may use it without pulling either glyph set into its chunk.
  */
+
+export type AskGlyphSize = 12 | 14 | 16 | 20 | 24 | 32;
+
+/**
+ * Stroke weight in screen px for each size; the attribute is this times 16 / size. Stroke centres stay within
+ * 2.25..13.75 at every size, so at 12 px (1.67 units) the ring's and the frame's ink reaches 1.42..14.58, 0.08 units
+ * past the 1.5..14.5 ink box: a sixteenth of a screen pixel, kept so the shared shapes are one geometry at every size.
+ */
+export const ASK_GLYPH_STROKE_PX: Readonly<Record<AskGlyphSize, number>> = { 12: 1.25, 14: 1.5, 16: 1.5, 20: 1.5, 24: 1.75, 32: 2 };
+
+/** The stroke attribute for a size, in grid units. */
+export function askGlyphStrokeWidth(size: AskGlyphSize): number {
+  return ASK_GLYPH_STROKE_PX[size] * 16 / size;
+}
+
+/** The one ring: `<circle cx="8" cy="8" r="5.75"/>`, shared by every status state and the `tone` glyph. */
+export const ASK_RING_RADIUS = 5.75;
+/** The one tick for the whole app. */
+export const ASK_TICK_PATH = 'M5.2 8.3l2 2 3.6-4';
+/** The cross inside the ring. */
+export const ASK_CROSS_PATH = 'M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25';
 
 /** Two decimals: enough for a 16-unit grid at 32 px, and it keeps binary float noise out of the path. */
 function unit(value: number): string {

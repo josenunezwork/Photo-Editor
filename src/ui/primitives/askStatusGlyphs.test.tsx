@@ -50,7 +50,7 @@ describe('AskStatusGlyph', () => {
       const svg = glyph(state);
       if (state === 'review') {
         const arcs = [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d'));
-        expect(arcs).toEqual(['M8 2.25A5.75 5.75 0 0 0 8 13.75', 'M8 2.25A5.75 5.75 0 0 1 8 13.75']);
+        expect(arcs).toEqual(['M8 2.25A5.75 5.75 0 0 0 8 13.75', 'M8 2.25A5.75 5.75 0 0 1 8 13.75', ASK_TICK_PATH]);
       } else {
         const ring = svg.querySelector('circle')!;
         expect(ring.getAttribute('r')).toBe('5.75');
@@ -78,6 +78,20 @@ describe('AskStatusGlyph', () => {
     cleanup();
     render(<AskStatusGlyph state="cannot" />);
     expect(glyph('cannot').querySelector('path')!.getAttribute('d')).toBe('M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25');
+  });
+
+  it('tells review from pending by a mark inside, not only by dash count', () => {
+    render(<AskStatusGlyph state="pending" />);
+    expect(glyph('pending').querySelectorAll('path')).toHaveLength(0);
+    cleanup();
+    render(<AskStatusGlyph state="review" />);
+    const [solid, half, tick] = [...glyph('review').querySelectorAll('path')];
+    expect(solid!.hasAttribute('stroke-dasharray')).toBe(false);
+    expect(tick!.getAttribute('d')).toBe(ASK_TICK_PATH);
+    // Three dashes and four equal gaps fill the half arc (pi * 5.75), and each gap outlasts a 12 px stroke.
+    const [dash, gap] = half!.getAttribute('stroke-dasharray')!.split(' ').map(Number);
+    expect(3 * dash! + 4 * gap!).toBeCloseTo(Math.PI * 5.75, 1);
+    expect(gap! - askStatusStrokeWidth(12)).toBeGreaterThan(1.2);
   });
 
   it('converts stroke from screen px at each size', () => {
