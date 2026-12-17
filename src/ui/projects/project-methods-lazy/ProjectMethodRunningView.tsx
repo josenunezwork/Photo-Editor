@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
+import { ProjectMethodRunningNow } from './ProjectMethodRunningNow';
+import { ProjectMethodRunningReasons, ProjectMethodRunningSplit } from './ProjectMethodRunningTally';
 
 /** One reason photos went to Need a check, with how many so far. */
 export interface ProjectMethodRunningReason {
@@ -14,6 +15,8 @@ export interface ProjectMethodRunningRecent {
   readonly id: string;
   readonly title: string;
   readonly thumbnail: string | null | undefined;
+  /** Held = the run sent the photo to Need a check. Absent reads as ready. */
+  readonly state?: 'ready' | 'held';
 }
 
 /**
@@ -32,7 +35,6 @@ export interface ProjectMethodRunningSummary {
 }
 
 export const RUNNING_REASON_LIMIT = 4;
-export const RUNNING_RECENT_LIMIT = 6;
 /** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
 export const RUNNING_PACE_SETTLE = 3;
 const PACE_SMOOTHING = 0.3;
@@ -83,16 +85,18 @@ export function runPaceLine(pace: RunPace | null, completed: number, total: numb
 }
 
 /** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
-const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
-const DOT = 'h-1.5 w-1.5 rounded-full';
 
 /**
  * The live run as one calm, centred block: the count large enough to read across the room, a thin bar, and the
- * latest results as photos directly under it. Six slots are always laid out so the block does not grow as results land.
+ * latest results as photos directly under it. Eight slots are always laid out so the block does not grow as results land.
  */
-export function ProjectMethodRunningView({ summary, recent }: {
+export function ProjectMethodRunningView({ summary, recent, projectId, jobId, photoOf }: {
   readonly summary: ProjectMethodRunningSummary;
   readonly recent: readonly ProjectMethodRunningRecent[];
+  /** The run whose photos being made lead the strip; without them the strip shows finished photos only. */
+  readonly projectId?: string;
+  readonly jobId?: string;
+  readonly photoOf?: (id: string) => Pick<ProjectMethodRunningRecent, 'title' | 'thumbnail'> | undefined;
 }) {
   const { completed, total, ready, needsCheck, holdReasons, retried } = summary;
   const [pace, setPace] = useState<RunPace | null>(null);
@@ -104,39 +108,15 @@ export function ProjectMethodRunningView({ summary, recent }: {
     const timer = setTimeout(() => setStalled(true), RUNNING_STALL_MS);
     return () => clearTimeout(timer);
   }, [completed]);
-  const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
-  const reasons = holdReasons.slice(0, RUNNING_REASON_LIMIT);
-  const shown = recent.slice(0, RUNNING_RECENT_LIMIT);
-  const empty = RUNNING_RECENT_LIMIT - shown.length;
   return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
       <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
     </div>
-    <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
-      className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
-      {/* Known progress in the energy language: the Ask hue, filling and still between photos. */}
-      <div className="h-full rounded-full bg-ask transition-[width] duration-300 ease-pro motion-reduce:transition-none" data-energy-progress="known" style={{ width: `${percent}%` }} />
-    </div>
-    <ul aria-label={COPY.recentHeading} className="grid grid-cols-6 gap-2" data-project-method-running-recent="true">
-      {shown.map(photo => <li key={photo.id} title={photo.title}>
-        <LibraryThumbnailImage alt={photo.title} className="max-h-full max-w-full object-contain" fallback={null} value={photo.thumbnail}
-          wrapperClassName="flex aspect-square w-full max-w-20 items-center justify-center overflow-hidden rounded-lg bg-input" />
-      </li>)}
-      {Array.from({ length: empty }, (_unused, index) => <li aria-hidden="true" className="aspect-square w-full max-w-20 rounded-lg bg-input opacity-50"
-        data-project-method-running-slot="true" key={`slot-${index}`} />)}
-    </ul>
-    <ul className="flex flex-wrap items-center gap-2">
-      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-accent`} />{COPY.ready(ready)}</li>
-      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-warn`} />{COPY.needsCheck(needsCheck)}</li>
-      {retried ? <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-muted`} />{COPY.retried(retried)}</li> : null}
-    </ul>
-    {reasons.length > 0 ? <div className="flex flex-wrap items-baseline gap-x-1 text-[11px] tabular-nums text-secondary" data-project-method-running-reasons="true">
-      <span>{COPY.reasonsLead}</span>
-      <ul className="contents">
-        {reasons.map(reason => <li className="before:mr-1 before:content-['·'] first:before:content-none" key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
-      </ul>
-    </div> : null}
+    <ProjectMethodRunningSplit completed={completed} needsCheck={needsCheck} ready={ready} remaining={Math.max(0, total - ready - needsCheck)}
+      retried={retried ?? 0} total={total} />
+    <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} recent={recent} />
+    <ProjectMethodRunningReasons holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} />
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
       <RunFinishNoticeOptIn />

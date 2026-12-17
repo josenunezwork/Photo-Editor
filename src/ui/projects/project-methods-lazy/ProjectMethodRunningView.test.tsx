@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
+import { RUN_NOW_DONE_SLOTS, RUN_NOW_SLOTS } from './ProjectMethodRunningNow';
 import { nextRunPace, ProjectMethodRunningView, RunFinishNoticeOptIn, runningHoldReasons, runPaceText, type ProjectMethodRunningSummary } from './ProjectMethodRunningView';
 
 afterEach(() => {
@@ -48,12 +49,12 @@ it('mounts a bounded strip and the top live reasons for a 300-photo run, never 3
     { groupKey: 'many', title: 'More than one product', rows: Array(4) },
   ]);
   const { container } = render(<ProjectMethodRunningView recent={recent} summary={summary({ holdReasons })} />);
-  expect(container.querySelectorAll('[data-project-method-running-recent] li')).toHaveLength(6);
+  expect(container.querySelectorAll('[data-project-method-running-recent] li')).toHaveLength(RUN_NOW_DONE_SLOTS);
   expect(container.querySelectorAll('[data-project-method-result]')).toHaveLength(0);
   expect(screen.getByText(COPY.ready(19))).toBeTruthy();
   expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
   expect([...container.querySelectorAll('[data-project-method-running-reasons] li')].map(item => item.textContent)).toEqual([
-    COPY.reason('Smaller than target size', 20), COPY.reason('Margin text', 12), COPY.reason('More than one product', 4),
+    'Smaller than target size20', 'Margin text12', 'More than one product4',
   ]);
   expect(screen.queryByText(REVIEW_COPY.unresolvedStatus(0, 36))).toBeNull();
   expect(screen.queryByText(/held/u)).toBeNull();
@@ -83,31 +84,32 @@ it('leads with the count at page-title size, the pace beside it, and a thin full
   expect(pace.parentElement).toBe(count.parentElement);
   expect(pace.className).toContain('text-[13px]');
   const bar = screen.getByRole('progressbar', { name: COPY.progressLabel });
-  expect(bar.className).toContain('h-1');
+  expect(bar.className).toContain('h-1.5');
   expect(bar.className).toContain('rounded-full');
+  // One bar: the split bar is the progressbar, nothing else draws progress.
+  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
+  expect(bar.getAttribute('data-project-method-running-split')).toBe('true');
   expect(container.querySelector('[data-project-method-running]')!.className).toContain('max-w-[560px]');
 });
 
-it('keeps six photo slots under the bar from the first result, so the block never grows as photos land', () => {
+it('keeps eight photo slots under the bar from the first result, so the block never grows as photos land', () => {
   const recent = [{ id: 'r0', title: 'Photo 0', thumbnail: null }, { id: 'r1', title: 'Photo 1', thumbnail: null }];
   const { container, rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
   const strip = screen.getByRole('list', { name: COPY.recentHeading });
-  expect(strip.previousElementSibling?.getAttribute('role')).toBe('progressbar');
-  expect(strip.children).toHaveLength(6);
-  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(6);
+  expect(container.querySelector('[data-project-run-now]')!.previousElementSibling?.querySelector('[role="progressbar"]')).toBeTruthy();
+  expect(strip.children).toHaveLength(RUN_NOW_DONE_SLOTS);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(RUN_NOW_SLOTS);
   rerender(<ProjectMethodRunningView recent={recent} summary={summary()} />);
-  expect(strip.children).toHaveLength(6);
-  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(4);
+  expect(strip.children).toHaveLength(RUN_NOW_DONE_SLOTS);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(RUN_NOW_SLOTS - 2);
   expect(within(strip).getAllByRole('listitem')).toHaveLength(2);
 });
 
-it('shows Ready and Need a check as two chips with dots', () => {
-  render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
-  for (const [label, dot] of [[COPY.ready(19), 'bg-accent'], [COPY.needsCheck(36), 'bg-warn']] as const) {
-    const chip = screen.getByText(label);
-    expect(chip.className).toContain('rounded-full');
-    expect(chip.querySelector('[aria-hidden="true"]')!.className).toContain(dot);
-  }
+it('draws Ready and Need a check as a split bar with a legend', () => {
+  const { container } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  expect(screen.getByText(COPY.ready(19))).toBeTruthy();
+  expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
+  expect(container.querySelector('[data-project-method-running-segment="remaining"]')!.getAttribute('style')).toContain('flex-grow: 245');
 });
 
 describe('RunFinishNoticeOptIn', () => {

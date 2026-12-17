@@ -15,6 +15,7 @@ import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
+import { ProjectHoldGlyph } from './projectHoldGlyphs';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
@@ -202,14 +203,19 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
 
 /**
  * A state as a dot and a word on the caption, so nothing sits over the photo. A held photo whose reason is known says
- * the reason instead (the yellow dot already means "needs a check"), cut to one line, with the full sentence on hover.
+ * the reason instead, cut to one line, with the full sentence on hover, and draws that reason in place of the dot (the
+ * yellow already means "needs a check").
  */
 export function ProjectGridLookState({ state, reason, finished = false }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean }) {
   const word = PROJECT_GRID_COPY.lookStates[state];
   const held = state === 'needs-check' && reason ? reason : null;
+  // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
+  const [sawDot] = useState(!held);
   return <span className={'inline-flex items-center gap-1 text-secondary ' + (held ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
     title={held?.full}>
-    {finished ? <ProjectRunDoneGlyph /> : <ProjectLookGlyph state={state} />}
+    {finished ? <ProjectRunDoneGlyph /> : held
+      ? <ProjectHoldGlyph family={held.family} className={LOOK_STATE_GLYPH_CLASS['needs-check']} enter={sawDot} />
+      : <ProjectLookGlyph state={state} />}
     {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
       <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
   </span>;
