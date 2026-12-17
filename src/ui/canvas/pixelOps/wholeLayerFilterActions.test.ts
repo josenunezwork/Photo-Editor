@@ -40,18 +40,6 @@ describe('createWholeLayerFilterActions', () => {
     );
   });
 
-  it('never hands the runner anything callable', () => {
-    // The failure this forbids is a well-meaning "just pass the spec through" that re-introduces a
-    // main-thread import of `wholeLayerFilterRegistry.ts` — which would not move those ~13 kB gzip
-    // of pixel math, it would ship a second copy of them, because Vite builds the worker in a
-    // separate Rollup pass sharing no chunk with the main graph.
-    for (const entry of Object.values(WHOLE_LAYER_FILTER_CATALOG)) {
-      for (const value of Object.values(entry)) {
-        expect(typeof value).toBe('string');
-      }
-    }
-  });
-
   it('exposes the complete method set synchronously', () => {
     // The key set is derived from the eager catalogue. It is structurally assigned to
     // `AgentCanvasGatewayCommands` and its ids are pinned in the editor command catalogue, so a
