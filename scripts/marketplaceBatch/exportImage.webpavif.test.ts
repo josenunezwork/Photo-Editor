@@ -42,8 +42,9 @@ function psnr(a: Uint8Array, b: Uint8Array): number {
 }
 
 /** jSquash's libwebp / libavif decoders, instantiated synchronously from the pinned package files. */
-function jsquashDecoder(glue: string, wasm: string, bitDepthArg: boolean): (bytes: Uint8Array) => { width: number; height: number; data: Uint8ClampedArray } | null {
-  const module = new WebAssembly.Module(readFileSync(requireHere.resolve(wasm)));
+function jsquashDecoder(glue: string, bitDepthArg: boolean): (bytes: Uint8Array) => { width: number; height: number; data: Uint8ClampedArray } | null {
+  // The binary sits beside its glue under the same stem.
+  const module = new WebAssembly.Module(readFileSync(requireHere.resolve(glue).replace(/\.js$/u, '.wasm')));
   const arg: { noInitialRun: boolean; instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => WebAssembly.Exports;
     decode?: (data: Uint8Array, bitDepth?: number) => { width: number; height: number; data: Uint8ClampedArray } | null } = {
     noInitialRun: true,
@@ -78,7 +79,7 @@ describe('encodeModernOutput', () => {
     expect(out.format).toBe('webp');
     expect(out.encoder).toEqual({ name: '@jsquash/webp@1.5.0-libwebp-simd', quality: 88, subsampling: '4:2:0' });
     const imageWebp = loadColourWasm(COLOUR_WASM_SHA256)!.decodeWebp(out.bytes)!;
-    const libwebp = jsquashDecoder('@jsquash/webp/codec/dec/webp_dec.js', '@jsquash/webp/codec/dec/webp_dec.wasm', false)(out.bytes)!;
+    const libwebp = jsquashDecoder('@jsquash/webp/codec/dec/webp_dec.js', false)(out.bytes)!;
     expect([imageWebp.width, imageWebp.height, libwebp.width, libwebp.height]).toEqual([W, H, W, H]);
     expect(psnr(imageWebp.rgba, new Uint8Array(libwebp.data.buffer))).toBeGreaterThan(45);
     expect(psnr(PIXELS, imageWebp.rgba)).toBeGreaterThan(30);
@@ -88,7 +89,7 @@ describe('encodeModernOutput', () => {
   it('AVIF: libavif bytes read back by libavif/dav1d (jSquash) and the system decoder', () => {
     const out = encodeModernOutput(PIXELS, W, H, 'avif', 60, { speed: 3 })!;
     expect(out.encoder).toEqual({ name: '@jsquash/avif@2.1.1-libavif-aom', quality: 60, subsampling: '4:4:4', speed: 6 });
-    const dav1d = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', '@jsquash/avif/codec/dec/avif_dec.wasm', true)(out.bytes)!;
+    const dav1d = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', true)(out.bytes)!;
     expect([dav1d.width, dav1d.height]).toEqual([W, H]);
     const decoded = new Uint8Array(dav1d.data.buffer);
     expect(psnr(PIXELS, decoded)).toBeGreaterThan(30);
@@ -100,7 +101,7 @@ describe('encodeModernOutput', () => {
     const stripes = new Uint8Array(64 * 64 * 4);
     for (let i = 0; i < 64 * 64; i += 1) stripes.set(i % 2 ? [230, 30, 30, 255] : [240, 220, 30, 255], i * 4);
     const out = encodeModernOutput(stripes, 64, 64, 'avif', 80)!;
-    const decoded = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', '@jsquash/avif/codec/dec/avif_dec.wasm', true)(out.bytes)!;
+    const decoded = jsquashDecoder('@jsquash/avif/codec/dec/avif_dec.js', true)(out.bytes)!;
     expect(psnr(stripes, new Uint8Array(decoded.data.buffer))).toBeGreaterThan(30);
   });
 
