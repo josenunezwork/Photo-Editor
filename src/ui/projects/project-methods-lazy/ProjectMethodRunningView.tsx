@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import { ProjectMethodRunningNow } from './ProjectMethodRunningNow';
+import { ProjectMethodRunningTally } from './ProjectMethodRunningTally';
 
 /** One reason photos went to Need a check, with how many so far. */
 export interface ProjectMethodRunningReason {
@@ -85,8 +86,6 @@ export function runPaceLine(pace: RunPace | null, completed: number, total: numb
 }
 
 /** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
-const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
-const DOT = 'h-1.5 w-1.5 rounded-full';
 
 /**
  * The live run as one calm, centred block: the count large enough to read across the room, a thin bar, and the
@@ -111,7 +110,6 @@ export function ProjectMethodRunningView({ summary, recent, projectId, jobId, ph
     return () => clearTimeout(timer);
   }, [completed]);
   const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
-  const reasons = holdReasons.slice(0, RUNNING_REASON_LIMIT);
   return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
@@ -123,17 +121,8 @@ export function ProjectMethodRunningView({ summary, recent, projectId, jobId, ph
       <div className="h-full rounded-full bg-ask transition-[width] duration-300 ease-pro motion-reduce:transition-none" data-energy-progress="known" style={{ width: `${percent}%` }} />
     </div>
     <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} recent={recent} />
-    <ul className="flex flex-wrap items-center gap-2">
-      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-accent`} />{COPY.ready(ready)}</li>
-      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-warn`} />{COPY.needsCheck(needsCheck)}</li>
-      {retried ? <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-muted`} />{COPY.retried(retried)}</li> : null}
-    </ul>
-    {reasons.length > 0 ? <div className="flex flex-wrap items-baseline gap-x-1 text-[11px] tabular-nums text-secondary" data-project-method-running-reasons="true">
-      <span>{COPY.reasonsLead}</span>
-      <ul className="contents">
-        {reasons.map(reason => <li className="before:mr-1 before:content-['·'] first:before:content-none" key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
-      </ul>
-    </div> : null}
+    <ProjectMethodRunningTally holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} needsCheck={needsCheck} ready={ready}
+      remaining={Math.max(0, total - ready - needsCheck)} retried={retried ?? 0} />
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
       <RunFinishNoticeOptIn />

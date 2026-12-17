@@ -54,7 +54,7 @@ it('mounts a bounded strip and the top live reasons for a 300-photo run, never 3
   expect(screen.getByText(COPY.ready(19))).toBeTruthy();
   expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
   expect([...container.querySelectorAll('[data-project-method-running-reasons] li')].map(item => item.textContent)).toEqual([
-    COPY.reason('Smaller than target size', 20), COPY.reason('Margin text', 12), COPY.reason('More than one product', 4),
+    'Smaller than target size20', 'Margin text12', 'More than one product4',
   ]);
   expect(screen.queryByText(REVIEW_COPY.unresolvedStatus(0, 36))).toBeNull();
   expect(screen.queryByText(/held/u)).toBeNull();
@@ -102,13 +102,11 @@ it('keeps eight photo slots under the bar from the first result, so the block ne
   expect(within(strip).getAllByRole('listitem')).toHaveLength(2);
 });
 
-it('shows Ready and Need a check as two chips with dots', () => {
-  render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
-  for (const [label, dot] of [[COPY.ready(19), 'bg-accent'], [COPY.needsCheck(36), 'bg-warn']] as const) {
-    const chip = screen.getByText(label);
-    expect(chip.className).toContain('rounded-full');
-    expect(chip.querySelector('[aria-hidden="true"]')!.className).toContain(dot);
-  }
+it('draws Ready and Need a check as a split bar with a legend', () => {
+  const { container } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+  expect(screen.getByText(COPY.ready(19))).toBeTruthy();
+  expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
+  expect(container.querySelector('[data-project-method-running-segment="remaining"]')!.getAttribute('style')).toContain('flex-grow: 245');
 });
 
 describe('RunFinishNoticeOptIn', () => {
