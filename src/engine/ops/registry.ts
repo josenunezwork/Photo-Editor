@@ -75,7 +75,7 @@ export interface OpDefinition {
    * Hidden versioned settings: name → the one value a node made now carries. They are never shown or offered to AI
    * providers; a node without one renders with the operation's older rule, byte for byte. Stored nodes keep them
    * through every save, reload and replay: each strict checker of stored parameters admits exactly these
-   * (`opVersionedParam`), and `registry.versionedParams.test.ts` fails when one does not.
+   * (`opVersionedParam`), and `src/lib/automation/hiddenOpSettings.routes.test.ts` fails when one does not.
    */
   versionedParams?: Readonly<Record<string, number>>;
 }

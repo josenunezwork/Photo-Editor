@@ -30,6 +30,8 @@ import { buildRecordedStepContextV1 } from '@/lib/automation/recorded/recordedSt
 import { deriveProjectLookRehearsalDocumentV1 } from '@/lib/automation/agent/project/agentProjectRehearsal';
 import { compileAskSetDocument, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { createBlankDocument } from '@/model/Document';
+import type { Compositor } from '@/engine/Compositor';
+import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
  * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity) select an op's newer
@@ -234,5 +236,16 @@ describe('hidden versioned settings', () => {
     const captured = { ...createAdjustmentNode('sharpen'), id: 'kept' };
     const older = compileAskSetDocument(createBlankDocument(64, 64), { ...look, nativeEffects: [captured, effects[1]!] }, operations as never);
     expect(older.layers.at(-1)!.effects[0]!.params).toEqual(captured.params);
+  });
+
+  it('Keep of a set draft at full size makes new nodes with the setting', async () => {
+    const operations = [
+      { kind: 'sharpen', stdDevMilliPixels: 1500, scalePermille: 900, thresholdPermille: 0 },
+      { kind: 'clarity', amountPermille: 300, radiusPixels: 40 },
+    ] as const;
+    const kept = await applyAskSetFullSizeToActiveDocument({} as Compositor, { label: 'Set edit', operations: operations as never });
+    const effects = kept!.layers.at(-1)!.effects;
+    expect(effects.map((effect) => effect.type)).toEqual(['sharpen', 'clarity']);
+    for (const effect of effects) expect(effect.params).toMatchObject(opVersionedParams(effect.type));
   });
 });
