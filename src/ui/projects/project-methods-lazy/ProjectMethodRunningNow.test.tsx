@@ -56,9 +56,11 @@ it('shows held photos in the finished group with the needs-a-check badge, ready 
   const done = screen.getByRole('list', { name: COPY.recentHeading });
   const held = done.querySelector<HTMLElement>('[data-project-run-now-slot="h"]')!;
   expect(held.title).toBe(COPY.slotHeld('Photo h'));
+  expect(held.textContent).toContain(COPY.slotHeld('Photo h'));
   expect(held.querySelector('[data-project-run-now-badge="held"] svg')!.getAttribute('class')).toContain('text-warn');
   const ready = done.querySelector<HTMLElement>('[data-project-run-now-slot="r"]')!;
   expect(ready.title).toBe(COPY.slotReady('Photo r'));
+  expect(ready.textContent).toContain(COPY.slotReady('Photo r'));
   expect(ready.querySelector('[data-project-run-now-badge="ready"] svg')!.getAttribute('class')).toContain('text-success');
   expect(done.children).toHaveLength(RUN_NOW_DONE_SLOTS);
 });
