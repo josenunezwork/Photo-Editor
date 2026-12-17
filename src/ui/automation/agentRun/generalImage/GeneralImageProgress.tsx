@@ -127,7 +127,7 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
 
 /** A step still to come: a hollow ring on the 16-unit grid. */
 function RailTodoMark() {
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-strong" data-general-image-rail-mark="todo">
+  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-secondary" data-general-image-rail-mark="todo">
     <circle cx="8" cy="8" r="3.25" />
   </svg>;
 }
@@ -138,24 +138,25 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; }, []);
   const lastIndex = GENERAL_IMAGE_RAIL_STEPS.length - 1;
-  return <ol aria-label={COPY.rail} data-general-image-rail="true" className="grid gap-1">
+  return <ol aria-label={COPY.rail} data-general-image-rail="true" className="grid gap-2.5">
     {GENERAL_IMAGE_RAIL_STEPS.map((step, index) => {
       const status = generalImageRailStatus(track, step);
       const word = RESULT_COPY.photoStep[step];
       const ms = track?.totals[step];
       const duration = status === 'done' && ms !== undefined && ms >= 500 ? COPY.stepDuration(ms) : null;
       const round = step === 'painting' && (track?.drafts ?? 0) > 1 ? COPY.repairRound(track!.drafts) : null;
+      const nextTodo = index < lastIndex && generalImageRailStatus(track, GENERAL_IMAGE_RAIL_STEPS[index + 1]!) === 'todo';
       const spoken = status === 'done' ? COPY.stepDone(word, duration) : status === 'live' ? COPY.stepLive(word) : COPY.stepTodo(word);
       return <li key={step} data-general-image-rail-step={step} data-general-image-rail-status={status} aria-label={spoken}
         className={`relative grid grid-cols-[1rem_1fr_auto] items-center gap-x-2 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
-        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.25px] top-[13px] w-px overflow-hidden bg-border" style={{ height: 'calc(100% - 6px)' }}>
+        {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : status === 'live' ? 14 : 12, height: `calc(100% + 10px + ${nextTodo ? 4 : 1}px - ${status === 'done' ? 15 : status === 'live' ? 14 : 12}px)`, background: 'var(--text-secondary)' }}>
           <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block w-full bg-ask"
             style={{ height: status === 'done' ? '100%' : '0%', transition: still ? 'none' : `height 320ms ${RAIL_EASE}` }} />
         </span> : null}
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
             : status === 'live' ? <>
-              <span data-general-image-rail-halo="true" className="absolute inset-[-3px] rounded-full" style={{ background: 'color-mix(in srgb, var(--ask) 16%, transparent)', transition: still ? 'none' : `opacity 240ms ${RAIL_EASE}` }} />
+              <span data-general-image-rail-halo="true" className="absolute inset-0 rounded-full" style={{ border: '1px solid color-mix(in srgb, var(--ask) 60%, transparent)' }} />
               <span className="relative flex items-center justify-center"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
             </>
             : <RailTodoMark />}
