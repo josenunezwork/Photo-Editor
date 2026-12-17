@@ -277,7 +277,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             </div>
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
-              {busy ? <AskMark live={{ working: true }} size={14} /> : <Send aria-hidden="true" className="h-3 w-3" />}
+              {busy ? <AskMark live={{ working: true }} size={14} tone="current" /> : <Send aria-hidden="true" className="h-3 w-3" />}
               {busy ? askWaitingCopyV1(waited) : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>

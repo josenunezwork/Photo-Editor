@@ -15,7 +15,7 @@ export function skeletonSheenPhase(index: number): number {
 }
 
 /**
- * The house waiting look: a soft slanted glass band sweeping a placeholder (white about 12% in dark, 50% in light).
+ * The house waiting look: a soft slanted glass band sweeping a placeholder (white 60% band at about 24% in dark, full in light).
  * The parent must be `relative overflow-hidden`. Under reduced motion the band stays still and centred.
  */
 export function SkeletonSheen({ index = 0 }: Readonly<{ index?: number }>) {
@@ -25,7 +25,7 @@ export function SkeletonSheen({ index = 0 }: Readonly<{ index?: number }>) {
     className="pointer-events-none absolute inset-0 size-full opacity-[0.24] [:root[data-theme=light]_&]:opacity-100" preserveAspectRatio="none" viewBox="0 0 100 100">
     <defs><linearGradient id={`${id}-g`} x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stopColor="white" stopOpacity="0" />
-      <stop offset="0.5" stopColor="white" stopOpacity="0.5" />
+      <stop offset="0.5" stopColor="white" stopOpacity="0.6" />
       <stop offset="1" stopColor="white" stopOpacity="0" />
     </linearGradient></defs>
     <rect x={reduced ? 30 : -50} y="-10" width="40" height="120" fill={`url(#${id}-g)`} transform="skewX(-20)">

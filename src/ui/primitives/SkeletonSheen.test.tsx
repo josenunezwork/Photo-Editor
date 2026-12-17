@@ -34,10 +34,13 @@ describe('skeleton sheen', () => {
     expect(container.querySelector('.animate-pulse')).toBeNull();
     expect(container.querySelector('[data-projects-loading]')?.getAttribute('aria-busy')).toBe('true');
   });
-  it('geometry progress shows a determinate ring with a fraction and a sheen without one', () => {
+  it('geometry progress keeps one signal, the bar, with a still operation glyph', () => {
     reduce(false);
     const known = render(<GeometryProgressDialog work={{ label: geometryEditProgressMessage({ kind: 'flip-horizontal' }, 65), cancel: null }} />);
-    expect(document.querySelector('[data-energy-mark-fill]')).not.toBeNull();
+    expect(document.querySelector('[data-energy-mark]')).toBeNull();
+    expect(document.querySelector('.animate-spin')).toBeNull();
+    expect(document.querySelector('[data-geometry-progress-glyph]')).not.toBeNull();
+    expect(document.querySelector('[data-geometry-progress-fill] [data-skeleton-sheen]')).not.toBeNull();
     expect(document.querySelector('[data-geometry-progress-waiting]')).toBeNull();
     known.unmount();
     render(<GeometryProgressDialog work={{ label: 'Working…', cancel: null }} />);

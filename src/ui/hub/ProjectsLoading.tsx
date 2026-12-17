@@ -22,7 +22,7 @@ export function ProjectsLoading() {
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <div aria-hidden="true" data-projects-loading-tile="true" key={index}>
-                <div className="relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
+                <div className="relative aspect-[4/3] overflow-hidden rounded bg-control-track">
                   <SkeletonSheen index={index} />
                 </div>
                 <SkeletonLabelBar index={index} />

@@ -371,7 +371,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             {/* In the sheet it is named apart from the places card's Send, which the one "Ask a model" opens beside it. */}
             <button aria-label={sendLabel && !busy ? sendLabel : undefined} className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
-              {busy ? <AskMark live={{ working: true }} size={14} /> : <Send aria-hidden="true" className="h-3 w-3" />}
+              {busy ? <AskMark live={{ working: true }} size={14} tone="current" /> : <Send aria-hidden="true" className="h-3 w-3" />}
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>
