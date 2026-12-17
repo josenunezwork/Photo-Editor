@@ -15,7 +15,9 @@ import { PHOTO_TRIAGE_COPY, parsePhotoTriageRequest } from '@/lib/library/projec
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
-import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
+import { askProjectConversationKey, useAskProjectConversation, withAskProjectKeptFix } from './askProjectConversations';
+import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/AskProjectPinnedRow';
+import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
 import { askProjectLookPort } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
@@ -324,10 +326,12 @@ interface AskSetLookBinding {
 
 interface AskProjectWorkspaceBinding {
   /**
-   * The photo-independent project thread, present only while no photo is open. An open photo keeps its own
-   * photo conversation; the project still lends it the brief, export routing and triage.
+   * The photo-independent project thread, shown while no photo is open. An open project photo keeps its own turns
+   * under the project's pinned row; the project still lends it the brief, export routing, triage and its kept fixes.
    */
   readonly thread: ReturnType<typeof useAskProjectConversation> | null;
+  /** Writes one kept-fix line into the project thread for a Keep on one of its photos. */
+  readonly recordKeptFix: (fix: Readonly<{ id: string; photoId: string; request: string }>) => void;
   readonly controls: ReactNode;
   /** Records the request in the project thread and returns the message so an open photo can show it too. */
   readonly requestExport: (text: string) => AskMessage | null;
@@ -392,12 +396,19 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     setExportPlan(photos.length ? { id: planId.current, project: current, request, photos } : null);
     return message;
   };
-  // The project thread is visible only when no photo is open.
+  // With no photo open the project thread is the conversation; a project photo keeps its own turns under a pinned row.
   const projectThreadVisible = project !== null && documentId === '';
+  const pinnedRow = project && documentId ? askProjectPinnedRow({ photoProjectId: getProjectDocumentLink(documentId)?.projectId ?? null, project,
+    look: askProjectLookPort(project.id)?.summary?.() ?? null, needYou: 0 }) : null;
+  const returnToProject = (projectId: string) => {
+    useLibraryStore.getState().selectHubProject(projectId);
+    useEditorStore.getState().setHubOpen(true);
+  };
   const rules = mapProjectBriefRules(project?.brief);
-  const projectControls = project && (projectThreadVisible || project.brief) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">{projectThreadVisible ? <span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span> : null}
-      {projectThreadVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { projectConversation.clear(); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button> : null}</div>
+  const projectControls = project && (projectThreadVisible || project.brief || pinnedRow) ? <div className="mb-3 grid gap-2" data-ask-project={project.id}>
+    <AskProjectPinnedRow row={pinnedRow} onReturnToProject={returnToProject} />
+    {projectThreadVisible ? <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary"><span>{storageFailed ? ASK_PROJECT_COPY.storageFailed : ASK_PROJECT_COPY.local}</span>
+      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { projectConversation.clear(); setExportPlan(null); }}>{ASK_PROJECT_COPY.startFresh}</button></div> : null}
     {project.brief ? <div className="grid gap-1 text-[11px] text-secondary" data-ask-project-brief="true"><span className="w-fit rounded-full border border-border px-2 py-1">{ASK_PROJECT_COPY.following}</span>
       {rules.protectLabelColours ? <p>{ASK_PROJECT_COPY.labels}</p> : null}
       {rules.protectWhiteBackground ? <p>{ASK_PROJECT_COPY.white}</p> : null}
@@ -406,6 +417,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
   </div> : null;
   const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null, controls: projectControls,
+    recordKeptFix: fix => { projectConversation.update(lines => withAskProjectKeptFix(lines, fix)); },
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
@@ -2604,6 +2616,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.generation++;
       setMessages(current => settleAskMessages(current, 'keep'));
+      // A Keep on a project photo is one line in the project thread, which opens the photo again.
+      if (projectWorkspace?.photoId && !projectWorkspace.thread) {
+        projectWorkspace.recordKeptFix({ id: `ask-kept-fix-${review.reviewId}`, photoId: projectWorkspace.photoId, request: lookName || keptRequests.join(', ') });
+      }
       askSetLook.keep(null, null);
       const { document, history: { undoStack } } = useEditorStore.getState();
       const keptDocument = commandPublishedForDocument(document) === outcome.historyCommand && undoStack.at(-1) === outcome.historyCommand

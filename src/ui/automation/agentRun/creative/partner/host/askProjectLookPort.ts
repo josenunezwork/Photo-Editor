@@ -11,6 +11,8 @@ export interface AskProjectLookPort {
   readonly route: (words: string) => LookRequestRouteResult | null;
   /** Re-tries the samples with the revised look, as the page's own chips do. False when the page could not take it. */
   readonly revise: (revision: Extract<LookRequestRouteResult, { kind: 'revise' }>) => boolean;
+  /** The look in plain words (`plainLookSummary`: "White · Square · Roomy framing"), for the row pinned above a project photo. */
+  readonly summary?: () => string | null;
 }
 
 let current: AskProjectLookPort | null = null;

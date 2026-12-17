@@ -16,7 +16,8 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import { provideAskProjectLook } from './askProjectLookPort';
-import { askProjectConversationKey, clearAskProjectConversation } from './askProjectConversations';
+import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, readAskProjectConversation } from './askProjectConversations';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute';
 import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -100,8 +101,8 @@ afterEach(() => {
   effects.renders.length = 0;
 });
 
-async function mount() {
-  useEditorStore.setState({ document: createBlankDocument(20, 10, 'Product') });
+async function mount(keepOpenPhoto = false) {
+  if (!keepOpenPhoto) useEditorStore.setState({ document: createBlankDocument(20, 10, 'Product') });
   const result = render(<EditorCommandRegistryProvider><TooltipProvider>
     <CreativePartnerWorkspaceHost active presentation="column" />
   </TooltipProvider></EditorCommandRegistryProvider>);
@@ -146,7 +147,7 @@ function commitKeepCommand() {
   return command;
 }
 
-async function draftedTurn() {
+async function draftedTurn(keepOpenPhoto = false) {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   let release: (() => void) | null = null;
   const held = { hold: false, command: null as Command | null };
@@ -160,7 +161,7 @@ async function draftedTurn() {
       return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
     }),
   });
-  const view = await mount();
+  const view = await mount(keepOpenPhoto);
   act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context: checked.inputContext }); });
   act(() => { effects.props!.onReply?.('Warmer.', true); });
   await waitFor(() => expect(effects.props!.messages.at(-1)?.unkept).toBe(true));
@@ -327,6 +328,45 @@ describe('project Ask routes look words to the look on the page first', () => {
     act(() => { effects.props!.onInput({ type: 'submit', text: 'remove the price sticker', context: null }); });
     expect(revise).not.toHaveBeenCalled();
     expect(effects.props!.messages.some(message => message.reply?.includes('samples'))).toBe(false);
+  });
+});
+
+describe('a project photo keeps the project in view', () => {
+  afterEach(() => { useLibraryStore.setState({ projects: [], hubProjectId: null }); });
+
+  async function projectPhoto() {
+    const project = { id: 'pinned', name: 'Sample products', createdAt: 2, updatedAt: 2, documents: [{
+      id: 'honey', title: 'Honey jar', width: 20, height: 10, layerCount: 1, thumbnail: null, addedAt: 2,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'tile-honey' } }] };
+    const key = askProjectConversationKey(project.id, project.createdAt);
+    clearAskProjectConversation(key);
+    useLibraryStore.setState({ projects: [project] as never, hubProjectId: project.id });
+    const photo = createBlankDocument(20, 10, 'Honey jar');
+    useEditorStore.setState({ document: photo, hubOpen: false });
+    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'honey' });
+    return { project, key };
+  }
+
+  it('pins the project row above the photo\'s turns, and its click goes back to the project', async () => {
+    const { project } = await projectPhoto();
+    stubSession(draftedView());
+    render(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
+    await waitFor(() => expect(effects.props?.slots?.project).toBeTruthy());
+    const slot = render(<>{effects.props!.slots!.project}</>);
+    const row = slot.container.querySelector(`[data-ask-project-pinned="${project.id}"]`);
+    expect(row?.textContent).toContain('Sample products');
+    act(() => { (row as HTMLButtonElement).click(); });
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useLibraryStore.getState().hubProjectId).toBe(project.id);
+  });
+
+  it('a Keep on a project photo writes one kept-fix line into the project thread', async () => {
+    const { key } = await projectPhoto();
+    const { checked } = await draftedTurn(true);
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const lines = readAskProjectConversation(key).filter(isAskProjectKeptFix);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ keptPhotoId: 'honey' });
   });
 });
 
