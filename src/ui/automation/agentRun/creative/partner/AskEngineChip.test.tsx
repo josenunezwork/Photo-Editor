@@ -45,10 +45,10 @@ afterEach(() => {
 });
 
 describe('askEngineChipKind', () => {
-  it('folds every engine state into one of five kinds', () => {
+  it('folds every engine state into one of six kinds', () => {
     const expected: Readonly<Record<EngineConnectionState, AskEngineChipKind>> = {
       absent: 'device',
-      checking: 'linking', found: 'linking', 'proof-required': 'linking',
+      checking: 'unchecked', found: 'linking', 'proof-required': 'linking',
       connected: 'ready', replay: 'ready',
       working: 'working',
       'origin-refused': 'attention', 'model-missing': 'attention', 'provider-limited': 'attention',
@@ -104,10 +104,26 @@ describe('AskEngineChip', () => {
     for (const [name, fn] of Object.entries(store.connection)) if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
   });
 
-  it('checks a connection nobody has checked yet, once, on mount', () => {
-    mount({ phase: 'checking', worker: null });
+  it('never checks the engine by itself: it says "Not checked yet", still, until a check has run', () => {
+    reduceMotion(false);
+    const { button } = mount({ phase: 'checking', worker: null });
+    for (const [name, fn] of Object.entries(store.connection)) if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.unchecked);
+    expect(button.getAttribute('aria-label')).toBe(askEngineChipName('unchecked', ASK_ENGINE_CHIP_COPY.uncheckedTip));
+    const svg = button.querySelector('svg[data-ask-engine-chip]')!;
+    expect(svg.getAttribute('data-ask-engine-chip')).toBe('unchecked');
+    expect(svg.querySelectorAll('animate')).toHaveLength(0);
+    // A check another part of Ask ran is shown as it lands.
+    act(() => { store.set({ phase: 'absent', worker: null }); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.device);
+  });
+
+  it('runs the existing check when clicked while nothing is known, and opens the engine options', () => {
+    const { button, onOpenEngineOptions } = mount({ phase: 'checking', worker: null });
+    fireEvent.click(button);
     expect(store.connection.discover).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button').textContent).toBe(ASK_ENGINE_CHIP_COPY.label.linking);
+    expect(onOpenEngineOptions).toHaveBeenCalledOnce();
+    for (const [name, fn] of Object.entries(store.connection)) if (name !== 'discover' && vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
   });
 
   it('loops only while linking or working, and renders no animation under reduced motion', () => {

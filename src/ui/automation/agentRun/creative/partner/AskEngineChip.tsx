@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -24,7 +24,7 @@ const DEVICE_SPARK = 'M8 4.75Q8.51 7.49 11.25 8Q8.51 8.51 8 11.25Q7.49 8.51 4.75
  */
 const TRAVEL_DOTS = [{ cx: 6, cy: 10, r: 0.9 }, { cx: 7.6, cy: 8.4, r: 0.7 }] as const;
 const GLYPH_COLOUR: Readonly<Record<AskEngineChipKind, string>> = {
-  device: 'text-secondary', linking: 'text-secondary', ready: 'text-primary', working: 'text-primary', attention: 'text-secondary',
+  unchecked: 'text-muted', device: 'text-secondary', linking: 'text-secondary', ready: 'text-primary', working: 'text-primary', attention: 'text-secondary',
 };
 
 export interface AskEngineChipProps {
@@ -34,8 +34,8 @@ export interface AskEngineChipProps {
 
 /**
  * Ask's header engine chip: one glyph and a short label saying whether Ask works on this device or through a model.
- * It reads the engine connection and changes nothing on it, except that a connection nobody has checked yet
- * ('checking') is discovered once on mount, as the Project Hub's receipt does; otherwise "Connecting" would never end.
+ * It reads the engine connection and never checks it by itself: until a check has run for another reason, it says
+ * "Not checked yet". A click opens the engine options and, while nothing is known, runs the existing check.
  */
 export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
@@ -43,13 +43,15 @@ export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const kind = askEngineChipKind(state);
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
-  const tip = askEngineChipTip(ENGINE_CONNECTION_STATES[state].label, images);
+  const tip = kind === 'unchecked' ? ASK_ENGINE_CHIP_COPY.uncheckedTip : askEngineChipTip(ENGINE_CONNECTION_STATES[state].label, images);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const narrow = useNarrowHeader(buttonRef);
-  // Once on mount; later checks belong to whoever starts them (opening the options, a request).
-  useEffect(() => { if (generalImageConnection.get().phase === 'checking') void generalImageConnection.discover(); }, []);
   return <AskTip content={tip} side="bottom">
-    <button ref={buttonRef} type="button" data-ask-engine-chip-button={kind} aria-label={askEngineChipName(kind, tip)} onClick={onOpenEngineOptions}
+    <button ref={buttonRef} type="button" data-ask-engine-chip-button={kind} aria-label={askEngineChipName(kind, tip)} onClick={() => {
+        // The person asked: an engine nobody has checked yet is checked now, with the same probe the options run.
+        if (generalImageConnection.get().phase === 'checking') void generalImageConnection.discover();
+        onOpenEngineOptions();
+      }}
       className="focus-ring inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[8px] px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11">
       <AskEngineChipGlyph kind={kind} imagesOn={images === 'on'} />
       {narrow ? null : <span aria-hidden="true" className="text-[11px] font-medium leading-4">{ASK_ENGINE_CHIP_COPY.label[kind]}</span>}
@@ -96,6 +98,10 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
     {kind === 'device' ? <>
       <rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.75" />
       <path d={DEVICE_SPARK} fill="currentColor" strokeWidth={0.5} />
+    </> : null}
+    {kind === 'unchecked' ? <>
+      <path d={FRAME_OPEN} />
+      <path d={CORNER_SPARK} strokeWidth={0.75} />
     </> : null}
     {kind === 'linking' ? <>
       <path d={FRAME_OPEN} strokeDasharray="2.5 2.1">
