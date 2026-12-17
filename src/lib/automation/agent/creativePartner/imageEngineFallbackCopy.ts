@@ -5,8 +5,9 @@ export { imageEngineFallbackKind, type ImageEngineFallbackKind } from '@/lib/com
 export type ImageEngineFallbackSide = 'left' | 'right' | 'top' | 'bottom';
 
 /**
- * What Ask offers on the device in place of an engine-only request. `words` are sent through Ask's own box, exactly
- * as if typed; `then` is a follow-up sent once that draft is on the photo.
+ * What Ask offers on the device in place of an engine-only request. Nothing is sent until the person picks it: `words`
+ * then go through Ask's own box as a picked turn, and `then` is a follow-up steer on that same turn once its draft is
+ * on the photo (it adds no row of its own).
  */
 export type ImageEngineFallbackAlternative = Readonly<{ label: string; words: string; then?: string }>;
 
@@ -15,6 +16,11 @@ export type ImageEngineFallbackCanvas = Readonly<{ aspect: readonly [number, num
 
 export type ImageEngineFallbackPlan = Readonly<{
   kind: ImageEngineFallbackKind;
+  /** What needs the engine, in one sentence. */
+  need: string;
+  /** What Ask can do here instead, in one sentence. */
+  offers: string;
+  /** `need` then `offers`: the whole answer. Neither part quotes the request; it is already on screen above. */
   sentence: string;
   alternatives: readonly ImageEngineFallbackAlternative[];
   canvas?: ImageEngineFallbackCanvas;
@@ -24,9 +30,12 @@ const sideWords: Readonly<Record<ImageEngineFallbackSide, string>> = { left: 'th
 
 export const IMAGE_ENGINE_FALLBACK_COPY = Object.freeze({
   // These answer the request before any draft exists, and stay on it when none can be made, so they offer, never claim.
-  background: (request: string) => `For “${request}”, a new scene needs the image engine. On this device I can put the subject on a plain white background.`,
-  extension: (request: string, label = 'Extend to Square') => `For “${request}”, new photo content needs the image engine, and the engine keeps the photo’s size. On this device, ${label} enlarges the canvas and fills the new space from the photo’s own edges.`,
-  lighting: (request: string, side: ImageEngineFallbackSide | null = null) => `For “${request}”, a new light source and cast shadows need the image engine. On this device I can make the light warmer and brighter${side ? ` from ${sideWords[side]}` : ''}.`,
+  backgroundNeed: 'A new scene needs the image engine.',
+  backgroundOffers: 'Here I can do a plain white or a blurred background.',
+  lightingNeed: 'New light and shadows need the image engine.',
+  lightingOffers: (side: ImageEngineFallbackSide | null = null) => `Here I can warm and brighten it${side ? ` from ${sideWords[side]}` : ''}.`,
+  extensionNeed: 'New photo content needs the image engine.',
+  extensionOffers: 'Here I can extend the canvas from the photo’s edges.',
   whiteBackground: 'White Background', blurBackground: 'Blur Background',
   whiteBackgroundWords: 'Make the background white', blurBackgroundWords: 'Blur the background',
   lightWords: 'Make it warmer and brighter',
@@ -56,28 +65,28 @@ export function readImageEngineFallbackCanvas(words: string): ImageEngineFallbac
   return Object.freeze({ aspect: null, side: /\b(?:widen|wider|sides)\b/iu.test(words) ? 'sides' : 'auto' });
 }
 
+const fallbackPlan = (kind: ImageEngineFallbackKind, need: string, offers: string, alternatives: readonly ImageEngineFallbackAlternative[],
+  canvas?: ImageEngineFallbackCanvas): ImageEngineFallbackPlan =>
+  Object.freeze({ kind, need, offers, sentence: `${need} ${offers}`, alternatives: Object.freeze(alternatives.map(alternative => Object.freeze(alternative))),
+    ...(canvas ? { canvas } : {}) });
+
 export function describeImageEngineFallbackPlan(words: string): ImageEngineFallbackPlan | null {
   const kind = imageEngineFallbackKind(words);
   if (!kind) return null;
-  const request = words.trim();
+  const copy = IMAGE_ENGINE_FALLBACK_COPY;
   if (kind === 'background') {
-    return Object.freeze({ kind, sentence: IMAGE_ENGINE_FALLBACK_COPY.background(request), alternatives: Object.freeze([
-      Object.freeze({ label: IMAGE_ENGINE_FALLBACK_COPY.whiteBackground, words: IMAGE_ENGINE_FALLBACK_COPY.whiteBackgroundWords }),
-      // A blur forgives a rough subject edge, so it is the second try when the plain background cannot be drafted.
-      Object.freeze({ label: IMAGE_ENGINE_FALLBACK_COPY.blurBackground, words: IMAGE_ENGINE_FALLBACK_COPY.blurBackgroundWords }),
-    ]) });
+    return fallbackPlan(kind, copy.backgroundNeed, copy.backgroundOffers, [
+      { label: copy.whiteBackground, words: copy.whiteBackgroundWords },
+      { label: copy.blurBackground, words: copy.blurBackgroundWords },
+    ]);
   }
   if (kind === 'lighting') {
     const sideLight = readSide(words);
-    return Object.freeze({ kind, sentence: IMAGE_ENGINE_FALLBACK_COPY.lighting(request, sideLight), alternatives: Object.freeze([
-      Object.freeze({ label: IMAGE_ENGINE_FALLBACK_COPY.lightLabel(sideLight), words: IMAGE_ENGINE_FALLBACK_COPY.lightWords,
-        ...(sideLight ? { then: IMAGE_ENGINE_FALLBACK_COPY.sideScope(sideLight) } : {}) }),
-    ]) });
+    return fallbackPlan(kind, copy.lightingNeed, copy.lightingOffers(sideLight), [{ label: copy.lightLabel(sideLight), words: copy.lightWords,
+      ...(sideLight ? { then: copy.sideScope(sideLight) } : {}) }]);
   }
   const canvas = readImageEngineFallbackCanvas(words);
-  const label = IMAGE_ENGINE_FALLBACK_COPY.extendLabel(canvas);
-  return Object.freeze({ kind, canvas, sentence: IMAGE_ENGINE_FALLBACK_COPY.extension(request, label),
-    alternatives: Object.freeze([Object.freeze({ label, words: request })]) });
+  return fallbackPlan(kind, copy.extensionNeed, copy.extensionOffers, [{ label: copy.extendLabel(canvas), words: words.trim() }], canvas);
 }
 
 export function describeImageEngineFallback(words: string): string | null {

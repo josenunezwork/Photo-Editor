@@ -9,11 +9,12 @@ it.each([
   ['Extend canvas to square and fill naturally', 'extension'],
   ['Outpaint the edges', 'extension'],
   ['Add soft morning light from left and realistic cast shadow', 'lighting'],
-] as const)('preserves the entire request and names its relevant alternative: %s', (words, kind) => {
+] as const)('answers in its own words, never quoting the request: %s', (words, kind) => {
   expect(imageEngineFallbackKind(words)).toBe(kind);
   const expected = describeImageEngineFallbackPlan(words)!.sentence;
   expect(describeImageEngineFallback(words)).toBe(expected);
-  expect(expected).toContain(words);
+  expect(expected).not.toContain(words);
+  expect(expected).not.toMatch(/[“”"]/u);
   expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: words, support: 'unsupported' }], conversation: null })?.text).toBe(expected);
   expect(describeCreativeAssignmentFallbackHintV1([{ wording: words, support: 'unsupported' }]).text).toBe(expected);
 });
@@ -31,7 +32,15 @@ it('turns each engine-only request into an on-device version Ask can send', () =
   expect(describeImageEngineFallbackPlan('Relight the portrait')?.alternatives[0]).toEqual({ label: 'Warmer, Brighter Light', words: 'Make it warmer and brighter' });
   const extension = describeImageEngineFallbackPlan('Extend to square and fill naturally');
   expect(extension).toMatchObject({ kind: 'extension', canvas: { aspect: [1, 1], side: 'auto' }, alternatives: [{ label: 'Extend to Square' }] });
-  expect(extension?.sentence).toContain('Extend to Square');
+  expect(extension?.sentence).toBe('New photo content needs the image engine. Here I can extend the canvas from the photo’s edges.');
+});
+
+it.each([
+  ['Replace the background with a sunny beach', 'A new scene needs the image engine.', 'Here I can do a plain white or a blurred background.'],
+  ['Add soft morning light from left and realistic cast shadow', 'New light and shadows need the image engine.', 'Here I can warm and brighten it from the left.'],
+  ['Relight the portrait', 'New light and shadows need the image engine.', 'Here I can warm and brighten it.'],
+] as const)('splits the answer into what needs the engine and what works here: %s', (words, need, offers) => {
+  expect(describeImageEngineFallbackPlan(words)).toMatchObject({ need, offers, sentence: `${need} ${offers}` });
 });
 
 // The sentence answers the request before any draft exists (and stays on it if none comes), so it offers, never claims.
@@ -39,7 +48,7 @@ it.each(['Replace the background with a sunny beach', 'Add soft morning light fr
   'offers the on-device version without saying it is already on the photo: %s', words => {
     const sentence = describeImageEngineFallbackPlan(words)!.sentence;
     expect(sentence).not.toMatch(/\bhere is\b/iu);
-    expect(sentence).toContain('On this device I can');
+    expect(sentence).toContain('Here I can');
   });
 
 it.each([
