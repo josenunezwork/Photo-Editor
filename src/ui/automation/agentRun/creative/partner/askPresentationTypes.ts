@@ -170,7 +170,12 @@ export interface AskExperienceProps {
   readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   readonly draft: AskDraft;
   readonly onDraftChange: (draft: AskDraft) => void;
-  readonly onInput: (input: CreativeAssignmentInputV1, meta?: AskInputMeta) => CreativeAssignmentDispatchResultV1 | void;
+  readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;
+  /**
+   * Called synchronously just before each submit or steer `onInput` with how it came about: a pick's mark, or null for
+   * typed words. The host records the mark on the message it adds for that input (a `then` step adds none).
+   */
+  readonly onInputMeta?: (meta: AskInputMeta | null) => void;
   /** Explicit human gesture only. The host revalidates and owns publication. */
   readonly onKeep: (review: CreativeAssignmentPublicationReviewV1) => void | Promise<void>;
   readonly presentation: AskPresentation;
