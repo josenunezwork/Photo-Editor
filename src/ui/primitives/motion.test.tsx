@@ -247,4 +247,25 @@ describe('loops', () => {
     view.rerender(<Probe running={false} />);
     expect(paused.value).toBe(false);
   });
+
+  it('holds an SVG that replaces the first while the loop keeps running', () => {
+    const first = fakeSvg(), second = fakeSvg();
+    function Probe() {
+      const ref = useRef<HTMLSpanElement>(null);
+      useSvgLoopsPauseWhenHidden(ref, true);
+      return <span ref={ref} />;
+    }
+    const view = render(<Probe />);
+    const span = view.container.querySelector('span')!;
+    span.append(first.svg);
+    view.rerender(<Probe />);
+    setVisibility('hidden');
+    expect(first.paused.value).toBe(true);
+    span.replaceChildren(second.svg);
+    view.rerender(<Probe />);
+    expect(second.paused.value).toBe(true);
+    expect(first.paused.value).toBe(false);
+    view.unmount();
+    expect(second.paused.value).toBe(false);
+  });
 });

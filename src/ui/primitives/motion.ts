@@ -7,7 +7,7 @@
  * `[role='menuitem']` a 150 ms transition at the same specificity as a single class, and it is emitted after this
  * file, so a bare `.mo-press` would lose its timing on those rows.
  */
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 
@@ -227,13 +227,17 @@ export function pauseSvgLoopsWhenHidden(svg: SVGSVGElement | null | undefined): 
 
 /**
  * Holds the SMIL loops in the SVG at or around `ref` paused while the tab is hidden, for as long as `running` is
- * true. Use it on every SVG that carries a `repeatCount="indefinite"` animation.
+ * true. Use it on every SVG that carries a `repeatCount="indefinite"` animation. The SVG is looked up again after
+ * every render, so one that replaces it while `running` stays true is held in its place.
  */
 export function useSvgLoopsPauseWhenHidden(ref: RefObject<Element | null>, running: boolean): void {
+  const held = useRef<{ svg: SVGSVGElement; release: () => void } | null>(null);
   useEffect(() => {
-    if (!running) return undefined;
-    const node = ref.current;
-    const svg = node instanceof SVGSVGElement ? node : node instanceof SVGElement ? node.ownerSVGElement : node?.querySelector('svg');
-    return pauseSvgLoopsWhenHidden(svg);
-  }, [ref, running]);
+    const node = running ? ref.current : null;
+    const svg = (node instanceof SVGSVGElement ? node : node instanceof SVGElement ? node.ownerSVGElement : node?.querySelector('svg')) ?? null;
+    if (held.current?.svg === svg) return;
+    held.current?.release();
+    held.current = svg ? { svg, release: pauseSvgLoopsWhenHidden(svg) } : null;
+  });
+  useEffect(() => () => { held.current?.release(); held.current = null; }, []);
 }
