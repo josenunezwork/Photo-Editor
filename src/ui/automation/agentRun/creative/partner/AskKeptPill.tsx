@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react';
+import { MOTION_MS, playMotion } from '@/ui/primitives/motion';
+import { AskDraftKeepGlyph } from './AskDraftBarGlyphs';
+import { playAskDraftBarSettle, playAskDraftStatusSwap, type AskDraftBarSettleBox } from './askDraftBarMotion';
+import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
+
+/** How long each answer stays on the photo; the clock stops while the pill is hovered or holds keyboard focus. */
+export const ASK_KEPT_PILL_MS = Object.freeze({ kept: 6000, discarded: 8000 });
+/** After the pointer or focus leaves, the pill stays at least this long, so it never vanishes under a departing hand. */
+const RESUME_FLOOR_MS = 1500;
+/** The bar's height when the mount gives no measured box to settle from. */
+const BAR_HEIGHT_PX = 40;
+
+export interface AskKeptPillProps {
+  /** Which judgement the bar settled into. */
+  readonly kind: 'kept' | 'discarded';
+  /** Kept: the same Undo the thread's row calls. */
+  readonly onUndo?: () => void;
+  /** After Undo on the pill: Redo of that same History step. */
+  readonly onRedo?: () => void;
+  /** Discarded: puts the same draft back on the photo, unkept. */
+  readonly onBringBack?: () => void;
+  /** The pill has left (its time ran out, or Bring back was pressed); the mount can drop it. */
+  readonly onLeave?: () => void;
+  /** The bar's box when it was judged. Without it the settle starts from the seat's own width. */
+  readonly from?: AskDraftBarSettleBox | null;
+  /** `seat` places the pill where the bar stood on the photo; `inline` leaves placing to the mount. */
+  readonly placement?: 'seat' | 'inline';
+}
+
+const SEAT_STYLE: CSSProperties = {
+  bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640,
+};
+const ACTION_CLASS = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+
+/** Keyboard focus holds the pill; the focus a mouse press leaves on a button does not, or one click would pin it. */
+function focusHolds(target: Element): boolean {
+  try { return target.matches(':focus-visible'); } catch { return true; }
+}
+
+/**
+ * The answer a judged draft leaves on the photo, in the bar's seat: "✓ Kept · Undo" or "Discarded · Bring back",
+ * and "Undone · Keep again" after Undo. It changes no state itself; every button is a callback. It leaves by itself
+ * when its time is up, and tells the mount through `onLeave`.
+ */
+export function AskKeptPill({ kind, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
+  const [undone, setUndone] = useState(false);
+  const [gone, setGone] = useState(false);
+  // Filled after mount, so a screen reader hears the word as a change to a live region, once per answer.
+  const [said, setSaid] = useState(false);
+  // Counts the answers shown; each new one restarts the clock.
+  const [turn, setTurn] = useState(0);
+  const seatRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const wordRef = useRef<HTMLSpanElement | null>(null);
+  const held = useRef({ hover: false, focus: false });
+  const clock = useRef({ timer: 0, exit: 0, left: 0, since: 0, leaving: null as Animation | null });
+  const leaveRef = useRef(onLeave);
+  useEffect(() => { leaveRef.current = onLeave; }, [onLeave]);
+
+  const state = kind === 'discarded' ? 'discarded' : undone ? 'undone' : 'kept';
+  const word = ASK_KEPT_PILL_COPY[state];
+
+  const leave = useCallback(() => {
+    window.clearTimeout(clock.current.timer);
+    const finish = () => { setGone(true); leaveRef.current?.(); };
+    const pill = pillRef.current;
+    const exit = pill ? playMotion(pill, 'dismiss') : null;
+    if (!exit) { finish(); return; }
+    clock.current.leaving = exit;
+    // A timer, not the animation's `finish`: a hidden tab never ends an animation, and the pill must still go.
+    clock.current.exit = window.setTimeout(finish, MOTION_MS.exit);
+  }, []);
+
+  const run = useCallback((ms: number) => {
+    window.clearTimeout(clock.current.timer);
+    clock.current.left = ms;
+    clock.current.since = Date.now();
+    if (held.current.hover || held.current.focus) return;
+    clock.current.timer = window.setTimeout(leave, ms);
+  }, [leave]);
+
+  const hold = useCallback((by: 'hover' | 'focus') => {
+    const already = held.current.hover || held.current.focus;
+    held.current[by] = true;
+    if (already) return;
+    window.clearTimeout(clock.current.timer);
+    clock.current.left = Math.max(0, clock.current.left - (Date.now() - clock.current.since));
+  }, []);
+  const release = useCallback((by: 'hover' | 'focus') => {
+    held.current[by] = false;
+    if (held.current.hover || held.current.focus) return;
+    run(Math.max(clock.current.left, RESUME_FLOOR_MS));
+  }, [run]);
+
+  useEffect(() => {
+    const timers = clock.current;
+    run(ASK_KEPT_PILL_MS[kind]);
+    // An answer pressed while the pill was already leaving brings it back whole.
+    return () => { window.clearTimeout(timers.timer); window.clearTimeout(timers.exit); timers.leaving?.cancel(); timers.leaving = null; };
+  }, [kind, turn, run]);
+
+  useEffect(() => { setSaid(true); }, []);
+
+  // The settle plays once, as the bar becomes the pill; later answers on the same pill only swap the word.
+  useLayoutEffect(() => {
+    if (placement !== 'seat') return undefined;
+    const pill = pillRef.current;
+    const box = from ?? { width: seatRef.current?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };
+    const settle = playAskDraftBarSettle(pill, box);
+    return () => settle?.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, from the box the bar had when it was judged.
+  }, []);
+  useLayoutEffect(() => {
+    if (turn === 0) return undefined;
+    const swap = playAskDraftStatusSwap(wordRef.current);
+    return () => swap?.cancel();
+  }, [turn]);
+
+  if (gone) return null;
+
+  const answer = (next: boolean, call: (() => void) | undefined) => { call?.(); setUndone(next); setTurn(count => count + 1); };
+  const focusIn = (event: FocusEvent<HTMLDivElement>) => {
+    if (focusHolds(event.target)) hold('focus');
+  };
+  const focusOut = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    release('focus');
+  };
+
+  const pill = <div ref={pillRef} data-ask-kept-pill={state} data-automation-workspace-host="true"
+    className="pointer-events-auto inline-flex h-8 shrink-0 items-center justify-end gap-1.5 whitespace-nowrap rounded-full border border-border floating-material pl-3 pr-1 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
+    onMouseEnter={() => hold('hover')} onMouseLeave={() => release('hover')}
+    onFocus={focusIn} onBlur={focusOut}>
+    <span role="status" className="sr-only">{said ? word : ''}</span>
+    <span ref={wordRef} aria-hidden="true" data-ask-kept-pill-word="true" className="inline-flex shrink-0 items-center gap-1.5 font-medium">
+      {state === 'kept' ? <AskDraftKeepGlyph beat={turn + 1} /> : null}{word}
+    </span>
+    <span aria-hidden="true" className="text-secondary">·</span>
+    {state === 'kept' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="undo" onClick={() => answer(true, onUndo)}>{ASK_KEPT_PILL_COPY.undo}</button>
+      : state === 'undone' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="redo" onClick={() => answer(false, onRedo)}>{ASK_KEPT_PILL_COPY.keepAgain}</button>
+        : <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="bring-back"
+          onClick={() => { window.clearTimeout(clock.current.timer); onBringBack?.(); setGone(true); leaveRef.current?.(); }}>{ASK_KEPT_PILL_COPY.bringBack}</button>}
+  </div>;
+
+  if (placement === 'inline') return pill;
+  // The seat is the bar's own box, so the pill rests at its end, where Keep and Discard were pressed.
+  return <div ref={seatRef} data-ask-kept-pill-seat="true" style={SEAT_STYLE}
+    className="pointer-events-none absolute z-[9] flex -translate-x-1/2 items-end justify-end">{pill}</div>;
+}

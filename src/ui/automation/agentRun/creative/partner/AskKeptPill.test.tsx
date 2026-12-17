@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AskKeptPill, ASK_KEPT_PILL_MS } from './AskKeptPill';
+import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+const pill = () => document.querySelector<HTMLElement>('[data-ask-kept-pill]');
+const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+describe('AskKeptPill', () => {
+  it('kept: says Kept once, in the bar’s seat, and Undo calls onUndo once', () => {
+    const onUndo = vi.fn();
+    render(<AskKeptPill kind="kept" onUndo={onUndo} />);
+    expect(pill()?.dataset.askKeptPill).toBe('kept');
+    expect(pill()?.parentElement?.dataset.askKeptPillSeat).toBe('true');
+    expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.kept);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(pill()?.querySelector('[data-ask-draft-bar-glyph="keep"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('after Undo it reads Undone with Keep again, which calls onRedo once and reads Kept again', () => {
+    const onUndo = vi.fn(); const onRedo = vi.fn();
+    render(<AskKeptPill kind="kept" onUndo={onUndo} onRedo={onRedo} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
+    expect(pill()?.dataset.askKeptPill).toBe('undone');
+    expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.undone);
+    expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.undo })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain }));
+    expect(onRedo).toHaveBeenCalledTimes(1);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(pill()?.dataset.askKeptPill).toBe('kept');
+  });
+
+  it('leaves after 6 s and tells the mount once', () => {
+    const onLeave = vi.fn();
+    render(<AskKeptPill kind="kept" onLeave={onLeave} />);
+    pass(ASK_KEPT_PILL_MS.kept - 1);
+    expect(pill()).not.toBeNull();
+    expect(onLeave).not.toHaveBeenCalled();
+    pass(1);
+    expect(pill()).toBeNull();
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('Undone gets its own 6 s from the press', () => {
+    render(<AskKeptPill kind="kept" />);
+    pass(5000);
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
+    pass(5999);
+    expect(pill()?.dataset.askKeptPill).toBe('undone');
+    pass(1);
+    expect(pill()).toBeNull();
+  });
+
+  it('stays while hovered, then leaves once the pointer has gone', () => {
+    const onLeave = vi.fn();
+    render(<AskKeptPill kind="kept" onLeave={onLeave} />);
+    pass(5000);
+    fireEvent.mouseEnter(pill()!);
+    pass(60_000);
+    expect(pill()).not.toBeNull();
+    fireEvent.mouseLeave(pill()!);
+    // One second was left; the pill still gives a departing hand a moment.
+    pass(1499);
+    expect(pill()).not.toBeNull();
+    pass(1);
+    expect(pill()).toBeNull();
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while it holds keyboard focus', () => {
+    render(<AskKeptPill kind="kept" />);
+    const undo = screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo });
+    act(() => { undo.focus(); });
+    pass(60_000);
+    expect(pill()).not.toBeNull();
+    act(() => { undo.blur(); });
+    pass(ASK_KEPT_PILL_MS.kept);
+    expect(pill()).toBeNull();
+  });
+
+  it('discarded: leaves after 8 s, not 6', () => {
+    const onLeave = vi.fn();
+    render(<AskKeptPill kind="discarded" onLeave={onLeave} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.discarded);
+    expect(pill()?.querySelector('svg')).toBeNull();
+    pass(ASK_KEPT_PILL_MS.discarded - 1);
+    expect(pill()).not.toBeNull();
+    pass(1);
+    expect(pill()).toBeNull();
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('discarded: Bring back calls once and the pill goes at once', () => {
+    const onBringBack = vi.fn(); const onLeave = vi.fn();
+    render(<AskKeptPill kind="discarded" onBringBack={onBringBack} onLeave={onLeave} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.bringBack }));
+    expect(onBringBack).toHaveBeenCalledTimes(1);
+    expect(pill()).toBeNull();
+    pass(ASK_KEPT_PILL_MS.discarded);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears its timer when the mount drops it', () => {
+    const onLeave = vi.fn();
+    const view = render(<AskKeptPill kind="kept" onLeave={onLeave} />);
+    view.unmount();
+    pass(ASK_KEPT_PILL_MS.kept);
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('inline placement leaves placing to the mount', () => {
+    render(<AskKeptPill kind="kept" placement="inline" />);
+    expect(document.querySelector('[data-ask-kept-pill-seat]')).toBeNull();
+    expect(pill()).not.toBeNull();
+  });
+});
