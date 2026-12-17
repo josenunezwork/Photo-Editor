@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 
@@ -103,8 +103,8 @@ export interface CatalogueBatch {
 }
 
 const COUNT_IN_WORDS = /(\d+)\s+of\s+(\d+)/;
-const SEGMENT_LIMIT = 40;
-const TRACK_WIDTH = 136;
+const SEGMENT_LIMIT = 16;
+const TRACK_WIDTH = 160;
 const TRACK_HEIGHT = 8;
 /** One left-to-right sweep when a batch completes: inside the 120-320ms band. */
 const SWEEP_MS = 320;
@@ -151,13 +151,14 @@ function useBatchTrack(batch: CatalogueBatch | null): { shown: CatalogueBatch | 
 }
 
 /**
- * The slim progress track beside a batch's words: one segment per photo up to 40 (finished fill in the hue, the live
- * one shimmers, failed are warn), else one bar with a tick every 10%. Decoration only: the line beside it says
- * the same in words. Still under reduced motion.
+ * The slim progress track beside a batch's words: one rounded segment per photo up to 16 (finished fill in the row's
+ * tone, the live one shimmers, failed are warn), else one bar with a 1px gap every 10%. Decoration only: the line
+ * beside it already says the count in words. Still under reduced motion.
  */
-function BatchTrack({ batch, sweeping }: Readonly<{ batch: CatalogueBatch; sweeping: boolean }>) {
+function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch; sweeping: boolean; tone: string }>) {
   const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
   const light = useRef<HTMLSpanElement>(null);
+  const mask = useId();
   useEffect(() => {
     const element = light.current;
     if (!sweeping || !element || typeof element.animate !== 'function') return;
@@ -167,9 +168,9 @@ function BatchTrack({ batch, sweeping }: Readonly<{ batch: CatalogueBatch; sweep
   const { done, total } = batch;
   const failed = new Set(batch.failedAt ?? []);
   const segmented = total <= SEGMENT_LIMIT;
-  const gap = total > 20 ? 1 : 2;
+  const gap = 2;
   const width = (TRACK_WIDTH - gap * (total - 1)) / total;
-  return <span className="inline-flex shrink-0 items-center gap-2" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>
+  return <span className="inline-flex shrink-0 items-center" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>
     <span aria-hidden="true" className="relative inline-flex overflow-hidden rounded-full" data-catalogue-band-track={sweeping ? 'done' : 'live'}
       style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
       <svg viewBox={`0 0 ${String(TRACK_WIDTH)} ${String(TRACK_HEIGHT)}`} width={TRACK_WIDTH} height={TRACK_HEIGHT} focusable="false">
@@ -178,25 +179,31 @@ function BatchTrack({ batch, sweeping }: Readonly<{ batch: CatalogueBatch; sweep
           const live = index === done && !sweeping;
           const state = isFailed ? 'failed' : index < done ? 'done' : live ? 'live' : 'todo';
           // A failed photo stands a little taller than the rest, so it reads by shape as well as colour.
-          return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={Math.min(2, width / 2)}
+          return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={3}
             data-segment={state}
-            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' ? 'var(--ask)' : live ? 'var(--ask)' : 'var(--border-control)',
+            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--border-control)',
               opacity: live ? 0.45 : 1, transition: 'fill 160ms var(--ease-out)' }}>
             {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur="1.2s" repeatCount="indefinite" /> : null}
           </rect>;
         }) : <>
-          <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
-          <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
-            style={{ width: (done / total) * TRACK_WIDTH, fill: 'var(--ask)', transition: 'width 240ms var(--ease-out)' }} />
-          {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
-          {Array.from({ length: 9 }, (_, tick) => <rect key={tick} x={((tick + 1) / 10) * TRACK_WIDTH - 0.5} y={0} width={1} height={TRACK_HEIGHT}
-            data-tick="true" style={{ fill: 'var(--panel)', opacity: 0.8 }} />)}
+          <defs>
+            <mask id={mask}>
+              <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} fill="white" />
+              {Array.from({ length: 9 }, (_, tick) => <rect key={tick} x={((tick + 1) / 10) * TRACK_WIDTH - 0.5} y={0} width={1} height={TRACK_HEIGHT}
+                data-tick="true" fill="black" />)}
+            </mask>
+          </defs>
+          <g mask={`url(#${mask})`}>
+            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
+            <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
+              style={{ width: (done / total) * TRACK_WIDTH, fill: tone, transition: 'width 240ms var(--ease-out)' }} />
+            {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
+          </g>
         </>}
       </svg>
       {sweeping ? <span ref={light} data-catalogue-band-sweep="true" className="pointer-events-none absolute inset-y-0 left-0 w-1/2"
         style={{ background: 'linear-gradient(90deg, transparent, color-mix(in srgb, white 70%, transparent), transparent)', transform: still ? 'translateX(200%)' : undefined }} /> : null}
     </span>
-    <span aria-hidden="true" className="text-[12px] tabular-nums text-secondary" data-catalogue-band-count="true">{done} of {total}</span>
   </span>;
 }
 
@@ -245,6 +252,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
   const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps -- batchKey stands for the override's values
   const track = useBatchTrack(batch);
+  // The sweep after a batch outlives its model, so the tone is kept from the last live render.
+  const trackTone = useRef('var(--accent)');
+  if (batch) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
@@ -306,7 +316,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
-      {track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} /> : null}
+      {track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
       <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         <span>{model.headline}</span>
