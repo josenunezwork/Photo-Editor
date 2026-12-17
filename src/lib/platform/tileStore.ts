@@ -1,6 +1,9 @@
 import { deflateSync, inflateSync } from 'fflate';
 
 import {
+  isRecoveryPixelResourceFormat,
+  isSupportedRecoveryRecordVersion,
+  recoveryPixelResourceBytesPerPixel,
   validRecoveryResourceDimensions,
   type RecoveryPixelResourceCompression,
   type RecoveryPixelResourceFormat,
@@ -69,6 +72,7 @@ export interface TileDocumentRecord<Payload = unknown> {
 export interface StoredRecoveryResourceRecord {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  readonly recordVersion?: number;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -82,6 +86,7 @@ export interface StoredRecoveryResourceRecord {
 export interface LoadedRecoveryResourceRecord {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  readonly recordVersion?: number;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -645,10 +650,11 @@ function isAdmissibleStoredResourceRecord(
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<StoredRecoveryResourceRecord>;
   if (record.contentHash !== expectedHash) return false;
-  if (record.format !== 'rgba8' && record.format !== 'mask8') return false;
+  if (!isSupportedRecoveryRecordVersion(record.recordVersion)) return false;
+  if (!isRecoveryPixelResourceFormat(record.format)) return false;
   if (typeof record.width !== 'number' || typeof record.height !== 'number') return false;
   if (!validRecoveryResourceDimensions(record.width, record.height)) return false;
-  const expectedRawBytes = record.width * record.height * (record.format === 'mask8' ? 1 : 4);
+  const expectedRawBytes = record.width * record.height * recoveryPixelResourceBytesPerPixel(record.format);
   if (record.rawByteLength !== expectedRawBytes) return false;
   if (record.compression !== 'deflate' && record.compression !== 'raw') return false;
   if (typeof record.byteLength !== 'number' || !Number.isSafeInteger(record.byteLength) || record.byteLength <= 0) {
@@ -1721,7 +1727,7 @@ export class IndexedDbTileStore {
             || record.resourceIds.length !== specs.length
             || specs.some((spec) => (
               !record.resourceIds.includes(spec.resourceId)
-              || (spec.format !== 'rgba8' && spec.format !== 'mask8')
+              || !isRecoveryPixelResourceFormat(spec.format)
               || !validRecoveryResourceDimensions(spec.width, spec.height)
             ))
           ) {
@@ -1843,6 +1849,7 @@ export class IndexedDbTileStore {
       resourcesByHash.set(hash, {
         contentHash: stored.contentHash,
         format: stored.format,
+        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
         width: stored.width,
         height: stored.height,
         rawByteLength: stored.rawByteLength,
@@ -1935,6 +1942,7 @@ export class IndexedDbTileStore {
     return {
       contentHash: stored.contentHash,
       format: stored.format,
+      ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
       width: stored.width,
       height: stored.height,
       rawByteLength: stored.rawByteLength,

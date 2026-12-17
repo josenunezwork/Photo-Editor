@@ -1,6 +1,13 @@
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 import { Unzlib } from 'fflate';
+
+export interface Rgba16Pixels {
+  readonly width: number;
+  readonly height: number;
+  /** Straight-alpha sRGB RGBA, 16 bits per channel (0..65535), row-major. */
+  readonly data: Uint16Array;
+}
 
 export class PngDecodeError extends Error {}
 
@@ -45,6 +52,14 @@ const SUPPORTED_DEPTHS: Readonly<Record<number, readonly number[]>> = {
   3: [1, 2, 4, 8],
   4: [8],
   6: [8],
+};
+
+/** Colour types that may carry 16-bit samples in PNG (palette type 3 is 8-bit max by spec). */
+const SUPPORTED_DEPTHS_16: Readonly<Record<number, readonly number[]>> = {
+  0: [16],
+  2: [16],
+  4: [16],
+  6: [16],
 };
 
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
@@ -149,7 +164,62 @@ export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
   });
   // The inflate is synchronous now; yield one macrotask first, as the old stream reads did, so a caller that
   // staged several decodes (collection runtime, UI) keeps its scheduling order and the page can paint.
-  await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+  await yieldMacrotask();
+  inflateImageData(bytes, parsed.firstDataOffset, expected, parsed.compressedLength, part => { rows.write(part); });
+  rows.finish();
+
+  return { width, height, data };
+}
+
+/**
+ * Opt-in 16-bit PNG gate (companion to {@link canDecodePngWithoutColorConversion}).
+ * Returns true only for 16-bit still PNGs (greyscale, truecolour, greyscale+alpha, RGBA)
+ * that declare no colour transform, orientation, animation, or unknown critical chunk.
+ */
+export function canDecodePng16WithoutColorConversion(bytes: Uint8Array): boolean {
+  if (bytes.length < 33 || !SIGNATURE.every((byte, index) => bytes[index] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR' || view.getUint32(8) !== 13) return false;
+  const bitDepth = bytes[24]!;
+  const colorType = bytes[25]!;
+  if (!SUPPORTED_DEPTHS_16[colorType]?.includes(bitDepth)) return false;
+  if (bytes[26] !== 0 || bytes[27] !== 0 || bytes[28]! > 1) return false;
+
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = view.getUint32(offset);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (['iCCP', 'gAMA', 'cHRM', 'cICP', 'eXIf', 'acTL'].includes(type)) return false;
+    if (type !== 'IHDR' && type !== 'IDAT' && type !== 'IEND' && type !== 'PLTE'
+      && (bytes[offset + 4]! & 32) === 0) return false;
+    offset += length + 12;
+  }
+  return true;
+}
+
+/**
+ * Opt-in 16-bit PNG decoder: decodes 16-bit greyscale, truecolour, greyscale+alpha, or RGBA
+ * PNGs (interlaced or non-interlaced, with optional `tRNS` transparency) into straight-alpha
+ * 16-bit RGBA (`Uint16Array`, 0..65535) without reducing to 8 bits.
+ */
+export async function decodePngPixels16(bytes: Uint8Array): Promise<Rgba16Pixels> {
+  const parsed = parsePngStructure(bytes, true);
+  const { header, transparency } = parsed;
+  const { width, height, bitDepth, colorType, interlace } = header;
+  if (bitDepth !== 16) throw new PngDecodeError('Expected a 16-bit PNG image.');
+  const byteLength = checkedRgba16BufferByteLength(width, height, 'PNG image');
+  const channels = CHANNELS[colorType]!;
+  const passes = passLayout(width, height, interlace, channels * 16);
+  const expected = passes.reduce((total, pass) => total + pass.height * (1 + pass.rowBytes), 0);
+  if ((parsed.compressedLength + 64) * MAX_DEFLATE_EXPANSION < expected) {
+    throw new PngDecodeError('PNG image data is too short for its dimensions.');
+  }
+  const data = new Uint16Array(byteLength / 2);
+  const unit = channels * 2;
+  const keyed = transparency ? readTransparencyKey(transparency, channels) : null;
+  const rows = new ScanlineRows(passes, unit, null, (raw, pass, y) => {
+    expandRow16(raw, pass, y, header, keyed, data);
+  });
+  await yieldMacrotask();
   inflateImageData(bytes, parsed.firstDataOffset, expected, parsed.compressedLength, part => { rows.write(part); });
   rows.finish();
 
@@ -186,7 +256,7 @@ export function canDecodePngWithoutColorConversion(bytes: Uint8Array): boolean {
 }
 
 /** Walk and validate every chunk once, collecting what the pixel pass needs. */
-function parsePngStructure(bytes: Uint8Array): ParsedPng {
+function parsePngStructure(bytes: Uint8Array, only16Bit = false): ParsedPng {
   if (bytes.length < 33 || !SIGNATURE.every((byte, index) => bytes[index] === byte)) {
     throw new PngDecodeError('Expected a PNG image.');
   }
@@ -212,7 +282,7 @@ function parsePngStructure(bytes: Uint8Array): ParsedPng {
     if (!header && type !== 'IHDR') throw new PngDecodeError('PNG header must be first.');
     if (type === 'IHDR') {
       if (header || length !== 13) throw new PngDecodeError('Invalid PNG header.');
-      header = readHeader(view, offset + 8);
+      header = readHeader(view, offset + 8, only16Bit);
     } else if (type === 'IDAT') {
       if (endedData) throw new PngDecodeError('PNG image data must be consecutive.');
       if (firstDataOffset === 0) firstDataOffset = offset;
@@ -241,7 +311,7 @@ function parsePngStructure(bytes: Uint8Array): ParsedPng {
   return { header, palette, transparency, firstDataOffset, compressedLength };
 }
 
-function readHeader(view: DataView, offset: number): PngHeader {
+function readHeader(view: DataView, offset: number, only16Bit = false): PngHeader {
   const header: PngHeader = {
     width: view.getUint32(offset),
     height: view.getUint32(offset + 4),
@@ -250,9 +320,10 @@ function readHeader(view: DataView, offset: number): PngHeader {
     interlace: view.getUint8(offset + 12),
   };
 
-  if (!SUPPORTED_DEPTHS[header.colorType]?.includes(header.bitDepth)
+  const allowed = only16Bit ? SUPPORTED_DEPTHS_16 : SUPPORTED_DEPTHS;
+  if (!allowed[header.colorType]?.includes(header.bitDepth)
     || view.getUint8(offset + 10) !== 0 || view.getUint8(offset + 11) !== 0 || header.interlace > 1) {
-    // 16-bit samples land here deliberately: see SUPPORTED_DEPTHS.
+    // 16-bit samples land here deliberately on the 8-bit path: see SUPPORTED_DEPTHS.
     throw new PngDecodeError('Unsupported PNG image format.');
   }
 
@@ -575,4 +646,85 @@ function readSample(raw: Uint8Array, row: number, index: number, bitDepth: numbe
   const perByte = 8 / bitDepth;
   const shift = 8 - bitDepth * (index % perByte) - bitDepth;
   return (raw[row + Math.floor(index / perByte)]! >> shift) & ((1 << bitDepth) - 1);
+}
+
+/** Yield one macrotask without relying on `setTimeout` when timers are mocked (`toFake: ['setTimeout']`). */
+function yieldMacrotask(): Promise<void> {
+  if (typeof setImmediate === 'function') {
+    return new Promise<void>(resolve => { setImmediate(resolve); });
+  }
+  if (typeof MessageChannel === 'function') {
+    return new Promise<void>(resolve => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        channel.port2.close();
+        resolve();
+      };
+      channel.port2.postMessage(null);
+    });
+  }
+  return new Promise<void>(resolve => { setTimeout(resolve, 0); });
+}
+
+/** Scatter one unfiltered 16-bit big-endian row of a pass into straight RGBA16 (`0..65535`). */
+function expandRow16(
+  raw: Uint8Array,
+  pass: Pass,
+  y: number,
+  header: PngHeader,
+  keyed: number[] | null,
+  data: Uint16Array,
+): void {
+  const { width, colorType } = header;
+  const channels = CHANNELS[colorType]!;
+  const targetRow = (pass.yStart + y * pass.yStep) * width;
+  const step = pass.xStep * 4;
+  let target = (targetRow + pass.xStart) * 4;
+
+  if (colorType === 6) {
+    for (let src = 0, end = pass.width * 8; src < end; src += 8, target += step) {
+      data[target] = (raw[src]! << 8) | raw[src + 1]!;
+      data[target + 1] = (raw[src + 2]! << 8) | raw[src + 3]!;
+      data[target + 2] = (raw[src + 4]! << 8) | raw[src + 5]!;
+      data[target + 3] = (raw[src + 6]! << 8) | raw[src + 7]!;
+    }
+    return;
+  }
+
+  if (colorType === 2 && !keyed) {
+    for (let src = 0, end = pass.width * 6; src < end; src += 6, target += step) {
+      data[target] = (raw[src]! << 8) | raw[src + 1]!;
+      data[target + 1] = (raw[src + 2]! << 8) | raw[src + 3]!;
+      data[target + 2] = (raw[src + 4]! << 8) | raw[src + 5]!;
+      data[target + 3] = 65_535;
+    }
+    return;
+  }
+
+  for (let x = 0; x < pass.width; x += 1, target += step) {
+    const src = x * channels * 2;
+    if (colorType === 0) {
+      const grey = (raw[src]! << 8) | raw[src + 1]!;
+      data[target] = grey;
+      data[target + 1] = grey;
+      data[target + 2] = grey;
+      data[target + 3] = keyed?.[0] === grey ? 0 : 65_535;
+    } else if (colorType === 4) {
+      const grey = (raw[src]! << 8) | raw[src + 1]!;
+      const alpha = (raw[src + 2]! << 8) | raw[src + 3]!;
+      data[target] = grey;
+      data[target + 1] = grey;
+      data[target + 2] = grey;
+      data[target + 3] = alpha;
+    } else {
+      const red = (raw[src]! << 8) | raw[src + 1]!;
+      const green = (raw[src + 2]! << 8) | raw[src + 3]!;
+      const blue = (raw[src + 4]! << 8) | raw[src + 5]!;
+      data[target] = red;
+      data[target + 1] = green;
+      data[target + 2] = blue;
+      data[target + 3] = keyed && keyed[0] === red && keyed[1] === green && keyed[2] === blue ? 0 : 65_535;
+    }
+  }
 }
