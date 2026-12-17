@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "allowances": [
     {
-      "baseCommit": "21f4121ba2b976b1afdb054f24b817a9fe4c0590",
+      "baseCommit": "010179ed7757a02d8b5fbd7c4da7618e8d9aa662",
       "date": "2026-12-16",
       "group": "precache",
       "maxGrowthGzipBytes": 166000,
