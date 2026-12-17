@@ -13,6 +13,8 @@ import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
+import { AskComposerRest } from './AskComposerRest';
+import { ASK_COMPOSER_REST_COPY } from './askComposerRestCopy';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
@@ -297,7 +299,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const recalled = useRef<{ index: number; text: string } | null>(null);
   const requestCount = requestHistory.length;
   const latestRequest = requestHistory[requestCount - 1];
-  useLayoutEffect(() => { recalled.current = null; }, [requestCount, latestRequest, requestSessionId]);
+  // `recalled` is read inside key handlers; this mirror only draws the recalled request's place in the box.
+  const [recalledAt, setRecalledAt] = useState<number | null>(null);
+  useLayoutEffect(() => { recalled.current = null; setRecalledAt(null); }, [requestCount, latestRequest, requestSessionId]);
+  const restExample = useRef<string | null>(null);
+  const restMounted = text.length === 0 && !compositionActive;
   const [sent, setSent] = useState(false);
   const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
     fieldRef.current = node;
@@ -332,6 +338,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     heldSend.current = null;
     mirrorHeld();
     recalled.current = null;
+    setRecalledAt(null);
     setSent(true);
     launchAskSendGlyph(glyphRef.current);
     attachSequence.current += 1;
@@ -393,11 +400,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {unreadable !== null ? <AskReferenceRefusal line={unreadable} /> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${text.length === 0 ? 'pr-9' : 'pr-3'}`}
+      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${restMounted ? 'placeholder:text-transparent' : ''} ${text.length === 0 || recalledAt !== null ? 'pr-9' : 'pr-3'}`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
-      onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
+      onChange={(event) => { recalled.current = null; setRecalledAt(null); onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
@@ -413,6 +420,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         else if (askEmptyBoxHistory(event, event.currentTarget)) return;
         event.stopPropagation();
         if (toggledAreaTool) return;
+        // Right Arrow in the empty box takes the example showing; it only writes the words, it never sends them.
+        if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
+          && event.key === 'ArrowRight' && text.length === 0 && restExample.current !== null) {
+          event.preventDefault();
+          onChange(restExample.current);
+          return;
+        }
         if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
           && event.key === 'ArrowUp' && requestCount > 0
           && (text.length === 0 || recalled.current?.text === text)) {
@@ -420,6 +434,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           const index = Math.max(0, recalled.current === null ? requestCount - 1 : recalled.current.index - 1);
           const words = requestHistory[index]!;
           recalled.current = { index, text: words };
+          setRecalledAt(index);
           onChange(words);
         } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
           && event.key === 'ArrowDown' && recalled.current?.text === text) {
@@ -427,6 +442,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           const index = recalled.current.index + 1;
           const words = requestHistory[index] ?? '';
           recalled.current = index < requestCount ? { index, text: words } : null;
+          setRecalledAt(index < requestCount ? index : null);
           onChange(words);
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
@@ -436,6 +452,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* While the field is empty and not focused, a key chip says '/' reaches it from anywhere. */}
     {text.length === 0 ? <kbd data-ask-composer-slash-hint="true" aria-hidden="true"
       className="pointer-events-none absolute right-2.5 top-2.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:hidden">/</kbd> : null}
+    {/* Focused and empty with earlier requests, the same spot shows the key that recalls them. */}
+    {text.length === 0 && requestCount > 0 ? <kbd data-ask-composer-recall-hint="true" aria-hidden="true" title={ASK_COMPOSER_REST_COPY.recall}
+      className="pointer-events-none absolute right-2.5 top-2.5 hidden h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:inline-flex">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 8V2M2.5 4.5 5 2l2.5 2.5" /></svg>
+    </kbd> : null}
+    {recalledAt !== null && text.length > 0 ? <span data-ask-composer-recall-position="true" aria-hidden="true"
+      className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_REST_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
+    {restMounted ? <AskComposerRest continuation={continuation} area={areaQuestion !== null} fieldRef={fieldRef}
+      restartKey={`${openDocumentId ?? ''}:${requestSessionId}:${requestCount}`} onExample={example => { restExample.current = example; }} /> : null}
     </div>
     <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {areaTools ?? null}
