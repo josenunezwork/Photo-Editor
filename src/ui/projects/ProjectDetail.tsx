@@ -4,7 +4,7 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
-import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResults, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication,
+import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResults, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication,
   type AskSetGridResults } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
 import { ASK_SET_GRID_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
@@ -457,8 +457,9 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
   const keeping = set.keepingAll;
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
-  const keepCount = results.keepAllTileIds.length;
-  const keepRefused = keeping || set.preparing || keepCount === 0;
+  // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
+  const keep = askSetGridKeep(results);
+  const keepRefused = keeping || set.preparing || keep.count === 0;
   return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
@@ -470,8 +471,8 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
         <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
-          title={ASK_SET_GRID_COPY.keepAllMeaning(keepCount)} data-ask-set-grid-keep-all={keepCount}
-          onClick={() => { if (!keepRefused) set.onKeepAll(); }}>{ASK_SET_GRID_COPY.keepAll}</button>
+          title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
+          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
       </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;

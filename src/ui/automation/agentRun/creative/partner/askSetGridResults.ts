@@ -35,6 +35,8 @@ export interface AskSetGridResults {
   readonly kept: number;
   /** The tiles Keep All keeps: the ticked ready drafts. */
   readonly keepAllTileIds: readonly string[];
+  /** Every draft a batch Keep could take once ticked: ready, nothing running on it, no smaller version waiting on a choice. */
+  readonly keepableTileIds: readonly string[];
 }
 
 function tileState(tile: GridTile): ProjectPhotoResolvedLookState {
@@ -47,6 +49,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
   const byRef = new Map<string, AskSetGridResult>();
   const states = new Map<string, ProjectPhotoResolvedLookState>();
   const keepAllTileIds: string[] = [];
+  const keepableTileIds: string[] = [];
   let drafts = 0, kept = 0;
   for (const tile of tiles) {
     if (!tile.projectRefId || tile.isReferenceSource || byRef.has(tile.projectRefId)) continue;
@@ -55,6 +58,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
     if (state === 'kept') kept += 1;
     const included = state === 'ready' && canKeepSetTileInBatch(tile);
     if (included) keepAllTileIds.push(tile.id);
+    if (state === 'ready' && canKeepSetTile(tile) && !tile.smallerVersionAvailable) keepableTileIds.push(tile.id);
     byRef.set(tile.projectRefId, {
       tileId: tile.id, refId: tile.projectRefId, name: tile.name,
       afterUrl: state === 'ready' ? tile.afterUrl : null,
@@ -62,7 +66,29 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
     });
     if (state !== 'none') states.set(tile.projectRefId, state);
   }
-  return { byRef, states, drafts, kept, keepAllTileIds };
+  return { byRef, states, drafts, kept, keepAllTileIds, keepableTileIds };
+}
+
+/** What the bar's one filled button does now. */
+export interface AskSetGridKeep {
+  readonly label: string;
+  readonly meaning: string;
+  /** Drafts the press keeps; 0 refuses the button. */
+  readonly count: number;
+  /** Drafts to tick before the set's own Keep All runs, which keeps only ticked drafts. */
+  readonly tickFirst: readonly string[];
+}
+
+/**
+ * "Keep All" keeps all: with nothing ticked the press ticks every keepable draft and keeps them. Once the person has
+ * ticked some, the button keeps those and says how many ("Keep 2"). It used to wait, greyed, for a first tick while
+ * its label still said All.
+ */
+export function askSetGridKeep(results: Pick<AskSetGridResults, 'keepAllTileIds' | 'keepableTileIds'>): AskSetGridKeep {
+  const ticked = results.keepAllTileIds.length;
+  if (ticked > 0) return { label: ASK_SET_GRID_COPY.keepCount(ticked), meaning: ASK_SET_GRID_COPY.keepAllMeaning(ticked), count: ticked, tickFirst: [] };
+  const every = results.keepableTileIds;
+  return { label: ASK_SET_GRID_COPY.keepAll, meaning: ASK_SET_GRID_COPY.keepEveryMeaning(every.length), count: every.length, tickFirst: every };
 }
 
 /** The grid's order with set drafts on it, by the shared result order: drafts in set order, then everything else. */

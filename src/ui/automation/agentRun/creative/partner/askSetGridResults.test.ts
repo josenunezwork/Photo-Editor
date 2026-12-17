@@ -4,6 +4,7 @@ import {
   askSetBarLine,
   askSetGridFor,
   askSetGridHosted,
+  askSetGridKeep,
   askSetGridOrder,
   askSetGridResults,
   askSetNeedsPanel,
@@ -77,6 +78,29 @@ describe('askSetGridResults', () => {
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { status: 'needs-engine' })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, tiles: [tile(1, { subjectReview: 'choose-product' })] })).toBe(true);
     expect(askSetNeedsPanel({ ...base, engineStarted: true })).toBe(true);
+  });
+});
+
+describe('the bar\'s Keep button', () => {
+  it('keeps every draft when none is ticked, and only the ticked ones, by number, once some are', () => {
+    const none = askSetGridResults(six().map(item => ({ ...item, checked: false })));
+    expect(none.keepAllTileIds).toEqual([]);
+    expect(askSetGridKeep(none)).toEqual({ label: 'Keep All', meaning: 'Keeps all 6 drafts, with one Undo each.', count: 6,
+      tickFirst: ['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6'] });
+    const two = askSetGridResults(six().map(item => ({ ...item, checked: item.ordinal <= 2 })));
+    expect(askSetGridKeep(two)).toEqual({ label: 'Keep 2', meaning: 'Keeps the 2 ticked photos, with one Undo each.', count: 2, tickFirst: [] });
+  });
+
+  it('never ticks a draft a batch Keep cannot take, and refuses only when there is none', () => {
+    const results = askSetGridResults([
+      tile(1, { checked: false, busyAction: 'keep' as AskSetTileView['busyAction'] }),
+      tile(2, { checked: false, smallerVersionAvailable: true }),
+      tile(3, { checked: false, skipped: true }),
+      tile(4, { checked: false }),
+    ]);
+    expect(askSetGridKeep(results).tickFirst).toEqual(['tile-4']);
+    const refused = askSetGridKeep(askSetGridResults([tile(1, { checked: false, skipped: true })]));
+    expect(refused).toMatchObject({ label: 'Keep All', count: 0, tickFirst: [] });
   });
 });
 
