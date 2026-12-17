@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
  * to a hairline. `tone="ask"` fills it with the Ask hue (`--ask`, light and dark); `tone="current"` follows the
  * surrounding text colour. It is decoration: the control that holds it carries the name.
  */
-const ASK_MARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+export const ASK_MARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
 export interface AskMarkProps {
   readonly size?: 14 | 16;

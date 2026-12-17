@@ -2,6 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_DRAFT_BAR_PATHS, AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskDraftLiveDot, AskKeepReadySheen } from './AskDraftBarGlyphs';
+import { AskTurnGlyph } from './AskTurnGlyph';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -61,17 +62,16 @@ describe('draft bar glyphs', () => {
         expect(y).toBeGreaterThanOrEqual(2.25); expect(y).toBeLessThanOrEqual(13.75);
       }
     }
-    // The return arrow's half-turn bulges 3.4 past its ends.
-    expect(9.6 + 3.4).toBeLessThanOrEqual(13.75);
     const { container } = render(<AskDraftBeforeGlyph />);
     const frame = container.querySelector('rect')!;
     expect(['x', 'y', 'width', 'height', 'rx'].map(name => frame.getAttribute(name))).toEqual(['2.25', '2.25', '11.5', '11.5', '2.75']);
   });
 
-  it('uses the shared tick and return arrow unchanged', () => {
+  it('uses the thread\'s own tick and discard bar, so Keep and Discard look as their turns do', () => {
     expect(ASK_DRAFT_BAR_PATHS.tick).toBe('M5.2 8.3l2 2 3.6-4');
-    expect(ASK_DRAFT_BAR_PATHS.returnArrow).toBe('M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4');
-    expect(ASK_DRAFT_BAR_PATHS.returnHead).toBe('M6.6 3.8L4.2 6.2L6.6 8.6');
+    expect(ASK_DRAFT_BAR_PATHS.discardBar).toBe('M5.75 10.25L10.25 5.75');
+    render(<AskTurnGlyph kind="discarded" size={14} />);
+    expect(document.querySelector('[data-ask-turn-glyph="discarded"] path')!.getAttribute('d')).toBe(ASK_DRAFT_BAR_PATHS.discardBar);
   });
 
   it('tints the photo as it was, and fills that half while Before is held', () => {

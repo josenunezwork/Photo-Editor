@@ -18,8 +18,7 @@ const SVG = {
 export const ASK_DRAFT_BAR_PATHS = {
   beforeDivider: 'M8 2.25V13.75',
   beforeHalf: 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H8Z',
-  returnArrow: 'M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4',
-  returnHead: 'M6.6 3.8L4.2 6.2L6.6 8.6',
+  discardBar: 'M5.75 10.25L10.25 5.75',
   tick: 'M5.2 8.3l2 2 3.6-4',
 } as const;
 
@@ -32,11 +31,13 @@ export function AskDraftBeforeGlyph({ holding = false }: Readonly<{ holding?: bo
   </svg>;
 }
 
-/** Discard: the family's return arrow. */
+/**
+ * Discard: the same bar the thread draws in a discarded turn's mark, so one glyph means discard everywhere; the
+ * return arrow is left to mean undone and back.
+ */
 export function AskDraftDiscardGlyph() {
   return <svg {...SVG} data-ask-draft-bar-glyph="discard">
-    <path d={ASK_DRAFT_BAR_PATHS.returnArrow} />
-    <path d={ASK_DRAFT_BAR_PATHS.returnHead} />
+    <path d={ASK_DRAFT_BAR_PATHS.discardBar} />
   </svg>;
 }
 

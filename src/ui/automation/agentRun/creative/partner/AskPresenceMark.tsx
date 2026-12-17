@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
+import { ASK_MARK_PATH, ASK_MARK_WAITING_PATH } from '@/ui/primitives/AskMark';
 import { askPresenceState } from './askPresence';
 
 /** Local copy of the motion tokens this mark uses; a later lane swaps it for the shared module. */
@@ -10,10 +11,9 @@ const MO = { swap: 160, arrive: 320, exit: 120, tempo: 2400 } as const;
 const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
 const EASE_AI = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
-/** Identical to `AskMark`'s path, so the header spark is the same spark as the top-bar and rail ones. */
-const SPARK = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
-/** The family's "a draft is waiting" satellite. Other marks draw this exact path. */
-const SATELLITE = 'M13 1.5Q13.23 2.77 14.5 3Q13.23 3.23 13 4.5Q12.77 3.23 11.5 3Q12.77 2.77 13 1.5Z';
+/** `AskMark`'s own spark and waiting satellite, so the header spark is the same spark as the top-bar and rail ones. */
+const SPARK = ASK_MARK_PATH;
+const SATELLITE = ASK_MARK_WAITING_PATH;
 /**
  * The ring and the comet's orbit. It sits one unit outside the spark's tips (5.75 + its 0.75 stroke): on the tips
  * themselves a comet of the same hue vanishes four times a turn, and the still comet at 12 o'clock would be hidden.
