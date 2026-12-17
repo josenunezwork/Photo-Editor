@@ -18,6 +18,7 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHand
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
+import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE, projectMethodCountLine } from './projectMethodNoEngineCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
@@ -142,19 +143,32 @@ it('sends nothing on opening or reviewing and sends exactly the displayed copies
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
 });
 
-it('opens setup for an unreachable engine without offering a send or connecting', async () => {
+it('names the image engine once, with one button and the on-device choice, for an unreachable engine, and starts nothing', async () => {
   connection = { phase: 'absent', worker: candidateFixtureStatus };
-  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(await screen.findAllByText(ENGINE.absent)).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_STATES.absent.label })).toBeNull();
+  const onUseOnDevice = vi.fn();
+  const onOpenEngineDoor = vi.fn();
+  function Card() {
+    const engine = useProjectMethodAuthoringConnection();
+    return <ProjectMethodEngineCard engine={engine} lastRun={null} onAuthored={vi.fn()} onBusy={vi.fn()} onOpenEngineDoor={onOpenEngineDoor} onRunChange={vi.fn()}
+      onUseOnDevice={onUseOnDevice} project={project} readSource={vi.fn()} request={request} samples={ids} />;
+  }
+  render(<Card />);
+  expect(await screen.findByText(NO_ENGINE.need)).toBeTruthy();
+  expect(screen.queryByText(ENGINE.absent)).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: ENGINE.showSetup }));
-  expect(screen.getByText(ENGINE.command)).toBeTruthy();
-  expect(screen.queryByText(ENGINE.imageServiceSetup)).toBeNull();
-  expect(screen.getByRole('button', { name: ENGINE.checkAgain })).toBeTruthy();
   expect(mocks.connect).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: NO_ENGINE.turnOn }));
+  expect(onOpenEngineDoor).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: NO_ENGINE.onDevice }));
+  expect(onUseOnDevice).toHaveBeenCalledOnce();
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it('adds the engine to a count line only while the engine is the one working', () => {
+  expect(projectMethodCountLine('3 of 8', true)).toBe('3 of 8 · engine working');
+  expect(projectMethodCountLine('3 of 8', false)).toBe('3 of 8');
 });
 
 it('shows checking until method readiness settles, then takes the user to on-device settings', async () => {
@@ -223,7 +237,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   // Try on Samples is portaled to the dialog footer, after the engine status.
-  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  expect(trySamples.compareDocumentPosition(await screen.findByText(NO_ENGINE.need)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11.5);
