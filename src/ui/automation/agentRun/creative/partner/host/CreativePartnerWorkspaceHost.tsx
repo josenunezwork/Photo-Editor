@@ -63,7 +63,6 @@ import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
-import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
@@ -78,7 +77,6 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerAuditionV1, CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { AskSelectedAreaAction } from '@/ui/automation/agentRun/creative/partner/AskSelectedAreaAction';
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
-import { AskAreaCanvasOverlay } from '@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay';
 import {
   cancelAskAreaPendingRequest,
   rebindAskMarkedAreaAfterKeep,
@@ -92,8 +90,6 @@ import {
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
-import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
 import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
@@ -156,6 +152,17 @@ const SeriesWorkspaceMount = retryableSurface(async () => ({ default: (await imp
 // loads as `agent-ask-context` after the workspace paints. vite.config pins its exclusive modules there; a static
 // import of any of them from the workspace would pull the chunk back onto the Ask-open path.
 const ProjectContextWorkspaceMount = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter')).ProjectContextWorkspaceMount }), 'Project Context', 'inline');
+
+// Surfaces that draw nothing until a person marks an area, demonstrates an edit, protects an area or reviews a
+// region. They load as `agent-ask-surfaces` once the workspace has painted (preloaded on mount, so they are there
+// before anyone can reach them), which keeps them out of the chunk that opening Ask waits for.
+const AskAreaCanvasOverlay = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay')).AskAreaCanvasOverlay }), 'Marked area', 'inline');
+const DemonstrationHistoryPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel')).DemonstrationHistoryPanel }), 'Follow this edit', 'inline');
+const ProtectedAreaControls = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls')).ProtectedAreaControls }), 'Protected areas', 'inline');
+const RegionReviewPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel')).RegionReviewPanel }), 'Area review', 'inline');
+function preloadAskSurfaces(): void {
+  for (const surface of [AskAreaCanvasOverlay, DemonstrationHistoryPanel, ProtectedAreaControls, RegionReviewPanel]) void surface.preload();
+}
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
 
@@ -443,6 +450,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openSetEngineRef: React.MutableRefObject<((words: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
+  useEffect(preloadAskSurfaces, []);
   const conversation = documentWorkspace.conversation;
   const multiplePhotos = useDocumentTabsStore(state => state.tabs.filter(tab => tab.kind === 'document').length > 1);
   const tabBusy = useDocumentTabsStore(state => state.busy);
@@ -2671,13 +2679,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
-            onReturnToConversation={() => navigateBody('conversation')} /></Suspense></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
+            onReturnToConversation={() => navigateBody('conversation')} /></Suspense></> : undefined, sourceActions: session ? <Suspense fallback={null}><ProtectedAreaControls controls={session.protection} /></Suspense> : undefined,
         optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <div className="grid" data-ask-option-row="set-look"><button type="button" className={ASK_MENU_ROW_CLASS} disabled aria-describedby={`${setLookReasonId}`} title={ASK_SET_COPY.unavailable}>{ASK_SET_COPY.action}</button><p id={setLookReasonId} className={ASK_MENU_ROW_NOTE_CLASS}>{ASK_SET_COPY.unavailable}</p></div>}{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
-          presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
+          presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <Suspense fallback={null}><DemonstrationHistoryPanel controller={session.demonstration}
           foreground={demonstrationForeground}
           isForeground={() => mounted.current && sessionRef.current === session && demonstrationForegroundRef.current}
-          onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <TasteComparisonLauncher view={view}
+          onDirectionReady={() => { adoptDemonstratedDirection(session); }} /></Suspense>}{view.brief ? <TasteComparisonLauncher view={view}
           onStart={(binding, instanceId) => {
             if (!session || sessionRef.current !== session || !tasteComparisonBindingMatchesView(binding, session.client.getView())) {
               return { code: 'refused', reason: 'stale-attempt' };
@@ -2718,7 +2726,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
               {savedSeriesStatus !== 'loading' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRetry(value => value + 1)}>{COPY.refreshSavedReviews}</button> : null}</div> : null}
         </>, decision: regionReview && view.decision?.decisionId === regionReview.decisionId ? {
           decisionId: regionReview.decisionId,
-          content: <RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
+          content: <Suspense fallback={null}><RegionReviewPanel controller={regionReview.controller} onMark={() => markRegion(regionReview)}
             onCancelMark={() => {
               const live = sessionRef.current;
               if (!live || live.client.getView().decision?.decisionId !== regionReview.decisionId) return false;
@@ -2730,7 +2738,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
               const context = live?.client.getView().inputContext;
               if (context) onInput({ type: 'accept-region', region, context });
               setRegionReview(null);
-            }} onCancel={() => { sessionRef.current?.cancelRegionReview(regionReview); setRegionReview(null); requestReview(); }} />,
+            }} onCancel={() => { sessionRef.current?.cancelRegionReview(regionReview); setRegionReview(null); requestReview(); }} /></Suspense>,
         } : view.decision?.kind === 'taste' && taste ? { decisionId: view.decision.decisionId,
           content: <TasteDecisionCard decision={view.decision} axis={taste.axis} previews={taste.previews}
             viewedBranchId={view.displayedFrame?.branchId ?? null} answeredQuestions={taste.answeredQuestions}
@@ -2745,13 +2753,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
-      <AskAreaCanvasOverlay
+      <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
         suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || askSet.view.open}
         sampleMergedPixels={actions?.sampleMergedPixels}
         composerRef={composerRef}
         returnManualMarkingFocusToCanvas={presentation === 'column'}
-      />
+      /></Suspense>
     </>}
   </div>;
 }

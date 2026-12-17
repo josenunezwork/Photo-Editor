@@ -1416,6 +1416,35 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
+  // Ask surfaces CreativePartnerWorkspaceHost loads right after the workspace paints (lazy, preloaded on mount):
+  // the area overlay, demonstration history, protected areas and the region review card, with the modules only
+  // they reach. None of them draws anything until a person marks, demonstrates, protects or reviews an area.
+  // The project brief editor and the reference tray render only inside the lazy Context body, which opens after
+  // these surfaces have been preloaded.
+  ...([
+    'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx',
+    'src/ui/automation/agentRun/projectBriefDrafts.ts',
+    'src/ui/automation/agentRun/projectBriefEditorCopy.ts',
+    'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx',
+    'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx',
+    'src/ui/automation/agentRun/creative/references/referenceCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaCursor.tsx',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaVectorEdge.tsx',
+    'src/ui/automation/agentRun/creative/partner/area/askAreaBrushSize.ts',
+    'src/ui/automation/agentRun/creative/partner/area/useAskAreaPanPassThrough.ts',
+    'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel.tsx',
+    'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationRangeReview.tsx',
+    'src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.tsx',
+    'src/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/demonstration/useDemonstrationForeground.ts',
+    'src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx',
+    'src/ui/automation/agentRun/creative/partner/regions/RegionRectangleDraft.tsx',
+    'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx',
+    'src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.tsx',
+    'src/ui/automation/agentRun/creative/partner/regions/protectionCopy.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-ask-surfaces', match: 'exact', path })),
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
