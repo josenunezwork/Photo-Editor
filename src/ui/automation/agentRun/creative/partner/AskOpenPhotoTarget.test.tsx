@@ -18,10 +18,11 @@ function target(): HTMLElement {
 }
 
 /** Dispatches a cancelable drag event on `on` and returns it with its `preventDefault` spied. */
-function drag(type: string, types: readonly string[], on: EventTarget = document.body) {
+function drag(type: string, types: readonly string[], on: EventTarget = document.body, itemTypes: readonly string[] = []) {
   const event = new Event(type, { bubbles: true, cancelable: true });
-  // A getter that throws proves the component never reads the dragged files.
-  const dataTransfer = { types, get files(): never { throw new Error('files were read'); }, get items(): never { throw new Error('items were read'); } };
+  // Getters that throw prove the component never reads the dragged files: only each item's kind and type are listed.
+  const items = itemTypes.map(itemType => ({ kind: 'file', type: itemType, getAsFile(): never { throw new Error('a file was read'); } }));
+  const dataTransfer = { types, items, get files(): never { throw new Error('files were read'); } };
   Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
   const prevented = vi.spyOn(event, 'preventDefault');
   const stopped = vi.spyOn(event, 'stopPropagation');
@@ -119,6 +120,16 @@ describe('AskOpenPhotoTarget', () => {
     drag('dragenter', ['text/plain']);
     drag('dragover', ['text/uri-list']);
     expect(target().dataset.dropReady).toBeUndefined();
+  });
+
+  it('ignores a file drag the browser lists as holding no image, and lights for one that holds an image', () => {
+    render(<AskOpenPhotoTarget waitingWords={false} />);
+
+    drag('dragenter', ['Files'], document.body, ['application/pdf']);
+    expect(target().dataset.dropReady).toBeUndefined();
+    drag('dragleave', ['Files'], document.body, ['application/pdf']);
+    drag('dragenter', ['Files'], document.body, ['application/pdf', 'image/png']);
+    expect(target().dataset.dropReady).toBe('true');
   });
 
   it('still sees a drag whose events a handler below stops', () => {
