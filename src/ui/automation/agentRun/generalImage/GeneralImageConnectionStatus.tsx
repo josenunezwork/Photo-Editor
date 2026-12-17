@@ -16,6 +16,9 @@ import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
 import { EngineCopyCommand } from './EngineCopyCommand';
 
 // The desktop Accounts dialog loads only when a person opens it from a desktop engine panel; the web never loads it.
+/** The shortest time a check the person started shows as checking; the fix row's Check Again holds the same 400 ms. */
+export const ENGINE_CHECK_MIN_MS = 400;
+
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
 export { ENGINE_COPY_CONFIRM_MS } from './EngineCopyCommand';
@@ -124,10 +127,13 @@ export function GeneralImageConnectionStatus({
 
   const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
 
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const check = async (connect = false) => {
     statusRef.current?.focus();
     setChecking(true);
     setChecked(true);
+    const started = Date.now();
     try {
       if (connect) {
         await generalImageConnection.connect();
@@ -135,7 +141,13 @@ export function GeneralImageConnectionStatus({
       } else {
         await generalImageConnection.discover();
       }
-    } finally { setChecking(false); }
+    } finally {
+      // A local probe answers in about 20 ms and often with the same sentence; the checking look holds long enough to
+      // be seen, so a press shows that something was checked. Connect settles at once: its result is the news.
+      const left = connect ? 0 : ENGINE_CHECK_MIN_MS - (Date.now() - started);
+      if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
+      if (mounted.current) setChecking(false);
+    }
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
