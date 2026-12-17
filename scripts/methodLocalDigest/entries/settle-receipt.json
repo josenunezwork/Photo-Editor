@@ -1,14 +1,14 @@
 {
-  "base": "1ba71ca40318b0411abb1640fc50e03a01c0b3d9da29b64e3a83061fef604f50",
-  "accepted": "b0962ba4cf909232a8edd1db2753c8775fd47c59fa8ca62486dcee25d14df641",
+  "base": "b0962ba4cf909232a8edd1db2753c8775fd47c59fa8ca62486dcee25d14df641",
+  "accepted": "4011d7420dfaf32e073a0cf9bddaea4dac3b54292a1399f619a4fd46758f0afd",
   "declarations": [
     {
-      "lane": "markparts",
+      "lane": "revert-7e3da584d",
       "files": [
         "src/lib/marketplace/busySceneCutout.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): after the existing point outline, joinObjectParts (new, pointObjectParts.ts) may add neighbouring parts of the clicked object. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 7e3da584d (Merge branch cx/markparts-fin) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

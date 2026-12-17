@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7e3da584d1b7d339c98b2a560aeba74341f47928",
-  "editorRevision": "7e3da584d1b7d339c98b2a560aeba74341f47928",
+  "qualifiedBase": "805e41874647060f4b7d20a452f598303c83361d",
+  "editorRevision": "805e41874647060f4b7d20a452f598303c83361d",
   "files": [
     {
       "path": "index.html",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-segmentation-lazy-boundary.ts",
-      "sha256": "dab1dd5e1fb0f2097116929fb6d18650365a46c650c80f1dbfa80a283a96b432",
-      "bytes": 16541
+      "sha256": "d1dbc09f3d032351c313334bbc0c1a6743eef3e17fdea4eefacffc7e44c8391c",
+      "bytes": 16397
     },
     {
       "path": "scripts/check-ui-contract.ts",
@@ -6031,7 +6031,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "74f8ca2a71e3f200074b9dc036e24a3dca3c5084afaf1963438f7f05db89d391",
+      "sha256": "1a2f4c9ec07c84a3612074d2508dccaebd0d0b736df7c07b529eb718ab45f599",
       "bytes": 20017
     },
     {
@@ -9841,8 +9841,8 @@
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
-      "sha256": "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662",
-      "bytes": 76064
+      "sha256": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26",
+      "bytes": 75845
     },
     {
       "path": "src/lib/marketplace/checker.ts",
@@ -9898,11 +9898,6 @@
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
       "sha256": "9e82548e06b82188d7bafe8aaf05c9b94f2a5c3ddd84b551fe9f0702446779bf",
       "bytes": 84806
-    },
-    {
-      "path": "src/lib/marketplace/pointObjectParts.ts",
-      "sha256": "d013450660f3fdba2cc0fae2f75a903681fdfa03838f7454b35ad058b7fa967a",
-      "bytes": 13462
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",
@@ -20221,8 +20216,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "fc60284b1ae184599aa39260a530f438c0b03ee3491b9c8208666426d196aafa",
-      "bytes": 188702
+      "sha256": "8c89728dd3138bb6d7198369b66a32f534547a83fe778946dee6bdf73733d06b",
+      "bytes": 188596
     }
   ]
 }
