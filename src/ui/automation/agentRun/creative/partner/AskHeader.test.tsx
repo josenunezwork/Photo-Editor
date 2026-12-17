@@ -216,7 +216,8 @@ describe('Ask area has one name', () => {
     expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
     const mask = new Float32Array(8); mask.fill(1, 0, 4);
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 4, height: 2 }, mask));
-    expect(screen.getByText(ASK_COPY.selectedArea)).toBeTruthy();
+    // The tag on the photo names the mark; the header keeps the words for assistive technology only.
+    expect(screen.getByText(ASK_COPY.selectedArea).className).toBe('sr-only');
     expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
   });
 });
