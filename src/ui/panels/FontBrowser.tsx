@@ -18,9 +18,7 @@ import { DialogEmptyState, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/di
 import { SearchInput } from '@/ui/primitives';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 interface FontBrowserProps {
   disabled?: boolean;
@@ -253,7 +251,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
           <div className="mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2">
             {discovery.status === 'loading' ? (
-              <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+              <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
             ) : (
               <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             )}

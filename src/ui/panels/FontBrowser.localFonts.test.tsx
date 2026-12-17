@@ -65,7 +65,8 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     openAndPressLoad();
 
     const doc = globalThis.document;
-    expect(doc.querySelector('[data-font-discovery-mark] [data-energy-mark]')).not.toBeNull();
+    expect(doc.querySelector('[data-font-discovery-mark] [data-busy-mark]')).not.toBeNull();
+    expect(doc.querySelector('[data-energy-mark]')).toBeNull();
     expect(doc.querySelector('.animate-spin')).toBeNull();
     const rows = doc.querySelectorAll('[data-font-list-skeleton] [data-font-skeleton-row]');
     expect(rows).toHaveLength(3);

@@ -142,9 +142,7 @@ import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMerge
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_FIND_TOOLS_COPY, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -3746,7 +3744,7 @@ function LayerWorkflowFallback({ bindContent, closeLabel, loadFailed, message, o
       >
         {loadFailed
           ? <TriangleAlert className="h-4 w-4" strokeWidth={2} />
-          : <span className="inline-flex"><EnergyMark view={WORKING_VIEW} ask={false} /></span>}
+          : <span className="inline-flex"><BusyMark size={16} /></span>}
       </span>
       <p className="text-[12px] leading-4 text-secondary" role="status">{message}</p>
       <button

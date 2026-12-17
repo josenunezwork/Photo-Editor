@@ -71,9 +71,7 @@ import {
   CLOUD_RETRY_DELETE_COPY,
 } from './syncCopy';
 
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
+import { BusyMark } from '@/ui/primitives/BusyMark';
 /**
  * Cloud-backup UI for the IMP7 Projects browser (see the design brief). Every
  * export here early-returns `null` unless `useHostedAccess().enabled && grant`,
@@ -156,7 +154,7 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
       title={title ?? label}
     >
       {meta.spin
-        ? <span aria-hidden="true" className="inline-flex h-3 w-3 shrink-0 items-center justify-center overflow-visible"><span className="inline-flex origin-center scale-[0.86]"><EnergyMark view={WORKING_VIEW} ask={false} /></span></span>
+        ? <span aria-hidden="true" className="inline-flex h-3 w-3 shrink-0 items-center justify-center overflow-visible"><BusyMark size={12} /></span>
         : <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + meta.className} />}
       {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2 prohibits
           naming, so `Cloud backup: …` was dropped. The abbreviation is hidden and the
@@ -233,7 +231,7 @@ function HostedBrowserRefreshButton() {
           dataAttributes={{ 'data-cloud-refresh': 'true' }}
         >
           {busy
-          ? <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+          ? <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><BusyMark size={14} /></span>
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
         </DisabledCloudAction>
       ) : (
@@ -245,7 +243,7 @@ function HostedBrowserRefreshButton() {
         type="button"
       >
         {busy
-          ? <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+          ? <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><BusyMark size={14} /></span>
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
       </button>
       )}
@@ -523,7 +521,7 @@ function HostedCloudBackupSection({
             >
               {authorityError
                 ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-danger" />
-                : <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><EnergyMark view={WORKING_VIEW} ask={false} /></span>}
+                : <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center"><BusyMark size={14} /></span>}
             </span>
           ) : toggleDisabled ? (
             <Tooltip content={controlsDisabledReason}>

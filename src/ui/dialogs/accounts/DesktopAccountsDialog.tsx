@@ -29,9 +29,7 @@ import {
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
 // pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
@@ -319,7 +317,7 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
       {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait aria-disabled:opacity-60')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
-        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING_VIEW} ask={false} /></span> : null}{COPY.signIn}</button> : null}
+        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}{COPY.signIn}</button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         {checking ? COPY.checking : COPY.checkAgain}</button> : null}
     </div>
@@ -377,7 +375,7 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {starting ? <span data-accounts-icon="starting" aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING_VIEW} ask={false} /></span> : null}
+        {starting ? <span data-accounts-icon="starting" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">

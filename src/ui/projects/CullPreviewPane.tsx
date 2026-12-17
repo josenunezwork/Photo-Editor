@@ -27,9 +27,7 @@ import {
   CULL_PREVIEW_ZOOMED,
   CULL_PREVIEW_ZOOMED_INACTIVE,
 } from './cullPreviewCopy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { energyView } from '@/ui/primitives/energy';
-const WORKING_VIEW = energyView('working');
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export function CullPreviewPane({
   current,
@@ -142,7 +140,7 @@ export function CullPreviewPane({
         <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
           {preview.loading ? (
             <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
-              <span aria-hidden="true" className="inline-flex"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
+              <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
               {CULL_PREVIEW_LOADING}
             </span>
           ) : null}
