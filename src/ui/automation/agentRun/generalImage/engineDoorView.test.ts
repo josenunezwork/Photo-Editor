@@ -3,7 +3,7 @@ import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { ENGINE_DOOR_STATES, engineDoorDisplayedCommand, engineDoorView, type EngineDoorInput, type EngineDoorSurface } from './engineDoorView';
 import { engineSetupCommand } from './generalImageConnectionCopy';
 
-const HOME = '/Users/someone/Projects/gimpshop-web';
+const HOME = '/Users/dev/Projects/gimpshop-web';
 const startCommand = engineSetupCommand(HOME, 'engine', 'http://127.0.0.1:5173');
 const checkCommand = engineSetupCommand(HOME, 'engine:doctor', 'http://127.0.0.1:5173');
 const base = { startCommand, checkCommand, accounts: true } as const;

@@ -71,6 +71,15 @@ import {
   useAskAreaBrushUse,
 } from './askAreaBrushObject';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Mark geometry and washes — Mark rows, cached geometry and selection washes.
+//   2. Mark painting — Packed-pixel outline, lift and dim painted onto the mark canvases.
+//   3. Mark motion — The traced outline and its one shimmer after a mark lands.
+//   4. Keyboard area box — The arrow-key box and its mask.
+//   5. The overlay — Live hover, clicks, brush and the drawn mark on the photo.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Mark geometry and washes ─────────────────────────────────────
 const MAX_WASH_EDGE = 1536;
 /** The brushed stroke's own edge while the resolved object's outline is shown around it, before any request. */
 const QUIET_STROKE_OPACITY = 0.4;
@@ -224,6 +233,7 @@ export interface AskMarkLayer {
   readonly dashed?: boolean;
 }
 
+// ── 2. Mark painting ────────────────────────────────────────────────
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 /** An RGBA pixel as one 32-bit word of an ImageData's Uint32Array view. */
@@ -382,6 +392,7 @@ export function parseCssColorRgb(raw: string): readonly [number, number, number]
   return DEFAULT_ASK_RGB;
 }
 
+// ── 3. Mark motion ──────────────────────────────────────────────────
 /** Mark line width on screen, in CSS pixels, for each tone of the contour. */
 const MARK_LINE_SCREEN_PX = 1.75;
 /** The dashed (intermediate) edge's dash and gap length on screen, in CSS pixels. */
@@ -467,6 +478,7 @@ function traceMarkOutline(contour: HTMLCanvasElement, shimmer: HTMLCanvasElement
   return () => { cancelAnimationFrame(frame); finish(); };
 }
 
+// ── 4. Keyboard area box ────────────────────────────────────────────
 export interface AskAreaKeyboardRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 /** The keyboard box's first place: a centred third of the photo. */
@@ -499,6 +511,7 @@ export function askAreaKeyboardRectMask(rect: AskAreaKeyboardRect, width: number
   return mask;
 }
 
+// ── 5. The overlay ──────────────────────────────────────────────────
 export interface AskAreaCanvasOverlayProps {
   readonly active: boolean;
   readonly suppressed?: boolean;
