@@ -86,7 +86,9 @@ export function GeneralImageLiveRequirements({ requirements, activeRequirementId
     return text ? [{ id: requirement.id, text, state: rowState(requirement, active) }] : [];
   });
   if (rows.length < 2) return null;
-  const shown = rows.length > MAX_ROWS ? rows.slice(0, MAX_ROWS - 1) : rows;
+  // Past the cap the part in hand always keeps its row; the rest fill in list order.
+  const kept = new Set([...rows.filter(row => row.state === 'active'), ...rows.filter(row => row.state !== 'active')].slice(0, MAX_ROWS - 1).map(row => row.id));
+  const shown = rows.length > MAX_ROWS ? rows.filter(row => kept.has(row.id)) : rows;
   const hidden = rows.length - shown.length;
   return <section aria-labelledby={headingId} data-general-image-live-requirements="true" className="grid gap-1">
     <h4 id={headingId} className="sr-only">{COPY.heading}</h4>

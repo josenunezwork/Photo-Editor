@@ -58,6 +58,13 @@ describe('the live list of what was asked', () => {
     expect(container.querySelector('button, details')).toBeNull();
   });
 
+  it('keeps the part in hand on screen when it sits past the cap', () => {
+    const many = [...three(), part('r4', 'Brighten the shadows'), part('r5', 'Crop to square')];
+    const { container } = render(<GeneralImageLiveRequirements requirements={many} activeRequirementIds={['r5']} />);
+    expect(marks(container)).toEqual(['open', 'open', 'active']);
+    expect(container.querySelector('[data-general-image-requirement-more]')?.textContent).toBe('+ 2 more');
+  });
+
   it('plays the tick and the wash only when a part turns met on screen, never on mount', () => {
     const view = render(<GeneralImageLiveRequirements requirements={three(['met', 'open', 'open'])} activeRequirementIds={['r2']} />);
     expect(animate).not.toHaveBeenCalled();
