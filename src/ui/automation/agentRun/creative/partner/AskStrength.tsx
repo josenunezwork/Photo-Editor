@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
-import { MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -161,7 +160,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readon
   const direction = value < ASK_STRENGTH_DETENT ? 'less' : value > ASK_STRENGTH_DETENT ? 'more' : 'none';
   // The sheen and its loop exist only while a chosen value is still landing.
   const sheenRuns = pending && !still && direction !== 'none';
-  useSvgLoopsHeldWhileHidden(track, sheenRuns);
+  useSvgLoopsPauseWhenHidden(track, sheenRuns);
   const fillX = direction === 'less' ? percent : 50;
   const fillWidth = Math.abs(percent - 50);
 

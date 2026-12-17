@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { holdLoopWhileHidden } from '@/ui/primitives/askLoopPause';
+import { playLoop } from '@/ui/primitives/motion';
 import {
   askAreaContourRings,
   askAreaRingPathData,
@@ -178,15 +178,12 @@ function AskAreaVectorEdgeOutline({ mask, docWidth, docHeight, variant, traceFro
     const group = groupRef.current;
     if (variant !== 'dashed' || !group || reducedPreference || reducedMotionNow()) return undefined;
     const animations: Animation[] = [];
-    const releases: (() => void)[] = [];
     for (const path of group.querySelectorAll('path[data-ask-area-vector-core]')) {
       if (!canAnimate(path)) continue;
-      const march = path.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -DASH_PERIOD_PX }],
-        { duration: MARCH_MS, easing: 'linear', iterations: Infinity });
-      animations.push(march);
-      releases.push(holdLoopWhileHidden(march));
+      const march = playLoop(path, [{ strokeDashoffset: 0 }, { strokeDashoffset: -DASH_PERIOD_PX }], { duration: MARCH_MS });
+      if (march) animations.push(march);
     }
-    return () => { for (const release of releases) release(); for (const animation of animations) animation.cancel(); };
+    return () => { for (const animation of animations) animation.cancel(); };
   }, [pathKey, reducedPreference, variant]);
 
   if (paths.length === 0) return null;

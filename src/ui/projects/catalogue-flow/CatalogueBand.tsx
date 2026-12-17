@@ -1,8 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
-import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
-import { MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
@@ -172,7 +171,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
   const segmented = total <= SEGMENT_LIMIT;
   // The live segment shimmers only while a photo is in work; the track's timeline is held while the tab is hidden.
   const track = useRef<SVGSVGElement>(null);
-  useSvgLoopsHeldWhileHidden(track, segmented && !sweeping && !still && done < total);
+  useSvgLoopsPauseWhenHidden(track, segmented && !sweeping && !still && done < total);
   const gap = 2;
   const width = (TRACK_WIDTH - gap * (total - 1)) / total;
   return <span className="inline-flex shrink-0 items-center" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>

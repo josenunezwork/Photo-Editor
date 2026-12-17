@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
+import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -105,7 +105,7 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
     if (kind === 'attention') dotRef.current?.animate?.([{ transform: 'scale(0)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.enter, easing: EASE_OUT });
   }, [kind, reduced]);
   const loop = !reduced;
-  useSvgLoopsHeldWhileHidden(svgRef, loop && (kind === 'linking' || kind === 'checking' || kind === 'working'));
+  useSvgLoopsPauseWhenHidden(svgRef, loop && (kind === 'linking' || kind === 'checking' || kind === 'working'));
   const sparkTone = imagesOn && (kind === 'ready' || kind === 'working') ? { fill: 'var(--ask)', stroke: 'var(--ask)' } : undefined;
   return <svg ref={svgRef} data-ask-engine-chip={kind} viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" focusable="false"
     fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${GLYPH_COLOUR[kind]}`}>

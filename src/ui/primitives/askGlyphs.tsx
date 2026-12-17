@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { ASK_CORNER_SPARK, ASK_RING_RADIUS, askGlyphStrokeWidth, askSparkPath, type AskGlyphSize } from './askSpark';
-import { holdLoopWhileHidden } from './askLoopPause';
+import { playLoop } from './motion';
 import { usePrefersReducedMotion } from './compareSplit';
 
 /**
@@ -182,10 +182,8 @@ export function AskGlyph({ name, size = 14, tone = 'current', motion, live = fal
     if (!marching || !dashes || typeof dashes.animate !== 'function') return undefined;
     const from = AREA.offset ?? 0;
     // One period exactly, so the loop has no seam.
-    const animation = dashes.animate([{ strokeDashoffset: from }, { strokeDashoffset: from - AREA_PERIOD }],
-      { duration: MO.halfTempo, easing: 'linear', iterations: Infinity });
-    const release = holdLoopWhileHidden(animation);
-    return () => { release(); animation.cancel(); };
+    const animation = playLoop(dashes, [{ strokeDashoffset: from }, { strokeDashoffset: from - AREA_PERIOD }], { duration: MO.halfTempo });
+    return () => { animation?.cancel(); };
   }, [marching]);
 
   const paint = tone === 'ask' ? 'var(--ask)' : 'currentColor';

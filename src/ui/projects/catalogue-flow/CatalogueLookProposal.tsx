@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { holdLoopWhileHidden } from '@/ui/primitives/askLoopPause';
-import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_EASE, playLoop } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -97,9 +96,9 @@ function WorkingAfter({ photo, title, active }: {
   const band = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!active || reducedMotion() || typeof band.current?.animate !== 'function') return;
-    const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: MOTION_MS.tempo, iterations: Infinity, easing: MOTION_EASE.ai });
-    const release = holdLoopWhileHidden(animation);
-    return () => { release(); animation.cancel(); };
+    // One beat of the loop tempo (playLoop's default).
+    const animation = playLoop(band.current, [{ left: '-45%' }, { left: '105%' }], { easing: MOTION_EASE.ai });
+    return () => { animation?.cancel(); };
   }, [active]);
   // Drawn exactly as the Before frame draws its thumbnail, so the two frames line up and only the dimming differs.
   return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="absolute inset-0 overflow-hidden"
