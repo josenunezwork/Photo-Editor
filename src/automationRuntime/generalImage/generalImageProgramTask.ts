@@ -811,9 +811,12 @@ function encodeSoftZonePixels(
  * also read while a request is built, so it still travels where it fits.
  */
 export function encodeCropPasteZone(
-  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }>, sent: Uint8Array,
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }> | undefined, sent: Uint8Array,
   crop: Readonly<{ width: number; height: number; roi: PixelRect }>, stage: Readonly<{ width: number; height: number }>,
-): GeneralImagePasteZone | typeof PASTE_ZONE_TOO_COMPLEX {
+  worker: Pick<GeneralImageWorkerStatus, 'pasteZone'> | null | undefined,
+): GeneralImagePasteZone | typeof PASTE_ZONE_TOO_COMPLEX | null {
+  // A worker that does not announce the field refuses the whole request for it.
+  if (!softZone || !worker?.pasteZone) return null;
   const labels = new Uint8Array(stage.width * stage.height), write = softZone.paste ?? sent;
   for (let i = 0; i < write.length; i++) {
     labels[(crop.roi.y + Math.floor(i / crop.width)) * stage.width + crop.roi.x + i % crop.width] = softZone.protect[i] ? PASTE_ZONE.protected
@@ -1660,9 +1663,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         && source.width * source.height * (framedInput ? 4 : 3) <= GENERAL_IMAGE_LIMITS.maxTotalPixels
         ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
 
-      const pasteZone = status?.pasteZone && cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && !graphicReference && req.softZone && serviceMask
+      const pasteZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && !graphicReference && serviceMask
         && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
-        ? encodeCropPasteZone(req.softZone, matte, crop, stageSize) : null;
+        ? encodeCropPasteZone(req.softZone, matte, crop, stageSize, status) : null;
       const pasteZoneCarried = pasteZone !== null && pasteZone !== PASTE_ZONE_TOO_COMPLEX;
 
       if (graphicReference && !softZone) throw new SourceUnavailableError('source:generative', GRAPHIC_PRINT_NOT_SENT);

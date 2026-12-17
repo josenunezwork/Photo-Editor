@@ -207,8 +207,10 @@ function sameSurfaceUnderLight(a: Uint8Array, ai: number, b: Uint8Array, bi: num
  * where the zone stops (a straight band edge, a protect cut, a crop edge). The step measured across each same-surface
  * edge pixel is smoothed along the edge and faded into the zone over `rampPx`, so the generated light meets the
  * source's light with no visible line. Pixels outside the zone are never touched; real object edges are skipped.
+ * `settled` marks zone pixels whose outer edge has no step to fade: a followed shadow ends where the reply agrees with the
+ * photo. Sampled there, the few scattered differences are texture, and their box mean draws faint rectangles.
  */
-export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, width: number, height: number, rampPx: number): { pixels: Uint8Array; edgeSamples: number } {
+export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array, zone: Uint8Array, width: number, height: number, rampPx: number, settled?: Uint8Array | null): { pixels: Uint8Array; edgeSamples: number } {
   const pixels = width * height;
   const inside = Uint8Array.from(zone, value => (value ? 1 : 0));
   const offset = [new Float32Array(pixels), new Float32Array(pixels), new Float32Array(pixels)] as const;
@@ -216,7 +218,7 @@ export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array,
   let edgeSamples = 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = y * width + x;
-    if (!inside[i]) continue;
+    if (!inside[i] || settled?.[i]) continue;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nx = x + dx * 2, ny = y + dy * 2;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
@@ -237,7 +239,8 @@ export function blendZoneEdgeMembrane(source: Uint8Array, generated: Uint8Array,
   const out = new Uint8Array(generated);
   for (let i = 0; i < pixels; i++) {
     if (!inside[i] || distance[i]! > rampPx || den[i]! <= 1e-3) continue;
-    const fade = 1 - (distance[i]! - 1) / rampPx;
+    // Beside settled pixels an edge has few samples left: without this the last of them stops at its window in a visible line.
+    const fade = (1 - (distance[i]! - 1) / rampPx) * (settled ? Math.min(1, 2 * den[i]! * (2 * radius + 1)) : 1);
     if (fade <= 0) continue;
     for (let c = 0; c < 3; c++) {
       const value = generated[i * 4 + c]! + fade * fields[c]![i]! / den[i]!;
@@ -925,7 +928,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     // Regional removals: fade the step at every zone edge (band, protect cut, crop) into the zone.
     if (checkRegion && authorizedMask !== null) {
       const membrane = blendZoneEdgeMembrane(target.source, seamBlended, authorizedMask, target.width, target.height,
-        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)));
+        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)), shadow?.followed);
       seamBlended = membrane.pixels;
       lockMeasurements.zoneEdgeMembraneSamples = membrane.edgeSamples;
     }

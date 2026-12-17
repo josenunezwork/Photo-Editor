@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { removalFollowPlane } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { composePaidCarrierResult } from './composePaidCarrierResult';
+import { blendZoneEdgeMembrane, composePaidCarrierResult } from './composePaidCarrierResult';
 import { followLiftedShadow } from './followShadow';
 
 // Synthetic only. A target (core) whose write zone stops inside its own cast shadow, and a reply that lifted the whole
@@ -126,6 +126,21 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(run({ surface: wood, source: (x, y) => inside(CORE, x, y) ? 235 : blade(x, y) ? other(x, y) * 0.5 : wood(x, y) }).followed, 'another texture').toBeNull();
   }, 30_000);
 
+  it('leaves a region alone when it got darker too, changed by two lights, was too dark to read, or does not touch the zone', () => {
+    const wood = (x: number, y: number) => 150 + 12 * Math.sin(y / 1.6 + Math.sin(x / 19)), band = (x: number, y: number) => Math.abs(y - 110) < 18;
+    const reply = (light: (x: number, y: number) => readonly [number, number, number] | null): Tone => (x, y) => {
+      const lit = light(x, y);
+      return inside(CORE, x, y) ? 235 : lit ? lit.map(v => wood(x, y) * v) as unknown as readonly [number, number, number] : wood(x, y);
+    };
+    const even = (v: number) => [v, v, v] as const, followed = (light: Parameters<typeof reply>[0]) => run({ surface: wood, source: reply(light) }).followed;
+    const shade = (x: number, y: number, to = 240) => x >= 170 && x < to && band(x, y);
+    expect(followed((x, y) => shade(x, y) ? even(0.5) : null), 'the same shadow, plain').not.toBeNull();
+    expect(followed((x, y) => shade(x, y, 225) ? even(0.6) : x >= 225 && x < 245 && band(x, y) ? even(1.4) : null), 'part of it got darker').toBeNull();
+    expect(followed((x, y) => !shade(x, y) ? null : x < 215 ? [0.4, 0.5, 0.62] : [0.62, 0.5, 0.4]), 'warm light here, cool light there').toBeNull();
+    expect(followed((x, y) => shade(x, y) ? even(0.25) : null), 'too dark to read its colour').toBeNull();
+    expect(followed((x, y) => x >= 205 && x < 250 && band(x, y) ? even(0.5) : null), 'another shadow, apart from the zone').toBeNull();
+  }, 30_000);
+
   it('a shadow that runs into a repainted object is left alone with it, not followed up to a guess', () => {
     const box = (x: number, y: number) => inside({ x: 212, y: 70, w: 40, h: 80 }, x, y);
     expect(run({ source: (x, y) => inside(CORE, x, y) ? 235 : box(x, y) ? [120, 70, 60] : 170 * shadow(x, y) }).count(box)).toBe(0);
@@ -144,5 +159,29 @@ describe('removalFollowPlane', () => {
     const allowance = removalFollowPlane(zone, protect, { width: W, height: H }), reach = 128 * W / 1024;
     expect([at(allowance, 150, 110), at(allowance, 194, 110), at(allowance, 110 - reach - 2, 110)]).toEqual([0, 0, 0]);
     expect([at(allowance, 105, 110), at(allowance, 110 - reach + 2, 110)]).toEqual([255, 255]);
+  });
+});
+
+describe('blendZoneEdgeMembrane', () => {
+  it('samples no step where a followed shadow ends, so scattered write pixels there draw no rectangles', () => {
+    // Two lone write pixels past the zone, on grain: each differs from its neighbour by texture alone.
+    const source = raster(boards, 1), generated = source.slice(), zone = plane((x, y) => inside(ZONE, x, y));
+    const lone = [100 * W + 230, 120 * W + 238], settled = new Uint8Array(N);
+    for (const i of lone) { zone[i] = 255; settled[i] = 1; generated.fill(90, i * 4, i * 4 + 3); }
+    const only = plane(() => false); for (const i of lone) only[i] = 255;
+    expect(blendZoneEdgeMembrane(source, generated, only, W, H, 12).edgeSamples).toBeGreaterThan(0);
+    expect(blendZoneEdgeMembrane(source, generated, only, W, H, 12, settled)).toEqual({ pixels: generated, edgeSamples: 0 });
+    expect(blendZoneEdgeMembrane(source, generated, zone, W, H, 12, settled).edgeSamples, 'the zone keeps its own').toBeGreaterThan(100);
+  });
+
+  it('fades a correction out where the samples run out instead of stopping at their window', () => {
+    // A zone 20 levels too bright, whose right half of the top edge is settled: the left half is corrected, then nothing.
+    const flat = raster(() => 120, 0), bright = raster(() => 140, 0), zone = plane((x, y) => y >= 60 && y < 200), settled = new Uint8Array(N);
+    for (let i = 0; i < N; i++) settled[i] = i % W >= 150 ? 1 : 0;
+    const { pixels } = blendZoneEdgeMembrane(flat, bright, zone, W, H, 24, settled), at = (x: number) => pixels[(60 * W + x) * 4]!;
+    expect(Math.abs(at(100) - 120), 'meets the photo').toBeLessThanOrEqual(2);
+    expect(Math.abs(at(190) - 140), 'left alone').toBeLessThanOrEqual(2);
+    let step = 0; for (let x = 101; x < 190; x++) step = Math.max(step, Math.abs(at(x) - at(x - 1)));
+    expect(step).toBeLessThanOrEqual(4);
   });
 });

@@ -23,11 +23,17 @@ it('the write area stays as it was when nothing may be or was followed, or the g
 it('labels the crop on the photo, with protection over everything and the paste area over the sent mask', () => {
   const zone = { core: write, protect: Uint8Array.from([0, 0, 0, 255, 0, 0]), follow: Uint8Array.from([0, 255, 255, 255, 0, 0]) };
   const of = (value: ReturnType<typeof encodeCropPasteZone>) => [...pasteZoneLabels(value as GeneralImagePasteZone)].slice(8);
-  expect(of(encodeCropPasteZone(zone, write, crop, stage))).toEqual([0, 5, 8, 8, 2, 0, 0, 0]);
-  expect(of(encodeCropPasteZone({ ...zone, paste: Uint8Array.from([255, 255, 0, 255, 0, 0]) }, write, crop, stage))).toEqual([0, 5, 4, 8, 2, 0, 0, 0]);
+  expect(of(encodeCropPasteZone(zone, write, crop, stage, { pasteZone: true }))).toEqual([0, 5, 8, 8, 2, 0, 0, 0]);
+  expect(of(encodeCropPasteZone({ ...zone, paste: Uint8Array.from([255, 255, 0, 255, 0, 0]) }, write, crop, stage, { pasteZone: true }))).toEqual([0, 5, 4, 8, 2, 0, 0, 0]);
 });
 
 it('says so when the zone is over the cap, instead of sending half of it', () => {
   const width = 2 * PASTE_ZONE_MAX_RUNS + 2, every = Uint8Array.from({ length: width }, (_, i) => i % 2 ? 255 : 0), none = new Uint8Array(width);
-  expect(encodeCropPasteZone({ core: none, protect: none }, every, { width, height: 1, roi: { x: 0, y: 0, width, height: 1 } }, { width, height: 1 })).toBe(PASTE_ZONE_TOO_COMPLEX);
+  expect(encodeCropPasteZone({ core: none, protect: none }, every, { width, height: 1, roi: { x: 0, y: 0, width, height: 1 } }, { width, height: 1 }, { pasteZone: true })).toBe(PASTE_ZONE_TOO_COMPLEX);
+});
+
+it('is not sent to a worker that does not announce it, which would refuse the whole request', () => {
+  const zone = { core: write, protect: new Uint8Array(6) };
+  for (const worker of [{}, null]) expect(encodeCropPasteZone(zone, write, crop, stage, worker)).toBeNull();
+  expect(encodeCropPasteZone(undefined, write, crop, stage, { pasteZone: true })).toBeNull();
 });
