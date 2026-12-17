@@ -114,6 +114,19 @@ describe('catalogueStage: priority', () => {
     expect(model.details).toEqual(['secondary-waiting']);
   });
 
+  it('drops a plain import receipt from Details once a look has run, and keeps one that still has something to say', () => {
+    const plain = { needsLook: false };
+    // Before any look the receipt is the newest thing on the page.
+    expect(catalogueStage({ ...base, importResult: plain }).details).toEqual(['import']);
+    // Results on the grid, and after Keep: only the look's own details are left.
+    expect(catalogueStage({ ...base, importResult: plain, waiting: ready }).details).toEqual(['full-review']);
+    expect(catalogueStage({ ...base, importResult: plain, waiting: checks }).details).toEqual([]);
+    expect(catalogueStage({ ...base, importResult: plain, withLook: 8 }).details).toEqual([]);
+    // Skipped files or other diagnostics stay reachable, and so does an import still landing (its Stop is there).
+    expect(catalogueStage({ ...base, importResult: { needsLook: true }, waiting: ready }).details).toEqual(['full-review', 'import']);
+    expect(catalogueStage({ ...base, importResult: plain, withLook: 8, importing: { label: 'Adding 2 of 5…', stopping: false } }).details).toEqual(['import']);
+  });
+
   it('keeps import refusals and the export receipt reachable from Details', () => {
     const model = catalogueStage({ ...base, withLook: 8, importResult: { needsLook: true },
       exportRun: { pending: false, stopping: false, label: 'ok', problem: false }, delivery: current });
