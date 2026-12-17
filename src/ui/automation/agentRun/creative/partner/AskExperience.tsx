@@ -19,6 +19,7 @@ import { ASK_REFUSAL_STARTER_COUNT, AskStarterTileFace, AskStartingPoints, askRa
 import { AskComposer } from './AskComposer';
 import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
+import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import {
   beginAskAreaPendingRequest,
@@ -1402,18 +1403,8 @@ export function AskExperience(props: AskExperienceProps) {
         {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
           label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
           onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} /></Suspense> : null}
-        {!view.source && !unboundAdmission && !checkingPhoto ? <div className="grid gap-2">
-          {draft.text ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noSourceDraft}</p> : null}
-          {/* The window drop handler owns importing; this card only opens the file picker. */}
-          <div data-ask-photo-target="true" className="grid justify-items-center gap-2 rounded border border-dashed border-control px-3 py-4 text-center">
-            <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.dropPhoto}</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {onOpenPhoto ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
-              {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
-              {onTrySample ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onTrySample}>{ASK_COPY.trySample}</button> : null}
-            </div>
-          </div>
-        </div> : null}
+        {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
+          onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!setReviewOpen && !simplifiedEmpty && !props.subjectBackgroundDraft ? slots?.sourceActions : null}
