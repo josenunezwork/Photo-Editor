@@ -98,7 +98,7 @@ export function ProjectMethodRunningReasons({ holdReasons, limit = DEFAULT_REASO
   return <div className="grid gap-1" data-project-method-running-reasons="true">
     <p className="text-[11px] text-secondary">{COPY.reasonsLead}</p>
     <ul aria-label={COPY.reasonsLead} className="grid gap-1">
-      {rows.map(row => <li className="grid h-4 grid-cols-[minmax(0,1fr)_96px_auto] items-center gap-2" data-project-method-running-reason={row.key}
+      {rows.map(row => <li className="grid h-4 grid-cols-[minmax(0,1fr)_96px_3ch] items-center gap-2" data-project-method-running-reason={row.key}
         key={row.key} ref={refFor(row.key)}>
         <span className="truncate text-[12px] text-primary" title={row.title}>{row.title}</span>
         <span aria-hidden="true" className="relative block h-[3px] w-full rounded-full bg-[var(--control-track-fill)]">
