@@ -10,10 +10,12 @@ import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
 import { AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskDraftLiveDot, AskKeepReadySheen } from './AskDraftBarGlyphs';
+import { askDraftBarKept, leaveAskDraftBar, playAskDraftStatusSwap } from './askDraftBarMotion';
 import type { AskKeepControl } from './useAskKeep';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
+import { MOTION_EASE, MOTION_MS, usePresence } from '@/ui/primitives/motion';
 
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';
@@ -56,9 +58,9 @@ export function askDraftBarNameSqueezed(bar: number, controls: number, beside: n
 
 /**
  * The bar's ghost actions and its one filled control: 28 px, 8 px radius; 44 px on a coarse pointer. Each presses in
- * to 0.97 under the pointer (90 ms); colour moves over 150 ms. Reduced motion keeps the colour change only.
+ * with `mo-press` (0.97, 90 ms); reduced motion keeps the colour change only.
  */
-const BAR_BUTTON_BASE = 'focus-ring inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium [transition:background-color_150ms_var(--ease-out),color_150ms_var(--ease-out),transform_90ms_var(--ease-out)] enabled:active:scale-[0.97] motion-reduce:[transition:background-color_150ms_var(--ease-out),color_150ms_var(--ease-out)] motion-reduce:enabled:active:scale-100 disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 export const ASK_DRAFT_BAR_GHOST_CLASS = `${BAR_BUTTON_BASE} text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
 /** Keep also lifts 1 px under the pointer, as Send does, and clips the ready sheen that crosses it. */
 export const ASK_DRAFT_BAR_KEEP_CLASS = `${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover motion-safe:enabled:hover:-translate-y-px`;
@@ -68,7 +70,7 @@ const KEEP_READY_AFTER_ARRIVAL_MS = 120;
 const CHECKING_ENERGY = energyView('proving');
 const KEEPING_ENERGY = energyView('keeping');
 /** The draft bar rises 8 px into its seat as the draft arrives. */
-export const ASK_DRAFT_BAR_ARRIVE_MS = 240;
+export const ASK_DRAFT_BAR_ARRIVE_MS = MOTION_MS.enter;
 
 export function stripDraftBarTrailingPeriod(name: string): string {
   return name.trim().replace(/(?<!\.\.)\.$/u, '');
@@ -171,6 +173,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, MOTION_MS.exit);
   const openRef = useRef(open);
   openRef.current = open;
   useImperativeHandle(handleRef, () => ({
@@ -212,8 +215,9 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
         setOpen(false);
       }}><ZoomIn size={14} aria-hidden="true" /></button></AskTip>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
-    <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
-      className={`absolute bottom-full left-3 z-[12] mb-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
+    <div id={id} hidden={!presence.mounted} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
+      aria-hidden={presence.leaving || undefined}
+      className={`absolute bottom-full left-3 z-[12] mb-2 origin-bottom-left ${open ? 'grid animate-pop-in' : presence.leaving ? 'pointer-events-none grid animate-pop-out' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -362,8 +366,16 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
   useLayoutEffect(() => {
     if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
     const animation = section.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }],
-      { duration: ASK_DRAFT_BAR_ARRIVE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+      { duration: ASK_DRAFT_BAR_ARRIVE_MS, easing: MOTION_EASE.out });
     return () => animation.cancel();
+  }, [section]);
+  // The bar leaves the way it came, on an inert copy: Keep and Discard have already run, and the real bar is gone in
+  // this frame. Kept means the last Keep this bar saw was in flight.
+  const kept = useRef(false);
+  kept.current = askDraftBarKept(kept.current, keep);
+  useLayoutEffect(() => {
+    if (!section) return undefined;
+    return () => { leaveAskDraftBar(section, kept.current ? 'kept' : 'discarded'); };
   }, [section]);
   // Keep's ready beat: once when this draft's check finishes with Keep available, and once after the bar has arrived
   // when it was keepable from the start. Presentation only: it counts up a number the glyph and the sheen read, and
@@ -381,6 +393,18 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
     const timer = setTimeout(play, ASK_DRAFT_BAR_ARRIVE_MS + KEEP_READY_AFTER_ARRIVAL_MS);
     return () => clearTimeout(timer);
   }, [keep.checking, keep.canKeep, name]);
+  // The status line (mark and word) fades in when the bar's state changes, so checking to keeping no longer blinks.
+  const statusLineRef = useRef<HTMLParagraphElement>(null);
+  const statusKindRef = useRef<string | null>(null);
+  const statusKindShown = useRef<string | null>(null);
+  const statusSwap = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const previous = statusKindShown.current;
+    statusKindShown.current = statusKindRef.current;
+    if (previous === null || previous === statusKindRef.current) return;
+    statusSwap.current?.cancel();
+    statusSwap.current = playAskDraftStatusSwap(statusLineRef.current);
+  });
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   const keepHoverRef = useRef(false);
@@ -424,6 +448,7 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
   // A refused Keep is said where it was pressed, in place of the plain "Draft" it would otherwise fall back to.
   const statusKind = keep.pending ? 'keeping' : keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo'
     : keep.unchecked ? 'unchecked' : keep.failure ? 'keep-failed' : 'draft';
+  statusKindRef.current = statusKind;
   const strengthWidth = layout.slider + 56 + (layout.percent ? 40 : 0);
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
   return createPortal(<section ref={sectionRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
@@ -440,7 +465,7 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
         <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(displayName, nameOverflow)}</span>
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
-      <p id={statusId} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>
+      <p ref={statusLineRef} id={statusId} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>
         {statusKind === 'draft' ? <AskDraftLiveDot /> : statusKind === 'checking' ? <EnergyMark view={CHECKING_ENERGY} ask={false} />
           : statusKind === 'keeping' ? <EnergyMark view={KEEPING_ENERGY} ask={false} /> : null}{status}</p>
       {/* The look's name has only the room left over: any shrinking shared with the draft's name, even a fraction of a pixel, cuts that short. */}
@@ -477,7 +502,7 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
     </div>
     {/* The review keys work from the bar, not from the Ask box (K there is a letter). Said while the keyboard is on the
         bar, which is where Esc from the box lands; it floats over the bar so the bar, and the photo's fit, keep their size. */}
-    <p aria-hidden="true" data-ask-draft-keys="true" className="pointer-events-none absolute bottom-full left-3 z-[10] mb-1.5 hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md group-focus-within/askbar:flex">
+    <p aria-hidden="true" data-ask-draft-keys="true" className="pointer-events-none invisible absolute bottom-full left-3 z-[10] mb-1.5 flex translate-y-0.5 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary opacity-0 shadow-md [transition:opacity_var(--mo-swap)_var(--ease-out),transform_var(--mo-swap)_var(--ease-out),visibility_var(--mo-swap)] group-focus-within/askbar:visible group-focus-within/askbar:translate-y-0 group-focus-within/askbar:opacity-100">
       {keep.samePhoto ? null : <><kbd className="font-sans text-primary">{ASK_ARIA_KEYS.keep}</kbd> {ASK_COPY.keep}<span aria-hidden="true">·</span></>}
       <kbd className="font-sans text-primary">{ASK_COPY.draftKeysEscape}</kbd> {ASK_COPY.discard}<span aria-hidden="true">·</span>
       {ASK_COPY.draftKeysHold} <kbd className="font-sans text-primary">{ASK_ARIA_KEYS.before}</kbd> {ASK_COPY.before}
