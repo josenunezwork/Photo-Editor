@@ -233,7 +233,7 @@ describe('status, slots and refusals', () => {
     expect(keep().querySelector('[data-ask-result-enter-cap]')!.textContent).toBe(ASK_RESULT_BAR_COPY.enterCap);
     expect(keep().querySelector('[data-ask-result-enter-cap]')!.getAttribute('aria-hidden')).toBe('true');
     expect(keep().getAttribute('aria-keyshortcuts')).toBe('K Enter');
-    expect(rendered.container.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, Blurred background');
+    expect(rendered.container.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer · Blurred background');
     rendered.rerender(<AskResultBar {...engineProps({ parts: [{ key: 'a', name: 'Warmer' }] })} />);
     expect(rendered.container.querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('White background, shadow added');
   });
