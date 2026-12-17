@@ -1,0 +1,272 @@
+// @vitest-environment jsdom
+import { TooltipProvider } from '@/ui/primitives';
+import { act, cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ASK_COPY } from './askCopy';
+import { ASK_SEND_COPY } from './askSendCopy';
+import { AskComposer, type AskComposerProps } from './AskComposer';
+import { AskSendButton, type AskSendButtonProps } from './AskSendButton';
+
+type AnimateCall = [Keyframe[], KeyframeAnimationOptions];
+const animate = vi.fn((..._call: AnimateCall) => ({ cancel() {} }));
+const realAnimate = (Element.prototype as { animate?: unknown }).animate;
+const realMatchMedia = window.matchMedia;
+const onSubmit = vi.fn();
+
+function reducedMotion(on: boolean) {
+  window.matchMedia = ((query: string) => ({ matches: on && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia;
+}
+
+function props(overrides: Partial<AskSendButtonProps> = {}): AskSendButtonProps {
+  return { label: ASK_COPY.submit, sendable: false, composing: false, primary: true, empty: true, held: null, nudge: 0, glyphRef: { current: null },
+    tooltip: 'Show Me', reason: null, describedBy: null, ...overrides };
+}
+
+function tree(input: AskSendButtonProps): ReactElement {
+  return <form onSubmit={event => { event.preventDefault(); onSubmit(); }}><AskSendButton {...input} /></form>;
+}
+function render(input: AskSendButtonProps) { return renderUnwrapped(tree(input), { wrapper: TooltipProvider }); }
+
+const send = () => screen.getByTestId('drive-ask-send') as HTMLButtonElement;
+const ring = () => document.querySelector('[data-ask-send-held-ring]');
+/** Animations whose first keyframe moves along the named axis. */
+const moves = (axis: 'translateX' | 'translateY') => animate.mock.calls.filter(call => String(call[0][0]?.transform ?? '').startsWith(axis) && call[0][0]?.opacity === undefined);
+
+beforeEach(() => {
+  (Element.prototype as { animate?: unknown }).animate = animate;
+  reducedMotion(false);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  animate.mockClear();
+  onSubmit.mockClear();
+  (Element.prototype as { animate?: unknown }).animate = realAnimate;
+  window.matchMedia = realMatchMedia;
+});
+
+describe('AskSendButton glyphs', () => {
+  it('draws one glyph per kind of send, decorative and on the family grid', () => {
+    const kinds = [[ASK_COPY.submit, 'show'], [ASK_COPY.submitEngine, 'engine'], [ASK_COPY.steer, 'steer'], [ASK_COPY.answer, 'reply'], ['Unknown', 'show']] as const;
+    const drawings = new Set<string>();
+    for (const [label, kind] of kinds) {
+      cleanup();
+      render(props({ label }));
+      const glyph = document.querySelector('[data-ask-send-glyph]')!;
+      expect(glyph.getAttribute('data-ask-glyph')).toBe(`send-${kind}`);
+      expect(send().getAttribute('data-ask-send-kind')).toBe(kind);
+      expect(send().getAttribute('aria-label')).toBe(label);
+      expect(glyph.getAttribute('viewBox')).toBe('0 0 16 16');
+      expect(glyph.getAttribute('stroke')).toBe('currentColor');
+      expect(glyph.getAttribute('stroke-width')).toBe('1.5');
+      expect(glyph.getAttribute('aria-hidden')).toBe('true');
+      expect(glyph.querySelectorAll('[data-ask-send-spark]').length).toBeLessThanOrEqual(1);
+      expect(glyph.querySelector('[transform]')).toBeNull();
+      if (label !== 'Unknown') drawings.add(Array.from(glyph.querySelectorAll('path')).map(path => path.getAttribute('d')).join('|'));
+    }
+    expect(drawings.size).toBe(4);
+  });
+
+  it('crossfades the old glyph out when the kind changes, and only for the swap', () => {
+    vi.useFakeTimers();
+    const view = render(props({ label: ASK_COPY.submit }));
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
+    view.rerender(tree(props({ label: ASK_COPY.submitEngine })));
+    expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-engine');
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')!.getAttribute('data-ask-send-glyph-leaving')).toBe('show');
+    expect(document.querySelectorAll('[data-ask-send-glyph]')).toHaveLength(1);
+    expect(animate.mock.calls.filter(call => call[0][0]?.opacity !== undefined)).toHaveLength(2);
+    act(() => { vi.advanceTimersByTime(160); });
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
+  });
+});
+
+describe('AskSendButton readiness', () => {
+  it('plays once per empty-to-sendable edge, never per keystroke', () => {
+    vi.useFakeTimers();
+    const view = render(props());
+    expect(send().className).not.toContain('before:bg-ask-action');
+    expect(send().className).toContain('before:scale-[0.6]');
+    view.rerender(tree(props({ empty: false, sendable: true })));
+    expect(send().className).toContain('before:bg-ask-action');
+    expect(send().className).toContain('before:scale-100');
+    expect(send().getAttribute('data-mo-ready')).toBe('true');
+    expect(moves('translateY')).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(160); });
+    expect(send().hasAttribute('data-mo-ready')).toBe(false);
+    // More words, then a busy moment and back: the fill returns without the grow or the lift.
+    view.rerender(tree(props({ empty: false, sendable: true, tooltip: 'again' })));
+    view.rerender(tree(props({ empty: false, sendable: false })));
+    expect(send().className).not.toContain('before:scale-[0.6]');
+    view.rerender(tree(props({ empty: false, sendable: true })));
+    expect(send().hasAttribute('data-mo-ready')).toBe(false);
+    expect(moves('translateY')).toHaveLength(1);
+    // Emptied and typed again: a new edge.
+    view.rerender(tree(props()));
+    view.rerender(tree(props({ empty: false, sendable: true })));
+    expect(send().getAttribute('data-mo-ready')).toBe('true');
+    expect(moves('translateY')).toHaveLength(2);
+  });
+
+  it('does not play for a button that mounts already sendable, or while composing', () => {
+    render(props({ empty: false, sendable: true }));
+    expect(send().hasAttribute('data-mo-ready')).toBe(false);
+    cleanup();
+    render(props({ empty: false, sendable: true, composing: true }));
+    expect(send().disabled).toBe(true);
+    expect(send().className).not.toContain('before:bg-ask-action');
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fill neutral beside another primary action', () => {
+    render(props({ empty: false, sendable: true, primary: false }));
+    expect(send().className).not.toContain('bg-ask-action');
+    expect(send().className).toContain('before:bg-active');
+  });
+});
+
+describe('AskSendButton refusal nudge', () => {
+  it('nudges sideways once when the counter changes and sends nothing', () => {
+    vi.useFakeTimers();
+    const view = render(props({ empty: false, reason: 'Busy' }));
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    expect(animate).not.toHaveBeenCalled();
+    view.rerender(tree(props({ empty: false, reason: 'Busy', nudge: 1 })));
+    expect(send().getAttribute('data-mo-nudge')).toBe('moving');
+    expect(moves('translateX')).toHaveLength(1);
+    expect(moves('translateX')[0]![1]).toMatchObject({ duration: 160 });
+    act(() => { vi.advanceTimersByTime(160); });
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    view.rerender(tree(props({ empty: false, reason: 'Busy', nudge: 1, tooltip: 'same counter' })));
+    expect(moves('translateX')).toHaveLength(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('nudges for a press on the disabled button when there are words, and not on an empty box', () => {
+    render(props({ empty: false, reason: 'Busy' }));
+    fireEvent.pointerDown(send());
+    expect(send().getAttribute('data-mo-nudge')).toBe('moving');
+    expect(onSubmit).not.toHaveBeenCalled();
+    cleanup();
+    animate.mockClear();
+    render(props({ empty: true, reason: 'Write a request' }));
+    fireEvent.pointerDown(send());
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    expect(animate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AskSendButton held send', () => {
+  it('shows a draining ring and says why while a send is held, then drops both', () => {
+    vi.useFakeTimers();
+    const view = render(props({ empty: false }));
+    expect(ring()).toBeNull();
+    view.rerender(tree(props({ empty: false, held: { sinceMs: Date.now() - 1000, forMs: 5000 } })));
+    expect(ring()!.getAttribute('data-ask-send-held-ring')).toBe('draining');
+    expect(ring()!.getAttribute('aria-hidden')).toBe('true');
+    expect(ring()!.querySelectorAll('circle')).toHaveLength(2);
+    const drain = animate.mock.calls.find(call => 'strokeDashoffset' in (call[0][0] ?? {}))!;
+    expect(drain[0][0]!.strokeDashoffset).toBeCloseTo(0.2);
+    expect(drain[1]).toMatchObject({ duration: 4000, easing: 'linear' });
+    expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submit}. ${ASK_SEND_COPY.held}`);
+    expect(screen.getByRole('status').textContent).toBe(ASK_SEND_COPY.held);
+    view.rerender(tree(props({ empty: false, held: null })));
+    expect(ring()).toBeNull();
+    expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('names the image when the hold waits for an attached image, and lets the ring lapse with the hold', () => {
+    vi.useFakeTimers();
+    render(props({ empty: false, sendable: true, held: { sinceMs: Date.now(), forMs: 5000, forImage: true } }));
+    expect(ring()).not.toBeNull();
+    expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submit}. ${ASK_SEND_COPY.heldForImage}`);
+    act(() => { vi.advanceTimersByTime(4999); });
+    expect(ring()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(ring()).toBeNull();
+    expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
+  });
+});
+
+describe('AskSendButton under reduced motion', () => {
+  it('shows every state in its still form and animates nothing', () => {
+    reducedMotion(true);
+    const view = render(props());
+    view.rerender(tree(props({ empty: false, sendable: true })));
+    expect(send().className).toContain('before:bg-ask-action');
+    expect(send().hasAttribute('data-mo-ready')).toBe(false);
+    view.rerender(tree(props({ empty: false, sendable: true, label: ASK_COPY.steer })));
+    expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-steer');
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
+    view.rerender(tree(props({ empty: false, label: ASK_COPY.steer, nudge: 1 })));
+    expect(send().getAttribute('data-mo-nudge')).toBe('still');
+    view.rerender(tree(props({ empty: false, label: ASK_COPY.steer, nudge: 1, held: { sinceMs: Date.now(), forMs: 5000 } })));
+    expect(ring()!.getAttribute('data-ask-send-held-ring')).toBe('still');
+    expect(ring()!.querySelectorAll('circle')[1]!.getAttribute('stroke-dashoffset')).toBe('0');
+    expect(document.querySelector('animate, animateTransform, animateMotion')).toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+  });
+});
+
+describe('AskSendButton mounted in the composer', () => {
+  function composer(overrides: Partial<AskComposerProps> = {}): AskComposerProps {
+    return { text: '', continuation: false, requestHistory: [], requestSessionId: 'session', submitLabel: ASK_COPY.submit, canSubmit: true,
+      disabledReason: null, onChange: vi.fn(), onSubmit: vi.fn(), onClear: vi.fn(), composing: false, onCompositionChange: vi.fn(), documentId: null, ...overrides };
+  }
+  const enter = () => fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+  it('nudges Send when Enter cannot send words, and stays still on an empty box', () => {
+    const busy = composer({ text: 'warmer', canSubmit: false });
+    renderUnwrapped(<AskComposer {...busy} />, { wrapper: TooltipProvider });
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    enter();
+    expect(send().getAttribute('data-mo-nudge')).toBe('moving');
+    expect(ring()).toBeNull();
+    expect(busy.onSubmit).not.toHaveBeenCalled();
+    cleanup();
+    const empty = composer();
+    renderUnwrapped(<AskComposer {...empty} />, { wrapper: TooltipProvider });
+    enter();
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    expect(empty.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('rings Send while a send is held for the photo, without a nudge, and drops the ring when it goes', () => {
+    const input = composer({ text: 'warmer', canSubmit: false, holdSendWhileReloading: true });
+    const view = renderUnwrapped(<AskComposer {...input} />, { wrapper: TooltipProvider });
+    enter();
+    expect(ring()).not.toBeNull();
+    expect(send().hasAttribute('data-mo-nudge')).toBe(false);
+    expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submit}. ${ASK_SEND_COPY.held}`);
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    view.rerender(<AskComposer {...input} canSubmit />);
+    expect(input.onSubmit).toHaveBeenCalledTimes(1);
+    expect(ring()).toBeNull();
+    expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
+  });
+
+  it('drops the ring when the held words change', () => {
+    const input = composer({ text: 'warmer', canSubmit: false, holdSendWhileReloading: true });
+    const view = renderUnwrapped(<AskComposer {...input} />, { wrapper: TooltipProvider });
+    enter();
+    expect(ring()).not.toBeNull();
+    view.rerender(<AskComposer {...input} text="warmer still" />);
+    expect(ring()).toBeNull();
+  });
+
+  it('draws the glyph for the send the label names, and holds the route line in a row that opens', () => {
+    renderUnwrapped(<AskComposer {...composer({ text: 'a new sky', submitLabel: ASK_COPY.submitEngine, estimate: <p data-route="true">Route</p> })} />, { wrapper: TooltipProvider });
+    expect(document.querySelector('[data-ask-send-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-engine');
+    const slide = document.querySelector('[data-ask-route-slide]')!;
+    expect(slide.className).toContain('grid-rows-[0fr]');
+    expect(slide.className).toContain('[&:has([data-ask-route-slide-line]:not(:empty))]:grid-rows-[1fr]');
+    expect(slide.querySelector('[data-ask-route-slide-line] [data-route]')).not.toBeNull();
+    cleanup();
+    renderUnwrapped(<AskComposer {...composer({ text: 'warmer' })} />, { wrapper: TooltipProvider });
+    expect(document.querySelector('[data-ask-route-slide-line]')!.childNodes).toHaveLength(0);
+  });
+});
