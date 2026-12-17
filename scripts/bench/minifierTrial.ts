@@ -18,6 +18,13 @@ export const TRIAL_VARIANTS = ['terser', 'esbuild', 'none'] as const;
 export type TrialVariant = (typeof TRIAL_VARIANTS)[number];
 export const TRIAL_BASELINE_VARIANT = 'terser' satisfies TrialVariant;
 export const DEFAULT_TRIAL_RUNS = 3;
+/**
+ * The Vite the release build uses (`npm run build` runs this file). Not `node_modules/.bin/vite`: in this repo that
+ * symlink can point at rolldown-vite, which is not the release bundler.
+ */
+export const VITE_BIN = 'node_modules/vite/bin/vite.js';
+const BUILD_TIMEOUT_MS = 15 * 60_000;
+const OXC_TIMEOUT_MS = 4 * 60_000;
 /** Scratch root for the trial's out dirs. `.tmp/` is the only git-ignored scratch folder. */
 export const TRIAL_ROOT = '.tmp/minifier-trial';
 
@@ -187,9 +194,11 @@ function runBudgetCheck(repoRoot: string, outDir: string): { exitCode: number; f
 function build(repoRoot: string, variant: TrialVariant, outDir: string): { seconds: number; exitCode: number; tail: string } {
   rmSync(resolve(repoRoot, outDir), { recursive: true, force: true });
   const start = performance.now();
-  const result = spawnSync('npx', ['vite', 'build', ...minifyFlagFor(variant)], {
+  const result = spawnSync('node', [VITE_BIN, 'build', ...minifyFlagFor(variant)], {
     cwd: repoRoot,
     encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: BUILD_TIMEOUT_MS,
     maxBuffer: 256 << 20,
     env: { ...process.env, GIMPSHOP_BUILD_OUT_DIR: outDir },
   });
@@ -209,11 +218,13 @@ function oxcAttempt(repoRoot: string): void {
   const result = spawnSync('node', [entry, 'build', '--minify', 'oxc'], {
     cwd: repoRoot,
     encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: OXC_TIMEOUT_MS,
     maxBuffer: 256 << 20,
     env: { ...process.env, GIMPSHOP_BUILD_OUT_DIR: outDir },
   });
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
-  console.log(`oxc (rolldown-vite 7.3.1): exit ${String(result.status)} after ${seconds} s`);
+  console.log(`oxc (rolldown-vite 7.3.1): exit ${String(result.status)} (signal ${String(result.signal)}) after ${seconds} s`);
   console.log(lastLines(`${result.stdout ?? ''}\n${result.stderr ?? ''}`, 8));
 }
 

@@ -10,6 +10,7 @@ import {
   refuseHeldOutPath,
   summarize,
   TRIAL_BASELINE_VARIANT,
+  VITE_BIN,
   type VariantRun,
 } from './minifierTrial';
 
@@ -36,6 +37,7 @@ describe('minifier trial: the release default stays terser', () => {
 
   it('the control variant adds no flag, so it is the unmodified release build', () => {
     expect(TRIAL_BASELINE_VARIANT).toBe('terser');
+    expect(VITE_BIN).toBe('node_modules/vite/bin/vite.js');
     expect(minifyFlagFor('terser')).toEqual([]);
     expect(minifyFlagFor('esbuild')).toEqual(['--minify', 'esbuild']);
     expect(minifyFlagFor('none')).toEqual(['--minify', 'false']);
