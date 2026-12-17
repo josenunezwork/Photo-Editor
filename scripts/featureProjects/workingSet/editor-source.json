@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4634ded26978b8385a5a4d79e4789d66fa40c489",
-  "editorRevision": "4634ded26978b8385a5a4d79e4789d66fa40c489",
+  "qualifiedBase": "d255d95f531ca94f9b66be1ae566251c3b0d2ead",
+  "editorRevision": "d255d95f531ca94f9b66be1ae566251c3b0d2ead",
   "files": [
     {
       "path": "index.html",
@@ -13796,8 +13796,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobControlOutcome.tsx",
-      "sha256": "9fd7017d6c32458457770725e77ca328893c4c762d22f94b5469fd083ba8fdf0",
-      "bytes": 4218
+      "sha256": "c5bc0f0bce0a090e7a2158188ec8e12d94a9ba06519bc3bb8ceb87f5d5bef22c",
+      "bytes": 4208
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobCriticDisclosure.tsx",
@@ -13811,8 +13811,8 @@
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsDialog.tsx",
-      "sha256": "1653f80418c36945817e5e7c1be901afb62f0c8dae2bf5fb2db7dd1e48bd094e",
-      "bytes": 145635
+      "sha256": "12cc0c3041c233c7328718e21375192b27e02699d38375566b71c0c5d544cd0a",
+      "bytes": 145337
     },
     {
       "path": "src/ui/automation/jobs/AutomationJobsHistorySearch.tsx",
@@ -13891,13 +13891,13 @@
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/InteractiveRunCheckpointReviewPanel.tsx",
-      "sha256": "ef19eee53eeddb264692523c2d3493703d1ac382185f3559237545a18cf3f38b",
-      "bytes": 12018
+      "sha256": "0dbd5124396c0ecd331f4f5deea6638cb0ed9f70a7af4e2b672980a29c73b1f4",
+      "bytes": 12021
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/JobHistoryReview.tsx",
-      "sha256": "b92ccf70463c38d2a2dfa925c7b90e8bca720d59530acbb4f26fdd28ff23d1f1",
-      "bytes": 9105
+      "sha256": "dd13e78c57b2821a7e2af3a3cb88f9477786c712597811616c761d42fb7e4114",
+      "bytes": 9108
     },
     {
       "path": "src/ui/automation/jobs/job-history-lazy/interactiveRunCheckpointLabels.ts",
@@ -13946,8 +13946,8 @@
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel.tsx",
-      "sha256": "39dfe3a46a0ca000be744633a1b67fb102bf1b453b1f42e8e324e0b6b66da197",
-      "bytes": 17075
+      "sha256": "762dff5254d6bcffda06452ac6f3b131d62597258c05d585ba88c5ddb78eac50",
+      "bytes": 17078
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/BatchTargetResultsGrid.tsx",
@@ -15641,8 +15641,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "f75e03d9cb1cd7bfa886f2bf13bf026b39f8eae55c371ca64f85a0216b7fadaa",
-      "bytes": 138053
+      "sha256": "0bf087f1cd50a7d93c8ea46b999333681a577bb4ce226610c1a28e9fdd30270e",
+      "bytes": 138130
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -15671,8 +15671,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
-      "sha256": "cead9ee2f884e129e86959e4fc1d0832de7c52ec49bc37978eed4921e847e395",
-      "bytes": 7616
+      "sha256": "323a5155b3ec6a9ecbc75e95bd6cc9533a516ce4b17bd194a2a6766026462677",
+      "bytes": 7618
     },
     {
       "path": "src/ui/dialogs/ExportWidthSetOwner.tsx",
@@ -17561,8 +17561,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/BipolarBar.tsx",
-      "sha256": "e9c0a5b2c8792d99abc7ed822219c4f5b573384c150627e0acb2ad522ad529cd",
-      "bytes": 2081
+      "sha256": "8aea069f51efd95cacaf1d85dd196119e839028d3598b18b3fc84444864c35d8",
+      "bytes": 1636
     },
     {
       "path": "src/ui/panels/properties/custom/ChannelMixerMatrix.tsx",
@@ -17571,8 +17571,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "e4c3eb9a257ef95feaa032b177d00eb7a26b9142ad79a6ef574006212e4926e6",
-      "bytes": 13165
+      "sha256": "56f3e82a29ea2d53282d256bd051b6c5e4bc3cf7b55451e1e83ee74dce9f25c9",
+      "bytes": 14625
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
@@ -17988,6 +17988,11 @@
       "path": "src/ui/primitives/AskMark.tsx",
       "sha256": "5e87df9200e86c967f5e32aa8cf702db38e59a56a9c498c951a7205be921cd67",
       "bytes": 5871
+    },
+    {
+      "path": "src/ui/primitives/BusyMark.tsx",
+      "sha256": "63549094c1c5514427ee29da258ec7f2088e9df56c41dae8a9270cb19de2ba15",
+      "bytes": 3066
     },
     {
       "path": "src/ui/primitives/Checkbox.tsx",
