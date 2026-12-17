@@ -132,7 +132,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
                   style={{ width: `${percent > 0 ? percent : 4}%` }}
                 />
               ) : (
-                <div className="relative h-full w-full rounded-full bg-accent/40" data-geometry-progress-waiting="true">
+                <div className="relative h-full w-full rounded-full bg-[color-mix(in_srgb,var(--accent)_40%,transparent)]" data-geometry-progress-waiting="true">
                   <SkeletonSheen />
                 </div>
               )}
