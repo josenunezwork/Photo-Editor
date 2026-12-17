@@ -610,17 +610,17 @@
     {
       "file": "src/lib/image/decode.worker.ts",
       "row": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253",
-      "accepted": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253"
+      "accepted": "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55"
     },
     {
       "file": "src/lib/image/decodeImageSurface.ts",
       "row": "6696e474b5e3b656c1294a649c698fca79ba64c11946a460b4485d883b8b78cc",
-      "accepted": "6696e474b5e3b656c1294a649c698fca79ba64c11946a460b4485d883b8b78cc"
+      "accepted": "56426ae13b22cda6e325948b5dd1a952d0f8fbc3fcfb4f69f905d8eb159d1013"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
       "row": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c",
-      "accepted": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c"
+      "accepted": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597"
     },
     {
       "file": "src/lib/image/documentColorSettings.ts",
@@ -645,7 +645,7 @@
     {
       "file": "src/lib/image/pngDecoder.ts",
       "row": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
-      "accepted": "9f0655709bc81e6929585f4339d23179b1203404858fa90f41487bca40c92a60"
+      "accepted": "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847"
     },
     {
       "file": "src/lib/image/plainPng.ts",
@@ -760,7 +760,7 @@
     {
       "file": "src/lib/image/rawImageDecode.ts",
       "row": "26a29f4bd4346414eb713c3334377333046261087ce77d127ad82da4759e2933",
-      "accepted": "26a29f4bd4346414eb713c3334377333046261087ce77d127ad82da4759e2933"
+      "accepted": "d6d3fdfdc3362308b0c5a9850598a1ad3841f5a0437a7d15db5f4f7f6db8ff81"
     },
     {
       "file": "src/lib/selection/subjectMask.ts",

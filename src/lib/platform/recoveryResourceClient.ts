@@ -329,6 +329,7 @@ export async function encodeRecoveryPixelResourceAsync(
   return {
     contentHash: response.contentHash,
     format: response.format,
+    ...(response.recordVersion !== undefined ? { recordVersion: response.recordVersion } : {}),
     width: response.width,
     height: response.height,
     rawByteLength: response.rawByteLength,
@@ -384,6 +385,7 @@ export async function decodeRecoveryPixelResourceAsync(
         requestId,
         contentHash: input.contentHash,
         format: input.format,
+        ...(input.recordVersion !== undefined ? { recordVersion: input.recordVersion } : {}),
         width: input.width,
         height: input.height,
         rawByteLength: input.rawByteLength,

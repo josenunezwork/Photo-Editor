@@ -19,7 +19,7 @@
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 use core::arch::wasm32::*;
-use crate::{normalize_bayer_row, write_rgb_pixel, PhaseNorm, SRGB_STEPS};
+use crate::{f32_to_f16_nonneg, normalize_bayer_row, write_linear_f16_pixel, write_rgb_pixel, PhaseNorm, F16_ONE, SRGB_STEPS};
 use rawloader::RawImage;
 
 const TILE: usize = 128;
@@ -698,7 +698,7 @@ fn interpolate_diagonal_chroma(
 /// Pass 4 + colour matrix + sRGB LUT: resolves the tile interior `HALO..HALO+tile_h x HALO..HALO+tile_w`
 /// into an RGBA8 buffer (`tile_rgba`, stride `tile_w * 4`).
 #[allow(clippy::too_many_arguments)]
-fn resolve_tile_rgba(
+fn resolve_tile_rgba<const LINEAR_F16: bool>(
     cfa: &[f32],
     g: &[f32],
     opp: &[f32],
@@ -746,7 +746,8 @@ fn resolve_tile_rgba(
             let g_even = rgb_c[ty & 1][0] == 1;
             let row_is_r = rgb_c[ty & 1][0] == 0 || rgb_c[ty & 1][1] == 0;
             let row = ty * s;
-            let out_row = &mut tile_rgba[dy * tile_w * 4..(dy + 1) * tile_w * 4];
+            let bpp = if LINEAR_F16 { 8 } else { 4 };
+            let out_row = &mut tile_rgba[dy * tile_w * bpp..(dy + 1) * tile_w * bpp];
             let mut dx = 0usize;
 
             #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -766,27 +767,42 @@ fn resolve_tile_rgba(
                     let lg = f32x4_add(f32x4_add(f32x4_mul(m10, r), f32x4_mul(m11, gv)), f32x4_mul(m12, b));
                     let lb = f32x4_add(f32x4_add(f32x4_mul(m20, r), f32x4_mul(m21, gv)), f32x4_mul(m22, b));
 
-                    let ir = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lr)), v_steps), v_half));
-                    let ig = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lg)), v_steps), v_half));
-                    let ib = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lb)), v_steps), v_half));
+                    if LINEAR_F16 {
+                        let pack_px = |rr: f32, gg: f32, bb: f32| -> u64 {
+                            (f32_to_f16_nonneg(rr) as u64)
+                                | ((f32_to_f16_nonneg(gg) as u64) << 16)
+                                | ((f32_to_f16_nonneg(bb) as u64) << 32)
+                                | ((F16_ONE as u64) << 48)
+                        };
+                        let p0w = pack_px(f32x4_extract_lane::<0>(lr), f32x4_extract_lane::<0>(lg), f32x4_extract_lane::<0>(lb));
+                        let p1w = pack_px(f32x4_extract_lane::<1>(lr), f32x4_extract_lane::<1>(lg), f32x4_extract_lane::<1>(lb));
+                        let p2w = pack_px(f32x4_extract_lane::<2>(lr), f32x4_extract_lane::<2>(lg), f32x4_extract_lane::<2>(lb));
+                        let p3w = pack_px(f32x4_extract_lane::<3>(lr), f32x4_extract_lane::<3>(lg), f32x4_extract_lane::<3>(lb));
+                        v128_store(dst_px as *mut v128, u64x2(p0w, p1w));
+                        v128_store(dst_px.add(16) as *mut v128, u64x2(p2w, p3w));
+                    } else {
+                        let ir = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lr)), v_steps), v_half));
+                        let ig = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lg)), v_steps), v_half));
+                        let ib = u32x4_trunc_sat_f32x4(f32x4_add(f32x4_mul(f32x4_pmin(v_one, f32x4_pmax(v_zero, lb)), v_steps), v_half));
 
-                    let px0 = (*tp.add(u32x4_extract_lane::<0>(ir) as usize) as u32)
-                        | ((*tp.add(u32x4_extract_lane::<0>(ig) as usize) as u32) << 8)
-                        | ((*tp.add(u32x4_extract_lane::<0>(ib) as usize) as u32) << 16)
-                        | 0xff00_0000;
-                    let px1 = (*tp.add(u32x4_extract_lane::<1>(ir) as usize) as u32)
-                        | ((*tp.add(u32x4_extract_lane::<1>(ig) as usize) as u32) << 8)
-                        | ((*tp.add(u32x4_extract_lane::<1>(ib) as usize) as u32) << 16)
-                        | 0xff00_0000;
-                    let px2 = (*tp.add(u32x4_extract_lane::<2>(ir) as usize) as u32)
-                        | ((*tp.add(u32x4_extract_lane::<2>(ig) as usize) as u32) << 8)
-                        | ((*tp.add(u32x4_extract_lane::<2>(ib) as usize) as u32) << 16)
-                        | 0xff00_0000;
-                    let px3 = (*tp.add(u32x4_extract_lane::<3>(ir) as usize) as u32)
-                        | ((*tp.add(u32x4_extract_lane::<3>(ig) as usize) as u32) << 8)
-                        | ((*tp.add(u32x4_extract_lane::<3>(ib) as usize) as u32) << 16)
-                        | 0xff00_0000;
-                    v128_store(dst_px as *mut v128, u32x4(px0, px1, px2, px3));
+                        let px0 = (*tp.add(u32x4_extract_lane::<0>(ir) as usize) as u32)
+                            | ((*tp.add(u32x4_extract_lane::<0>(ig) as usize) as u32) << 8)
+                            | ((*tp.add(u32x4_extract_lane::<0>(ib) as usize) as u32) << 16)
+                            | 0xff00_0000;
+                        let px1 = (*tp.add(u32x4_extract_lane::<1>(ir) as usize) as u32)
+                            | ((*tp.add(u32x4_extract_lane::<1>(ig) as usize) as u32) << 8)
+                            | ((*tp.add(u32x4_extract_lane::<1>(ib) as usize) as u32) << 16)
+                            | 0xff00_0000;
+                        let px2 = (*tp.add(u32x4_extract_lane::<2>(ir) as usize) as u32)
+                            | ((*tp.add(u32x4_extract_lane::<2>(ig) as usize) as u32) << 8)
+                            | ((*tp.add(u32x4_extract_lane::<2>(ib) as usize) as u32) << 16)
+                            | 0xff00_0000;
+                        let px3 = (*tp.add(u32x4_extract_lane::<3>(ir) as usize) as u32)
+                            | ((*tp.add(u32x4_extract_lane::<3>(ig) as usize) as u32) << 8)
+                            | ((*tp.add(u32x4_extract_lane::<3>(ib) as usize) as u32) << 16)
+                            | 0xff00_0000;
+                        v128_store(dst_px as *mut v128, u32x4(px0, px1, px2, px3));
+                    }
                 };
 
                 while dx + 8 <= tile_w {
@@ -895,8 +911,8 @@ fn resolve_tile_rgba(
                         )
                     };
 
-                    emit4(r0, g0, b0, out_ptr.add(dx * 4));
-                    emit4(r1, g1, b1, out_ptr.add((dx + 4) * 4));
+                    emit4(r0, g0, b0, out_ptr.add(dx * bpp));
+                    emit4(r1, g1, b1, out_ptr.add((dx + 4) * bpp));
                     dx += 8;
                 }
             }
@@ -1019,7 +1035,11 @@ fn resolve_tile_rgba(
                     [r_val, gc, b_val]
                 };
 
-                write_rgb_pixel(out_row, dx * 4, cam, scaled_matrix, table);
+                if LINEAR_F16 {
+                    write_linear_f16_pixel(out_row, dx * 8, cam, scaled_matrix);
+                } else {
+                    write_rgb_pixel(out_row, dx * 4, cam, scaled_matrix, table);
+                }
                 dx += 1;
             }
         }
@@ -1243,7 +1263,7 @@ pub(crate) fn develop_bayer_rcd(
             interpolate_green(&cfa, &vh_dir, &mut g, tw, th, &rgb_c, max_ch[1]);
             // Reuse `scratch` (dead after compute_vh_dir) as the opposite-channel plane `opp`.
             interpolate_diagonal_chroma(&cfa, &g, &mut scratch, tw, th, &rgb_c, max_ch);
-            resolve_tile_rgba(
+            resolve_tile_rgba::<false>(
                 &cfa,
                 &g,
                 &scratch,
@@ -1258,6 +1278,241 @@ pub(crate) fn develop_bayer_rcd(
                 &mut tile_rgba,
             );
             blit_oriented_tile(&tile_rgba, tile_w, tile_h, y0, x0, w, h, orientation, &mut rgba);
+
+            x0 += TILE;
+        }
+        y0 += TILE;
+    }
+
+    (ow, oh, rgba)
+}
+
+/// Blits an RGBA16F tile (8 bytes/pixel) into the oriented output.
+#[allow(clippy::too_many_arguments)]
+fn blit_oriented_tile_f16(
+    tile_rgba: &[u8],
+    tile_w: usize,
+    tile_h: usize,
+    y0: usize,
+    x0: usize,
+    w: usize,
+    h: usize,
+    orientation: u16,
+    rgba: &mut [u8],
+) {
+    let sp = tile_rgba.as_ptr();
+    let dp = rgba.as_mut_ptr();
+    match orientation {
+        1 => {
+            for dy in 0..tile_h {
+                let dst_off = ((y0 + dy) * w + x0) * 8;
+                let src_off = dy * tile_w * 8;
+                rgba[dst_off..dst_off + tile_w * 8]
+                    .copy_from_slice(&tile_rgba[src_off..src_off + tile_w * 8]);
+            }
+        }
+        2 => {
+            for dy in 0..tile_h {
+                let oy = y0 + dy;
+                for dx in 0..tile_w {
+                    let ox = w - 1 - (x0 + dx);
+                    unsafe {
+                        let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                        core::ptr::write_unaligned(dp.add((oy * w + ox) * 8) as *mut u64, px);
+                    }
+                }
+            }
+        }
+        3 => {
+            for dy in 0..tile_h {
+                let oy = h - 1 - (y0 + dy);
+                for dx in 0..tile_w {
+                    let ox = w - 1 - (x0 + dx);
+                    unsafe {
+                        let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                        core::ptr::write_unaligned(dp.add((oy * w + ox) * 8) as *mut u64, px);
+                    }
+                }
+            }
+        }
+        4 => {
+            for dy in 0..tile_h {
+                let oy = h - 1 - (y0 + dy);
+                let dst_off = (oy * w + x0) * 8;
+                let src_off = dy * tile_w * 8;
+                rgba[dst_off..dst_off + tile_w * 8]
+                    .copy_from_slice(&tile_rgba[src_off..src_off + tile_w * 8]);
+            }
+        }
+        5 => {
+            const SUB: usize = 32;
+            let mut bx = 0usize;
+            while bx < tile_w {
+                let bx_end = (bx + SUB).min(tile_w);
+                for dx in bx..bx_end {
+                    let oy = x0 + dx;
+                    let dst_row = (oy * h + y0) * 8;
+                    for dy in 0..tile_h {
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                            core::ptr::write_unaligned(dp.add(dst_row + dy * 8) as *mut u64, px);
+                        }
+                    }
+                }
+                bx = bx_end;
+            }
+        }
+        6 => {
+            const SUB: usize = 32;
+            let ox_start = h - (y0 + tile_h);
+            let mut bx = 0usize;
+            while bx < tile_w {
+                let bx_end = (bx + SUB).min(tile_w);
+                for dx in bx..bx_end {
+                    let oy = x0 + dx;
+                    let dst_row = (oy * h + ox_start) * 8;
+                    for k in 0..tile_h {
+                        let dy = tile_h - 1 - k;
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                            core::ptr::write_unaligned(dp.add(dst_row + k * 8) as *mut u64, px);
+                        }
+                    }
+                }
+                bx = bx_end;
+            }
+        }
+        7 => {
+            const SUB: usize = 32;
+            let ox_start = h - (y0 + tile_h);
+            let mut bx = 0usize;
+            while bx < tile_w {
+                let bx_end = (bx + SUB).min(tile_w);
+                for dx in bx..bx_end {
+                    let oy = w - 1 - (x0 + dx);
+                    let dst_row = (oy * h + ox_start) * 8;
+                    for k in 0..tile_h {
+                        let dy = tile_h - 1 - k;
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                            core::ptr::write_unaligned(dp.add(dst_row + k * 8) as *mut u64, px);
+                        }
+                    }
+                }
+                bx = bx_end;
+            }
+        }
+        8 => {
+            const SUB: usize = 32;
+            let mut bx = 0usize;
+            while bx < tile_w {
+                let bx_end = (bx + SUB).min(tile_w);
+                for dx in bx..bx_end {
+                    let oy = w - 1 - (x0 + dx);
+                    let dst_row = (oy * h + y0) * 8;
+                    for dy in 0..tile_h {
+                        unsafe {
+                            let px = core::ptr::read_unaligned(sp.add((dy * tile_w + dx) * 8) as *const u64);
+                            core::ptr::write_unaligned(dp.add(dst_row + dy * 8) as *mut u64, px);
+                        }
+                    }
+                }
+                bx = bx_end;
+            }
+        }
+        _ => {
+            for dy in 0..tile_h {
+                let dst_off = ((y0 + dy) * w + x0) * 8;
+                let src_off = dy * tile_w * 8;
+                rgba[dst_off..dst_off + tile_w * 8]
+                    .copy_from_slice(&tile_rgba[src_off..src_off + tile_w * 8]);
+            }
+        }
+    }
+}
+
+/// Develops a standard 2x2 Bayer mosaic (`w >= 3 && h >= 3`) using tiled clean-room RCD
+/// into upright linear sRGB RGBA16F (8 bytes/pixel, little-endian IEEE 754 binary16).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn develop_bayer_rcd_f16(
+    raw: &RawImage,
+    data: &[u16],
+    w: usize,
+    h: usize,
+    top: usize,
+    left: usize,
+    full_w: usize,
+    wb: [f32; 3],
+    matrix: &[[f32; 3]; 3],
+    rgb_c: [[usize; 2]; 2],
+    raw_c: [[usize; 2]; 2],
+    orientation: u16,
+) -> (usize, usize, Vec<u8>) {
+    let wb_scale = wb[0].max(wb[1]).max(wb[2]).max(1.0);
+    let inv_scale = 1.0 / wb_scale;
+    let max_ch = [wb[0] * inv_scale, wb[1] * inv_scale, wb[2] * inv_scale];
+
+    let mut scaled_matrix = [[0.0f32; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            scaled_matrix[r][c] = matrix[r][c] * wb_scale;
+        }
+    }
+
+    let mut phases = [[PhaseNorm { black: 0.0, range: 1.0, wb: 1.0 }; 2]; 2];
+    for py in 0..2 {
+        for px in 0..2 {
+            let rc = raw_c[py][px].min(3);
+            let black = raw.blacklevels[rc] as f32;
+            let white = raw.whitelevels[rc] as f32;
+            let range = (white - black).max(1.0);
+            phases[py][px] = PhaseNorm {
+                black,
+                range,
+                wb: wb[rgb_c[py][px]] * inv_scale,
+            };
+        }
+    }
+
+    let swap = matches!(orientation, 5..=8);
+    let (ow, oh) = if swap { (h, w) } else { (w, h) };
+    let mut rgba = vec![0u8; ow * oh * 8];
+    let dummy_table = [0u8; SRGB_STEPS + 1];
+
+    let mut cfa = vec![0.0f32; MAX_PIXELS];
+    let mut scratch = vec![0.0f32; MAX_PIXELS];
+    let mut vh_dir = vec![0.0f32; MAX_PIXELS];
+    let mut g = vec![0.0f32; MAX_PIXELS];
+    let mut tile_rgba = vec![0u8; TILE * TILE * 8];
+
+    let mut y0 = 0usize;
+    while y0 < h {
+        let tile_h = TILE.min(h - y0);
+        let th = tile_h + 2 * HALO;
+        let mut x0 = 0usize;
+        while x0 < w {
+            let tile_w = TILE.min(w - x0);
+            let tw = tile_w + 2 * HALO;
+
+            fill_tile_cfa(data, w, h, top, left, full_w, y0, x0, tw, th, &phases, &mut cfa);
+            compute_vh_dir(&cfa, &mut scratch, &mut vh_dir, tw, th, &rgb_c);
+            interpolate_green(&cfa, &vh_dir, &mut g, tw, th, &rgb_c, max_ch[1]);
+            interpolate_diagonal_chroma(&cfa, &g, &mut scratch, tw, th, &rgb_c, max_ch);
+            resolve_tile_rgba::<true>(
+                &cfa,
+                &g,
+                &scratch,
+                &vh_dir,
+                tw,
+                tile_w,
+                tile_h,
+                &rgb_c,
+                max_ch,
+                &scaled_matrix,
+                &dummy_table,
+                &mut tile_rgba,
+            );
+            blit_oriented_tile_f16(&tile_rgba, tile_w, tile_h, y0, x0, w, h, orientation, &mut rgba);
 
             x0 += TILE;
         }

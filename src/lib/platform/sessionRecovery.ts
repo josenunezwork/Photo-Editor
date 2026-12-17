@@ -1564,6 +1564,7 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
         const decoded = codec.decodeRecoveryPixelResource({
           contentHash: stored.contentHash,
           format: stored.format,
+          ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
           width: stored.width,
           height: stored.height,
           rawByteLength: stored.rawByteLength,
@@ -1651,6 +1652,7 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
       return codec.decodeRecoveryPixelResource({
         contentHash: stored.contentHash,
         format: stored.format,
+        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
         width: stored.width,
         height: stored.height,
         rawByteLength: stored.rawByteLength,
@@ -1685,6 +1687,7 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
       return decodeRecoveryPixelResourceAsync({
         contentHash: stored.contentHash,
         format: stored.format,
+        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
         width: stored.width,
         height: stored.height,
         rawByteLength: stored.rawByteLength,
@@ -2435,6 +2438,7 @@ async function captureContentAddressedResources({
     pendingWrites.set(encoded.contentHash, {
       contentHash: encoded.contentHash,
       format: encoded.format,
+      ...(encoded.recordVersion !== undefined ? { recordVersion: encoded.recordVersion } : {}),
       width,
       height,
       rawByteLength: encoded.rawByteLength,

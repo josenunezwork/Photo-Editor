@@ -160,7 +160,8 @@ export function AskSentNoteV1({ phase, attempt, lastSent, matches, attemptMatche
   const quiet = phase === 'never' && lastSent === null;
   return (
     <p className={quiet ? 'sr-only' : 'flex items-start gap-1 text-[11px] text-secondary'} data-glyph={glyph} data-quiet={quiet ? '' : undefined} role="status">
-      <Icon aria-hidden="true" className={'mt-px h-3 w-3 shrink-0' + (glyph === 'sending' ? ' motion-safe:animate-pulse' : glyph === 'stale' ? ' text-warn' : '')} />
+      {glyph === 'sending' ? <span className="mt-px shrink-0"><AskMark live={{ working: true }} size={14} /></span>
+        : <Icon aria-hidden="true" className={'mt-px h-3 w-3 shrink-0' + (glyph === 'stale' ? ' text-warn' : '')} />}
       <span>{askSentNoteV1(phase, attempt, lastSent, matches, attemptMatches)}</span>
     </p>
   );
@@ -370,7 +371,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             {/* In the sheet it is named apart from the places card's Send, which the one "Ask a model" opens beside it. */}
             <button aria-label={sendLabel && !busy ? sendLabel : undefined} className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt} onClick={send} ref={focus.sendRef} type="button">
-              <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
+              {busy ? <AskMark live={{ working: true }} size={14} tone="current" /> : <Send aria-hidden="true" className="h-3 w-3" />}
               {busy ? RECORDED_ASK_SEND_COPY.sending : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>

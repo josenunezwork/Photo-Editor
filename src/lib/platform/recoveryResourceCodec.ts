@@ -2,11 +2,15 @@ import { deflateSync, inflateSync } from 'fflate';
 
 import {
   RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH,
+  RECOVERY_RESOURCE_RECORD_VERSION,
   computeCompressedPayloadChecksum,
   computeRecoveryResourceHash,
   expandMask8ToRgba8,
+  isRecoveryPixelResourceFormat,
+  isSupportedRecoveryRecordVersion,
   mask8ToFloat32,
   quantizeSelectionToMask8,
+  recoveryPixelResourceBytesPerPixel,
   rgba8MaskToFloat32,
   validRecoveryResourceDimensions,
   type RecoveryPixelEncodeInputKind,
@@ -16,11 +20,15 @@ import {
 
 export {
   RAW_PAYLOAD_CHECKSUM_VERIFIED_BY_CONTENT_HASH,
+  RECOVERY_RESOURCE_RECORD_VERSION,
   computeCompressedPayloadChecksum,
   computeRecoveryResourceHash,
   expandMask8ToRgba8,
+  isRecoveryPixelResourceFormat,
+  isSupportedRecoveryRecordVersion,
   mask8ToFloat32,
   quantizeSelectionToMask8,
+  recoveryPixelResourceBytesPerPixel,
   rgba8MaskToFloat32,
   validRecoveryResourceDimensions,
   type RecoveryPixelEncodeInputKind,
@@ -39,6 +47,8 @@ export interface EncodeRecoveryPixelResourceInput {
 export interface EncodedRecoveryPixelResource {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  /** Present on deep (`rgba16f-half`) records; omitted on 8-bit records to stay shape-identical to legacy rows. */
+  readonly recordVersion?: typeof RECOVERY_RESOURCE_RECORD_VERSION;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -52,6 +62,8 @@ export interface EncodedRecoveryPixelResource {
 export interface DecodeRecoveryPixelResourceInput {
   readonly contentHash: string;
   readonly format: RecoveryPixelResourceFormat;
+  /** Absent on legacy v1 rows; unknown versions are refused with `null`. */
+  readonly recordVersion?: number;
   readonly width: number;
   readonly height: number;
   readonly rawByteLength: number;
@@ -154,6 +166,12 @@ export function encodeRecoveryPixelResource({
       format = 'rgba8';
       raw = pixels;
     }
+  } else if (kind === 'rgba16f-half') {
+    if (pixels.byteLength !== pixelCount * 8) {
+      throw new Error('RGBA16F half-float layer resource requires width × height × 8 bytes.');
+    }
+    format = 'rgba16f-half';
+    raw = pixels;
   } else {
     if (pixels.byteLength !== pixelCount * 4) {
       throw new Error('RGBA8 layer resource requires width × height × 4 bytes.');
@@ -162,11 +180,13 @@ export function encodeRecoveryPixelResource({
     raw = pixels;
   }
 
+  const versionField = format === 'rgba16f-half' ? { recordVersion: RECOVERY_RESOURCE_RECORD_VERSION } : {};
   const contentHash = computeRecoveryResourceHash(format, width, height, raw);
   if (knownHashes?.has(contentHash)) {
     return {
       contentHash,
       format,
+      ...versionField,
       width,
       height,
       rawByteLength: raw.byteLength,
@@ -185,6 +205,7 @@ export function encodeRecoveryPixelResource({
     return {
       contentHash,
       format,
+      ...versionField,
       width,
       height,
       rawByteLength: raw.byteLength,
@@ -200,6 +221,7 @@ export function encodeRecoveryPixelResource({
   return {
     contentHash,
     format,
+    ...versionField,
     width,
     height,
     rawByteLength: ownedRaw.byteLength,
@@ -218,16 +240,17 @@ export function encodeRecoveryPixelResource({
 export function decodeRecoveryPixelResource({
   contentHash,
   format,
+  recordVersion,
   width,
   height,
   rawByteLength,
   compression,
   compressed,
 }: DecodeRecoveryPixelResourceInput): DecodedRecoveryPixelResource | null {
-  if ((format !== 'rgba8' && format !== 'mask8') || !validRecoveryResourceDimensions(width, height)) {
+  if (!isSupportedRecoveryRecordVersion(recordVersion) || !isRecoveryPixelResourceFormat(format) || !validRecoveryResourceDimensions(width, height)) {
     return null;
   }
-  const expectedRawBytes = width * height * (format === 'mask8' ? 1 : 4);
+  const expectedRawBytes = width * height * recoveryPixelResourceBytesPerPixel(format);
   if (rawByteLength !== expectedRawBytes || typeof contentHash !== 'string' || contentHash.length === 0) {
     return null;
   }

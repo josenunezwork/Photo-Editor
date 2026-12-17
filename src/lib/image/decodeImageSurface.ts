@@ -4,11 +4,33 @@ import { isTiffSignature, readFtypBrands } from './openableImageFile';
 import { declaresNoColorTransform } from './srgbSource';
 
 export async function decodeImageSurface(request: ImageDecodeRequest, content?: Uint8Array): Promise<DecodedImagePayload> {
-  const { file, width, height, resized, preview } = request;
+  const { file, width, height, resized, preview, deepSource } = request;
   const bytes = content ?? new Uint8Array(await file.arrayBuffer());
-  if (isTiffSignature(bytes)) return decodeTiffSurface(bytes, width, height, preview);
+  if (isTiffSignature(bytes)) {
+    if (deepSource && !preview && !resized) {
+      const deep = await tryDecodeDeepTiffOrRawSurface(bytes, width, height, request);
+      if (deep) return deep;
+    }
+    return decodeTiffSurface(bytes, width, height, preview);
+  }
   if (!preview && !resized && PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
+    const {
+      canDecodePng16WithoutColorConversion,
+      canDecodePngWithoutColorConversion,
+      decodePngPixels,
+      decodePngPixels16,
+    } = await import('./pngDecoder');
+    if (deepSource && canDecodePng16WithoutColorConversion(bytes)) {
+      const pixels16 = await decodePngPixels16(bytes);
+      return {
+        deepPixels: {
+          format: 'rgba16-srgb',
+          width: pixels16.width,
+          height: pixels16.height,
+          data: pixels16.data,
+        },
+      };
+    }
     if (canDecodePngWithoutColorConversion(bytes)) {
       const pixels = await decodePngPixels(bytes);
       return { pixels };
@@ -59,6 +81,53 @@ export function isAnimatedPng(bytes: Uint8Array): boolean {
     at = next;
   }
   return false;
+}
+
+/** Same sensor ceiling as the 8-bit RAW open path (`MAX_FOREIGN_PIXELS` in foreignImageDecode.ts). */
+const RAW_SENSOR_MAX_PIXELS = 268_435_456 / 4;
+
+/**
+ * Opt-in deep path for TIFF-signed containers (DNG RAW and >8-bit / float TIFF).
+ * Sniffs DNG *before* TIFF so camera RAW files route to `decodeRawImageLinear16F` instead of the
+ * baseline TIFF decoder. Returns `null` for 8-bit TIFFs or mismatched target dimensions so callers
+ * fall straight through to the existing 8-bit path.
+ */
+async function tryDecodeDeepTiffOrRawSurface(
+  bytes: Uint8Array,
+  width: number,
+  height: number,
+  request: ImageDecodeRequest,
+): Promise<DecodedImagePayload | null> {
+  const { RAW_SNIFF_BYTES, sniffRawContainer } = await import('./foreignImageFormat');
+  if (sniffRawContainer(bytes.subarray(0, RAW_SNIFF_BYTES)) === 'dng') {
+    const { decodeRawImageLinear16F } = await import('./rawImageDecode');
+    // The decoder checks the uncropped sensor size, so the output size (after ActiveArea/DefaultCrop)
+    // cannot be the ceiling: the 8-bit RAW open path's ceiling applies, and the size match below
+    // still rejects an image that does not decode to the requested surface.
+    const decoded = await decodeRawImageLinear16F(bytes, {
+      maxPixels: RAW_SENSOR_MAX_PIXELS,
+      wasm: request.rawWasm,
+      demosaic: request.rawDemosaic,
+    });
+    if (decoded.width === width && decoded.height === height) {
+      return { deepPixels: decoded };
+    }
+    return null;
+  }
+  const { decodeTiffDeep, isDeepTiff } = await import('./tiffDecoder');
+  if (!isDeepTiff(bytes)) return null;
+  const decoded = decodeTiffDeep(bytes);
+  if (decoded.width === width && decoded.height === height) {
+    return {
+      deepPixels: {
+        format: decoded.format,
+        width: decoded.width,
+        height: decoded.height,
+        data: decoded.data,
+      },
+    };
+  }
+  return null;
 }
 
 /**

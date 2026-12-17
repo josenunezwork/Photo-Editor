@@ -1,14 +1,18 @@
 {
-  "base": "4ebc4861e55e51f25fadf5915d64d9ed2f1ddb83930e671ec5d0b69067f84e60",
-  "accepted": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
+  "base": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
+  "accepted": "38ed70dcc9854b6bbe7158bc43d8d5559af8d7fd799f2fc578a00feaa073cc0b",
   "declarations": [
     {
-      "lane": "pf-pngdec",
+      "lane": "pf-raw16",
       "files": [
-        "src/lib/image/pngDecoder.ts"
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeImageSurface.ts",
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/pngDecoder.ts",
+        "src/lib/image/rawImageDecode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
+      "reason": "Opt-in deep-source path (default off): decode_raw and decode_raw_with_demosaic, decodeRawImage, decodePngPixels, canDecodePngWithoutColorConversion, decodeTiff, and default decodeImageSurface (deepSource unset/false) stay bit-exact; only opt-in deepSource/decodeRawImageLinear16F/decodePngPixels16/decodeTiffDeep expose 16-bit and linear half-float paths."
     }
   ],
   "legacyIdentity": []

@@ -243,7 +243,7 @@ describe('what the Projects pane shows while the library loads', () => {
     expect(announcement?.className).toBe('sr-only');
     expect(announcement?.textContent?.trim().length ?? 0).toBeGreaterThan(0);
 
-    const tiles = [...(loading?.querySelectorAll('.animate-pulse') ?? [])];
+    const tiles = [...(loading?.querySelectorAll('[data-projects-loading-tile]') ?? [])];
     expect(tiles.length).toBeGreaterThan(0);
     tiles.forEach((tile) => {
       expect(tile.getAttribute('aria-hidden')).toBe('true');

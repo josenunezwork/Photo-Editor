@@ -1,8 +1,22 @@
 import { MAX_IMAGE_DATA_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
-export type RecoveryPixelResourceFormat = 'rgba8' | 'mask8';
+export const RECOVERY_RESOURCE_RECORD_VERSION = 1 as const;
+export type RecoveryPixelResourceFormat = 'rgba8' | 'mask8' | 'rgba16f-half';
 export type RecoveryPixelResourceCompression = 'deflate' | 'raw';
-export type RecoveryPixelEncodeInputKind = 'rgba8' | 'mask-rgba8' | 'mask8';
+export type RecoveryPixelEncodeInputKind = 'rgba8' | 'mask-rgba8' | 'mask8' | 'rgba16f-half';
+
+export function isRecoveryPixelResourceFormat(value: unknown): value is RecoveryPixelResourceFormat {
+  return value === 'rgba8' || value === 'mask8' || value === 'rgba16f-half';
+}
+
+export function recoveryPixelResourceBytesPerPixel(format: RecoveryPixelResourceFormat): number {
+  return format === 'mask8' ? 1 : format === 'rgba16f-half' ? 8 : 4;
+}
+
+/** Absent version matches legacy v1 records; only explicit version 1 is accepted. */
+export function isSupportedRecoveryRecordVersion(version: unknown): boolean {
+  return version === undefined || version === RECOVERY_RESOURCE_RECORD_VERSION;
+}
 
 function fmix32(value: number): number {
   let h = value | 0;
@@ -29,7 +43,7 @@ export function computeRecoveryResourceHash(
   height: number,
   raw: Uint8Array,
 ): string {
-  const formatSeed = format === 'mask8' ? 0x6d61736b : 0x72676261;
+  const formatSeed = format === 'mask8' ? 0x6d61736b : format === 'rgba16f-half' ? 0x72673136 : 0x72676261;
   let h0 = (0x243f6a88 ^ formatSeed ^ width) | 0;
   let h1 = (0x85a308d3 ^ height) | 0;
   let h2 = (0x13198a2e ^ raw.byteLength) | 0;
