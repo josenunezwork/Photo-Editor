@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The "This area" tag on the photo: where it sits, when it shows, and the hover link with the composer chip.
+// The mark's menu on the photo: where it sits, when it shows, what it offers, and the hover link with the composer chip.
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,6 +24,7 @@ const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
 const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
 const { setAskAreaLinked } = await import('./askAreaLink');
 const { getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
+const { ASK_AREA_CONTEXT_EVENT, getAskAreaBrushSign, provideAskAreaMenuHandlers, resetAskAreaMenuForTests } = await import('./askAreaMenu');
 
 const W = 100, H = 50;
 
@@ -111,6 +112,7 @@ describe('AskAreaPhotoTag', () => {
     act(() => publishCanvasDraftPresence(false));
     setAskAreaLinked(null);
     resetAskAreaState();
+    act(() => resetAskAreaMenuForTests());
     act(() => useEditorStore.getState().setDocument(null));
   });
 
@@ -131,22 +133,113 @@ describe('AskAreaPhotoTag', () => {
   const chip = () => document.querySelector<HTMLElement>('[data-ask-area-chip]')!;
   const section = () => workspace.querySelector<HTMLElement>('[data-ask-area-overlay]')!;
 
-  it('names the mark on the photo, above its top edge, with the chip’s words and Clear', () => {
+  const row = (name: string) => pill().querySelector<HTMLElement>(`[data-ask-area-tag-row="${name}"]`);
+  const brush = (sign: string) => pill().querySelector<HTMLElement>(`[data-ask-area-tag-brush="${sign}"]`)!;
+
+  it('sits on the photo above the mark’s top edge; the chip, not the tag, says "This area"', () => {
     renderMarked();
     expect(tag()).not.toBeNull();
     expect(tag()!.dataset.askAreaTag).toBe('above');
-    expect(pill().textContent).toBe(ASK_AREA_COPY.thisArea);
+    expect(tag()!.dataset.automationWorkspaceHost).toBe('true');
+    expect(pill().textContent).not.toContain(ASK_AREA_COPY.thisArea);
+    expect(chip().textContent).toContain(ASK_AREA_COPY.thisArea);
     expect(pill().querySelector('[data-ask-area-tag-remove]')!.getAttribute('aria-label')).toBe(ASK_AREA_COPY.removeArea);
     // Anchor (40, 10) at zoom 2, pan (30, 100) is (110, 120) in the workspace; jsdom lays nothing out, so the
-    // pill keeps its first-guess width of 92 and the workspace does not clamp.
-    expect(tag()!.style.transform).toBe('translate(64px, 88px)');
+    // pill keeps its first-guess width of 240 and the workspace does not clamp.
+    expect(tag()!.style.transform).toBe('translate(-10px, 88px)');
     expect(workspace.querySelector('[data-ask-area-tag-stem]')).not.toBeNull();
+  });
+
+  it('offers Remove, Recolor…, Brighter and More once Ask says what they do, and hands the choice over', () => {
+    renderMarked();
+    // Nobody to hand a job to yet: only the brush and Clear.
+    expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
+    const onJob = vi.fn(), onMore = vi.fn();
+    let forget = () => {};
+    act(() => { forget = provideAskAreaMenuHandlers({ onJob, onMore }); });
+    expect([...pill().querySelectorAll<HTMLElement>('[data-ask-area-tag-row]')].map(item => item.dataset.askAreaTagRow)).toEqual(['remove', 'recolor', 'brighter', 'more']);
+    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).not.toBeNull();
+    expect(row('remove')!.title).toBe(ASK_AREA_COPY.menuPaidTooltip);
+    expect(row('brighter')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
+    fireEvent.click(row('brighter')!);
+    expect(onJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'brighter', send: true }));
+    fireEvent.click(row('recolor')!);
+    expect(onJob).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'recolor', send: false }));
+    fireEvent.click(row('more')!);
+    expect(onMore).toHaveBeenCalledTimes(1);
+    act(() => forget());
+    expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
+  });
+
+  it('a mark covering most of the photo leads with "Mark less", which arms the brush to take away', () => {
+    const doc = renderMarked();
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, boxMask(W, H, 0, 5, 99, 44)));
+    const first = pill().querySelector<HTMLElement>('[data-ask-area-tag-row]')!;
+    expect(first.textContent).toBe(ASK_AREA_COPY.menuMarkLess);
+    fireEvent.click(first);
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(getAskAreaBrushSign()).toBe('take-away');
+  });
+
+  it('+ and − arm the brush to add and to take away, and the tag then shows the one-line brush hint', () => {
+    renderMarked();
+    act(() => { provideAskAreaMenuHandlers({ onJob: vi.fn(), onMore: vi.fn() }); });
+    expect(pill().querySelector('[data-ask-area-tag-hint]')).toBeNull();
+    fireEvent.click(brush('add'));
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(getAskAreaBrushSign()).toBe('add');
+    expect(brush('add').getAttribute('aria-pressed')).toBe('true');
+    expect(pill().querySelector('[data-ask-area-tag-hint]')!.textContent).toBe('[ ] size · Esc done');
+    expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
+    fireEvent.click(brush('take-away'));
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    expect(getAskAreaBrushSign()).toBe('take-away');
+    expect(brush('take-away').getAttribute('aria-pressed')).toBe('true');
+    expect(brush('add').getAttribute('aria-pressed')).toBe('false');
+    // The armed sign again puts the brush down, and the next brush adds.
+    fireEvent.click(brush('take-away'));
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    expect(getAskAreaBrushSign()).toBe('add');
+    expect(row('remove')).not.toBeNull();
+  });
+
+  it('a right-click on the mark is taken by Ask, and "Pick Layer…" is last only with more than one layer there', () => {
+    renderMarked();
+    const rightClick = (x: number, y: number, layerIds: string[]) => {
+      const pickLayer = vi.fn();
+      const event = new CustomEvent(ASK_AREA_CONTEXT_EVENT, { cancelable: true, detail: { documentId: useEditorStore.getState().document!.id, x, y, layerIds, pickLayer } });
+      let passed = true;
+      act(() => { passed = window.dispatchEvent(event); });
+      return { taken: !passed, pickLayer };
+    };
+    expect(rightClick(30, 20, ['a']).taken).toBe(true);
+    expect(row('pick-layer')).toBeNull();
+    const two = rightClick(30, 20, ['a', 'b']);
+    expect(two.taken).toBe(true);
+    expect([...pill().querySelectorAll('[data-ask-area-tag-row]')].at(-1)).toBe(row('pick-layer'));
+    fireEvent.click(row('pick-layer')!);
+    expect(two.pickLayer).toHaveBeenCalledTimes(1);
+    expect(row('pick-layer')).toBeNull();
+    // Off the mark, with no object marker provided, the canvas keeps its layer picker.
+    expect(rightClick(90, 45, ['a', 'b']).taken).toBe(false);
+  });
+
+  it('a disabled tag answers no click', () => {
+    const doc = createBlankDocument(W, H, 'Photo');
+    act(() => useEditorStore.getState().setDocument(doc));
+    act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, boxMask(W, H, 20, 10, 59, 30)));
+    render(<><AskAreaComposerBar disabled /><AskAreaCanvasOverlay active /></>);
+    fireEvent.click(brush('add'));
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    fireEvent.click(pill().querySelector('[data-ask-area-tag-remove]')!);
+    expect(getAskAreaRawState().entry).not.toBeNull();
+    expect(brush('add').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('sticks to the photo through pan and zoom', () => {
     renderMarked();
     act(() => useEditorStore.setState({ viewport: { ...useEditorStore.getState().viewport, zoom: 4, panX: 0, panY: 200 } }));
-    expect(tag()!.style.transform).toBe('translate(114px, 208px)');
+    expect(tag()!.style.transform).toBe('translate(40px, 208px)');
   });
 
   it('arrives 120 ms after the mark lands, and is simply there in its final place afterwards', () => {
@@ -165,9 +258,9 @@ describe('AskAreaPhotoTag', () => {
     }
   });
 
-  it('is not shown while a tool is on, while a draft shows, or when the photo is not drawing the mark', () => {
+  it('is not shown while Point is on, while a draft shows, or when the photo is not drawing the mark', () => {
     renderMarked();
-    act(() => setAskAreaToolMode('brush'));
+    act(() => setAskAreaToolMode('point'));
     expect(tag()).toBeNull();
     act(() => setAskAreaToolMode('idle'));
     expect(tag()).not.toBeNull();
@@ -182,12 +275,9 @@ describe('AskAreaPhotoTag', () => {
     expect(tag()).toBeNull();
   });
 
-  it('Clear on the tag clears the mark and hands focus to the composer; the words focus the composer', () => {
+  it('× on the tag clears the mark and hands focus to the composer', () => {
     renderMarked();
     const composer = document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')!;
-    fireEvent.click(pill().querySelector('[data-ask-area-tag-words]')!);
-    expect(document.activeElement).toBe(composer);
-    composer.blur();
     fireEvent.click(pill().querySelector('[data-ask-area-tag-remove]')!);
     expect(getAskAreaRawState().entry).toBeNull();
     expect(tag()).toBeNull();
@@ -219,9 +309,9 @@ describe('AskAreaPhotoTag', () => {
     fireEvent.pointerLeave(pill());
     expect(chip().dataset.askAreaChipLinked).toBeUndefined();
     expect(section().hasAttribute('data-ask-area-linked')).toBe(false);
-    fireEvent.focus(pill().querySelector('[data-ask-area-tag-words]')!);
+    fireEvent.focus(pill().querySelector('[data-ask-area-tag-remove]')!);
     expect(chip().dataset.askAreaChipLinked).toBe('true');
-    fireEvent.blur(pill().querySelector('[data-ask-area-tag-words]')!);
+    fireEvent.blur(pill().querySelector('[data-ask-area-tag-remove]')!);
     expect(chip().dataset.askAreaChipLinked).toBeUndefined();
   });
 
