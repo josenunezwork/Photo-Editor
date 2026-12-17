@@ -11,7 +11,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useActiveAskArea } from './area/askAreaState';
 import { AskTip } from './AskTip';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
-import { AskMark } from '@/ui/primitives/AskMark';
+import { AskPresenceMark } from './AskPresenceMark';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -96,7 +96,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   return <header data-ask-header="true" className="relative flex h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
     {/* Ask's one mark, the same spark as the top-bar entry; the heading text stays exactly "Ask". */}
     <span className="flex shrink-0 items-center gap-1.5">
-      <AskMark size={16} />
+      <AskPresenceMark />
       <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
     </span>
     <div className="flex min-w-0 flex-1 items-baseline">
