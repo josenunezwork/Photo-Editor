@@ -88,6 +88,8 @@ export interface ProjectGridTileProps {
   showProductSlot?: boolean;
   /** The details panel's body, built by the view only for the one open tile. */
   details: ReactNode;
+  /** True while the band's Before (or the B key) is held: a tile showing a run's After shows its original instead. */
+  showOriginal?: boolean;
 }
 
 /** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
@@ -309,7 +311,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
-  triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
+  triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -393,12 +395,12 @@ function ProjectGridTileView({
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking} />
+          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
-        {draft && peeking ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
           + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
