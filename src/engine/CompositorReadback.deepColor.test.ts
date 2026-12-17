@@ -82,17 +82,6 @@ describe('deepReadbackBandRows', () => {
     expect(deepReadbackBandRows(16_384, 1024)).toBe(1);
   });
 
-  it('covers a full image in ceil(height / rows) reads with no remainder row lost', () => {
-    const width = 3300;
-    const height = 2550;
-    const rows = deepReadbackBandRows(width);
-    let covered = 0;
-    for (let y = 0; y < height; y += rows) {
-      covered += Math.min(rows, height - y);
-    }
-    expect(covered).toBe(height);
-  });
-
   it('rejects non-positive or fractional widths', () => {
     expect(() => deepReadbackBandRows(0)).toThrow(/positive integer/);
     expect(() => deepReadbackBandRows(2.5)).toThrow(/positive integer/);

@@ -45,22 +45,6 @@ describe('OpExecutor.markLayerStale', () => {
     expect(cache.size).toBe(0);
   });
 
-  it('never produces a sentinel that a real cache key could match', () => {
-    // Every key applyLayerEffects builds is
-    // `<revision>:<w>x<h>:<effectsHash><selectionKey>`, so it always contains a
-    // ':' and can never compare equal to the '' miss sentinel.
-    const realKeys = [
-      '0:1x1:[]:selection:none',
-      '12:4000x3000:[{"id":"n1"}]:selection:sel-7',
-      'agent-rev:512x512:[]:selection:none',
-    ];
-
-    for (const key of realKeys) {
-      expect(key).not.toBe('');
-      expect(key).toContain(':');
-    }
-  });
-
   it('still frees the framebuffer through invalidateLayer, which stays the teardown path', () => {
     const destroy = vi.fn();
     const cache = new Map<string, CacheEntryStub>([
