@@ -218,12 +218,12 @@ export interface LazyWasmModule {
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
 /** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
-// Measured after deduplicating page and worker copies (pf-wasmdedupe, 2026-12-16): 626.25 kB raw / 262.71 kB gzip
-// across all six non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform), headroom ~10%.
-// Each module is emitted once and shared by the page and workers; lazy WASM is fetched only on first use, so this
-// total does not affect startup and the entry, boot and install-precache budgets are untouched.
-export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 689 * KB;
-export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 289 * KB;
+// Measured after adding lazy MozJPEG high-compression encoder (pf-mozjpeg, 2026-12-16): 891.91 kB raw / 327.13 kB
+// gzip across all seven non-reviewed modules (filters, filters2, JPEG export, heal, PNG export, ICC transform,
+// MozJPEG encode), headroom ~10%. Each module is emitted once and shared by the page and workers; lazy WASM is
+// fetched only on first use, so this total does not affect startup and entry/boot budgets are untouched.
+export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 982 * KB;
+export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 360 * KB;
 /** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
@@ -298,6 +298,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
     rawBudgetBytes: 220 * KB,
     gzipBudgetBytes: 100 * KB,
+  },
+  {
+    // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
+    // BSD-3-Clause / IJG / zlib), unmodified from node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm.
+    // 251,524 B raw / 58,953 B gzip, under the 64 kB precache ceiling; loaded only when high-compression JPEG
+    // export is explicitly chosen, never in boot bytes.
+    feature: 'mozjpeg-encode',
+    sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm',
+    sha256: '24d4177f1c4963e2058b107189249651c61fdef125570e79b1dfb63c8bb49326',
+    rawBudgetBytes: 280 * KB,
+    gzipBudgetBytes: 64 * KB,
   },
 ];
 

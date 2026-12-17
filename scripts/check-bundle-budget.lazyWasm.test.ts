@@ -49,6 +49,8 @@ const PNG = LAZY_WASM_MODULES.find((module) => module.feature === 'png-export')!
 const pngSize = { rawBytes: 98_337, gzipBytes: 48_536, sha256: PNG.sha256 };
 const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform')!;
 const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
+const MOZJPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'mozjpeg-encode')!;
+const mozjpegSize = { rawBytes: 251_524, gzipBytes: 58_953, sha256: MOZJPEG.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
 const healSize = { rawBytes: 30_137, gzipBytes: 11_282, sha256: HEAL.sha256 };
 /**
@@ -66,6 +68,7 @@ const mainBuild = (): WasmReport => ({
     'assets/heal-HeAlHaSh.wasm': { ...healSize },
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
+    'assets/mozjpeg_enc-24d4177f.wasm': { ...mozjpegSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -93,6 +96,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'assets/heal-HeAlHaSh.wasm',
       'heic-lazy/libheif-BfiPCEgt.wasm',
       'heic-lazy/icc_transform-12345678.wasm',
+      'assets/mozjpeg_enc-24d4177f.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -105,6 +109,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       ['png-export', 'worker-lazy/png_encoder-Cd4Fg_h1.wasm', pngSize],
       ['heal', 'worker-lazy/heal-HeAlHaSh.wasm', healSize],
       ['icc-transform', 'worker-lazy/icc_transform-12345678.wasm', iccSize],
+      ['mozjpeg-encode', 'worker-lazy/mozjpeg_enc-24d4177f.wasm', mozjpegSize],
       ['heic-decode', 'worker-lazy/libheif-BfiPCEgt.wasm', heicSize],
     ];
     for (const [feature, duplicatePath, size] of duplicates) {
@@ -343,6 +348,18 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['./heic-lazy/icc_transform-12345678.wasm'] }))
       .toEqual([expect.stringContaining('in the install precache')]);
   });
+
+  it('pins the installed MozJPEG encoder binary to the loader\'s digest and budget', async () => {
+    const { createHash } = await import('node:crypto');
+    const { readFileSync } = await import('node:fs');
+    const { MOZJPEG_WASM_SHA256, MOZJPEG_WASM_BYTES } = await import('@/lib/export/mozjpegEncode');
+    const bytes = readFileSync(new URL(`../${MOZJPEG.sourcePath}`, import.meta.url));
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(MOZJPEG.sha256);
+    expect(MOZJPEG_WASM_SHA256).toBe(MOZJPEG.sha256);
+    expect(bytes.byteLength).toBe(MOZJPEG_WASM_BYTES);
+    expect(bytes.byteLength).toBeLessThanOrEqual(MOZJPEG.rawBudgetBytes);
+    expect(measureGzipBytes(bytes)).toBeLessThanOrEqual(MOZJPEG.gzipBudgetBytes);
+  });
 });
 
 function callPluginHook(plugin: Plugin, hook: 'buildStart' | 'transform' | 'generateBundle', ctx: unknown, ...args: unknown[]): unknown {
@@ -359,6 +376,7 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     { sourcePath: 'native/heal-wasm/heal.wasm', loaderPath: ['src', 'lib', 'pixelOps', 'healWasm.ts'] },
     { sourcePath: 'native/png-wasm/png_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'pngWasmEncode.ts'] },
     { sourcePath: 'native/colour-wasm/icc_transform.wasm', loaderPath: ['src', 'lib', 'image', 'iccTransformWasm.ts'] },
+    { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', loaderPath: ['src', 'lib', 'export', 'mozjpegEncode.ts'] },
   ] as const;
 
   it('registers every non-reviewed LAZY_WASM_MODULES entry in SHARED_LAZY_WASM_SPECS and keeps >64 kB gzip modules out of precache', () => {
@@ -440,6 +458,19 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     const secondPageOut = callPluginHook(pagePlugin, 'transform', pageCtx, filtersSource, filtersLoader) as { code: string } | null;
     expect(secondPageOut!.code).toContain('import.meta.ROLLUP_FILE_URL_ref_1');
     expect(pageEmitted).toHaveLength(loaders.length);
+
+    // Transforming mozjpeg_enc.js reuses the single emitted mozjpeg_enc.wasm asset and strips the IIFE-hostile import.meta.url assignment.
+    const mozGlue = resolve(root, 'node_modules', '@jsquash', 'jpeg', 'codec', 'enc', 'mozjpeg_enc.js');
+    const mozGlueSource = readFileSync(mozGlue, 'utf8');
+    const mozGluePage = callPluginHook(pagePlugin, 'transform', pageCtx, mozGlueSource, mozGlue) as { code: string } | null;
+    const mozGlueWorker = callPluginHook(workerPlugin, 'transform', workerCtx, mozGlueSource, mozGlue) as { code: string } | null;
+    expect(mozGluePage).not.toBeNull();
+    expect(mozGlueWorker).not.toBeNull();
+    expect(mozGluePage!.code).not.toContain('import.meta.url="https://localhost"');
+    expect(mozGlueWorker!.code).not.toContain('import.meta.url="https://localhost"');
+    expect(mozGlueWorker!.code).toContain(`new URL("../${sharedLazyWasmFileName('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', root)}", self.location.href)`);
+    expect(pageEmitted).toHaveLength(loaders.length);
+    expect(workerEmitted).toEqual([]);
 
     // Ignores modules outside src/ and non-.wasm new URL(...) expressions.
     expect(callPluginHook(pagePlugin, 'transform', pageCtx, filtersSource, resolve(root, 'scripts', 'foo.ts'))).toBeNull();

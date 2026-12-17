@@ -280,7 +280,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
   const raster = { ...pixels, data: sourceData };
   let encoded: Blob;
-  if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
+  const useMozjpeg = options.format === 'jpeg'
+    && (options.jpegCompression === 'mozjpeg' || options.jpegCompression === 'mozjpeg-baseline');
+  let mozjpegBytes = null as Uint8Array | null;
+  if (useMozjpeg && quality !== undefined) {
+    // Loaded lazily only when high-compression JPEG is explicitly chosen, never in boot bytes.
+    // Returns null on load failure, digest mismatch, or trap so the standard encoders below stay the fallback.
+    const { encodeMozjpeg } = await import('./mozjpegEncode');
+    const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
+    mozjpegBytes = await encodeMozjpeg(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode);
+  }
+  if (mozjpegBytes) {
+    encoded = new Blob([mozjpegBytes as BlobPart], { type: mimeType });
+  } else if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
     // Browser JPEG quality does not control chroma sampling. The full-chroma
     // writer preserves colored detail at high quality; lower settings favor size.
     // The pinned WASM encoder (the CLI's, same mode) writes it about 2x faster; jpeg-js

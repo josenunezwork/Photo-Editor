@@ -2089,6 +2089,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/heal-wasm/heal.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
+  { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: 'assets' },
 ];
 
 export interface SharedLazyWasmBuildState {
@@ -2120,10 +2121,24 @@ function findSharedLazyWasmSpec(id: string, specifier: string, rootDir: string):
   return spec ? { spec, absolute } : null;
 }
 
+const MOZJPEG_GLUE_RELATIVE_PATH = 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js';
+/**
+ * Emscripten/jSquash's CJS/CF-Worker fallback writes to `import.meta.url`, which Rollup turns into an invalid
+ * assignment target when bundling an IIFE worker. Our loader passes `instantiateWasm` and never uses it.
+ */
+const MOZJPEG_IMPORT_META_URL_POLYFILL = 'if(import.meta.url===undefined){import.meta.url="https://localhost"}';
+
 function isSrcModule(id: string, rootDir: string): boolean {
   const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
   const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
   return cleanId.startsWith(`${cleanRoot}/src/`);
+}
+
+function isSharedLazyWasmSource(id: string, rootDir: string): boolean {
+  if (isSrcModule(id, rootDir)) return true;
+  const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
+  const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
+  return cleanId === `${cleanRoot}/${MOZJPEG_GLUE_RELATIVE_PATH}`;
 }
 
 /**
@@ -2145,9 +2160,14 @@ export function sharedLazyWasmPagePlugin(
       state.workerSources.clear();
     },
     transform(source, id) {
-      if (!isSrcModule(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
+      if (!isSharedLazyWasmSource(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
       let changed = false;
-      const code = source.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
+      let nextSource = source;
+      if (nextSource.includes(MOZJPEG_IMPORT_META_URL_POLYFILL)) {
+        nextSource = nextSource.replace(MOZJPEG_IMPORT_META_URL_POLYFILL, '');
+        changed = true;
+      }
+      const code = nextSource.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
         const hit = findSharedLazyWasmSpec(id, specifier, rootDir);
         if (!hit) return match;
         let refId = state.pageRefs.get(hit.spec.sourcePath);
@@ -2195,9 +2215,14 @@ export function sharedLazyWasmWorkerPlugin(
     apply: 'build',
     enforce: 'pre',
     transform(source, id) {
-      if (!isSrcModule(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
+      if (!isSharedLazyWasmSource(id, rootDir) || !source.includes('.wasm') || !source.includes('import.meta.url')) return null;
       let changed = false;
-      const code = source.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
+      let nextSource = source;
+      if (nextSource.includes(MOZJPEG_IMPORT_META_URL_POLYFILL)) {
+        nextSource = nextSource.replace(MOZJPEG_IMPORT_META_URL_POLYFILL, '');
+        changed = true;
+      }
+      const code = nextSource.replace(WASM_IMPORT_META_URL_PATTERN, (match, _quote: string, specifier: string) => {
         const hit = findSharedLazyWasmSpec(id, specifier, rootDir);
         if (!hit) return match;
         state.workerSources.add(hit.spec.sourcePath);
@@ -2361,6 +2386,9 @@ export default defineConfig(({ command }) => {
           // libheif's glue is reached only through `libheifWasm.ts`, the HEIC decoder's first-use file;
           // the generic `vendor` arm would make it boot JS.
           if (id.includes('node_modules/libheif-js/')) return undefined;
+          // @jsquash/jpeg's mozjpeg_enc glue is reached only through `mozjpegEncode.ts` when high-compression
+          // JPEG export is chosen; keep it in that lazy dynamic chunk, never in the boot `vendor` chunk.
+          if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')

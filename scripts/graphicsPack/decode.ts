@@ -5,6 +5,14 @@ import { JpegTables } from './jpegAdmission';
 
 export interface SourceInfo { format: 'png' | 'jpeg'; width: number; height: number }
 export interface Raster extends SourceInfo { data: Uint8Array }
+export interface InspectSourceOptions {
+  /**
+   * Admit progressive DCT JPEG frames (`SOF2`, 0xc2) with full ITU T.81 progressive scan, bitplane,
+   * and inter-scan DHT validation. Defaults to `false` so all existing baseline callers keep exact
+   * strict baseline-only admission and `pngSizePack` parity.
+   */
+  readonly allowProgressive?: boolean;
+}
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const CRC = Uint32Array.from({ length: 256 }, (_, index) => {
   let n = index;
@@ -71,11 +79,15 @@ function pngInfo(bytes: Buffer): SourceInfo {
   return { format: 'png', width, height };
 }
 
-/** Validate the complete single-scan baseline container before jpeg-js allocates. */
-function jpegInfo(bytes: Buffer): SourceInfo {
+/** Validate the complete baseline (or opt-in progressive SOF2) JPEG container before jpeg-js allocates. */
+function jpegInfo(bytes: Buffer, options: InspectSourceOptions = {}): SourceInfo {
+  const allowProgressive = options.allowProgressive === true;
   let offset = 2, width = 0, height = 0, components = 0, scans = 0, segments = 0, ended = false;
-  let jfif = false;
+  let jfif = false, progressive = false;
   const scanIds = new Set<number>(), ids = new Set<number>(), quantization = new Set<number>(), tables = new JpegTables();
+  // Progressive bitplane tracking per component: DC Al (-1 = unseen) and AC bands 1..63 (-1 = unseen).
+  const dcAl = new Map<number, number>();
+  const acAl = new Map<number, Int8Array>();
   while (offset < bytes.length) {
     if (++segments > 4096 || bytes[offset++] !== 255) throw new Error('jpeg-invalid-marker');
     while (offset < bytes.length && bytes[offset] === 255) offset++;
@@ -95,8 +107,10 @@ function jpegInfo(bytes: Buffer): SourceInfo {
         || chunk[5] !== 1 || chunk[6]! > 2 || chunk[7]! > 2
         || chunk.length !== 14 + 3 * chunk[12]! * chunk[13]!) throw new Error('jpeg-metadata-unsupported');
       jfif = true;
-    } else if (marker === 0xc0) {
+    } else if (marker === 0xc0 || (allowProgressive && marker === 0xc2)) {
       if (width || chunk.length < 6 || chunk[0] !== 8) throw new Error('jpeg-invalid-frame');
+      progressive = marker === 0xc2;
+      if (!progressive && tables.hasProgressiveOnlyHuffman()) throw new Error('jpeg-invalid-huffman-table');
       height = chunk.readUInt16BE(1); width = chunk.readUInt16BE(3); components = chunk[5]!;
       dimensions(width, height, 'source');
       if (![1, 3].includes(components) || chunk.length !== 6 + components * 3) throw new Error('jpeg-components-unsupported');
@@ -106,23 +120,59 @@ function jpegInfo(bytes: Buffer): SourceInfo {
           throw new Error('jpeg-invalid-components');
         }
         ids.add(id); quantization.add(table);
+        if (progressive) {
+          dcAl.set(id, -1);
+          acAl.set(id, new Int8Array(64).fill(-1));
+        }
       }
       if (components === 3 && [...ids].join(',') !== '1,2,3') throw new Error('jpeg-colour-model-ambiguous');
       if (components === 3 && !jfif) throw new Error('jpeg-jfif-required-for-colour');
     } else if (marker === 0xda) {
-      // One interleaved scan, or a sequential baseline split into several scans that
-      // together cover every frame component exactly once (optimised-Huffman output).
-      if (!width || chunk.length < 4 || chunk[0]! < 1 || chunk[0]! > components || chunk.length !== 4 + 2 * chunk[0]!
-        || chunk[chunk.length - 3] !== 0 || chunk[chunk.length - 2] !== 63 || chunk[chunk.length - 1] !== 0) {
+      if (!width || chunk.length < 4 || chunk[0]! < 1 || chunk[0]! > components || chunk.length !== 4 + 2 * chunk[0]!) {
         throw new Error('jpeg-invalid-scan');
       }
       for (const table of quantization) tables.requireQuantization(table);
-      for (let i = 0; i < chunk[0]!; i++) {
-        const id = chunk[1 + i * 2]!;
-        const table = chunk[2 + i * 2]!;
-        if (!ids.has(id) || scanIds.has(id)) throw new Error('jpeg-invalid-scan-component');
-        tables.requireHuffman(table);
-        scanIds.add(id);
+      const ns = chunk[0]!;
+      const ss = chunk[chunk.length - 3]!, se = chunk[chunk.length - 2]!, approx = chunk[chunk.length - 1]!;
+      if (progressive) {
+        const ah = approx >> 4, al = approx & 15;
+        if (ah > 13 || al > 13 || (ah !== 0 && ah !== al + 1)) throw new Error('jpeg-invalid-scan');
+        const thisScanIds = new Set<number>();
+        if (ss === 0 && se === 0) {
+          for (let i = 0; i < ns; i++) {
+            const id = chunk[1 + i * 2]!, table = chunk[2 + i * 2]!;
+            if (!ids.has(id) || thisScanIds.has(id)) throw new Error('jpeg-invalid-scan-component');
+            thisScanIds.add(id);
+            const prevAl = dcAl.get(id)!;
+            if (ah === 0 ? prevAl !== -1 : prevAl !== ah) throw new Error('jpeg-invalid-scan');
+            if (ah === 0) tables.requireProgressiveDcHuffman(table >> 4);
+            dcAl.set(id, al);
+          }
+        } else if (ss >= 1 && ss <= se && se <= 63 && ns === 1) {
+          const id = chunk[1]!, table = chunk[2]!;
+          if (!ids.has(id)) throw new Error('jpeg-invalid-scan-component');
+          tables.requireProgressiveAcHuffman(table & 15);
+          const band = acAl.get(id)!;
+          for (let k = ss; k <= se; k++) {
+            if (ah === 0 ? band[k] !== -1 : band[k] !== ah) throw new Error('jpeg-invalid-scan');
+            band[k] = al;
+          }
+        } else {
+          throw new Error('jpeg-invalid-scan');
+        }
+      } else {
+        // One interleaved scan, or a sequential baseline split into several scans that
+        // together cover every frame component exactly once (optimised-Huffman output).
+        if (ss !== 0 || se !== 63 || approx !== 0) {
+          throw new Error('jpeg-invalid-scan');
+        }
+        for (let i = 0; i < ns; i++) {
+          const id = chunk[1 + i * 2]!;
+          const table = chunk[2 + i * 2]!;
+          if (!ids.has(id) || scanIds.has(id)) throw new Error('jpeg-invalid-scan-component');
+          tables.requireHuffman(table);
+          scanIds.add(id);
+        }
       }
       scans++; offset = next;
       while (offset < bytes.length) {
@@ -132,29 +182,41 @@ function jpegInfo(bytes: Buffer): SourceInfo {
         break;
       }
       continue;
-    } else if (marker === 0xdb || marker === 0xc4) {
+    } else if (marker === 0xdb) {
       if (scans) throw new Error('jpeg-table-after-scan');
-      if (marker === 0xdb) tables.defineQuantization(chunk);
-      else tables.defineHuffman(chunk);
+      tables.defineQuantization(chunk);
+    } else if (marker === 0xc4) {
+      if (scans && !progressive) throw new Error('jpeg-table-after-scan');
+      tables.defineHuffman(chunk, progressive || (!width && allowProgressive));
     } else if (![0xdd, 0xfe].includes(marker)) {
       throw new Error('jpeg-unsupported-marker');
     } else if (marker === 0xdd && length !== 4) throw new Error('jpeg-invalid-restart-interval');
     offset = next;
   }
   if (!ended || !width) throw new Error('jpeg-missing-end-or-frame');
-  if (scanIds.size !== components) throw new Error('jpeg-invalid-scan-component');
+  if (progressive) {
+    for (const id of ids) {
+      if (dcAl.get(id) !== 0) throw new Error('jpeg-invalid-scan-component');
+      const band = acAl.get(id)!;
+      for (let k = 1; k <= 63; k++) {
+        if (band[k]! > 0) throw new Error('jpeg-invalid-scan');
+      }
+    }
+  } else if (scanIds.size !== components) {
+    throw new Error('jpeg-invalid-scan-component');
+  }
   return { format: 'jpeg', width, height };
 }
 
-export function inspectSource(bytes: Buffer): SourceInfo {
+export function inspectSource(bytes: Buffer, options: InspectSourceOptions = {}): SourceInfo {
   if (bytes.length < 12 || bytes.length > LIMITS.sourceBytes) throw new Error('source-byte-limit-or-truncated');
   if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return pngInfo(bytes);
-  if (bytes[0] === 255 && bytes[1] === 0xd8) return jpegInfo(bytes);
+  if (bytes[0] === 255 && bytes[1] === 0xd8) return jpegInfo(bytes, options);
   throw new Error('source-format-unsupported');
 }
 
-export async function decodeSource(bytes: Buffer): Promise<Raster> {
-  const info = inspectSource(bytes);
+export async function decodeSource(bytes: Buffer, options: InspectSourceOptions = {}): Promise<Raster> {
+  const info = inspectSource(bytes, options);
   const decoded = info.format === 'png' ? await decodePngPixels(bytes) : jpeg.decode(bytes, {
     useTArray: true, formatAsRGBA: true, tolerantDecoding: false,
     maxResolutionInMP: LIMITS.sourcePixels / 1e6, maxMemoryUsageInMB: 256,

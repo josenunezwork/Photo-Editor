@@ -53,6 +53,12 @@ export interface EncodeOptions {
   /** Explicit authoring metadata. Empty fields emit no metadata container. */
   metadata?: ExportMetadata;
   quality?: number;
+  /**
+   * Optional high-compression JPEG encoder mode (`'mozjpeg'` progressive + trellis, or
+   * `'mozjpeg-baseline'` non-progressive single-scan baseline + trellis). Defaults to `'standard'`
+   * so interactive exports and existing callers keep their exact bytes and latency.
+   */
+  jpegCompression?: 'standard' | 'mozjpeg' | 'mozjpeg-baseline';
   matte?: readonly [number, number, number];
   /** Output scale factor relative to the source pixels (1 = native). */
   scale?: number;
@@ -223,6 +229,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     metadata: options.metadata,
     flattenAlpha: options.flattenAlpha,
     quality: options.quality,
+    jpegCompression: options.jpegCompression,
     matte: matte ? [matte[0], matte[1], matte[2]] : undefined,
     scale: options.scale,
     resolution: options.resolution,

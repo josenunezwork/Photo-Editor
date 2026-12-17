@@ -37,6 +37,7 @@ scope.onmessage = ({ data: request }) => {
       }
       const pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
+      // High-compression JPEG (`request.options.jpegCompression`) stays lazy inside encodePixelsToBlob.
       const blob = await encodePixelsToBlob(pixels, request.options);
       scope.postMessage({ id: request.id, blob, thumbnailPending: !!request.previewMaxEdge });
       if (request.previewMaxEdge) {
