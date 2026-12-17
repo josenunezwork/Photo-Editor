@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "81367ed360377999625fa302715e32ddc7b49156",
-  "editorRevision": "81367ed360377999625fa302715e32ddc7b49156",
+  "qualifiedBase": "3f628106a3de61bad781e7039e6e41c38325ed68",
+  "editorRevision": "3f628106a3de61bad781e7039e6e41c38325ed68",
   "files": [
     {
       "path": "index.html",
@@ -12036,8 +12036,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
-      "sha256": "e70112a8ec7e1a480eb7956ce528acfafbfed803456690c1b0ac63ce032fe8b8",
-      "bytes": 23520
+      "sha256": "517e8678630d7525278d6a0433ee36ea45774b0bb5f0ddda54d94874ad05ae8f",
+      "bytes": 24124
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStrength.tsx",
@@ -14886,8 +14886,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
-      "sha256": "aed0bf6fe67b21c487406eb4fe564eaa2a9f526d7b6f7a478959a675792d80b8",
-      "bytes": 15845
+      "sha256": "62f1f3f5f77524e788b5a0194d5ef2b2fe1b861fb140820817967d8d3da2b9d2",
+      "bytes": 15738
     },
     {
       "path": "src/ui/canvas/overlay/StraightPaintPreview.tsx",
