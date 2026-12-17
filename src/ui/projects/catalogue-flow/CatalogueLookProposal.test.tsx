@@ -7,6 +7,7 @@ import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
 import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
+import { askProjectStanding } from '@/ui/projects/askProjectStanding';
 import { askProjectLookPort } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
 
 const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
@@ -199,4 +200,19 @@ it('offers project Ask no look on a project the suggestion does not apply to', (
   mocks.proposal = { ...mocks.proposal, availability: 'unavailable' };
   render(panel());
   expect(askProjectLookPort('shop')).toBeNull();
+});
+
+it('tells project Ask the settled look and runs the strip\'s own primary from there', () => {
+  strip();
+  const view = render(panel());
+  const standing = askProjectStanding('shop')!;
+  expect(standing.look).toMatchObject({ summary: 'White · Landscape · Roomy framing', photoCount: 14, ready: true });
+  standing.look!.apply();
+  expect(mocks.proposal.applyToAll).toHaveBeenCalledTimes(1);
+  view.unmount();
+  expect(askProjectStanding('shop')).toBeNull();
+  // A look still being tried has no words yet, so Ask is told of none.
+  strip({ step: 'try', look: { ...settings, margin: 0.075 } });
+  render(panel());
+  expect(askProjectStanding('shop')).toBeNull();
 });

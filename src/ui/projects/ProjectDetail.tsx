@@ -10,7 +10,8 @@ import { ASK_SET_GRID_COPY } from '@/ui/automation/agentRun/creative/partner/ask
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
@@ -2219,7 +2220,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
   exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
   const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
-  const stageModel = catalogueStage({
+  const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
@@ -2253,6 +2254,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     needYou: resultPinned.length,
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
+  };
+  const stageModel = catalogueStage(stageInputs);
+  // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
+  useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
+    onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+    onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+    onShowHeld: () => {
+      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
+      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
+    },
+    onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
+    onExport: () => beginProjectExportReview(),
+    onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+    onOpenWaiting: target => { if (methodsTriggerRef.current) openWaitingDestination(target.destination, methodsTriggerRef.current); },
+    onStopImport: stopIngest,
+    onStopExport: batchExport.stop,
+    onStopKeep: () => stopCatalogueKeepAll(project.id),
   });
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway

@@ -20,6 +20,7 @@ import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPrev
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
+import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
 import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
@@ -500,6 +501,14 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     },
     summary: () => askLook.current.shown ? plainLookSummary(askLook.current.shown) : null,
   }), [availability, project.id]);
+  // The same look, as project Ask's rest state shows it (one row and the strip's own primary). Published after every
+  // render and compared there, because the settled look is only known below the early return.
+  useEffect(() => {
+    const { proposal: now, shown: look } = askLook.current;
+    publishAskProjectStandingLook(project.id, availability === 'available' && look ? { summary: plainLookSummary(look), settings: look,
+      photoCount: now.runCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
+  });
+  useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
