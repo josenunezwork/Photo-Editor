@@ -150,7 +150,7 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
     </div> : null}
     {refusal !== null ? <p data-ask-reference-drop-refusal="true" role="status"
       className="pointer-events-none absolute inset-x-3 top-3 z-30 truncate rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-4 text-secondary">{refusal}</p> : null}
-    {photoHost !== null ? createPortal(<AskPhotoDropSplit onShowAsk={showAsk} onTakeOver={takeOver} />, photoHost) : null}
+    {photoHost !== null ? createPortal(<div className="contents" data-automation-workspace-host="true"><AskPhotoDropSplit onShowAsk={showAsk} onTakeOver={takeOver} /></div>, photoHost) : null}
   </div>;
 }
 
@@ -165,7 +165,7 @@ function AskPhotoDropSplit({ onShowAsk, onTakeOver }: Readonly<{ onShowAsk: (eve
   const lit = (half: 'open' | 'ask') => over === half
     ? ' border-ask bg-[color-mix(in_srgb,var(--ask)_14%,var(--bg-panel))] text-primary'
     : ' border-border bg-[color-mix(in_srgb,var(--bg-panel)_82%,transparent)] text-secondary';
-  return <div data-ask-photo-drop="true" data-automation-workspace-host="true" className="absolute inset-0 z-[20] grid animate-fade-in grid-cols-2 gap-3 p-3">
+  return <div data-ask-photo-drop="true" className="absolute inset-0 z-[20] grid animate-fade-in grid-cols-2 gap-3 p-3">
     <div data-ask-photo-drop-half="open" className={HALF + lit('open')}
       onDragEnter={() => setOver('open')} onDragLeave={() => setOver(current => current === 'open' ? null : current)}
       onDragOver={event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }}>

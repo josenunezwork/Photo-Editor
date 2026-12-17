@@ -1,3 +1,5 @@
+import { numberText } from '@/lib/shell/copyFormat';
+
 /**
  * The suggested look's size on the project page: one strip whose height follows the window, so a whole row of the
  * person's photos stays visible under it. Pure numbers here; the panel draws from the CSS twins below, which give
@@ -43,6 +45,6 @@ export function lookProposalLayout(viewport: { readonly width: number; readonly 
 }
 
 /** The frame edge as CSS, the same clamp as `lookProposalLayout`. */
-export const LOOK_FRAME_EDGE_CSS = `clamp(${LOOK_FRAME_EDGE.min}px, ${LOOK_FRAME_EDGE.viewportShare * 100}vh, ${LOOK_FRAME_EDGE.max}px)`;
+export const LOOK_FRAME_EDGE_CSS = `clamp(${LOOK_FRAME_EDGE.min}px, ${numberText(LOOK_FRAME_EDGE.viewportShare * 100)}vh, ${LOOK_FRAME_EDGE.max}px)`;
 /** The strip's inner height limit as CSS: the panel height less its own padding. */
 export const LOOK_STRIP_MAX_HEIGHT_CSS = `calc(clamp(${LOOK_PANEL_HEIGHT.short}px, ${LOOK_PANEL_HEIGHT.short}px + (100vh - ${LOOK_PANEL_HEIGHT.shortWindow}px) * ${PANEL_SLOPE.toFixed(4)}, ${LOOK_PANEL_HEIGHT.tall}px) - ${LOOK_PANEL_PADDING}px)`;
