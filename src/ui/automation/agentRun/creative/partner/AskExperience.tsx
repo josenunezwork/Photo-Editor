@@ -775,7 +775,10 @@ export function AskExperience(props: AskExperienceProps) {
   // The request a one-click extension answered: its reply says what happened and its button is gone.
   const [extendedFor, setExtendedFor] = useState<string | null>(null);
   const extendedLine = extendedFor !== null && extendedFor === latestMessage?.id ? ASK_COPY.extended : null;
-  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : substituteFailed ? ASK_COPY.onDeviceVersionUnavailable : null;
+  // An earlier draft still on the photo keeps its own line: unservedReply below says it is still there.
+  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view))
+    : substituteFailed && !view.retainedDraftAfterRefusal ? ASK_COPY.onDeviceVersionUnavailable
+    : null;
   // The request itself is answered with what the engine would do and what the device does instead.
   const fallbackLine = fallbackPlan && fallbackPlan.kind !== 'extension' && !currentRequestDrafted && view.reply?.kind === 'hint' && !engineReply
     ? fallbackPlan.sentence : null;
