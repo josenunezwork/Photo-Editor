@@ -286,16 +286,47 @@ export interface CatalogueBefore {
   readonly onHold: (held: boolean) => void;
 }
 
-/** Held by pointer or by Space/Enter; released on lift, leave, cancel or blur, so it never sticks. */
+/** A press shorter than this is a click: Before stays on until the next click. Longer is a hold, released on lift. */
+export const BEFORE_CLICK_MS = 300;
+
+/**
+ * Before answers both gestures. A click turns the originals on and the next click turns them off (a click used to
+ * show them for the length of the click, which read as no response). A longer press is a hold: on while down, off
+ * on lift, leave or cancel. Space and Enter do the same as the pointer.
+ */
 export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBefore }>) {
   const { held, onHold } = before;
+  // `latched` is a click's Before; it only counts while the page still holds Before (B's release or a blurred window ends it).
+  const press = useRef({ at: 0, latched: false, down: false });
+  const down = () => {
+    const state = press.current;
+    state.down = true;
+    if (state.latched && held) { state.latched = false; state.at = Number.NEGATIVE_INFINITY; onHold(false); return; }
+    state.latched = false;
+    state.at = performance.now();
+    onHold(true);
+  };
+  const up = () => {
+    const state = press.current;
+    if (!state.down) return;
+    state.down = false;
+    if (state.at === Number.NEGATIVE_INFINITY) return;
+    if (performance.now() - state.at < BEFORE_CLICK_MS) { state.latched = true; return; }
+    onHold(false);
+  };
+  const drop = () => {
+    const state = press.current;
+    if (!state.down) return;
+    state.down = false;
+    if (state.at !== Number.NEGATIVE_INFINITY) onHold(false);
+  };
   return <Tooltip content={RESULT_GRID_COPY.beforeHint} side="top">
     <button type="button" className={GHOST_TOGGLE} aria-pressed={held} data-catalogue-band-before="true"
-      onPointerDown={event => { if (event.button === 0) onHold(true); }}
-      onPointerUp={() => onHold(false)} onPointerLeave={() => onHold(false)} onPointerCancel={() => onHold(false)}
-      onBlur={() => onHold(false)}
-      onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); onHold(true); } }}
-      onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') onHold(false); }}>{RESULT_GRID_COPY.before}</button>
+      onPointerDown={event => { if (event.button === 0) down(); }}
+      onPointerUp={up} onPointerLeave={drop} onPointerCancel={drop}
+      onBlur={drop}
+      onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); down(); } }}
+      onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') up(); }}>{RESULT_GRID_COPY.before}</button>
   </Tooltip>;
 }
 

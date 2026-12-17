@@ -95,5 +95,5 @@ export const RESULT_GRID_COPY = {
   smallChanges: 'From here on, small changes',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */
   before: 'Before',
-  beforeHint: 'Hold to see the originals (or hold B)',
+  beforeHint: 'Click to see the originals, click again for the results (or hold B)',
 } as const;
