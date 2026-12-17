@@ -164,6 +164,41 @@ export function withAuthoredSettings(current: HandBuiltMethodSettings, authored:
 
 
 
+/** The one repair a refused sample's card offers in the Check step, if any. */
+export interface ProofSampleFix {
+  readonly label: string;
+  readonly retry: () => void;
+  readonly reason?: string;
+  readonly help?: string;
+}
+
+/** Picks a refused sample's repair: a sizing fix first, then the logo setting that refused it (keep or remove). */
+export function proofSampleFix(trial: ProjectSampleTrial, from: {
+  readonly sizingFix: ProjectMethodSizingFix | undefined;
+  readonly refused: readonly ProjectSampleTrial[];
+  readonly retryWithSizingFix: (fix: ProjectMethodSizingFix) => void;
+  readonly markOverlapRefused: readonly ProjectSampleTrial[];
+  readonly retryWithRemovedLogo: () => void;
+  readonly logoUncertainRefused: readonly ProjectSampleTrial[];
+  readonly retryWithLogosKept: () => void;
+}): ProofSampleFix | undefined {
+  const { sizingFix } = from;
+  if (sizingFix && from.refused.includes(trial)) {
+    return {
+      label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
+      retry: () => from.retryWithSizingFix(sizingFix),
+      reason: COPY.sampleWouldEnlarge,
+    };
+  }
+  if (from.markOverlapRefused.includes(trial)) {
+    return { label: COPY.fixSampleRemoveLogo, retry: from.retryWithRemovedLogo, help: COPY.fixSampleRemoveLogoHelp };
+  }
+  if (from.logoUncertainRefused.includes(trial)) {
+    return { label: COPY.fixSampleKeepLogos, retry: from.retryWithLogosKept, help: COPY.fixSampleKeepLogosHelp };
+  }
+  return undefined;
+}
+
 /** What Save hands the host so it can open Apply on the saved Look. */
 export interface ProjectLookSaved {
   readonly version: GeneralImageMethodVersion;
@@ -640,6 +675,18 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     if (!proofSettings || trialProgress !== null || acceptingNow.current || savingNow.current) return;
     void tryOnSamples({ ...proofSettings, name: settings.name, logos: { policy: 'remove' } });
   };
+  // The opposite case: Remove refused a photo because no logo could be confirmed on it (a set where only some photos
+  // carry a badge). The person may keep logos instead; it is marked as chosen by hand so the logo pass never flips it back.
+  const logoUncertainRefused = proofSettings && proofSettings.logos?.policy === 'remove'
+    ? trials.filter(t => !previousTrials.includes(t.refId)
+      && t.trial?.result.status === 'needs-check'
+      && Boolean(t.trial.result.receipt.failures?.includes('logo-uncertain')))
+    : [];
+  const retryWithLogosKept = () => {
+    if (!proofSettings || trialProgress !== null || acceptingNow.current || savingNow.current) return;
+    setLogosEdited(true);
+    void tryOnSamples({ ...proofSettings, name: settings.name, logos: { policy: 'keep' } });
+  };
   const acceptSamples = async (targets: readonly ProjectSampleTrial[]) => {
     const active = sampleTrial.current;
     if (!targets.length || !active || active.signal.aborted || acceptingNow.current || savingNow.current) return;
@@ -881,6 +928,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     retryWithSizingFix,
     markOverlapRefused,
     retryWithRemovedLogo,
+    logoUncertainRefused,
+    retryWithLogosKept,
     acceptSamples,
     rejectSample,
     replaceSample,

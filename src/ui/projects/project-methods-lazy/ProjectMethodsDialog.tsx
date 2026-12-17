@@ -87,7 +87,7 @@ import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunn
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 import type { LookSettingsHandBack } from '@/ui/projects/catalogue-flow/useCatalogueLookProposal';
-import { methodSize, NEW_LOOK_SETTINGS, readSource, readSourceWithoutPrompt, sameHandSettings, sizeMixText, useProjectLookAuthoring, withAuthoredSettings, type ProjectLookSaved } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
+import { methodSize, NEW_LOOK_SETTINGS, proofSampleFix, readSource, readSourceWithoutPrompt, sameHandSettings, sizeMixText, useProjectLookAuthoring, withAuthoredSettings, type ProjectLookSaved } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Props, limits and helpers — Dialog props, step trail, notices and run-scope types (authoring helpers live in catalogue-flow/useProjectLookAuthoring.ts).
@@ -359,6 +359,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     retryWithSizingFix,
     markOverlapRefused,
     retryWithRemovedLogo,
+    logoUncertainRefused,
+    retryWithLogosKept,
     acceptSamples,
     rejectSample,
     replaceSample,
@@ -1790,25 +1792,14 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 };
               }
             }
-            const cardFix = sizingFix && refused.includes(trial)
-              ? {
-                  label: sizingFix.size ? COPY.fixSampleSize(sizingFix.size.width, sizingFix.size.height) : COPY.fixSampleMargin(sizingFix.margin * 100),
-                  retry: () => retryWithSizingFix(sizingFix),
-                  reason: COPY.sampleWouldEnlarge,
-                }
-              : markOverlapRefused.includes(trial)
-                ? {
-                    label: COPY.fixSampleRemoveLogo,
-                    retry: retryWithRemovedLogo,
-                    help: COPY.fixSampleRemoveLogoHelp,
-                  }
-                : undefined;
+            const cardFix = proofSampleFix(trial,
+              { sizingFix, refused, retryWithSizingFix, markOverlapRefused, retryWithRemovedLogo, logoUncertainRefused, retryWithLogosKept });
             const substitute = substituteId && failedSuggestedTrials.includes(trial)
               ? checkedSubstitute
                 ? { label: COPY.sampleSubstitute(sampleTitle(checkedSubstitute)), retry: () => trySubstitute(trial.refId, checkedSubstitute) }
                 : { label: COPY.sampleSubstituteChecking }
               : undefined;
-            return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean((sizingFix || markOverlapRefused.length > 0) && trialProgress !== null)} key={trial.refId}
+            return <ProjectMethodSampleCard accepted={decisions.get(trial.refId) === 'accepted'} busy={proofBusy || Boolean((sizingFix || markOverlapRefused.length > 0 || logoUncertainRefused.length > 0) && trialProgress !== null)} key={trial.refId}
               maskInspector={maskInspector}
               onAccept={button => { focusAcceptedCount(button); void acceptSamples([trial]); }} onReject={() => rejectSample(trial)}
               onReplace={sampleChangeLabel ? () => replaceSample(trial.refId) : undefined} replaceLabel={sampleChangeLabel ?? undefined}

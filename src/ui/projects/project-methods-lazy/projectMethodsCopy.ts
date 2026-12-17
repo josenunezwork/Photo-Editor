@@ -360,6 +360,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   fixSampleMargin: (percent: number) => `Use a wider margin (${formatPercent(percent)})`,
   fixSampleRemoveLogo: 'Remove Logo and Try Again',
   fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
+  /** Remove refused a photo with no logo it could confirm (a set where only some photos carry a badge). */
+  fixSampleKeepLogos: 'Keep Logos As They Are',
+  fixSampleKeepLogosHelp: 'No logo could be confirmed on this photo, so it can’t be removed. Keeping logos tries every sample again; photos with a logo keep it.',
   previousSampleSettings: 'This result used the previous settings.',
   tryOtherSamples: 'Try Remaining Samples with This Look',
   checksPassed: (count: number) => `All ${countNoun(count, 'check')} passed`,
