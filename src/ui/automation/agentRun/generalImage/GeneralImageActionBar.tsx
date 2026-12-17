@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ASK_ARIA_KEYS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS, askComposerEnterKeeps, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageCandidate, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -40,8 +40,9 @@ export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: 
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean; readonly onEnterKeepsChange?: (keeps: boolean) => void }) {
   const [composing, setComposing] = useState(false);
+  const [directionFocused, setDirectionFocused] = useState(false);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
   const held = phase === 'held';
@@ -156,6 +157,33 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
+  // Enter in the empty box keeps the result on the photo: the person's own Keep, the same call as K and the bar's Keep.
+  // Only for a result or a draft still improving (held and stopped runs give Enter to Resume and Continue), and never
+  // where askComposerEnterKeeps refuses: words in the box, composition, a repeat, a check running, Before shown, or a
+  // draft younger than its guard.
+  const enterKeepable = !!props.resultOnPhoto && canKeep && (result || active) && !fenced && !answering;
+  const keepableSince = useRef<Readonly<{ id: string; at: number }> | null>(null);
+  const keepableId = enterKeepable ? props.selected?.id ?? null : null;
+  useLayoutEffect(() => {
+    if (keepableId === null) keepableSince.current = null;
+    else if (keepableSince.current?.id !== keepableId) keepableSince.current = { id: keepableId, at: Date.now() };
+  }, [keepableId]);
+  const enterKeepsNow = directionFocused && direction.length === 0 && enterKeepable;
+  const reportEnterKeeps = useRef(props.onEnterKeepsChange);
+  reportEnterKeeps.current = props.onEnterKeepsChange;
+  useEffect(() => { reportEnterKeeps.current?.(enterKeepsNow); }, [enterKeepsNow]);
+  useEffect(() => () => { reportEnterKeeps.current?.(false); }, []);
+  const directionKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    preventCompositionSubmit(event);
+    if (event.defaultPrevented || !enterKeepable) return;
+    const native = event.nativeEvent;
+    if (askComposerEnterKeeps({ key: event.key, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey,
+      repeat: event.repeat, isComposing: native.isComposing || composing, keyCode: native.keyCode, target: event.target },
+    { text: props.direction, draftArrivedAt: keepableSince.current?.at ?? null, checking: view?.selectedKeepCheck === 'pending',
+      before: props.canvasReviewRef?.current?.before ?? false, now: Date.now() }) !== 'keep') return;
+    event.preventDefault();
+    props.onKeep(modelAccepted ? undefined : 'human');
+  };
 
   return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
     <GeneralImageQueuedDirection view={view} fenced={fenced} onWithdraw={props.onWithdrawDirection} />
@@ -212,7 +240,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.direction}</label>
         <input ref={props.directionInputRef} id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
           placeholder={answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
-          onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
+          onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={directionKeyDown}
+          onFocus={() => setDirectionFocused(true)} onBlur={() => setDirectionFocused(false)}
           onChange={event => props.onDirectionChange(event.target.value)} />
         <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled}
           onClick={held ? () => { if (!composing) props.onResume(direction || null); } : undefined}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>

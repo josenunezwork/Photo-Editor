@@ -2,9 +2,39 @@ import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
+import { ASK_VERSIONS_EMPTY, askVersionsReducer, type AskVersionsSelection } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
+
+/**
+ * Which version of an engine result the photo shows. `versions` is the strip's own selection; `held` is the engine's
+ * selection while the photo stays on the person's tile instead (the panel then selects that tile back).
+ */
+export type GeneralImageVersionsState = Readonly<{ taskId: string | null; versions: AskVersionsSelection; held: string | null }>;
+
+export const GENERAL_IMAGE_VERSIONS_EMPTY: GeneralImageVersionsState = Object.freeze({ taskId: null, versions: ASK_VERSIONS_EMPTY, held: null });
+
+/**
+ * One render's step of the versions rule for an engine task. A version arriving while the person is on the newest tile
+ * is followed (the engine's own selection of it stands); arriving while they are on an older tile leaves the photo there
+ * and holds the engine's selection, so the panel can select the person's tile back. Any other change of the engine's
+ * selection (a tile, a key, a fix) is the new choice and is followed. Do not follow every engine selection: that is the
+ * swap under the person this rule exists to stop.
+ */
+export function generalImageVersionsStep(state: GeneralImageVersionsState, taskId: string | null, ids: readonly string[], engineSelectedId: string | null): GeneralImageVersionsState {
+  const start = state.taskId === taskId ? state : { ...GENERAL_IMAGE_VERSIONS_EMPTY, taskId };
+  const previousIds = start.versions.ids;
+  const versions = askVersionsReducer(start.versions, { type: 'sync', ids });
+  const settle = (next: AskVersionsSelection, held: string | null): GeneralImageVersionsState =>
+    next === state.versions && held === state.held && taskId === state.taskId ? state : { taskId, versions: next, held };
+  if (engineSelectedId === null || !ids.includes(engineSelectedId)) return settle(versions, null);
+  const chosen = versions.selectedId;
+  if (chosen === engineSelectedId) return settle(versions, null);
+  const arrivedNow = previousIds.length > 0 && !previousIds.includes(engineSelectedId);
+  if (chosen !== null && ids.includes(chosen) && (arrivedNow || start.held === engineSelectedId)) return settle(versions, engineSelectedId);
+  return settle(askVersionsReducer(versions, { type: 'select', id: engineSelectedId }), null);
+}
 
 /** A thumbnail's arrival: scale 0.92 -> 1 and opacity 0.6 -> 1 over the swap token; returns the animation so a caller can cancel it. */
 function playArrival(node: HTMLElement | null): Animation | null {
