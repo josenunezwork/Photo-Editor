@@ -195,10 +195,12 @@ describe('GeneralImageProgress', () => {
     const rendered = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
     const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
     // The planner started at 1 s: nine quiet seconds show no number, the tenth does, and the ledger's words never appear.
-    expect(latest()).toBe('Working out the steps');
+    // No part is named yet, so the step is Reading and the sentence reads with it.
+    expect(rendered.container.querySelector('[data-general-image-rail-status="live"]')?.getAttribute('data-general-image-rail-step')).toBe('reading');
+    expect(latest()).toBe('Looking at your photo and your words');
     expect(latest()).not.toBe(GENERAL_IMAGE_ACTIVITY_COPY['task-started']);
     act(() => { vi.advanceTimersByTime(1_000); });
-    expect(latest()).toBe('Working out the steps · 10 s');
+    expect(latest()).toBe('Looking at your photo and your words · 10 s');
     expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
     const second = entry(2, 'inspect');
     rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
@@ -216,7 +218,7 @@ describe('GeneralImageProgress', () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const calm = render(<ProgressLine {...props} view={view({ journal: [first] })} />);
     const calmLine = calm.container.querySelector<HTMLElement>('[data-general-image-rail-latest]')!;
-    expect(calmLine.textContent).toBe('Working out the steps · 11 s');
+    expect(calmLine.textContent).toBe('Looking at your photo and your words · 11 s');
     expect(calmLine.className).not.toContain('animate-fade-in');
     expect(calmLine.style.animationDuration).toBe('');
     vi.unstubAllGlobals();
