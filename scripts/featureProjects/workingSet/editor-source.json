@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5fa7bcbe1f6ea0ebaf492af6e772cf92d045aac",
-  "editorRevision": "c5fa7bcbe1f6ea0ebaf492af6e772cf92d045aac",
+  "qualifiedBase": "a063cfb66172389dcfe84f1b5319782728ead4e2",
+  "editorRevision": "a063cfb66172389dcfe84f1b5319782728ead4e2",
   "files": [
     {
       "path": "index.html",
@@ -16326,8 +16326,8 @@
     },
     {
       "path": "src/ui/hub/StartSection.tsx",
-      "sha256": "13d8b0091979e62ee08f5fd3362b3282d391247d48f4727d708246460db04448",
-      "bytes": 12322
+      "sha256": "ee94545d86f0b1a8456829426345922e3c74be4f4bccae9d8d7c0a55800eddc5",
+      "bytes": 12802
     },
     {
       "path": "src/ui/hub/brandKitsCopy.ts",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "44baab3c29fe4c28299fcc73e3e85473948816eff42b9b8e9d09e53394c442ea",
-      "bytes": 105111
+      "sha256": "bedc48b5eeefdbd8640c8a70bec8c114f467f472d108f8106d7a4da27518c3ed",
+      "bytes": 107407
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
