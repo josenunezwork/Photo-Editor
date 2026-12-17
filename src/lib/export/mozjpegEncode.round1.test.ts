@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodePixelsToBlob } from './encoding';
 import { exportEncodeOptions } from './exportEncodeOptions';
 import { encodeMozjpeg, mozjpegEncodeCalls, setMozjpegFactoryForTests, setMozjpegSourceForTests } from './mozjpegEncode';
-import { sharedLazyWasmFileName } from '../../../vite.config';
+import { sharedLazyWasmFileName } from '@/../vite.config';
 import { encodeOutput } from '@/../scripts/marketplaceBatch/exportImage';
 import { inspectSource } from '@/../scripts/graphicsPack/decode';
 
@@ -34,7 +34,6 @@ function pieces(bytes: Uint8Array): { head: Buffer; body: Piece[] } {
   const b = Buffer.from(bytes);
   let offset = 2;
   const body: Piece[] = [];
-  let headEnd = -1;
   while (offset < b.length) {
     const marker = b[offset + 1]!;
     if (marker === 0xd9) break;
@@ -49,7 +48,7 @@ function pieces(bytes: Uint8Array): { head: Buffer; body: Piece[] } {
       offset = end;
       continue;
     }
-    if (headEnd < 0 && body.length === 0) {
+    if (body.length === 0) {
       // Tables before the first scan belong to the head; tables between scans (DHT) travel as their own pieces.
       offset += 2 + length;
       continue;
@@ -58,7 +57,6 @@ function pieces(bytes: Uint8Array): { head: Buffer; body: Piece[] } {
     offset += 2 + length;
   }
   const firstSos = b.indexOf(Buffer.from([0xff, 0xda]), 2);
-  void headEnd;
   return { head: b.subarray(0, firstSos), body };
 }
 const EOI = Buffer.from([0xff, 0xd9]);
