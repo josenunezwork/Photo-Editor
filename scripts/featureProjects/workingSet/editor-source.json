@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4436d5dc05051ce1ed79d9fdbe6ec0073f9076ca",
-  "editorRevision": "4436d5dc05051ce1ed79d9fdbe6ec0073f9076ca",
+  "qualifiedBase": "66ab5a969ea744903606dc012a65c3fc03b9bbb5",
+  "editorRevision": "66ab5a969ea744903606dc012a65c3fc03b9bbb5",
   "files": [
     {
       "path": "index.html",
@@ -18886,8 +18886,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx",
-      "sha256": "3d309b206615cd63b420ab5348bb4b3125801c8e53e991ce7479746ec9041113",
-      "bytes": 15239
+      "sha256": "09f5b4d3e38bc21ab168f1f00829b1af5571e89af41eb1b1d4269468bd89ec4f",
+      "bytes": 14918
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodComparison.tsx",
