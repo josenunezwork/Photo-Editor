@@ -130,7 +130,8 @@ describe('SeedControl', () => {
     expect(pips.querySelectorAll('circle')).toHaveLength(5);
     const roll = screen.getByRole('button', { name: 'Roll a new seed' });
     expect(roll.className).toContain('text-secondary');
-    expect(roll.className).toContain('hover:text-[var(--ask)]');
+    expect(roll.className).toContain('hover:text-primary');
+    expect(roll.className).not.toContain('--ask');
     expect(screen.getByTestId('seed-dice').className).toContain('duration-200');
   });
 
