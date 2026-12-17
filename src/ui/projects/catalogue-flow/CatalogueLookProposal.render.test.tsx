@@ -5,6 +5,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { lookChipView } from './catalogueLookChips';
 import { CatalogueLookProposal } from './CatalogueLookProposal';
 
