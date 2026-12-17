@@ -275,3 +275,49 @@ describe('a subject or background plan that fails validation', () => {
     expect(getDiagnostics().map(entry => entry.detail)).toEqual(['subject-background-plan:capacity']);
   });
 });
+
+// say-yes: a subject or background request drafts with the subject the matte found; Ask asks on the photo only when it
+// found no subject or two equally likely ones.
+import { pickSubjectBackgroundTargetV1, subjectCandidateBoxesV1 } from './subjectBackgroundPreparation';
+
+describe('draft first, ask on the photo only when there is no one subject', () => {
+  it('drafts with a found subject, rough edge or not, and leaves no pick pending', () => {
+    expect(pickSubjectBackgroundTargetV1({ status: 'ready', refusalReason: null, ambiguousSubject: false })).toEqual({ kind: 'draft' });
+  });
+  it('asks on the photo with the candidates when no subject or two likely subjects were found', () => {
+    expect(pickSubjectBackgroundTargetV1({ status: 'no-subject', refusalReason: null, ambiguousSubject: false }))
+      .toEqual({ kind: 'ask-on-photo', reason: 'no-subject', candidates: [] });
+    const candidates = [{ x: 0, y: 0, width: 2, height: 2 }, { x: 5, y: 0, width: 2, height: 2 }];
+    expect(pickSubjectBackgroundTargetV1({ status: 'no-subject', refusalReason: 'more-than-one-product', ambiguousSubject: false, candidates }))
+      .toEqual({ kind: 'ask-on-photo', reason: 'two-subjects', candidates });
+    expect(pickSubjectBackgroundTargetV1({ status: 'ready', refusalReason: null, ambiguousSubject: true, candidates }))
+      .toEqual({ kind: 'ask-on-photo', reason: 'two-subjects', candidates });
+  });
+  it('neither drafts nor asks for a photo no click can separate, and waits while the matte is prepared', () => {
+    for (const status of ['too-large', 'unsupported', 'translucent', 'unavailable'] as const) {
+      expect(pickSubjectBackgroundTargetV1({ status, refusalReason: null, ambiguousSubject: false })).toEqual({ kind: 'refused' });
+    }
+    expect(pickSubjectBackgroundTargetV1({ status: 'preparing', refusalReason: null, ambiguousSubject: false })).toEqual({ kind: 'wait' });
+  });
+  it('lights each separate piece of the matte, largest first', () => {
+    const alpha = new Uint8Array(8 * 4);
+    for (const at of [0, 1, 8, 9, 13, 14, 15, 21, 22, 23, 29, 30, 31]) alpha[at] = 255;
+    expect(subjectCandidateBoxesV1(alpha, 8, 4)).toEqual([{ x: 5, y: 1, width: 3, height: 3 }, { x: 0, y: 0, width: 2, height: 2 }]);
+    expect(subjectCandidateBoxesV1(alpha, 8, 4, 1)).toHaveLength(1);
+  });
+  it('a click after the draft replaces the subject: one background draft, not two', () => {
+    const attempt = creativeAssignmentAttemptFixtureV1(), found = { ...creativeAssignmentRegionFixtureV1(), provenance: 'local-match' as const };
+    const clicked = { ...found, regionId: 'clicked', acceptanceId: 'clicked', maskDigest: 'a8:9x5:45:1:3' };
+    const capability = combineSubjectBackgroundCapabilitiesV1([issueSubjectBackgroundCapabilityV1(attempt, [found])!, issueSubjectBackgroundCapabilityV1(attempt, [clicked])!])!;
+    const request = { attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
+      graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] }, currentDraft: null,
+      scope: { kind: 'whole-photo' as const }, text: 'make the background white', subjectBackgroundCapability: capability };
+    const draft = interpretSubjectBackgroundRequestV1(request, [{ target: 'background', region: found }]);
+    if (draft.code !== 'interpreted') throw new Error(draft.reason);
+    const redrafted = interpretSubjectBackgroundRequestV1({ ...request, graph: draft.graph, brief: draft.brief,
+      supersededBackgroundRegionIds: new Set([found.regionId]) }, [{ target: 'background', region: clicked }]);
+    if (redrafted.code !== 'interpreted') throw new Error(redrafted.reason);
+    expect(redrafted.graph.operations).toMatchObject([{ kind: 'color-fill', scope: { kind: 'region', regionId: 'clicked' } }]);
+    expect(redrafted.brief.clauses.filter(clause => clause.operation?.kind === 'color-fill')).toHaveLength(1);
+  });
+});

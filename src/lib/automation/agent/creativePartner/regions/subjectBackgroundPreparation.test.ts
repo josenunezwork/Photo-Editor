@@ -603,3 +603,20 @@ it.each([
   expect(await cache.get('subject', 'local', signal)).toEqual(alpha);
   cache.dispose();
 });
+
+// say-yes: a rough-edged matte of one subject still drafts; the person corrects it with one click on the photo.
+it('drafts a low-confidence single subject instead of asking for a click first', async () => {
+  const width = 400, height = 300, rgba = new Uint8Array(width * height * 4).fill(255), alpha = new Uint8Array(width * height);
+  for (let y = 60; y < 240; y += 1) for (let x = 120; x < 280; x += 1) {
+    alpha[y * width + x] = 255; rgba.set([40, 40, 40, 255], (y * width + x) * 4);
+  }
+  const source = { identity: {}, width, height, revision: 1, sourceTier: 'S0' as const };
+  const cache = createSubjectBackgroundPreparation({ read: () => source, capture: () => rgba,
+    cutout: async () => ({ alpha, method: 'contrast' }) });
+  const working = cache.getWorking(new AbortController().signal); await vi.runAllTimersAsync(); await working;
+  expect(cache.isSubjectLowConfidence()).toBe(true);
+  expect(cache.pick()).toEqual({ kind: 'draft' });
+  expect(cache.subjectNeedsPick()).toBe(false);
+  expect(cache.replacementNeedsSubjectConfirmation()).toBe(false);
+  cache.dispose();
+});

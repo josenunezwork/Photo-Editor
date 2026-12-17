@@ -80,6 +80,7 @@ import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExpe
 import {
   cancelAskAreaPendingRequest,
   rebindAskMarkedAreaAfterKeep,
+  clearAskMarkedArea,
   setAskAreaToolMode,
   isAskMarkedArea,
   resolveActiveAskArea,
@@ -1243,6 +1244,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
   const stopCount = useRef(0);
+  // A mark made to answer Ask's own pick (the subject to keep, the area to light) belongs to that turn: it is dropped
+  // at that turn's Keep or Discard, so it never silently scopes the next request. A mark the person placed stays.
+  const askOwnMark = useRef<Float32Array | null>(null);
+  const releaseAskOwnMark = () => {
+    const own = askOwnMark.current;
+    askOwnMark.current = null;
+    if (own && getAskAreaRawState().entry?.featheredMask === own) clearAskMarkedArea();
+  };
   const returnToBox = (text: string) => {
     publishDraft({ text: [text, draftRef.current.text].filter(Boolean).join('\n'), context: sessionRef.current?.client.getView().inputContext ?? null });
     setAskWorkspaceComposerOccupied(true);
@@ -1789,6 +1798,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      releaseAskOwnMark();
       setUndone(false);
       retireUnmetClauses(dismissingView);
       conversation.pending = [];
@@ -1858,6 +1868,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const live = sessionRef.current;
       const openDoc = useEditorStore.getState().document;
       if (!mounted.current || !live || !openDoc) return;
+      askOwnMark.current = getAskAreaRawState().entry?.featheredMask ?? null;
       const dispatchMarkedRequest = () => {
         const liveView = live.client.getView();
         const input: CreativeAssignmentInputV1 = liveView.actions.steer.enabled && liveView.inputContext !== null
@@ -2462,6 +2473,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current) return !batch;
       retireUnmetClauses(keepingView, true);
       rebindAskMarkedAreaAfterKeep(beforeKeep, useEditorStore.getState().document);
+      releaseAskOwnMark();
       const keptRequests = conversation.pending;
       conversation.draftLook = null;
       conversation.pending = [];

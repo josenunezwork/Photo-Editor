@@ -1024,6 +1024,39 @@ describe('Ask production workspace host', () => {
     expect(area.featheredMask).toBe(mask);
   });
 
+  // say-yes (d): a mark made to answer Ask's own pick belongs to that turn. After its background draft is kept, the
+  // composer has no area chip and the next request is about the whole photo again.
+  it('drops the mark Ask asked for when that turn is kept, so the composer has no area chip', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    let view: CreativeAssignmentViewV1 = checked;
+    const listeners = new Set<() => void>();
+    const fixture = sessionFixture();
+    const session: CreativePartnerCanvasSessionV1 = { ...fixture.session,
+      client: { ...fixture.session.client, getView: () => view, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } },
+      keep: vi.fn(async review => {
+        const historyCommand = commitAskTestLayer();
+        view = { ...checked, viewRevision: checked.viewRevision + 1, publication: 'committed', publicationReview: null, displayedFrame: null,
+          presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } };
+        for (const listener of [...listeners]) listener();
+        return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+      }) };
+    actions.createCreativePartnerSession.mockResolvedValue(session);
+    act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+    const marked = useEditorStore.getState().document!;
+    const mask = new Float32Array(9 * 5);
+    mask.fill(1, 0, 18);
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const keep = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => {
+      beginAskAreaPendingRequest({ key: 'photo:1', text: 'make the background white', prompt: 'Click the subject to keep', mode: 'point' });
+      completeAskAreaMarkedGesture({ documentId: marked.id, revision: marked.revision, width: 9, height: 5 }, mask);
+    });
+    expect(resolveActiveAskArea(marked).hasArea).toBe(true);
+    await act(async () => { fireEvent.click(keep); });
+    expect(resolveActiveAskArea(useEditorStore.getState().document).hasArea).toBe(false);
+    expect(screen.queryByRole('button', { name: ASK_AREA_COPY.removeArea })).toBeNull();
+  });
+
   it('after Keep, "undo" / "undo that" is the one History Undo of the Keep, and the kept edit comes back as the draft to refine', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     let view: CreativeAssignmentViewV1 = checked;
