@@ -9,6 +9,8 @@ const CASING_PX = 3.5;
 const CORE_PX = 1.5;
 /** Half the Point reticle's 24 px box, measured to the stroke centre. */
 const RETICLE_HALF = 11;
+/** How far out from the top-right corner the spark sits on each axis: clear of the bracket's casing, so the two never merge. */
+const SPARK_OFFSET = 4;
 const BRACKET_ARM = 5;
 const BRACKET_RADIUS = 3;
 /** How far each bracket moves toward the centre on a press, per axis (3 px along the diagonal). */
@@ -142,8 +144,8 @@ export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom }:
           <circle r="1.75" fill={CASING} />
           <circle r="0.75" fill="#ffffff" />
           <g data-ask-area-cursor-spark="true">
-            <path d={askSparkPath(RETICLE_HALF + 1.5, -RETICLE_HALF - 1.5, 2.5)} fill={CASING} stroke={CASING} strokeWidth="2.5" strokeLinejoin="round" />
-            <path d={askSparkPath(RETICLE_HALF + 1.5, -RETICLE_HALF - 1.5, 2.5)} fill="var(--ask)" stroke="var(--ask)" strokeWidth="0.5" strokeLinejoin="round" />
+            <path d={askSparkPath(RETICLE_HALF + SPARK_OFFSET, -RETICLE_HALF - SPARK_OFFSET, 2.5)} fill={CASING} stroke={CASING} strokeWidth="2.5" strokeLinejoin="round" />
+            <path d={askSparkPath(RETICLE_HALF + SPARK_OFFSET, -RETICLE_HALF - SPARK_OFFSET, 2.5)} fill="var(--ask)" stroke="var(--ask)" strokeWidth="0.5" strokeLinejoin="round" />
           </g>
         </g>
       </svg>
