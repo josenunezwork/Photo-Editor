@@ -139,12 +139,13 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
+import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
-import { retryableSurface } from './LazySurfaceBoundary';
+import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties');
 const ClearHistoryDialog = retryableLazy(async () => ({
@@ -962,8 +963,9 @@ export function MenuBar() {
     if (!open) return;
     const values = photoActionValues;
     setPhotoAction(null);
-    const run = (actions as Record<string, ((options?: unknown, params?: EditorCommandParameters) => void) | undefined> | null)?.[open.method];
-    run?.(undefined, values);
+    const filterActions = actions as Partial<WholeLayerFilterActions> | null;
+    const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
+    run?.(undefined, values, 'selection');
   }, [actions, photoAction, photoActionValues]);
   const [casWidth, setCasWidth] = useState(1600);
   const [casHeight, setCasHeight] = useState(1000);
@@ -4515,7 +4517,7 @@ export function MenuBar() {
       {/* The MenuBar dialogs resolve from the lazy `menuBarDialogs` chunk;
           `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
-        <Suspense fallback={null}>
+        <SeparateSuspense>
           <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
             actionLabel="Create Document"
@@ -4729,10 +4731,10 @@ export function MenuBar() {
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
           <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
-        </Suspense>
+        </SeparateSuspense>
       ) : null}
       {rareDialogsVisible ? (
-        <Suspense fallback={null}>
+        <SeparateSuspense>
           <EditorHandoffFallbackDialog
             onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
             onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
@@ -4761,7 +4763,7 @@ export function MenuBar() {
             showPixelGrid={showPixelGrid}
           />
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
-        </Suspense>
+        </SeparateSuspense>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={(visit) => {

@@ -131,7 +131,8 @@ For a usable source alpha or single-component plain-background cutout, the fix:
 2. Matches subject exposure towards the product median with a maximum ±0.5 EV change. It needs
    two measured images. The requested and applied EV and clipped-channel count are recorded.
 3. Fits and centres the cutout in the exact target aspect/size with the target minimum margin,
-   then composites onto exact white using the shipped linear-light tent resampler.
+   then composites onto exact white using the shipped linear-light Lanczos-3 resampler, the filter
+   **Export Image** uses.
 4. Encodes deterministic PNGs, decodes them and measures their colour/exposure. Post-fix geometry
    uses the actual output matte, avoiding errors from re-segmenting antialiased edges.
 

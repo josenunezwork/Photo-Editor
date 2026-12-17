@@ -24,6 +24,7 @@
  * renders these documents lives beside it and owns every resource.
  */
 
+import { splitOpVersionedParams } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
 import {
   deriveAgentProposalPreviewDocumentV1,
@@ -69,6 +70,15 @@ export function projectLookRehearsalTileSizeV1(
   };
 }
 
+/** A document-scoped add appends one adjustment layer holding the new node; it gets the recorded hidden settings. */
+function withVersionedOnAddedNode(document: Document, op: string, versioned: Readonly<Record<string, unknown>>): Document {
+  const added = document.layers.at(-1);
+  const node = added?.effects.at(-1);
+  if (!added || !node || node.type !== op) return document;
+  const effects = [...added.effects.slice(0, -1), { ...node, params: { ...node.params, ...versioned } as typeof node.params }];
+  return { ...document, layers: [...document.layers.slice(0, -1), { ...added, effects }] };
+}
+
 /**
  * Folds one rollout look over one source document.
  *
@@ -86,11 +96,14 @@ export function deriveProjectLookRehearsalDocumentV1(
   for (const step of steps) {
     if (step.scope !== 'document') return { status: 'refused', reason: 'unsupported-step' };
     const documentBinding = { documentId: current.id, revision: current.revision };
+    // The provider grammar never admits an op's hidden versioned settings (edge-safe Sharpen); the recorded node
+    // keeps them, so they are checked against the registry, held back here and put on the added node below.
+    const { settings, versioned } = splitOpVersionedParams(step.op, step.params ?? {});
     const proposal = {
       action: 'add' as const,
       target: 'document' as const,
       op: step.op,
-      ...(step.params !== undefined && Object.keys(step.params).length > 0 ? { params: step.params } : {}),
+      ...(Object.keys(settings).length > 0 ? { params: settings } : {}),
       ...(step.opacityBps !== undefined ? { opacityBps: step.opacityBps } : {}),
     };
     const result = step.type === 'minted-effect-add'
@@ -99,10 +112,10 @@ export function deriveProjectLookRehearsalDocumentV1(
         family: 'add-adjustment',
         documentBinding,
         // The adjustment parser requires the key even when it is empty.
-        proposal: { ...proposal, params: step.params ?? {} },
+        proposal: { ...proposal, params: settings },
       });
     if (result.code !== 'derived') return { status: 'refused', reason: result.reason };
-    current = result.document;
+    current = Object.keys(versioned).length > 0 ? withVersionedOnAddedNode(result.document, step.op, versioned) : result.document;
   }
   return { status: 'derived', document: current };
 }

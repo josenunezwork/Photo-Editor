@@ -186,6 +186,13 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.75, 0.24…4), Strength (0.6, 0…3), Threshold (0) |
 | High Pass | Isolate high-frequency detail for sharpening and texture workflows. | Radius (10, 1…50) |
 
+**Sharpen** and **Clarity** change lightness only and stay within the range of the neighbouring
+pixels, so they draw no coloured outlines or glowing edges, and highlights and shadows roll off
+instead of clipping. Clarity leaves strong edges alone and adds texture and local contrast. Print and
+graphics get less punch than before. A node made before this change, a built-in look and a saved
+recipe keep the earlier rendering; replace the node to get the new one. **Unsharp Mask** stays GIMP's
+per-channel filter.
+
 #### Noise (4) — Filter ▸ Noise
 
 | Operation | What it does | Parameters |
@@ -258,9 +265,15 @@ Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
   the only way back.
-- **A whole-layer photo action ignores an ordinary active selection.** Those 23 actions always
-  process the whole active layer. **Content-Aware Fill** is the photo-action exception: it *requires*
-  a selection and operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
+- **Twelve photo actions stay inside an ordinary active selection.** **Surface Blur**, **Denoise**,
+  **Edge-Preserving Smooth**, **Flatten Noise**, **Remove Specks**, **Cell Mosaic**, **Low Poly**,
+  **Ink Sketch**, **Painterly**, **CMYK Halftone**, **Crosshatch Sketch** and **Normal Map** read the
+  whole layer but change only the selected pixels, blended by the selection's soft edge, in the dialog
+  preview too. The others work from the whole photo (a histogram, a palette, haze or dot density
+  measured across it, or whole rows for **Pixel Sort**), so they process the whole active layer and
+  their dialog says **Runs on full layer**. Recipes, project batches and automation always run a
+  photo action on the whole layer. **Content-Aware Fill** goes further: it *requires* a selection and
+  operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
   commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
   from image** reads the composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
@@ -296,7 +309,7 @@ Practical consequences:
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
 | Image ▸ Repair & Detail ▸ Retinex (MSRCR) | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
-| Image ▸ Repair & Detail ▸ Denoise (Non-Local Means) | Patch-similarity denoising (Buades et al. 2005), integral-image accelerated | patch radius 2, search radius 5, h = 32 |
+| Image ▸ Repair & Detail ▸ Denoise (Non-Local Means) | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
 | Image ▸ Repair & Detail ▸ Total Variation Denoise | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
 | Image ▸ Repair & Detail ▸ Median Filter | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
 | Image ▸ Repair & Detail ▸ Surface Blur | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
@@ -340,14 +353,13 @@ reads *Extract image colors to review before adding them to Saved*.
 
 ### Working-resolution caps
 
-Six photo actions are expensive per pixel and would otherwise run for minutes on a large layer, so
+Five photo actions are expensive per pixel and would otherwise run for minutes on a large layer, so
 they run at a bounded working resolution and are resampled back to the layer's exact dimensions.
 Below the cap, the result is byte-identical to the unbounded path — small and medium layers are
 untouched.
 
 | Action | Working long-edge cap |
 | --- | --- |
-| Denoise (Non-Local Means) | 1024 px |
 | Total Variation Denoise | 1024 px |
 | Painterly (Anisotropic Kuwahara) | 1200 px |
 | Surface Blur | 1600 px |
@@ -364,6 +376,11 @@ Two things follow from this, and both are deliberate:
   price of a bounded runtime, not a bug.
 
 Every other photo action runs at full resolution.
+
+**Denoise** runs at full resolution too. Its dialog preview works on a smaller copy, where shrinking
+has already averaged away much of the noise, so the preview shows less of the benefit than the
+result. Fine lightness noise on strong texture, such as leather or weave, is kept rather than risk the
+texture. A saved recipe's Denoise step keeps its earlier result, made on a 1024 px copy.
 
 ## Choosing between similar-sounding entries
 

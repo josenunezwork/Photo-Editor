@@ -442,6 +442,9 @@ describe('Creative Partner seven-operation compiler envelope', () => {
     expect(result.document.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'exposure', 'brightness-contrast', 'color-temperature', 'vibrance', 'clarity', spatial]);
     expect(result.document.layers[0]!.effects[0]).toEqual(request.sourceDocument.layers[0]!.effects[0]);
     expect(result.nativeNodeCount).toBe(6);
+    // Ask's clarity and sharpening use the edge-safe rule; nothing else gains the parameter.
+    expect(result.document.layers[0]!.effects.filter(effect => effect.params.edgeSafe === 1).map(effect => effect.type))
+      .toEqual(spatial === 'sharpen' ? ['clarity', 'sharpen'] : ['clarity']);
   });
 
   it('does not promote regional spatial filters or tint merely because their wire values parse', () => {

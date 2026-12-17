@@ -124,6 +124,10 @@ Free Transform targets the **active raster layer** and requires it to be unlocke
 as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked raster layer
 to transform."*
 
+A layer drawn smaller than its own pixels is drawn from an averaged copy, on screen and in the
+export, so it shows no moiré; nothing is written to the layer. While you drag a handle to resize
+or distort it, the canvas draws it plainly and averages it again when you let go.
+
 With the tool active, the layer's four document-space corners are outlined, with:
 
 - **4 corner handles** (squares),
@@ -291,6 +295,11 @@ Both require an unlocked raster layer.
 `3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
+**Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or
+strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
+keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
+shows, even after you moved it, so Straighten works with masked looks and groups too.
+
 For precise entry without drawing first, choose **Start from Canvas** or **Start from Selection**.
 The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
 box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting
@@ -401,7 +410,9 @@ concerned.
 **Menu:** Image ▸ Image Size… Action button: **Resize**.
 
 Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
-raster layer's source texture and mask** to match.
+raster layer's source texture and mask** to match. Shrinking averages every source pixel with the
+filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
+cut-out's edge takes no colour from the hidden pixels beside it.
 
 - **W** and **H** fields, minimum 1, maximum 16384.
 - **Constrain proportions** — on by default. With it on, editing one field updates the other from the
@@ -467,8 +478,9 @@ appearing to do nothing.
 
 Undo re-applies the inverse operation, so both are exactly reversible.
 
-There is no arbitrary-angle *document* rotation and no straighten tool. Arbitrary rotation exists at
-the layer level, through Free Transform or the Inspector's **Deg** field.
+There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
+Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
+Inspector's **Deg** field.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under
@@ -539,7 +551,7 @@ These are stated so you do not go looking:
 - **No per-corner numeric fields.** The Inspector shows that a perspective is active and offers Reset.
 - **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
-- **No arbitrary-angle document rotation, and no straighten tool.**
+- **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
 - **No protect/remove masking for Content-Aware Scale.**
 - **Perspective editing requires the editor controls.** See [Ask](ask.md) for its supported draft operations.
 
