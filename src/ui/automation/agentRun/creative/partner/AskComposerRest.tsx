@@ -51,6 +51,8 @@ function useFieldFocused(fieldRef: RefObject<HTMLTextAreaElement | null>): boole
 export type AskComposerRestProps = Readonly<{
   continuation: boolean;
   area: boolean;
+  /** This thread's requests, oldest first: none of them is offered again as an example. */
+  asked?: readonly string[];
   /** Changes on a send or another photo; a new key starts the pass again. */
   restartKey: string;
   fieldRef: RefObject<HTMLTextAreaElement | null>;
@@ -63,12 +65,14 @@ export type AskComposerRestProps = Readonly<{
  * example once, then it rests on the label. Its words are drawn from an attribute so they are never a second text node
  * naming the field; the field keeps its real placeholder for assistive technology. Mount only while the box is empty.
  */
-export function AskComposerRest({ continuation, area, restartKey, fieldRef, onExample }: AskComposerRestProps) {
+export function AskComposerRest({ continuation, area, asked, restartKey, fieldRef, onExample }: AskComposerRestProps) {
   const draft = useCanvasDraftPresent();
   const reduced = usePrefersReducedMotion();
   const hidden = usePageHidden();
   const focused = useFieldFocused(fieldRef);
-  const lines = useMemo(() => askComposerRestLines({ continuation, area, draft }), [continuation, area, draft]);
+  // Keyed on the words, not the array, so a new array with the same requests does not restart the pass.
+  const askedKey = (asked ?? []).join('\u0000');
+  const lines = useMemo(() => askComposerRestLines({ continuation, area, draft, asked: askedKey ? askedKey.split('\u0000') : [] }), [continuation, area, draft, askedKey]);
   const passKey = `${restartKey}\u0000${lines.map(line => line.text).join('\u0000')}`;
   const [pass, setPass] = useState({ key: passKey, step: 0 });
   const step = pass.key === passKey && !reduced ? pass.step : 0;
