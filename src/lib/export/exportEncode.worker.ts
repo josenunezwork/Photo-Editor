@@ -20,13 +20,25 @@ async function decodeBlobPixels(blob: Blob): Promise<PixelBuffer> {
   } finally { bitmap.close(); }
 }
 
+/** Set once the lazy glue fails to load; later requests in this worker session skip the import and use the standard encoder. */
+let mozjpegImportFailed = false;
+
 /**
  * High-compression JPEG is opt-in: the MozJPEG glue (a separate on-demand chunk, never install-precached) is fetched
- * only when a request asks for it. `import()` is cached by the module system, so the glue and its pinned WASM load once.
+ * only for a JPEG request that asks for it. `import()` is cached by the module system, so the glue and its pinned WASM load once.
+ * A load failure (offline, Data Saver, a 404 on the hashed chunk) never fails the export: no encoder is registered, so
+ * encoding.ts falls back to the standard JPEG encoders, and the failure is logged once and latched for this worker session.
  */
 async function ensureMozjpegRegistered(options: EncoderRequest['options']): Promise<void> {
+  if (options.format !== 'jpeg' || mozjpegImportFailed) return;
   const mode = options.jpegCompression;
-  if (mode === 'mozjpeg' || mode === 'mozjpeg-baseline') await import('./mozjpegRegister');
+  if (mode !== 'mozjpeg' && mode !== 'mozjpeg-baseline') return;
+  try {
+    await import('./mozjpegRegister');
+  } catch (error) {
+    mozjpegImportFailed = true;
+    console.warn('High-compression JPEG could not be loaded; exporting with the standard JPEG encoder.', error);
+  }
 }
 
 const scope = globalThis as unknown as {
