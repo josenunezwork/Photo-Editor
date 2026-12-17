@@ -3,6 +3,8 @@ import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { AskAreaPhotoTag } from './AskAreaPhotoTag';
+import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import {
   cancelAskAreaPendingRequest,
@@ -133,6 +135,7 @@ export function AskAreaComposerBar({
   const area = useActiveAskArea(openDocument);
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
+  const linkedFromTag = useAskAreaLinked() === 'tag';
   const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
@@ -174,13 +177,19 @@ export function AskAreaComposerBar({
 
   return (
     <div className="grid gap-1" data-ask-area-bar="true">
+      <AskAreaPhotoTag disabled={disabled} />
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (
             <span
               data-ask-area-chip="true"
               data-ask-area-source={area.source ?? 'ask'}
-              className="inline-flex min-h-6 items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pl-2.5 pr-1 text-[12px] font-medium leading-4 text-primary"
+              data-ask-area-chip-linked={linkedFromTag ? 'true' : undefined}
+              className={`inline-flex min-h-6 items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pl-2.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[120ms] ease-pro motion-reduce:transition-none ${linkedFromTag ? 'shadow-[0_0_0_2px_var(--ask-muted)]' : ''}`}
+              onPointerEnter={() => setAskAreaLinked('chip')}
+              onPointerLeave={() => setAskAreaLinked(null)}
+              onFocus={() => setAskAreaLinked('chip')}
+              onBlur={() => setAskAreaLinked(null)}
             >
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-ask" />
               <span>{ASK_AREA_COPY.thisArea}</span>
