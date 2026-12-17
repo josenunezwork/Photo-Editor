@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5a385e618f2048768481e19edde1f794cbef8a4",
-  "editorRevision": "c5a385e618f2048768481e19edde1f794cbef8a4",
+  "qualifiedBase": "0a84f404c7695cfacc64aa67f48b8095ca624ded",
+  "editorRevision": "0a84f404c7695cfacc64aa67f48b8095ca624ded",
   "files": [
     {
       "path": "index.html",
@@ -17471,8 +17471,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "a8432af026557736f1810017ef738894ba9c3174a2fd130028e9347bf079ae8f",
-      "bytes": 8666
+      "sha256": "b9a93b65894982abbbf1700859d62ebe9d6e83f932bef695f8263d134ddfb126",
+      "bytes": 8716
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17581,8 +17581,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
-      "sha256": "5e78a78ea782def46c3c530570e9d5e75fa3e12e0860c451a1f6b5c40e55c0bd",
-      "bytes": 6726
+      "sha256": "8d0bc61232f613834b9234d61cce84da400ccb1c6b2bbc0e39d66505a2117be0",
+      "bytes": 6721
     },
     {
       "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
