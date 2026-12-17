@@ -5,6 +5,7 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { EngineStateMark, engineStateMarkAbsent, engineStateMarkKind } from './EngineStateMark';
 import { downloadGeneralImageDiagnostic } from './generalImageDiagnostic';
+import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
 import { generalImageFailureReassurance, generalImageFailureTone } from './generalImageRecoveryContext';
 
@@ -64,6 +65,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
       {help ? <button type="button" data-general-image-failure-action={help.action} className={onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
         aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}>{help.actionLabel}</button> : null}
+      {view.terminalReason === 'provider-unavailable' && view.engineProblem ? <EngineProblemFixRow problem={view.engineProblem} blocking={false} /> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>
