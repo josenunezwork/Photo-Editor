@@ -84,8 +84,11 @@ it('leads with the count at page-title size, the pace beside it, and a thin full
   expect(pace.parentElement).toBe(count.parentElement);
   expect(pace.className).toContain('text-[13px]');
   const bar = screen.getByRole('progressbar', { name: COPY.progressLabel });
-  expect(bar.className).toContain('h-1');
+  expect(bar.className).toContain('h-1.5');
   expect(bar.className).toContain('rounded-full');
+  // One bar: the split bar is the progressbar, nothing else draws progress.
+  expect(container.querySelectorAll('[role="progressbar"]')).toHaveLength(1);
+  expect(bar.getAttribute('data-project-method-running-split')).toBe('true');
   expect(container.querySelector('[data-project-method-running]')!.className).toContain('max-w-[560px]');
 });
 
@@ -93,7 +96,7 @@ it('keeps eight photo slots under the bar from the first result, so the block ne
   const recent = [{ id: 'r0', title: 'Photo 0', thumbnail: null }, { id: 'r1', title: 'Photo 1', thumbnail: null }];
   const { container, rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
   const strip = screen.getByRole('list', { name: COPY.recentHeading });
-  expect(container.querySelector('[data-project-run-now]')!.previousElementSibling?.getAttribute('role')).toBe('progressbar');
+  expect(container.querySelector('[data-project-run-now]')!.previousElementSibling?.querySelector('[role="progressbar"]')).toBeTruthy();
   expect(strip.children).toHaveLength(RUN_NOW_DONE_SLOTS);
   expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(RUN_NOW_SLOTS);
   rerender(<ProjectMethodRunningView recent={recent} summary={summary()} />);

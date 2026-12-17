@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import { ProjectMethodRunningNow } from './ProjectMethodRunningNow';
-import { ProjectMethodRunningTally } from './ProjectMethodRunningTally';
+import { ProjectMethodRunningReasons, ProjectMethodRunningSplit } from './ProjectMethodRunningTally';
 
 /** One reason photos went to Need a check, with how many so far. */
 export interface ProjectMethodRunningReason {
@@ -35,7 +35,6 @@ export interface ProjectMethodRunningSummary {
 }
 
 export const RUNNING_REASON_LIMIT = 4;
-export const RUNNING_RECENT_LIMIT = 6;
 /** Settled photos the pace needs before it is shown, so one fast or slow photo does not set it. */
 export const RUNNING_PACE_SETTLE = 3;
 const PACE_SMOOTHING = 0.3;
@@ -109,20 +108,15 @@ export function ProjectMethodRunningView({ summary, recent, projectId, jobId, ph
     const timer = setTimeout(() => setStalled(true), RUNNING_STALL_MS);
     return () => clearTimeout(timer);
   }, [completed]);
-  const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
   return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
       <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
     </div>
-    <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
-      className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
-      {/* Known progress in the energy language: the Ask hue, filling and still between photos. */}
-      <div className="h-full rounded-full bg-ask transition-[width] duration-300 ease-pro motion-reduce:transition-none" data-energy-progress="known" style={{ width: `${percent}%` }} />
-    </div>
+    <ProjectMethodRunningSplit completed={completed} needsCheck={needsCheck} ready={ready} remaining={Math.max(0, total - ready - needsCheck)}
+      retried={retried ?? 0} total={total} />
     <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} recent={recent} />
-    <ProjectMethodRunningTally holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} needsCheck={needsCheck} ready={ready}
-      remaining={Math.max(0, total - ready - needsCheck)} retried={retried ?? 0} />
+    <ProjectMethodRunningReasons holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} />
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
       <RunFinishNoticeOptIn />
