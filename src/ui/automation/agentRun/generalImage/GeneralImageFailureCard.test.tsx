@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskTerminalReason, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import * as exportFiles from '@/lib/export/encode';
@@ -97,6 +97,88 @@ describe('a stopped request reads one headline, the reassurance where it is true
   });
 });
 
+describe('the mark of the kind of stop sits beside the headline', () => {
+  it('draws the engine problem\'s own mark, and leaves the sentence, the action and the tone as they were', () => {
+    const stopped = makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', engineProblem: { kind: 'sandbox-down' } });
+    const help = generalImageFailureHelp(stopped, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: true })!;
+    const region = renderStopped(stopped);
+    const marks = region.querySelectorAll('[data-engine-state-mark]');
+    expect(marks).toHaveLength(1);
+    const mark = marks[0]!;
+    expect(mark.getAttribute('data-engine-state-mark')).toBe('sandbox');
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.getAttribute('class')).toContain('text-secondary');
+    // The mark is the headline's neighbour in one grid, and adds no words to the status line.
+    const headline = within(region).getByRole('status');
+    expect(headline.parentElement).toBe(mark.parentElement);
+    expect(headline.parentElement!.className).toContain('grid-cols-[20px_1fr]');
+    expect(headline.textContent).toBe(help.sentence);
+    expect(region.getAttribute('data-general-image-failure-help')).toBe(help.action);
+    const action = region.querySelector(`[data-general-image-failure-action="${help.action}"]`)!;
+    expect(action.textContent).toBe(help.actionLabel);
+    expect(action.querySelector('[data-engine-state-mark]')).toBeNull();
+  });
+
+  it.each([
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'cli-signed-out' } }, 'signed-out'],
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }, 'usage-limit'],
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'offline' } }, 'offline'],
+    [{ terminalReason: 'expired' }, 'timed-out'],
+    [{ terminalReason: 'internal', engineProblem: { kind: 'offline' } }, 'unknown'],
+  ] as const)('for %j it is %s', (overrides, kind) => {
+    expect(renderStopped(makeView(overrides)).querySelector('[data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe(kind);
+  });
+
+  it('draws the retry quiet while a usage limit has yet to lift, still pressable, and primary once it passes', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit', until: 1_000_000 + 60_000 } }));
+    const retry = () => region.querySelector<HTMLButtonElement>('[data-general-image-failure-action="try-again"]')!;
+    expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('quiet');
+    expect(retry().disabled).toBe(false);
+    // The wait is plain words with the clock, not a pill that looks pressable.
+    const wait = region.querySelector('[data-engine-problem-wait]')!;
+    expect(wait.tagName).toBe('SPAN');
+    expect(wait.className).not.toMatch(/rounded-full|bg-panel|\bborder\b/u);
+    act(() => { vi.advanceTimersByTime(60_001); });
+    expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('primary');
+    vi.useRealTimers();
+    cleanup();
+    // A limit with no known reset keeps the one primary way forward.
+    const unknown = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }));
+    expect(unknown.querySelector('[data-general-image-failure-action="try-again"]')!.getAttribute('data-general-image-failure-action-look')).toBe('primary');
+  });
+
+  it('keeps the tone attribute, takes the warning colour only on the warning surface, and is never red', () => {
+    const sentenceOnly = (stopped: GeneralImageTaskView) => render(<GeneralImageFailureCard part="sentence" view={stopped} sentence="It stopped." help={null} disabled={false}
+      retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />)
+      .container.querySelector<HTMLElement>('[data-general-image-failure-sentence="true"]')!;
+    const warn = sentenceOnly(makeView({ terminalReason: 'source-changed' }));
+    expect(warn.getAttribute('data-general-image-failure-tone')).toBe('warn');
+    expect(warn.querySelector('[data-engine-state-mark]')!.getAttribute('class')).toContain('text-warn');
+    cleanup();
+    const calm = sentenceOnly(makeView({ terminalReason: 'provider-unavailable' }));
+    expect(calm.getAttribute('data-general-image-failure-tone')).not.toBe('warn');
+    expect(calm.querySelector('[data-engine-state-mark]')!.getAttribute('class')).toContain('text-secondary');
+    expect(calm.innerHTML).not.toMatch(/danger/u);
+  });
+
+  it('shows no mark in the actions half, and ends the card on its action row with the support disclosure at the far end', () => {
+    const { container } = render(<GeneralImageFailureCard part="actions" view={view} sentence="It stopped." help={null} disabled={false}
+      retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
+    expect(container.querySelector('[data-engine-state-mark]')).toBeNull();
+    cleanup();
+    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable' }));
+    const row = region.lastElementChild!;
+    expect(row.getAttribute('data-general-image-failure-actions')).toBe('true');
+    const disclosure = row.querySelector('[data-general-image-diagnostic-disclosure="true"]')!;
+    expect(disclosure.parentElement).toBe(row);
+    expect(row.lastElementChild).toBe(disclosure);
+    expect(disclosure.className).toContain('ml-auto');
+    expect(row.querySelector('[data-general-image-failure-action]')).not.toBeNull();
+  });
+});
+
 it('never offers Download Diagnostic as a next step: it waits in a closed disclosure', () => {
   const save = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
   card();
@@ -110,4 +192,13 @@ it('never offers Download Diagnostic as a next step: it waits in a closed disclo
   const download = within(disclosure).getByRole('button', { name: COPY.download });
   fireEvent.click(download);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+it.each([['try-again', 'retry'], ['try-on-device', 'onDevice'], ['new-request', 'spark']] as const)('leads the %s action with its %s glyph and keeps the label as the accessible name', (action, glyph) => {
+  const help = { action, actionLabel: `Label ${action}`, sentence: 'It stopped.' } as unknown as NonNullable<ReturnType<typeof generalImageFailureHelp>>;
+  render(<GeneralImageFailureCard view={view} sentence="It stopped." help={help} disabled={false}
+    retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
+  const button = screen.getByRole('button', { name: help.actionLabel });
+  expect(button.hasAttribute('data-general-image-failure-action')).toBe(true);
+  expect(button.querySelector(`[data-ask-glyph="${glyph}"]`)).not.toBeNull();
 });

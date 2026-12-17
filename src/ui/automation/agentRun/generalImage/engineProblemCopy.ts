@@ -13,6 +13,11 @@ const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: str
   anthropic: { name: 'Anthropic' },
 });
 
+/** The sign-in command the sentence names for a command-line tool, so a fix button copies exactly those words; null for the services. */
+export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | undefined): string | null {
+  return tool ? TOOLS[tool].command ?? null : null;
+}
+
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
 const ACCOUNTS = 'Preferences › Accounts…';
 const RESTART = 'choose Restart Engine';

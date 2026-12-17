@@ -43,6 +43,7 @@ const engineConnection = vi.hoisted(() => ({
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   generalImageConnection: {
     get: () => engineConnection.state,
+    probing: () => false,
     subscribe: (listener: () => void) => { engineConnection.listeners.add(listener); return () => { engineConnection.listeners.delete(listener); }; },
     discover: engineConnection.discover,
     connect: engineConnection.connect,

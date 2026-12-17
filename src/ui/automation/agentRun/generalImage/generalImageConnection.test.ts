@@ -149,3 +149,25 @@ it('probes the remembered paired address instead of flapping to absent before se
   expect(status).toHaveBeenCalledOnce();
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it('says a check is in flight, whoever started it, and tells subscribers when it starts and settles', async () => {
+  let answer: (response: Response) => void = () => undefined;
+  const fetcher = vi.fn(() => new Promise<Response>(resolve => { answer = resolve; }));
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const heard: boolean[] = [];
+  const stop = connection.subscribe(() => { heard.push(connection.probing()); });
+  expect(connection.probing()).toBe(false);
+  const first = connection.discover();
+  expect(connection.probing()).toBe(true);
+  expect(heard).toEqual([true]);
+  expect(connection.discover()).toBe(first);
+  await vi.waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(1); });
+  answer(Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64) }));
+  await first;
+  stop();
+  expect(connection.probing()).toBe(false);
+  expect(heard.at(-1)).toBe(false);
+  expect(connection.get().phase).toBe('found');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

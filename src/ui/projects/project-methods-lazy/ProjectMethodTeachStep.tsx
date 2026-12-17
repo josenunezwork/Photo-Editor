@@ -8,21 +8,15 @@
  *
  * Standalone builds (`!__AGENTIC_PROVIDERS__`) render nothing and ship zero authoring transport.
  */
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { forwardRef, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Check,
   ChevronRight,
-  CircleCheck,
-  Cpu,
-  Eraser,
-  Hand,
   ImageOff,
   Lock,
-  ScanSearch,
   ShieldCheck,
-  Sparkles,
-  TriangleAlert,
   type LucideIcon,
+  type LucideProps,
 } from 'lucide-react';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
@@ -40,11 +34,15 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
+import { StepGlyph, type StepKind } from './ProjectMethodCapabilitySteps';
 import { isProjectMethodFixGroup } from './projectMethodFixGroups';
 import type { ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -78,14 +76,22 @@ import { energyView } from '@/ui/primitives/energy';
 
 const SPIN_WORKING = energyView('working');
 
-const STEP_KIND_ICON: Readonly<Record<TeachStepKind, LucideIcon>> = Object.freeze({
-  verdict: Hand,
-  'exclusion-mask': Eraser,
-  'subject-mask': ScanSearch,
+/** `DialogChoiceCards` takes an icon component; this hands it the 16-grid step glyph the steps strip draws for the same kind. */
+function stepKindIcon(kind: StepKind): LucideIcon {
+  return forwardRef<SVGSVGElement, LucideProps>(function StepKindIcon() { return <StepGlyph kind={kind} />; });
+}
+
+const CAPABILITY_ICON: Readonly<Record<StepKind, LucideIcon>> = Object.freeze({
+  verdict: stepKindIcon('verdict'),
+  'exclusion-mask': stepKindIcon('exclusion-mask'),
+  'subject-mask': stepKindIcon('subject-mask'),
+  measurement: stepKindIcon('measurement'),
 });
 
+const STEP_KIND_ICON: Readonly<Record<TeachStepKind, LucideIcon>> = CAPABILITY_ICON;
+
 function capabilityIcon(outputKind: GeneralImageMethodCapabilityBinding['outputKind']): LucideIcon {
-  return outputKind === 'exclusion-mask' ? Eraser : outputKind === 'subject-mask' ? ScanSearch : Hand;
+  return CAPABILITY_ICON[outputKind];
 }
 
 // Closed plain-English verdict reasons (mirrors `CAPABILITY_VERDICT_REASONS` without pulling `capabilityProtocol` into top-level chunks).
@@ -703,7 +709,7 @@ function ProjectMethodTeachStepBody({
       data-teach-step-blocker={diagnostics?.blocker ?? undefined}
       role="status"
     >
-      <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+      <AskStatusGlyph state="look" className="mt-0.5 shrink-0 text-warn" />
       <span>{blockerText}</span>
     </p>
   ) : null;
@@ -768,7 +774,7 @@ function ProjectMethodTeachStepBody({
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"
-                    fallback={<ImageOff aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                    fallback={<ImageOff absoluteStrokeWidth aria-hidden="true" className="h-4 w-4 text-secondary" strokeWidth={1.5} />}
                     value={photo.thumbnail}
                     wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded bg-inset"
                   />
@@ -854,7 +860,7 @@ function ProjectMethodTeachStepBody({
             type="button"
           >
             {example.positive ? (
-              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-warn' : 'text-accent'}`} strokeWidth={2.5} />
+              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-warn' : 'text-accent'}`} strokeWidth={1.5} absoluteStrokeWidth />
             ) : null}
             <span className="truncate">{positiveLabel}</span>
           </button>
@@ -868,7 +874,7 @@ function ProjectMethodTeachStepBody({
             type="button"
           >
             {!example.positive ? (
-              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-success' : 'text-secondary'}`} strokeWidth={2.5} />
+              <Check aria-hidden="true" className={`h-3 w-3 shrink-0 ${kind === 'verdict' ? 'text-success' : 'text-secondary'}`} strokeWidth={1.5} absoluteStrokeWidth />
             ) : null}
             <span className="truncate">{negativeLabel}</span>
           </button>
@@ -960,7 +966,9 @@ function ProjectMethodTeachStepBody({
       <div className="grid gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <DialogIconTile icon={Sparkles} tone="ask" />
+            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-ask-muted text-ask" data-dialog-icon-tile="ask">
+              <AskMark size={16} />
+            </span>
             <h3
               className="w-fit rounded text-[15px] font-semibold text-primary outline-none"
               id="project-methods-teach-step-title"
@@ -1008,7 +1016,7 @@ function ProjectMethodTeachStepBody({
         >
           {engineReady ? (
             <div className="flex flex-wrap items-center gap-2">
-              <CircleCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
+              <AskStatusGlyph state="met" className="shrink-0 text-success" />
               <span className="text-[12px] font-medium text-primary">{COPY.engineCardTitle}</span>
               <span aria-hidden="true" className="text-muted">·</span>
               <p className="text-[12px] text-secondary" role="status">{COPY.engineReady}</p>
@@ -1019,9 +1027,9 @@ function ProjectMethodTeachStepBody({
                 {checkingEngine ? (
                   <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>
                 ) : engineOverride || connection.phase === 'connected' ? (
-                  <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                  <AskStatusGlyph state="look" className="shrink-0 text-warn" />
                 ) : (
-                  <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                  <AskGlyph name="onDevice" size={14} className="text-muted" />
                 )}
                 <span className="text-[12px] font-medium text-primary">{COPY.engineCardTitle}</span>
                 <span aria-hidden="true" className="text-muted">·</span>
@@ -1277,12 +1285,14 @@ function ProjectMethodTeachStepBody({
                   <span className="flex min-w-0 items-center gap-2">
                     <ChevronRight
                       aria-hidden="true"
+                      absoluteStrokeWidth
                       className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro group-open/unseen:rotate-90"
+                      strokeWidth={1.5}
                     />
                     {heldOutHasIssue ? (
-                      <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+                      <AskStatusGlyph state="look" className="shrink-0 text-warn" />
                     ) : (
-                      <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                      <ShieldCheck absoluteStrokeWidth aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={1.5} />
                     )}
                     <span className="font-medium tabular-nums text-primary">{COPY.heldOutHeading(heldOutExamples.length)}</span>
                   </span>
@@ -1328,7 +1338,7 @@ function ProjectMethodTeachStepBody({
                   {recipientName ? COPY.recipientDisclosure(recipientName) : COPY.recipientUnknown}
                 </p>
                 <p className="flex items-center gap-1.5 text-[12px] font-medium text-primary" data-teach-step-held-out-guarantee="true">
-                  <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} />
+                  <Lock absoluteStrokeWidth aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={1.5} />
                   <span>{COPY.teachStepHeldOutNeverSent}</span>
                 </p>
                 <p className="text-[12px] tabular-nums text-primary" data-teach-step-spend-limit="true">

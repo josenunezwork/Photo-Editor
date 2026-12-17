@@ -34,6 +34,14 @@ it('turns each engine-only request into an on-device version Ask can send', () =
   expect(extension?.sentence).toContain('Extend to Square');
 });
 
+// The sentence answers the request before any draft exists (and stays on it if none comes), so it offers, never claims.
+it.each(['Replace the background with a sunny beach', 'Add soft morning light from left and realistic cast shadow', 'Relight the portrait'])(
+  'offers the on-device version without saying it is already on the photo: %s', words => {
+    const sentence = describeImageEngineFallbackPlan(words)!.sentence;
+    expect(sentence).not.toMatch(/\bhere is\b/iu);
+    expect(sentence).toContain('On this device I can');
+  });
+
 it.each([
   ['Extend the photo to 16:9', { aspect: [16, 9], side: 'auto' }],
   ['Extend the left side', { aspect: null, side: 'left' }],

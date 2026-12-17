@@ -3,6 +3,10 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/Ed
 
 import type { AskExperienceProps } from './askPresentationTypes';
 import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
+import { AskOutcomeMark, askOutcomeKindForRefusal } from './AskOutcomeMark';
+import { AskStopControl } from './AskStopControl';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { askEnergyForPanelStage } from './askEnergy';
 
 export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;
 
@@ -40,10 +44,14 @@ const STATUS_BUTTON_CLASS = 'focus-ring pointer-events-auto h-8 shrink-0 rounded
 export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
   const needsAnswer = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint'
     || (view.refusal === 'needs-clarification' && askUnavailableFollowUpHint(view) === null);
+  const markStage = view.execution === 'paused' ? 'paused'
+    : view.execution === 'interpreting' || view.execution === 'proposing' || view.execution === 'rendering' || view.execution === 'evaluating' ? 'working' : null;
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
-    className={EDITOR_NOTICE_CLASS + ' border-ask bg-panel'}>
+    className={EDITOR_NOTICE_CLASS + (view.refusal !== null ? ' border-border' : ' border-ask') + ' bg-panel'}>
+    {view.refusal !== null ? <span className="inline-flex shrink-0 text-secondary"><AskOutcomeMark kind={askOutcomeKindForRefusal(view.refusal)} /></span> : null}
+    {markStage === null ? null : <span data-ask-canvas-status-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(markStage)} /></span>}
     <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
     <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{needsAnswer ? ASK_COPY.answerInAsk : ASK_COPY.openAsk}</button>
-    {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={STATUS_BUTTON_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
+    {askCanvasStatusStopVisibleV1(view) ? <AskStopControl label={ASK_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={() => { onInput({ type: 'stop' }); }} /> : null}
   </section>;
 }

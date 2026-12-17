@@ -56,12 +56,23 @@ export function useGlidingMark(
     placeRef.current = place;
     place(false);
 
+    // True while the mark sits where it was last put and still has its control's size. A mark seated while its
+    // container was not laid out (inside a closed disclosure) was sized from stale boxes and fails this once it opens.
+    const seated = () => {
+      const key = keyRef.current;
+      const target = key === null ? null
+        : Array.from(container.querySelectorAll<HTMLElement>(`[${GLIDE_TARGET_ATTRIBUTE}]`)).find((node) => node.getAttribute(GLIDE_TARGET_ATTRIBUTE) === key) ?? null;
+      if (!target || target.offsetParent !== container) return mark.dataset.glidePlaced !== 'true';
+      return mark.dataset.glidePlaced === 'true' && mark.style.width === `${target.offsetWidth}px` && mark.style.height === `${target.offsetHeight}px`;
+    };
+
     // A layout change (resize, one column to two) re-seats the mark without a glide.
-    // The observer's first report is the size it started with, not a change.
+    // The observer's first report is the size it started with, not a change, unless the mark was seated before
+    // the container had a layout: a hidden container reports for the first time when it is shown.
     let seen: string | null = null;
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       const size = `${container.clientWidth}:${container.clientHeight}`;
-      if (seen !== null && seen !== size) place(false);
+      if (seen === null ? !seated() : seen !== size) place(false);
       seen = size;
     });
     resize?.observe(container);

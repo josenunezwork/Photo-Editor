@@ -22,7 +22,7 @@ describe('BusyMark', () => {
     const view = render(<BusyMark />);
     expect(mark(view).getAttribute('data-busy-mark')).toBe('unknown');
     expect(view.container.querySelector('[data-busy-mark-arc]')?.getAttribute('stroke-dasharray')).toBe('25 100');
-    expect(view.container.querySelector('animateTransform')).not.toBeNull();
+    expect(view.container.querySelector('animateTransform')?.getAttribute('dur')).toBe('1.2s');
   });
 
   it('is a still quarter arc under reduced motion', () => {

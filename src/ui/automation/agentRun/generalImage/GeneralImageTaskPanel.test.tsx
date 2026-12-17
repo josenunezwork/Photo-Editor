@@ -1626,7 +1626,7 @@ describe('GeneralImageTaskPanel', () => {
     const running = { ...idle, taskId: 'task-1', phase: 'experimenting' as const, source, candidates: [candidate], selectedCandidateId: candidate.id };
     const task = liveController({ ...running, pendingDirection: { text: 'Warmer', queuedAt: 1 } });
     await pairTask(task.controller);
-    expect(document.querySelector('[data-general-image-direction-applies]')?.textContent).toBe(COPY.directionAppliesNext);
+    expect(document.querySelector('[data-general-image-direction-applies]')?.textContent).toBe(ACTION_COPY.queuedWaitingForDraft);
     act(() => task.setView({ ...running }));
     expect(document.querySelector('[data-general-image-with-direction]')).toBeNull();
     act(() => task.setView({ ...running, phase: 'ready', candidates: [candidate, second], selectedCandidateId: second.id }));

@@ -11,7 +11,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useActiveAskArea } from './area/askAreaState';
 import { AskTip } from './AskTip';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
-import { AskMark } from '@/ui/primitives/AskMark';
+import { AskPresenceMark } from './AskPresenceMark';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -51,6 +51,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
   readonly hideEditorPanels?: boolean;
   /** Ask's More Options disclosure: it sits between the panels toggle and Close and opens a popover under its button. */
   readonly options?: ReactNode;
+  /** The engine chip, first in the right-hand icon group; the caller omits it in the task workspace. */
+  readonly engineChip?: ReactNode;
 }
 
 /**
@@ -67,14 +69,14 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * This is CSS only, deliberately: nothing is reparented, because the same subtree change would take the unsent
  * words with it. Coarse pointers keep the 44 px floor on every icon.
  */
-export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options }: AskHeaderProps) {
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options, engineChip }: AskHeaderProps) {
   const markedArea = useActiveAskArea(useDocumentExceptEffectPreview()).hasArea;
   const scopeLabel = projectScopeLabel ?? (markedArea || selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
     {onRequestPeek ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_TEXT_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} compact={!taskWorkspaceActive} />}
     {taskWorkspaceActive ? null : options}
-    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button></AskTip> : null}
+    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
   </>;
 
   if (taskWorkspaceActive) {
@@ -96,7 +98,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   return <header data-ask-header="true" className="relative flex h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
     {/* Ask's one mark, the same spark as the top-bar entry; the heading text stays exactly "Ask". */}
     <span className="flex shrink-0 items-center gap-1.5">
-      <AskMark size={16} />
+      <AskPresenceMark />
       <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
     </span>
     <div className="flex min-w-0 flex-1 items-baseline">
@@ -108,7 +110,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     {view.scope.kind === 'region' ? <button type="button" className={ASK_HEADER_TEXT_CLASS}
       disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
       onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
-    <div className="flex shrink-0 items-center gap-0.5">{escapes}</div>
+    <div className="flex shrink-0 items-center gap-0.5">{engineChip}{escapes}</div>
     {/* The switcher and involvement live in Ask's More Options popover (`AskExperience`), under its icon above. */}
   </header>;
 }
@@ -122,7 +124,7 @@ function AskEditorPanelsButton({ onShowEditorPanels, compact }: Pick<AskExperien
   const shown = useAgentWorkspaceStore(state => state.askDockExpanded);
   const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
   return <AskTip content={label}><button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
-    onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button></AskTip>;
+    onClick={onShowEditorPanels}><PanelsLeftRight size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {
