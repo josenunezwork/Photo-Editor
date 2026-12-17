@@ -14,7 +14,6 @@ import {
   Clock3,
   CreditCard,
   HardDrive,
-  LoaderCircle,
   LockKeyhole,
   LogOut,
   Mail,
@@ -73,6 +72,9 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentCo
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
 import ProjectSyncController from './ProjectSyncController';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+const WORKING_VIEW = energyView('working');
 
 type GateState =
   | { phase: 'booting' | 'checking' | 'signed-out' }
@@ -1007,7 +1009,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
     >
       <div aria-live="polite" className="flex flex-col items-center py-6 text-center" role="status">
         <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-surface text-accent">
-          <LoaderCircle className="h-6 w-6 animate-spin" strokeWidth={2} />
+          <span className="inline-flex origin-center scale-[1.7]"><EnergyMark view={WORKING_VIEW} ask={false} /></span>
         </span>
         <h1 className="mt-4 text-[17px] font-semibold leading-6 text-primary">
           {checking ? 'Finding an available workspace' : 'Securing your workspace'}
@@ -1135,7 +1137,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           disabled={submitting || !captchaToken}
           type="submit"
         >
-          {submitting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Mail aria-hidden="true" className="h-4 w-4" />}
+          {submitting ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><EnergyMark view={WORKING_VIEW} ask={false} /></span> : <Mail aria-hidden="true" className="h-4 w-4" />}
           {submitting ? 'Sending secure link…' : captchaToken ? 'Continue with email' : 'Complete the security check'}
         </button>
       </form>
@@ -1235,7 +1237,7 @@ function HostedCapacityScreen({
         onClick={() => void onSubscribe()}
         type="button"
       >
-        {billingBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
+        {billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><EnergyMark view={WORKING_VIEW} ask={false} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
         {billingBusy ? 'Opening secure checkout…' : 'Get guaranteed access'}
       </button>
       <p className="mt-2.5 text-center text-[11px] leading-4 text-muted">
