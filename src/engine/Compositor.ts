@@ -67,6 +67,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
 import { discardStaleGlErrors, glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { beginDeferredProgramLinks, deferProgramLinks, Program } from './gl/program';
@@ -98,6 +99,7 @@ import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
   askStarterThumbnailScale,
+  draftLayerCoversDocument,
   resolveAskDraftPreviewWindow,
   scaleAdjustmentEffectsForPreview,
   scaleAskDraftDocument,
@@ -298,6 +300,7 @@ export class Compositor {
   private gradientFill: GradientFillPrograms | null = null;
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
+  private draftDownsampler: DraftDownsampler | null = null;
   private readonly ops: OpExecutor;
   private static readonly PREFIX_COMPOSITE_MAX_PIXELS = 24_000_000;
   private static readonly PREFIX_COMPOSITE_IDLE_RETIREMENT_MS = 15_000;
@@ -1093,7 +1096,7 @@ export class Compositor {
     const window = resolveAskDraftPreviewWindow(document, scale, viewport, canvasSize, this.askDraftWindow);
     const preview = this.askDraftModelCache?.source === document && this.askDraftModelCache.window === window
       ? this.askDraftModelCache.preview
-      : windowAskDraftDocument(document, window, this.askDraftSelectionCache);
+      : windowAskDraftDocument(document, window, this.askDraftSelectionCache, true);
     this.askDraftModelCache = { source: document, window, preview };
 
     const child = this.askDraftRenderer ??= new Compositor(this.canvas);
@@ -1184,31 +1187,39 @@ export class Compositor {
       }
 
       const target = mask ? child.resources.ensureLayerTexture(layer.id, width, height) : child.resources.createLayerTexture(layer.id, width, height);
+      // A photo-sized layer fills the rounded draft one texel per pixel (`windowAskDraftDocument`); read at the exact
+      // draft scale, each draft pixel averages the spot the canvas shows there, with no drift towards the far edge.
+      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(document.layers.find(entry => entry.id === layer.id) ?? layer, document);
+      const wholeDraftRect = (texture: Texture, w: number, h: number): DraftSourceRect | undefined => (
+        covers && texture.width === document.width && texture.height === document.height && w === preview.width && h === preview.height
+          ? { x: 0, y: 0, width: w / scale, height: h / scale }
+          : undefined
+      );
       if (source) {
         if (window.cropped) {
           const sx = document.width > 0 ? source.width / document.width : 1;
           const sy = document.height > 0 ? source.height / document.height : 1;
-          this.resampleDraftTexture(source, target, {
+          this.drawDraftTexture(source, target, true, {
             x: (window.x / scale) * sx,
             y: (window.y / scale) * sy,
             width: (window.width / scale) * sx,
             height: (window.height / scale) * sy,
           });
         } else {
-          this.copyDraftTexture(source, target);
+          this.drawDraftTexture(source, target, true, wholeDraftRect(source, width, height));
         }
       }
       if (mask) {
         const targetMask = child.resources.createMaskTexture(layer.id, maskWidth, maskHeight);
         if (window.cropped) {
-          this.resampleDraftTexture(mask, targetMask, {
+          this.drawDraftTexture(mask, targetMask, false, {
             x: window.x / scale,
             y: window.y / scale,
             width: window.width / scale,
             height: window.height / scale,
           });
         } else {
-          this.copyDraftTexture(mask, targetMask);
+          this.drawDraftTexture(mask, targetMask, false, wholeDraftRect(mask, maskWidth, maskHeight));
         }
       }
       child.bumpLayerSourceRevision(layer.id);
@@ -1539,14 +1550,14 @@ export class Compositor {
               Math.max(1, Math.round((source?.width ?? mask!.width) * tempScale)),
               Math.max(1, Math.round((source?.height ?? mask!.height) * tempScale)),
             );
-            if (source) this.copyDraftTexture(source, target);
+            if (source) this.drawDraftTexture(source, target, true);
             if (mask) {
               const targetMask = temp.resources.createMaskTexture(
                 layer.id,
                 Math.max(1, Math.round(mask.width * tempScale)),
                 Math.max(1, Math.round(mask.height * tempScale)),
               );
-              this.copyDraftTexture(mask, targetMask);
+              this.drawDraftTexture(mask, targetMask, false);
             }
           }
           const rx = Math.min(fullScaled.width - 1, Math.max(0, Math.floor(rect.x * tempScale)));
@@ -1568,6 +1579,25 @@ export class Compositor {
       width: Math.min(document.width - Math.min(document.width - 1, scaledX), scaledW),
       height: Math.min(document.height - Math.min(document.height - 1, scaledY), scaledH),
     }, 65_536);
+  }
+
+  /**
+   * Draws a layer (`coverage`) or its mask into an Ask draft at the draft's size. A draft smaller than its source
+   * averages the area under each pixel (`gl/draftDownsample.ts`), as the canvas does when it shows the kept photo
+   * zoomed out; one bilinear sample per pixel skipped the detail between samples and drew steps on thin edges. At
+   * 1:1 the one-sample copy stays, so a draft at 100% and above is exactly what it was. The histogram and the
+   * thumbnail sampler keep that copy on purpose: what they read feeds measurements, not the screen.
+   */
+  private drawDraftTexture(source: Texture, target: Texture, coverage: boolean, rect?: DraftSourceRect): void {
+    const area = rect ?? { x: 0, y: 0, width: source.width, height: source.height };
+    // A lost context cannot link the average's program; its draws are dropped either way until the restore.
+    if (!draftShrinks(area, target) || (!this.draftDownsampler && this.gl.isContextLost())) {
+      if (rect) this.resampleDraftTexture(source, target, rect);
+      else this.copyDraftTexture(source, target);
+      return;
+    }
+    this.draftDownsampler ??= new DraftDownsampler(this.gl, this.quad);
+    this.draftDownsampler.draw(source, target, coverage, area);
   }
 
   private resampleDraftTexture(
@@ -2704,6 +2734,8 @@ export class Compositor {
     this.paintImageProgram.destroy();
     this.replaceImageProgram.destroy();
     this.resampleProgram.destroy();
+    this.draftDownsampler?.destroy();
+    this.draftDownsampler = null;
     this.ops.dispose();
     this.quad.destroy();
   }
