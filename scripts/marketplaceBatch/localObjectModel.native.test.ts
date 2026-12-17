@@ -16,7 +16,7 @@ import {
   OBJECT_MODEL_NATIVE_ENV, OBJECT_MODEL_NATIVE_PYTHON_ENV, isNativeObjectModelEnabled,
   localModelCacheDirectory, resolveNativeObjectModelPython, resolveNativeObjectModelRunnerPath,
 } from './liteRtNode';
-import type { NativeIsNetChildLike, NativeIsNetSpawn } from './localObjectModel';
+import type { NativeIsNetChildLike, NativeIsNetSpawn, NativeObjectModelOptions } from './localObjectModel';
 
 const INPUT_FLOATS = 3 * SALIENT_OBJECT_SIZE * SALIENT_OBJECT_SIZE;
 const OUTPUT_FLOATS = SALIENT_OBJECT_SIZE * SALIENT_OBJECT_SIZE;
@@ -117,7 +117,7 @@ function makeFakeNativeSpawn(behavior: {
     const stdout = new EventEmitter();
     const stdinEvents = new EventEmitter();
     let dead = false;
-    let inBuf = Buffer.alloc(0);
+    let inBuf: Buffer = Buffer.alloc(0);
     let expectedBody = 0;
     let currentId = 0;
 
@@ -341,7 +341,7 @@ describe('openLocalModelRunner native MPS integration and WASM fallback', () => 
     // Mock ensureSalientObjectModel fallback by returning valid-size bytes through loadAndCompile mock after stubbing crypto hash?
     // Even cleaner: verify WASM fallback directly via `loadLiteRtInNode` + real-size cache, using an existing test seam:
     // we spy on stderr and onFallback, and verify that when the native path fails it falls back to `objectReady` (which calls loadLiteRtInNode).
-    const cases: { name: string; native: Partial<Parameters<typeof import('./localObjectModel').openLocalModelRunner>[0]['native']>; expectedReason: RegExp }[] = [
+    const cases: { name: string; native: Partial<NativeObjectModelOptions>; expectedReason: RegExp }[] = [
       { name: 'runner script missing', native: { python: '/opt/venv/bin/python', runnerPath: null }, expectedReason: /runner script missing/ },
       { name: 'python missing', native: { python: null, runnerPath: REAL_RUNNER }, expectedReason: /no configured Python/ },
       { name: 'child exits on startup (no torch/MPS)', native: { python: '/opt/venv/bin/python', runnerPath: REAL_RUNNER, spawn: makeFakeNativeSpawn({ mode: 'exit-on-start' }).spawn }, expectedReason: /exited \(2\)/ },

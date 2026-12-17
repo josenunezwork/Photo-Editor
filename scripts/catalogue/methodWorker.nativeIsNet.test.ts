@@ -60,7 +60,7 @@ function fakeNativeSpawn(fillValue: number): { spawn: NativeIsNetSpawn; calls: n
     const stdout = new EventEmitter();
     const stdinEvents = new EventEmitter();
     let dead = false;
-    let inBuf = Buffer.alloc(0);
+    let inBuf: Buffer = Buffer.alloc(0);
     let need = 0;
     let id = 0;
     setImmediate(() => {
