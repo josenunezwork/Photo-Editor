@@ -16,9 +16,10 @@ import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaToolMode } from './area/askAreaState';
-import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
 import { AskReferencePill, AskReferenceRefusal } from './AskReferencePill';
+import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
 import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
@@ -73,26 +74,12 @@ export interface AskComposerProps {
   readonly beforeShown?: boolean;
   /** Told whether a plain Enter in this box would keep now, so the Keep button can show its ↵ cap. */
   readonly onEnterKeepsChange?: (keeps: boolean) => void;
+  /** While a turn runs, the send button is its Stop (same seat); null or left out, it sends. */
+  readonly onStop?: (() => void) | null;
+  /** Where Send would take the words; an attached image's pill says whether it would leave the device. */
+  readonly sendRoute?: AskReferenceRoute;
 }
 
-/** The first image file the person handed over; text, links and other files are never read. */
-function firstImageFile(transfer: Pick<DataTransfer, 'files' | 'items'> | null | undefined): File | null {
-  for (const file of Array.from(transfer?.files ?? [])) if (file.type.startsWith('image/')) return file;
-  for (const item of Array.from(transfer?.items ?? [])) {
-    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
-    const file = item.getAsFile();
-    if (file) return file;
-  }
-  return null;
-}
-
-/**
- * Whether a drag carries an image file. While dragging, browsers expose each item's kind and type but not the file,
- * so this reads only those; a drag of text, a link or another kind of file lights nothing.
- */
-function dragCarriesImage(transfer: Pick<DataTransfer, 'items'> | null | undefined): boolean {
-  return Array.from(transfer?.items ?? []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
-}
 
 /** A photo opened from nothing takes the caret only this soon after it arrives, so a late focus never surprises. */
 export const ASK_OPEN_FOCUS_MS = 2000;
@@ -145,7 +132,8 @@ export const ASK_HELD_SEND_MS = 5000;
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
-  onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange }: AskComposerProps) {
+  onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
+  onStop = null, sendRoute }: AskComposerProps) {
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
@@ -161,6 +149,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
   const attached = useStagedAskReference(attachDocumentId);
   const attachedUnused = useAskReferenceUnused(attachDocumentId);
+  const attachedUse = useAskReferenceUse(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
   // A file that could not be read as an image is named in one line instead of being dropped without a word.
   const [unreadable, setUnreadable] = useState<string | null>(null);
@@ -233,7 +222,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const data = event.clipboardData;
     // Copying from a spreadsheet or a document also puts a picture of it on the clipboard; words win there.
     if (Array.from(data?.types ?? []).includes('text/plain') && (data?.getData('text/plain') ?? '').length > 0) return;
-    const file = firstImageFile(data);
+    const file = droppedImageFile(data);
     if (!file) return;
     event.preventDefault();
     attachImage(file);
@@ -262,7 +251,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (attachDocumentId === null) return;
     event.preventDefault();
     event.stopPropagation();
-    attachImage(firstImageFile(event.dataTransfer));
+    attachImage(droppedImageFile(event.dataTransfer));
   };
   /**
    * Point and Brush by chord, exactly as a press of their buttons: only while this composer shows them and they are
@@ -469,7 +458,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
     {readPending || attached ? <AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
-      unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }} /> : null}
+      unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
+      route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /> : null}
     {unreadable !== null ? <AskReferenceRefusal line={unreadable} /> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
@@ -569,7 +559,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
-        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} />
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and

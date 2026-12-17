@@ -8,6 +8,7 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { AskReferenceRoute } from './askReferenceAttachmentState';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -37,6 +38,8 @@ export interface AskMessage {
   readonly via?: 'typed' | 'picked';
   /** A picked turn's chip label, drawn in place of its words. */
   readonly label?: string;
+  /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
+  readonly replaced?: boolean;
 }
 
 /**
@@ -46,7 +49,7 @@ export interface AskMessage {
 export type AskInputMeta = Readonly<{ via: 'picked'; label: string; then?: boolean }>;
 
 /** A request waiting on the person to point at the photo: a prompt on the turn, never Ask's reply to it. */
-export type AskWaiting = Readonly<{ line: string; onCancel: () => void }>;
+export type AskWaiting = Readonly<{ sentence: string; onCancel: () => void }>;
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
 export type AskRequestDraftResult = Readonly<{ code: 'staged' }> | Readonly<{ code: 'refused'; reason: AskRequestDraftRefusal }>;
@@ -235,7 +238,8 @@ export interface AskExperienceProps {
   readonly photo?: AskPhotoPorts;
   /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
   readonly onApplyToOtherPhotos?: () => void;
-  readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean }> | null;
+  readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean;
+    /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null }> | null;
 }
 
 /** Everything a host passes to `AskExperience`: the base presentation props plus its engine, project and set ones. */
@@ -259,6 +263,15 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * the optional engine clause; every other request's copy is unchanged.
    */
   engineAutoOpenPaused?: boolean;
+  /**
+   * The image engine's turn in progress: its live line (the host renders `AskEngineTaskLiveLine`, which reads the task)
+   * takes the reply's seat, and `onStop` turns the composer's send button into Stop for the whole turn.
+   */
+  engineTurn?: Readonly<{ live: ReactNode; onStop: (() => void) | null }> | null;
+  /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
+  discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
+  /** Where Send would take the box's words (the host's route line), so an attached image says whether it leaves. */
+  sendRoute?: AskReferenceRoute;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
