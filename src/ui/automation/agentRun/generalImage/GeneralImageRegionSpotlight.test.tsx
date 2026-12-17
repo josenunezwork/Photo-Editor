@@ -41,3 +41,10 @@ it('keeps a shown badge as its own pointer target', () => {
   fireEvent.pointerDown(badge());
   expect(below).not.toHaveBeenCalled();
 });
+
+it('nests the number inside the top-left corner so it never covers that bracket', () => {
+  render(<GeneralImageRegionSpotlight listOpen regions={regions} sourceSize={{ width: 100, height: 100 }} />);
+  // The object's corner is at (10, 10) and its bracket 2 px outside it; the badge starts 3 px inside.
+  expect(badge().style.left).toBe('13px');
+  expect(badge().style.top).toBe('13px');
+});
