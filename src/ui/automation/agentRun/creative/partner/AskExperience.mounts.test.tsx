@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
-import { AskExperience, type AskExperienceProps } from './AskExperience';
+import { AskExperience, ASK_STOP_SEAT_GUARD_MS, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { resetAskAreaState } from './area/askAreaState';
 import { ASK_AREA_MENU_JOBS, getAskAreaMenuHandlers } from './area/askAreaMenu';
@@ -113,6 +113,21 @@ describe('Stop', () => {
     expect(optionStops()).toHaveLength(0);
     fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
     expect(onInput).toHaveBeenCalledWith({ type: 'stop' });
+  });
+
+  it('waits a moment after a send before the seat turns into Stop, so a double-click on Send never stops it', async () => {
+    const onInput = vi.fn(), onStop = vi.fn();
+    const base = creativeAssignmentViewFixtureV1({ brief: null });
+    const turn = { engineTurn: { live: <p>Drafting</p>, onStop } } as Partial<AskExperienceProps>;
+    const mounted = render(<AskExperience {...props({ view: base, onInput, draft: { text: 'make it cooler', context: base.inputContext } })} />);
+    fireEvent.click(document.querySelector('form button[type="submit"]')!);
+    await settle();
+    expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'make it cooler' }));
+    mounted.rerender(<AskExperience {...props({ view: base, onInput, messages: asked, ...turn })} />);
+    expect(document.querySelector('[data-testid="drive-ask-stop"]')).toBeNull();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, ASK_STOP_SEAT_GUARD_MS + 50)); });
+    fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it('takes the send button’s seat while an engine turn runs, and nowhere else', () => {

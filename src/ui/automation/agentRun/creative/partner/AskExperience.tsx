@@ -118,6 +118,9 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 
 // ── 2. Ask State and Sending ─────────────────────────────────────────────────────────────────────
 
+/** How long after a send the send button stays Send before it becomes the turn's Stop (a double-click is one send). */
+export const ASK_STOP_SEAT_GUARD_MS = 500;
+
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
@@ -374,9 +377,9 @@ export function AskExperience(props: AskExperienceProps) {
   // where there is no brief, no draft and nothing to stop: a live Stop beside a correctly greyed
   // Mark Area teaches that grey means unavailable. Presentation only: no availability is widened
   // and `assignmentLifecycle` is untouched.
-  // UX10 A2: Stop beside the box, or on the working row, only while something is running. More Options lists it only
-  // for words that are waiting to run (behind a Keep, or for the photo to be ready), which have no working row; an idle,
-  // settled request lists none. A draft waiting on the person's choice or a pause is not work in flight.
+  // UX10 A2: Stop sits in the send button's seat while something is running, or while words wait to run (behind a
+  // Keep, or for the photo to be ready); an idle, settled request offers none. A draft waiting on the person's choice
+  // or a pause is not work in flight.
   const stopRunning = !setReviewOpen && askCanvasStatusStopVisibleV1(view) && ASK_RUNNING_PHASES.includes(view.execution);
   const stopWaiting = !setReviewOpen && !stopRunning && view.actions.stop.enabled && view.brief !== null
     && (view.successor !== null || checkingPhoto);
@@ -686,6 +689,13 @@ export function AskExperience(props: AskExperienceProps) {
   const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && (!hasRequests || draft.text.trim().length > 0))
     && askJobList({ text: draft.text, area: areaStarters, engine: jobEngine, measuredEnhance: photo?.measuredEnhance ?? null, looks: starterThumbnails?.looks }) !== null;
   useEffect(() => { setJobListState('auto'); }, [sendCount]);
+  const [stopSeatArmed, setStopSeatArmed] = useState(true);
+  useEffect(() => {
+    if (sendCount === 0) return undefined;
+    setStopSeatArmed(false);
+    const timer = window.setTimeout(() => setStopSeatArmed(true), ASK_STOP_SEAT_GUARD_MS);
+    return () => window.clearTimeout(timer);
+  }, [sendCount]);
   useEffect(() => { if (draft.text.length === 0) setJobListState(state => state === 'closed' ? 'auto' : state); }, [draft.text]);
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
@@ -1242,7 +1252,9 @@ export function AskExperience(props: AskExperienceProps) {
   const shownWorkingLine = useAskWorkingLine(workingLine);
   // The turn's one Stop is the send button's seat (live-line): an engine turn's own, an acknowledged request's, or the
   // runtime's while a request runs or waits to run. Nothing else in the panel draws a Stop.
-  const composerStop = props.engineTurn ? props.engineTurn.onStop : acknowledged ? acknowledged.onStop
+  // The seat turns into Stop only a moment after a send, so a double-click on Send never stops what it just sent
+  // (Esc stops at once, as before).
+  const composerStop = !stopSeatArmed ? null : props.engineTurn ? props.engineTurn.onStop : acknowledged ? acknowledged.onStop
     : stopRunning || stopWaiting ? () => emit({ type: 'stop' }) : null;
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
