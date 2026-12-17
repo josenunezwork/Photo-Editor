@@ -92,7 +92,8 @@ export const ASK_SET_GRID_COPY = {
     if (readsAsChange(change)) {
       return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
     }
-    return `Made ${countNoun(drafts, 'draft')}${change ? `: ${change}` : ''}. Check them on the grid.`;
+    // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.
+    return drafts === total ? `Made ${countNoun(drafts, 'draft')} on the grid.` : `Made ${drafts} of ${total} drafts on the grid.`;
   },
   /** The look proposal folded to its title row once a person asks for something. */
   showLook: 'Show',
