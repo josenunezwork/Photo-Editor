@@ -11,11 +11,14 @@ import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './ask
 
 const store = vi.hoisted(() => {
   let current: unknown = { phase: 'absent', worker: null };
+  let probing = false;
   const listeners = new Set<() => void>();
   return {
     set(value: unknown) { current = value; for (const listener of listeners) listener(); },
+    setProbing(value: boolean) { probing = value; for (const listener of listeners) listener(); },
     connection: {
       get: () => current,
+      probing: () => probing,
       subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
       discover: vi.fn(async () => undefined), connect: vi.fn(async () => undefined), reconnect: vi.fn(async () => undefined),
       disconnect: vi.fn(async () => undefined), paired: vi.fn(), transportFailed: vi.fn(), setWorking: vi.fn(),
@@ -40,6 +43,7 @@ function reduceMotion(reduce: boolean) {
 
 afterEach(() => {
   cleanup();
+  store.setProbing(false);
   vi.unstubAllGlobals();
   for (const fn of Object.values(store.connection)) if (vi.isMockFunction(fn)) fn.mockClear();
 });
@@ -146,6 +150,19 @@ describe('AskEngineChip', () => {
     expect(svg.getAttribute('data-ask-engine-chip')).toBe('checking');
     expect(svg.querySelector('path[stroke-dasharray] animate')).not.toBeNull();
     await act(async () => { store.set({ phase: 'absent', worker: null }); finish(); await Promise.resolve(); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.device);
+  });
+
+  it('says "Checking…" for a check in flight that it did not start, and "Not checked yet" only when nothing has looked', () => {
+    reduceMotion(false);
+    const { button } = mount({ phase: 'checking', worker: null });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.unchecked);
+    // Another surface (the engine options, a send) starts the shared check.
+    act(() => { store.setProbing(true); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.checking);
+    expect(button.querySelector('svg[data-ask-engine-chip]')!.getAttribute('data-ask-engine-chip')).toBe('checking');
+    expect(store.connection.discover).not.toHaveBeenCalled();
+    act(() => { store.set({ phase: 'absent', worker: null }); store.setProbing(false); });
     expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.device);
   });
 

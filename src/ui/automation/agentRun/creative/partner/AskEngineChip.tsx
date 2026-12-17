@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
+import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -40,14 +40,16 @@ export interface AskEngineChipProps {
  */
 export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  // True while any check runs, whoever started it (the options, a send, Disconnect, this chip).
+  const probing = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.probing);
   const state = engineConnectionState(connection, connection.working === true);
   // A check is known to run after this chip's own click, or when `checking` returns after the engine was seen
   // (Disconnect publishes it and checks at once). The very first `checking` is "Not checked yet" unless clicked.
   const [ownCheck, setOwnCheck] = useState(false);
   const looked = useRef(false);
   if (connection.phase !== 'checking') looked.current = true;
-  // The one fact "a check is really running"; another source of it is OR-ed in here.
-  const checkRunning = ownCheck || looked.current;
+  // The one fact "a check is really running": a check in flight anywhere, this chip's own, or a return to checking.
+  const checkRunning = probing || ownCheck || looked.current;
   const kind = askEngineChipKind(state, connection.phase === 'checking' && checkRunning);
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
@@ -103,7 +105,7 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
     if (kind === 'attention') dotRef.current?.animate?.([{ transform: 'scale(0)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: MO.enter, easing: EASE_OUT });
   }, [kind, reduced]);
   const loop = !reduced;
-  useSvgLoopsHeldWhileHidden(svgRef, loop && (kind === 'linking' || kind === 'checking' || kind === 'working'));
+  useSvgLoopsPauseWhenHidden(svgRef, loop && (kind === 'linking' || kind === 'checking' || kind === 'working'));
   const sparkTone = imagesOn && (kind === 'ready' || kind === 'working') ? { fill: 'var(--ask)', stroke: 'var(--ask)' } : undefined;
   return <svg ref={svgRef} data-ask-engine-chip={kind} viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" focusable="false"
     fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${GLYPH_COLOUR[kind]}`}>

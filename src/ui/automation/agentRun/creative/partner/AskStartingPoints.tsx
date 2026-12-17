@@ -1,7 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useSvgLoopsHeldWhileHidden } from '@/ui/primitives/askLoopPause';
-import { MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -145,7 +144,7 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
   const sheenId = useId().replace(/:/g, '');
   const reduced = prefersReducedMotion();
   const sheenRef = useRef<SVGSVGElement>(null);
-  useSvgLoopsHeldWhileHidden(sheenRef, placeholder && !reduced);
+  useSvgLoopsPauseWhenHidden(sheenRef, placeholder && !reduced);
   const state = placeholder ? 'placeholder' : lookUrl ? 'ready' : 'empty';
   return <>
     <span ref={thumbRef} aria-hidden="true" data-ask-starter-thumb={state} data-ask-starter-id={id ?? undefined}
