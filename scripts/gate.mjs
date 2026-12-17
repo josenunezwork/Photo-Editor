@@ -615,7 +615,7 @@ export function bundleBudgetArgs(env = process.env) {
 }
 
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
-export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']);
+export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.

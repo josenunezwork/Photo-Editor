@@ -29,6 +29,6 @@ describe('buildSpeedOptions', () => {
   it('build:fast sets the flag and skips the duplicate tsc pass', () => {
     const scripts = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
     expect(scripts['build:fast']).toBe('GIMPSHOP_FAST_BUILD=1 node node_modules/vite/bin/vite.js build');
-    expect(scripts.build).toBe('tsc -b && node node_modules/vite/bin/vite.js build');
+    expect(scripts.build).toBe('node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build');
   });
 });
