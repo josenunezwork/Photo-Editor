@@ -12,6 +12,7 @@ import {
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
+import { offlineDecisionErrors } from './offline-plan';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -3812,7 +3813,11 @@ function readPrecacheReport(dist: string): PrecacheReport {
   return { offlineArtifact, urls };
 }
 
-/** Holds the offline worker to the files it ships with; the other artifacts carry no such worker. */
+/**
+ * Holds the offline worker to the files it ships with; the other artifacts carry no such worker. Also fails any shipped
+ * file with no offline decision in scripts/offline-plan.ts, so a new worker or lazy part cannot leave a person offline
+ * without anyone having chosen that.
+ */
 export function readServiceWorkerStampErrors(dist: string, precache: PrecacheReport): string[] {
   if (!precache.offlineArtifact || !precache.urls) return [];
   const files = new Map<string, Uint8Array>();
@@ -3823,7 +3828,7 @@ export function readServiceWorkerStampErrors(dist: string, precache: PrecacheRep
   }
   const workerPath = resolve(dist, 'sw.js');
   if (!existsSync(workerPath)) return ['sw.js is missing from the offline build.'];
-  return checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls);
+  return [...checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls), ...offlineDecisionErrors(files, precache.urls)];
 }
 
 function readJavaScriptArtifacts(dist: string): Record<string, string> {
