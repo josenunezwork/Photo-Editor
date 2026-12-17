@@ -6,6 +6,7 @@ import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EngineStateMark } from './EngineStateMark';
 import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -255,7 +256,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
   const stopShown = !!onStop && running && generalImageProgressStopShown(view);
-  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface' : 'bg-panel'}`}>
+  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : 'bg-panel'}`}>
     {stage ? <div className="grid gap-1">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
@@ -275,8 +276,9 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
       </p> : null}
     </div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
-    {deadlineWarning ? <p className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-primary">
-      <Clock3 size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" className="text-warn" />
+    {/* Only this line takes the warning tint; the rail above it keeps the panel's own surface. */}
+    {deadlineWarning ? <p data-general-image-deadline-warning="true" className="flex flex-wrap items-center gap-1.5 rounded border border-warn-border bg-warn-surface px-2 py-1 text-[11px] leading-4 text-primary">
+      <EngineStateMark kind="timed-out" size={14} className="text-warn" />
       {SHARED_COPY.finalMinuteWarning}
       <output aria-label={timeLeftLabel} aria-live="off" className="tabular-nums">{generalImageTimeLeftCopy(view.deadlineAt, current)}</output>
     </p> : null}
