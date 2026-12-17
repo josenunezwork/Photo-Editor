@@ -95,6 +95,7 @@ export function AskAreaPhotoTag({ disabled = false }: { readonly disabled?: bool
   return createPortal(
     <div
       data-ask-area-tag={place.below ? 'below' : 'above'}
+      data-automation-workspace-host="true"
       className="pointer-events-none absolute left-0 top-0 z-[8]"
       // Follows pan and zoom with no transition: the tag is part of the photo, not chrome arriving.
       style={{ transform: `translate(${String(place.left)}px, ${String(place.top)}px)` }}

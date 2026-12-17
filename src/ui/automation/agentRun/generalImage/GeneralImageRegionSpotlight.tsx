@@ -104,7 +104,7 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, doc
   if (!photo || (!lit && badges.length === 0)) return null;
   const hold = (event: PointerEvent) => { event.stopPropagation(); };
 
-  return createPortal(<div data-general-image-region-spotlight={lit?.id ?? 'idle'} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[10] overflow-hidden">
+  return createPortal(<div data-general-image-region-spotlight={lit?.id ?? 'idle'} data-automation-workspace-host="true" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[10] overflow-hidden">
     {lit ? <svg className="absolute inset-0 h-full w-full overflow-visible" focusable="false">
       <g ref={groupRef} key={lit.id} data-general-image-region-lit={lit.id}>
         <path data-general-image-region-dim="true" fillRule="evenodd" fill="rgb(0 0 0 / .28)"
