@@ -86,9 +86,9 @@ describe('GeneralImageRegionStatus region link', () => {
     const badge = workspace.querySelector<HTMLElement>('[data-general-image-region-badge="region-2"]');
     if (!badge) throw new Error('badge missing');
     expect(badge.textContent).toBe('2');
-    // Badge at the object's top-left: 10 + 0.6 * 100, 20 + 0.5 * 80.
-    expect(badge.style.left).toBe('70px');
-    expect(badge.style.top).toBe('60px');
+    // Badge just inside the object's top-left corner: 10 + 0.6 * 100 + 3, 20 + 0.5 * 80 + 3.
+    expect(badge.style.left).toBe('73px');
+    expect(badge.style.top).toBe('63px');
     fireEvent.pointerEnter(badge);
     expect(row('region-2')?.getAttribute('data-linked')).toBe('true');
     expect(workspace.querySelector('[data-general-image-region-lit="region-2"]')).not.toBeNull();
