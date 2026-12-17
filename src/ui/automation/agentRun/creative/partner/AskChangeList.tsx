@@ -4,10 +4,8 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { PartialTally, reducedMotionNow } from './PartialTally';
+import { MOTION_EASE, MOTION_MS, MOTION_STAGGER_STEPS } from '@/ui/primitives/motion';
 
-/** Motion tokens this list uses; a later lane swaps this const for the shared motion module. */
-const MO = { exit: 120, stagger: 40, staggerSteps: 5 } as const;
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
 /** 1.25 screen px at 12 px on the 16-unit grid. */
 const GLYPH_STROKE = 1.25 * 16 / 12;
 
@@ -84,7 +82,7 @@ export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, 
     if (atMount.current?.has(key) || reduced) return { className: '' };
     let delay = delays.current.get(key);
     if (delay === undefined) {
-      delay = Math.min(fresh, MO.staggerSteps - 1) * MO.stagger;
+      delay = Math.min(fresh, MOTION_STAGGER_STEPS - 1) * MOTION_MS.stagger;
       delays.current.set(key, delay);
     }
     fresh += 1;
@@ -106,7 +104,7 @@ export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, 
     Object.assign(copy.style, { position: 'absolute', margin: '0', top: `${place.top - host.top}px`, left: `${place.left - host.left}px`, width: `${place.width}px` });
     layer.append(copy);
     const exit = copy.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(4px)' }],
-      { duration: MO.exit, easing: EASE_IN, fill: 'forwards' });
+      { duration: MOTION_MS.exit, easing: MOTION_EASE.in, fill: 'forwards' });
     exit.onfinish = () => copy.remove();
     exit.oncancel = () => copy.remove();
   };
