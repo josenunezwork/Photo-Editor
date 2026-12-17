@@ -32,7 +32,7 @@ describe('miganEval offline synthetic benchmark', () => {
       const b = createSyntheticHoleScene(kind, { width: 96, height: 96, holeSize: 24 });
       expect(a.clean.data).toEqual(b.clean.data);
       expect(a.marked.data).toEqual(b.marked.data);
-      expect(a.matte.pixels).toBe(24 * 24);
+      expect(a.mask.reduce((acc, v) => acc + (v > 0 ? 1 : 0), 0)).toBe(24 * 24);
       // Perfect oracle fill scores 0 truth loss, Infinity PSNR, 1.0 SSIM, and 0 outside changes.
       const oracle = evaluateInpaintDraft(a, 'migan', a.clean, 1);
       expect(oracle.truthLoss).toBe(0);

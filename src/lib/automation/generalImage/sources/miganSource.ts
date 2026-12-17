@@ -129,16 +129,11 @@ export function evaluateMiganPrintGuards(input: MiganPrintGuardInput): MiganPrin
   const { width, height } = before;
   const localRoi: PixelRect = { x: 0, y: 0, width, height };
   const band = input.ring ?? computeRing(alpha, width, height, DEFAULT_MATTE_BAND_PX);
-  let mattePixels = 0;
-  for (let i = 0; i < alpha.length; i += 1) {
-    if (alpha[i]! > 0) mattePixels += 1;
-  }
   const matte: ResolvedMatte = {
     roi: localRoi,
     alpha,
     band,
     reliable: true,
-    pixels: mattePixels,
   };
   const beforeRaster: Raster = { width, height, data: before.data };
   const afterRaster: Raster = { width, height, data: candidate.data };

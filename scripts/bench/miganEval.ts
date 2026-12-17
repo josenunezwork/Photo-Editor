@@ -243,7 +243,6 @@ export function createSyntheticHoleScene(
     alpha: mask,
     band,
     reliable: true,
-    pixels: holeSize * holeSize,
   };
 
   return {
@@ -435,7 +434,7 @@ export function evaluateInpaintDraft(
   const ssim = measureHoleSsim(scene.clean, result, scene.mask);
   const edgeSeamMae = measureEdgeSeamError(result, scene.mask);
   const physics = computePhotoPhysicsProfile(scene.clean);
-  const symBoundarySeam = measureSymmetricBoundarySeam(result, scene.matte, physics.sigmaFlat);
+  const symBoundarySeam = measureSymmetricBoundarySeam(result, scene.matte, physics.sigmaFlat ?? 1);
   return {
     scene: scene.kind,
     method,

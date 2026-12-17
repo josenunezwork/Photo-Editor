@@ -114,7 +114,8 @@ export type MiganWorkerReply =
     }>
   | Readonly<{ kind: 'released'; id: number }>;
 
-export type MiganWorkerLike = Pick<Worker, 'postMessage' | 'terminate'> & {
+export type MiganWorkerLike = Pick<Worker, 'terminate'> & {
+  postMessage(message: MiganWorkerRequest, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent<MiganWorkerReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror: ((event: MessageEvent) => void) | null;
