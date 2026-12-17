@@ -35,6 +35,24 @@ describe('Ask preview graph', () => {
     expect(document.layers[0]?.effects[0]?.params.stdDevX).toBe(40);
   });
 
+  it('gives the on-screen draft whole-pixel layers that cover the photo, and leaves measured callers exact', () => {
+    const photo = createRasterLayer({ name: 'photo', width: 2449, height: 1633 });
+    const placed = createRasterLayer({ name: 'placed', width: 400, height: 300, offset: { x: 10, y: 20 } });
+    const document = createDocument({ name: 'fit', width: 2449, height: 1633, layers: [photo, placed] });
+    const scale = 0.69;
+    const window = resolveAskDraftPreviewWindow(document, scale, { zoom: scale, panX: 0, panY: 0 }, { width: 1440, height: 900, dpr: 1 });
+    expect(window.cropped).toBe(false);
+    const screen = windowAskDraftDocument(document, window, undefined, true);
+    // 1690 x 1127 texels drawn over 1690 x 1127 draft pixels: one texel per pixel, no second resample.
+    expect(screen.layers[0]?.size).toEqual({ w: 1690, h: 1127 });
+    expect(screen.layers[0]?.sourceSize).toEqual({ w: 1690, h: 1127 });
+    // A layer that does not cover the photo keeps its exact place and size.
+    expect(screen.layers[1]?.size).toEqual({ w: 400 * scale, h: 300 * scale });
+    expect(screen.layers[1]?.offset).toEqual({ x: 10 * scale, y: 20 * scale });
+    expect(windowAskDraftDocument(document, window).layers[0]?.size).toEqual({ w: 2449 * scale, h: 1633 * scale });
+    expect(scaleAskDraftDocument(document, scale).layers[0]?.size).toEqual({ w: 2449 * scale, h: 1633 * scale });
+  });
+
   it('retains selected-area coverage in the scaled graph without modifying the selection', () => {
     const document = createDocument({ name: 'selection', width: 4, height: 4 });
     document.selection = { id: 'selection', width: 4, height: 4,

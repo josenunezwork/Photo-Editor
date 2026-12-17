@@ -334,14 +334,28 @@ export function scaledDraftSourceAxis(sourceAxis: number, displayAxis: number, s
   return Math.min(Math.max(1, Math.round(sourceAxis)), Math.max(scaledSource, scaledDisplay));
 }
 
+/** An unturned layer exactly the photo's size and place, which the on-screen draft draws one texel per pixel. */
+export function draftLayerCoversDocument(layer: Document['layers'][number], document: Pick<Document, 'width' | 'height'>): boolean {
+  return !layer.quad && (layer.rotation ?? 0) === 0 && layer.offset.x === 0 && layer.offset.y === 0
+    && layer.size.w === document.width && layer.size.h === document.height;
+}
+
+/**
+ * `wholePixelLayers` (the on-screen draft): a layer that covers the whole photo covers the whole rounded draft, as
+ * in a cropped window. Otherwise a 2449 px photo at 0.69 draws its 1690 px texture into 1689.81 px and every draft
+ * pixel is resampled a second time at a drifting phase, which softens fine detail. Callers that measure pixels
+ * leave it off and keep their exact geometry.
+ */
 export function windowAskDraftDocument(
   document: Document,
   window: AskDraftPreviewWindow,
   selectionCache?: { current: AskDraftSelectionCache | null },
+  wholePixelLayers = false,
 ): Document {
   const { scale, width, height, fullWidth, fullHeight, cropped } = window;
   const scaledSelection = document.selection ? buildWindowedSelection(document.selection, window, selectionCache) : null;
   const croppedFullSize = cropped ? { width: fullWidth, height: fullHeight } : null;
+  const coversDocument = (layer: Document['layers'][number]) => wholePixelLayers && draftLayerCoversDocument(layer, document);
 
   return {
     ...document,
@@ -357,7 +371,7 @@ export function windowAskDraftDocument(
             w: scaledDraftSourceAxis(layerSourceSize(layer).w, layer.size.w, scale),
             h: scaledDraftSourceAxis(layerSourceSize(layer).h, layer.size.h, scale),
           },
-      size: cropped ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
+      size: cropped || coversDocument(layer) ? { w: width, h: height } : { w: layer.size.w * scale, h: layer.size.h * scale },
       ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
       effects: scaleAdjustmentEffectsForPreview(layer.effects, scale, croppedFullSize),
       styles: layer.styles.map(style => {
