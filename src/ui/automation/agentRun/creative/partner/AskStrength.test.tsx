@@ -16,7 +16,11 @@ const ports = (): AskPhotoPorts => ({ audition: vi.fn(), endAudition: vi.fn(), a
 
 async function drafted(overrides: Partial<CreativeAssignmentViewV1> = {}): Promise<CreativeAssignmentViewV1> {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
-  return { ...checked, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
+  const singleDraft = {
+    ...checked.currentDraft!,
+    graph: { ...checked.currentDraft!.graph, operations: checked.currentDraft!.graph.operations.slice(0, 1) },
+  };
+  return { ...checked, currentDraft: singleDraft, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
     strength: { percent: 100 }, actions: { ...checked.actions, 'set-strength': { enabled: true } }, ...overrides };
 }
 function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
