@@ -26,6 +26,14 @@ export const ASK_STEP_COPY = {
   askAgainReview: 'Ask Again: review replacing the words in the box',
   /** Ends the prompt row; the same action as Esc. */
   cancel: 'Cancel',
+  /** At the right edge of the newest kept row while its Keep is the top of History: the same Undo as Ask's own. */
+  undo: 'Undo',
+  /** At the right edge of an undone row while its Keep waits in Redo. */
+  redo: 'Redo',
+  /** In an older kept row's opened state: opens the History panel. */
+  showInHistory: 'Show in History',
+  /** Once above a stack read back from storage, where the History that held its Keeps is gone. */
+  earlierSession: 'Earlier session. These steps are already part of the photo.',
   /** Heads the parts of the request the draft on the photo has not done. */
   notDone: 'Not done yet',
 } as const;
