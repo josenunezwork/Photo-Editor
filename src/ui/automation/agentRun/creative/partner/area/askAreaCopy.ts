@@ -18,7 +18,7 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasOverlayRegion: 'Marked area on photo',
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc to cancel',
-  brushHint: 'Drag across the photo to brush an area · Esc to cancel',
+  brushHint: 'Drag across the photo to brush an area · [ ] size · Alt takes away · Esc to cancel',
   clearedBySize: 'The marked area was cleared because the photo changed size.',
   composerQuestion: 'What should change here?',
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc to cancel`,
