@@ -33,6 +33,7 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { ASK_OPEN_PHOTO_COPY } from '@/ui/automation/agentRun/creative/partner/askOpenPhotoCopy';
 import { ASK_ENGINE_CHIP_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineChipCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -1167,7 +1168,7 @@ describe('Ask production workspace host', () => {
       mounted.rerender(<CreativePartnerWorkspaceHost active presentation="column" />);
       const discard = await screen.findByRole('button', { name: ASK_COPY.discard });
       fireEvent.click(discard);
-      expect(await screen.findByText(ASK_COPY.discarded)).toBeTruthy();
+      expect(await screen.findByText(ASK_STEP_COPY.state['not-kept'])).toBeTruthy();
       expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
     } finally {
       workspace.remove();
@@ -2416,14 +2417,14 @@ describe('Ask production workspace host', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
     await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
-    expect(screen.queryByLabelText(ASK_COPY.remaining)).toBeNull();
+    expect(screen.queryByLabelText(ASK_STEP_COPY.notDone)).toBeNull();
     expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
 
     // 4. A mixed turn ("brighten it and remove the logo") still renders Still to Address.
     fireEvent.change(composer, { target: { value: 'warmer and remove the logo' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.steer }));
-    await waitFor(() => expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy());
-    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(/remove the logo/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).toBeTruthy());
+    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText(/remove the logo/i)).toBeTruthy();
   });
 
   it('resets an offline engine setup card when switching to another photo tab', async () => {
@@ -2646,7 +2647,10 @@ it('retains each displayed reply beside its request only for the mounted session
   fireEvent.change(composer, { target: { value: 'Second request' } });
   fireEvent.keyDown(composer, { key: 'Enter' });
   act(() => live.publish({ ...live.current(), execution: 'idle', successor: null, reply: { kind: 'hint', reason: 'at-limit', text: 'Second reply' } }));
-  await waitFor(() => expect(document.querySelector('ol li')?.textContent).toContain('First reply.'));
+  // The first turn is now one row in the record; its reply is retained and shown whole when the row is opened.
+  await waitFor(() => expect(document.querySelector('[data-ask-step-stack] [data-ask-step-primary]')?.textContent).toBe('First request'));
+  fireEvent.click(document.querySelector('[data-ask-step-stack] [data-ask-step-toggle]')!);
+  expect(document.querySelector('[data-ask-step-reply]')?.textContent).toBe('First reply.');
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe('Second reply.');
   mounted.unmount();
   live.publish({ ...live.current(), brief: null, reply: null });
