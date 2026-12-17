@@ -76,8 +76,3 @@ export function AskKeepReadySheen({ beat = 0 }: Readonly<{ beat?: number }>) {
   if (askReducedMotion()) return null;
   return <span ref={sheen} aria-hidden="true" data-ask-keep-sheen="true" className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-white opacity-0" />;
 }
-
-/** The 6 px dot before "Draft": an unkept draft is live on the photo. */
-export function AskDraftLiveDot() {
-  return <span aria-hidden="true" data-ask-draft-live-dot="true" className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--ask)' }} />;
-}

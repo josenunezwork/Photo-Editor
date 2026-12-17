@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
+import { ASK_RESULT_BAR_COPY } from './askResultBarCopy';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
@@ -30,6 +31,8 @@ function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceP
 
 const bar = () => workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]');
 const barKeep = () => within(bar()!).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
+/** The bar's controls are `aria-disabled` when busy or refused, never natively disabled, so focus stays on them. */
+const off = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true';
 const panelKeep = () => document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
 
 beforeEach(() => {
@@ -47,13 +50,10 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     render(<AskExperience {...props(checked, { onKeep })} />);
     expect(bar()).not.toBeNull();
     expect(within(bar()!).getByTitle('Make it warmer')).not.toBeNull();
-    // Lane A2's seat: present, empty, before Hold to See Before so Keep's place never moves.
-    const seat = bar()!.querySelector('[data-ask-strength-seat="true"]')!;
-    expect(seat.childElementCount).toBe(0);
-    expect(seat.className).toContain('h-7');
-    expect((seat as HTMLElement).style.width).toBe('144px');
-    expect(seat.compareDocumentPosition(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(barKeep().disabled).toBe(false);
+    // An amount only when the result can be scaled: this draft has none, so there is no seat and no gap for one.
+    expect(bar()!.querySelector('[data-ask-strength-seat="true"]')).toBeNull();
+    expect([...bar()!.querySelectorAll('[data-ask-result-part]')].map(part => part.getAttribute('data-ask-result-part'))).toEqual(['name', 'before', 'discard', 'keep']);
+    expect(off(barKeep())).toBe(false);
     expect(panelKeep().disabled).toBe(false);
     fireEvent.click(barKeep());
     expect(onKeep).toHaveBeenCalledExactlyOnceWith(checked.publicationReview);
@@ -78,37 +78,42 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     const checking: CreativeAssignmentViewV1 = { ...checked, execution: 'evaluating', publicationReview: null,
       actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
     const rendered = render(<AskExperience {...props(checking)} />);
-    expect(barKeep().disabled).toBe(true);
+    expect(off(barKeep())).toBe(true);
     expect(panelKeep().disabled).toBe(true);
     expect(barKeep().dataset.askKeepChecking).toBe('true');
     expect(within(bar()!).getByText(ASK_COPY.checking)).not.toBeNull();
     const label = barKeep().textContent;
     rendered.rerender(<AskExperience {...props(checked)} />);
-    expect(barKeep().disabled).toBe(false);
+    expect(off(barKeep())).toBe(false);
     expect(barKeep().textContent).toBe(label);
   });
 
-  it('holds Before only while pressed, and Keep is disabled while it is held (CP1 §11)', async () => {
+  it('shows Before on a click until the next click, and Keep is off while it is shown (CP1 §11)', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onKeep = vi.fn();
     render(<AskExperience {...props(checked, { onKeep })} />);
-    const hold = within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-    await waitFor(() => expect(hold.disabled).toBe(false));
+    const hold = within(bar()!).getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+    await waitFor(() => expect(off(hold)).toBe(false));
     fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(hold, { button: 0, pointerId: 1 });
+    // A click stays: the photo is shown without the draft, and the bar says so.
     expect(hold.getAttribute('aria-pressed')).toBe('true');
+    expect(within(bar()!).getByText(ASK_RESULT_BAR_COPY.showingBefore)).not.toBeNull();
     await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="hold"]')).not.toBeNull());
-    expect(barKeep().disabled).toBe(true);
+    expect(off(barKeep())).toBe(true);
     expect(panelKeep().disabled).toBe(true);
     fireEvent.click(barKeep()); fireEvent.click(panelKeep());
     expect(onKeep).not.toHaveBeenCalled();
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 1 });
     fireEvent.pointerUp(hold, { button: 0, pointerId: 1 });
+    expect(hold.getAttribute('aria-pressed')).toBe('false');
     expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
-    expect(barKeep().disabled).toBe(false);
-    // The keyboard holds it the same way, and leaving the control releases it.
+    expect(off(barKeep())).toBe(false);
+    // The keyboard does the same, and leaving the control mid-press puts the draft back.
     fireEvent.keyDown(hold, { key: ' ' });
-    expect(barKeep().disabled).toBe(true);
+    expect(off(barKeep())).toBe(true);
     fireEvent.blur(hold);
-    expect(barKeep().disabled).toBe(false);
+    expect(off(barKeep())).toBe(false);
   });
 
   it('shows the original photo for a subject correction and restores the draft when marking is cancelled', async () => {
@@ -126,12 +131,12 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     rendered.rerender(<AskExperience {...initial} view={correction} messages={[...messages, { id: 'm2', role: 'user', text: words }]} />);
     expect(getAskAreaRawState().toolMode).toBe('point');
     await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="marking"]')).not.toBeNull());
-    expect(barKeep().disabled).toBe(true);
+    expect(off(barKeep())).toBe(true);
     fireEvent.click(barKeep());
     expect(onKeep).not.toHaveBeenCalled();
     act(() => cancelAskAreaPendingRequest());
     expect(workspace.querySelector('[data-ask-before-layer="marking"]')).toBeNull();
-    expect(barKeep().disabled).toBe(false);
+    expect(off(barKeep())).toBe(false);
   });
 
   it('wipes the before image away when the first draft lands, on the compositor, over a layer that never takes a pointer', async () => {
@@ -187,7 +192,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       const onInput = vi.fn();
       const photo = ports();
       render(<AskExperience {...props(checked, { onInput, photo })} />);
-      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
+      await waitFor(() => expect(off(within(bar()!).getByRole('button', { name: ASK_COPY.before }))).toBe(false));
       fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
       expect(onInput).not.toHaveBeenCalled();
       expect(workspace.querySelector('[data-ask-before-layer="unwipe"]')).not.toBeNull();
@@ -230,7 +235,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.showEditorPanels }));
     expect(onShowEditorPanels).toHaveBeenCalledOnce();
     expect(onInput).not.toHaveBeenCalled();
-    expect(barKeep().disabled).toBe(false);
+    expect(off(barKeep())).toBe(false);
   });
 
   it('Escape closes an open 1:1 loupe and leaves the draft on the photo', async () => {
@@ -460,9 +465,15 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   const rendered = render(<AskDraftBar {...input} />);
   const meta = workspace.querySelector('[data-ask-draft-meta="true"]')!;
   expect(meta).not.toBeNull();
-  expect(meta.className).toContain('absolute');
-  expect(meta.querySelector('[data-ask-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
-  expect(meta.querySelector('[data-ask-zero-outside-badge="true"]')?.textContent).toBe(ASK_COPY.zeroOutsideBadge);
+  // The versions switch and the one line float over the bar in its stack, so the bar keeps its height.
+  const stack = workspace.querySelector<HTMLElement>('[data-ask-result-stack]')!;
+  expect(stack.className).toContain('absolute');
+  expect(stack.contains(meta)).toBe(true);
+  // Spend and the verified zero sit at the end of the bar's one line.
+  expect(stack.querySelectorAll('[data-ask-result-check]')).toHaveLength(1);
+  const lineEnd = stack.querySelector('[data-ask-result-check-end]')!;
+  expect(lineEnd.querySelector('[data-ask-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
+  expect(lineEnd.querySelector('[data-ask-zero-outside-badge="true"]')?.textContent).toBe(ASK_COPY.zeroOutsideBadge);
 
   // Keyboard ArrowLeft toggles between Enhanced and Local.
   const toggleGroup = within(meta as HTMLElement).getByRole('group', { name: ASK_COPY.draftVersionGroup });
@@ -476,9 +487,9 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
   // The open loupe stacks above the version pill: both stack in the bar's own context, with no context between.
   const zIndex = (element: Element) => Number(/(?:^|\s)z-\[(\d+)\]/.exec(element.className)?.[1]);
-  expect(zIndex(loupe)).toBeGreaterThan(zIndex(meta));
+  expect(zIndex(loupe)).toBeGreaterThan(zIndex(stack));
   const section = bar()!;
-  expect(meta.parentElement).toBe(section);
+  expect(stack.parentElement).toBe(section);
   for (let element = loupe.parentElement; element && element !== section; element = element.parentElement) {
     expect(element.className).not.toMatch(/(?:^|\s)-?(?:z-|transform|translate-|isolate|opacity-|blur|filter|contain-)/);
   }
@@ -519,14 +530,14 @@ it('turns Before off while a Keep settles and back on once it has', () => {
     keep: { canKeep: false, checking: false, pending: true, samePhoto: false, reason: ASK_COPY.keeping, failure: null, keep: vi.fn() },
   };
   const rendered = render(<AskDraftBar {...input} />);
-  const before = () => screen.getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-  expect(before().disabled).toBe(true);
+  const before = () => screen.getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+  expect(off(before())).toBe(true);
   fireEvent.pointerDown(before(), { button: 0, pointerId: 1 });
   fireEvent.keyDown(before(), { key: ' ' });
   expect(onHoldChange).not.toHaveBeenCalled();
 
   rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: true, pending: false, reason: null }} />);
-  expect(before().disabled).toBe(false);
+  expect(off(before())).toBe(false);
   fireEvent.keyDown(before(), { key: ' ' });
   expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
 });
@@ -616,7 +627,7 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     });
     const input = base();
     const rendered = render(<AskDraftBar {...input} />);
-    const before = () => within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore });
+    const before = () => within(bar()!).getByRole('button', { name: ASK_COPY.before });
     const discard = () => within(bar()!).getByRole('button', { name: ASK_COPY.discard });
     const word = (button: HTMLElement) => button.querySelector(':scope > span')!;
     expect(word(before()).className).not.toContain('sr-only');
@@ -641,26 +652,27 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     const input = base();
     const rendered = render(<AskDraftBar {...input} />);
     const status = () => workspace.querySelector<HTMLElement>('[data-ask-draft-status]')!;
-    expect(status().querySelector('[data-ask-draft-live-dot]')).not.toBeNull();
+    // At rest there is no status at all: no "Draft" word and no dot.
+    expect(status()).toBeNull();
+    expect(workspace.querySelector('[data-ask-draft-live-dot]')).toBeNull();
     rendered.rerender(<AskDraftBar {...checking(input)} />);
     expect(status().textContent).toBe(ASK_COPY.checking);
     expect(status().querySelector('[data-energy-mark="proving"]')).not.toBeNull();
-    expect(status().querySelector('[data-ask-draft-live-dot]')).toBeNull();
     rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, pending: true }} />);
     expect(status().querySelector('[data-energy-mark="keeping"]')).not.toBeNull();
     rendered.rerender(<AskDraftBar {...input} holding />);
     expect(status().firstElementChild).toBeNull();
-    expect(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }).querySelector('[data-ask-draft-bar-glyph-held="true"]')).not.toBeNull();
+    expect(within(bar()!).getByRole('button', { name: ASK_COPY.before }).querySelector('[data-ask-draft-bar-glyph-held="true"]')).not.toBeNull();
   });
 
   it('presses in under the pointer, and only Keep lifts', () => {
     render(<AskDraftBar {...base()} />);
     const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
     const discard = within(bar()!).getByRole('button', { name: ASK_COPY.discard });
-    for (const button of [keepButton, discard, within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })]) {
+    for (const button of [keepButton, discard, within(bar()!).getByRole('button', { name: ASK_COPY.before })]) {
       expect(button.className).toContain('mo-press');
     }
-    expect(keepButton.className).toContain('motion-safe:enabled:hover:-translate-y-px');
+    expect(keepButton.className).toContain('motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px');
     expect(keepButton.className).toContain('overflow-hidden');
     expect(discard.className).not.toContain('translate-y');
     expect(keepButton.className).toContain('ml-1.5');

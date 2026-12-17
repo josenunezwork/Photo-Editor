@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 A2 item 1: strength on the bar', () => {
-  it('sits in the seat with − / slider / +, readable as "Strength, 100 %", and steps of 25 send the coordinator’s set-strength', async () => {
+  it('sits in the seat as the slider alone, readable as "Strength, 100 %", and Page Up sends the coordinator’s set-strength', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props(view, { onInput })} />);
@@ -49,12 +49,18 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(within(seat as HTMLElement).getByRole('group', { name: ASK_COPY.strength })).not.toBeNull();
     expect(slider().getAttribute('aria-label')).toBe(ASK_COPY.strength);
     expect(slider().getAttribute('aria-valuetext')).toBe('100%');
-    // Before Hold to See Before, so Keep's place never moves.
-    expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    // Before the Before control, so the bar always reads name, amount, Before, Discard, Keep.
+    expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.before })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One amount, one control: no − / + buttons and no separate per-cent readout.
+    expect(within(seat as HTMLElement).queryAllByRole('button')).toEqual([]);
+    expect(bar().querySelector('[data-ask-strength-value]')).toBeNull();
+    // At "as asked" the thumb says nothing; off it, the thumb carries the value.
+    expect(bar().querySelector('[data-ask-dose-label]')).toBeNull();
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
     expect(onInput).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 125, context: view.inputContext });
+    expect(bar().querySelector('[data-ask-dose-label]')?.textContent).toBe('125%');
     // Keep waits for the value to land (the view still says 100 %).
-    expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keys: arrows step by 5, Page by 25, Home and End go to 0 and 200, each sent at once', async () => {
@@ -76,7 +82,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
     // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
     expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
-    expect((bar().querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(bar().querySelector('[data-ask-keep="bar"]')!.getAttribute('aria-disabled')).toBe('true');
     expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
     expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
     // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
@@ -92,7 +98,8 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     rendered.rerender(<AskExperience {...props(busy)} />);
     await screen.findByRole('slider');
     expect((slider() as HTMLElement).getAttribute('aria-disabled') ?? (slider().closest('[data-disabled]') ? 'true' : null)).toBe('true');
-    expect((within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    expect(slider().getAttribute('aria-valuenow')).toBe('100');
   });
 });
 
@@ -305,7 +312,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
 
 describe('ux-askstrengthdose: the dose track', () => {
   const dose = () => within(bar()).getByRole('slider');
-  const trackSvg = () => dose().querySelector<SVGSVGElement>(':scope > svg')!;
+  const trackSvg = () => dose().querySelector<SVGSVGElement>(':scope > div > svg')!;
   const pointer = (type: string, clientX: number) => act(() => { dose().dispatchEvent(new MouseEvent(type, { clientX, bubbles: true })); });
   const stillQuery = (reduce: boolean) => vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
     matches: reduce && query.includes('reduce'), media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
@@ -376,7 +383,7 @@ describe('ux-askstrengthdose: the dose track', () => {
     const view = await drafted();
     const rendered = render(<AskExperience {...props(view)} />);
     await screen.findByRole('slider');
-    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
     expect(dose().querySelector('[data-ask-dose-sheen]')).not.toBeNull();
     expect(dose().querySelector('animateTransform')).not.toBeNull();
     // Landed: the sheen goes.
@@ -386,7 +393,7 @@ describe('ux-askstrengthdose: the dose track', () => {
     stillQuery(true);
     render(<AskExperience {...props(view)} />);
     await screen.findByRole('slider');
-    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
+    fireEvent.keyDown(slider(), { key: 'PageUp' });
     expect(dose().querySelector('[data-ask-dose-sheen]')).toBeNull();
     expect(dose().querySelector('animate, animateTransform')).toBeNull();
     const thumb = dose().querySelector<SVGGElement>('[data-ask-dose-thumb]')!;
