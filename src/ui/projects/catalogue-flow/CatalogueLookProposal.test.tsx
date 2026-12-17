@@ -216,3 +216,18 @@ it('tells project Ask the settled look and runs the strip\'s own primary from th
   render(panel());
   expect(askProjectStanding('shop')).toBeNull();
 });
+
+it('holds the look line\'s height while the look is still being tried, so its words arriving do not push the photos down', () => {
+  strip({ step: 'try', look: { ...settings, margin: 0.075 } });
+  const view = render(panel());
+  const line = () => document.querySelector<HTMLElement>('[data-catalogue-look-proposal-summary-line]')!;
+  expect(summary()).toBeNull();
+  expect(line().classList.contains('min-h-[18px]')).toBe(true);
+  const before = line();
+  strip({ step: 'ready', look: settings });
+  view.rerender(panel());
+  // The same reserved line now carries the words, at the reserved height.
+  expect(line()).toBe(before);
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.classList.contains('leading-[18px]')).toBe(true);
+  expect(line().previousElementSibling!.id).toBe('catalogue-look-proposal-title');
+});

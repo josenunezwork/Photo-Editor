@@ -553,15 +553,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
-      {shown ? <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <p className="min-w-0 text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p>
+      {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
+          when they arrive. */}
+      {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
+        {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
         {adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
           {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
         {chips.canUndo ? <button className={`${QUIET_TEXT} -my-1.5 text-[11px]`} data-catalogue-look-undo disabled={!proposal.canAdjust}
           onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
-      </div> : null}
+      </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
       <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
         <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
