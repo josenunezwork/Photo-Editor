@@ -403,7 +403,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {unreadable !== null ? <AskReferenceRefusal line={unreadable} /> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${restMounted ? 'placeholder:text-transparent' : ''} ${text.length === 0 || recalledAt !== null ? 'pr-9' : 'pr-3'}`}
+      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${restMounted ? 'placeholder:text-transparent' : ''} ${recalledAt !== null && text.length > 0 ? 'pr-14' : text.length === 0 ? 'pr-9' : 'pr-3'}`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
@@ -464,6 +464,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       className="pointer-events-none absolute right-2.5 top-2.5 hidden h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:inline-flex">
       <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 8V2M2.5 4.5 5 2l2.5 2.5" /></svg>
     </kbd> : null}
+    {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}
     {recalledAt !== null && text.length > 0 ? <span data-ask-composer-recall-position="true" aria-hidden="true"
       className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_REST_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
     {restMounted ? <AskComposerRest continuation={continuation} area={areaQuestion !== null} fieldRef={fieldRef}
