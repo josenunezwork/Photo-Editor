@@ -97,6 +97,68 @@ describe('a stopped request reads one headline, the reassurance where it is true
   });
 });
 
+describe('the mark of the kind of stop sits beside the headline', () => {
+  it('draws the engine problem\'s own mark, and leaves the sentence, the action and the tone as they were', () => {
+    const stopped = makeView({ terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', engineProblem: { kind: 'sandbox-down' } });
+    const help = generalImageFailureHelp(stopped, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: true })!;
+    const region = renderStopped(stopped);
+    const marks = region.querySelectorAll('[data-engine-state-mark]');
+    expect(marks).toHaveLength(1);
+    const mark = marks[0]!;
+    expect(mark.getAttribute('data-engine-state-mark')).toBe('sandbox');
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.getAttribute('class')).toContain('text-secondary');
+    // The mark is the headline's neighbour in one grid, and adds no words to the status line.
+    const headline = within(region).getByRole('status');
+    expect(headline.parentElement).toBe(mark.parentElement);
+    expect(headline.parentElement!.className).toContain('grid-cols-[20px_1fr]');
+    expect(headline.textContent).toBe(help.sentence);
+    expect(region.getAttribute('data-general-image-failure-help')).toBe(help.action);
+    const action = region.querySelector(`[data-general-image-failure-action="${help.action}"]`)!;
+    expect(action.textContent).toBe(help.actionLabel);
+    expect(action.querySelector('svg')).toBeNull();
+  });
+
+  it.each([
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'cli-signed-out' } }, 'signed-out'],
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }, 'usage-limit'],
+    [{ terminalReason: 'provider-unavailable', engineProblem: { kind: 'offline' } }, 'offline'],
+    [{ terminalReason: 'expired' }, 'timed-out'],
+    [{ terminalReason: 'internal', engineProblem: { kind: 'offline' } }, 'unknown'],
+  ] as const)('for %j it is %s', (overrides, kind) => {
+    expect(renderStopped(makeView(overrides)).querySelector('[data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe(kind);
+  });
+
+  it('keeps the tone attribute, takes the warning colour only on the warning surface, and is never red', () => {
+    const sentenceOnly = (stopped: GeneralImageTaskView) => render(<GeneralImageFailureCard part="sentence" view={stopped} sentence="It stopped." help={null} disabled={false}
+      retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />)
+      .container.querySelector<HTMLElement>('[data-general-image-failure-sentence="true"]')!;
+    const warn = sentenceOnly(makeView({ terminalReason: 'source-changed' }));
+    expect(warn.getAttribute('data-general-image-failure-tone')).toBe('warn');
+    expect(warn.querySelector('[data-engine-state-mark]')!.getAttribute('class')).toContain('text-warn');
+    cleanup();
+    const calm = sentenceOnly(makeView({ terminalReason: 'provider-unavailable' }));
+    expect(calm.getAttribute('data-general-image-failure-tone')).not.toBe('warn');
+    expect(calm.querySelector('[data-engine-state-mark]')!.getAttribute('class')).toContain('text-secondary');
+    expect(calm.innerHTML).not.toMatch(/danger/u);
+  });
+
+  it('shows no mark in the actions half, and ends the card on its action row with the support disclosure at the far end', () => {
+    const { container } = render(<GeneralImageFailureCard part="actions" view={view} sentence="It stopped." help={null} disabled={false}
+      retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
+    expect(container.querySelector('[data-engine-state-mark]')).toBeNull();
+    cleanup();
+    const region = renderStopped(makeView({ terminalReason: 'provider-unavailable' }));
+    const row = region.lastElementChild!;
+    expect(row.getAttribute('data-general-image-failure-actions')).toBe('true');
+    const disclosure = row.querySelector('[data-general-image-diagnostic-disclosure="true"]')!;
+    expect(disclosure.parentElement).toBe(row);
+    expect(row.lastElementChild).toBe(disclosure);
+    expect(disclosure.className).toContain('ml-auto');
+    expect(row.querySelector('[data-general-image-failure-action]')).not.toBeNull();
+  });
+});
+
 it('never offers Download Diagnostic as a next step: it waits in a closed disclosure', () => {
   const save = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
   card();

@@ -100,6 +100,8 @@ import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpe
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImagePlainShortLabel, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
+import { NEUTRAL_SURFACE_CLASS as PRE_START_PROBLEM_SURFACE_CLASS } from './GeneralImageFailureCard';
+import { EngineStateMark } from './EngineStateMark';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
@@ -2395,7 +2397,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               </button>
             </div>
           ) : null}
-          {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
+          {taskError && !view?.taskId ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
