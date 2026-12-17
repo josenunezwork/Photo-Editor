@@ -18,7 +18,9 @@ import { dilate, erode } from './morphology';
  * 2. Every candidate must touch at most two sides of the photo with at most {@link MAX_FRAME_SHARE} of its outline on
  *    the frame (a desk or a wall runs off the photo; a cable or a toe may graze it), meet the outline along at least
  *    {@link MIN_SEAM_PX} grid pixels, be at least {@link MIN_PART_RATIO} of the clicked part (smaller pieces are
- *    pattern, slivers and texture) and at most {@link MAX_PART_RATIO} times it.
+ *    pattern, slivers and texture) and at most {@link MAX_PART_RATIO} of it (a product touching the clicked one is
+ *    about its size; another part of the same object is clearly smaller). Every share below counts one-pixel
+ *    outlines on both sides.
  * 3. A candidate joins in one of two ways:
  *    - wrapped: at least {@link MIN_WRAPPED_SEAM_SHARE} of its outline runs along the clicked part. A sole under an
  *      upper or the lit rim under a shade is bordered by the object on most sides. Something merely behind the object
@@ -37,9 +39,12 @@ import { dilate, erode } from './morphology';
  * own outline. When nothing joins, the input array itself is returned, so a photo where the segmenter already found
  * the whole object is untouched byte for byte.
  *
- * Limits (measured on the demo photos, 2026-12-08): the two shares sit close to real cases. A sneaker sole measured
- * 0.42–0.67 of its outline on the upper depending on the click and the exact pixels, a shoe box behind it 0.33, a
- * plate under a spoon about 0.4; lowering {@link MIN_WRAPPED_SEAM_SHARE} to 0.4 joins the plate. A lamp's brass arm
+ * Limits: the 2026-12-08 demo-photo shares (a sneaker sole 0.42–0.67 of its outline on the upper, a shoe box behind it
+ * 0.33, a plate under a spoon about 0.4) were read with a two-pixel seam band against a one-pixel outline, about twice
+ * the true share; since 2026-12-17 the share is true, so a sole at a true 0.21–0.33 no longer counts as wrapped and
+ * keeps today's single-part outline. No share alone separates such a sole from a product beside the clicked one (0.33),
+ * so the rule prefers refusing. The generated sneaker and lamp fixtures exercise no join at all: the segmenter already
+ * outlines the whole sneaker, and the lamp's arm is under {@link MIN_PART_RATIO} of its shade. A lamp's brass arm
  * runs into its cord, whose frame contact (0.08–0.13) straddles {@link MAX_FRAME_SHARE}. So the join is conservative and
  * depends on where the click lands; a region model, not more thresholds, is the next step.
  *
@@ -61,12 +66,22 @@ const MAX_FRAME_SHARE = 0.12;
 const MIN_SEAM_PX = 2;
 /** A part is at least this share of the clicked part. */
 const MIN_PART_RATIO = 0.15;
-/** A part is at most this many times the clicked part, so a click is not swallowed by a large neighbour. */
-const MAX_PART_RATIO = 1.5;
-/** A part whose outline runs along the clicked part for at least this share is wrapped by it. */
+/**
+ * A part is at most this share of the clicked part: another part of the clicked object is clearly smaller than the part
+ * the click landed on, while a product touching the clicked one is about its size. Measured on the working grid
+ * (2026-12-17): joined parts 0.29 (arm on a shade) and 0.31 (insert in a body), a sneaker sole about 0.5 (lane notes on
+ * the demo photos); refused neighbours 0.87 (a box behind a shoe) and 0.94 (a touching product on a shelf). 0.7 keeps
+ * 1.4x headroom above the sole and refuses both neighbours by size alone.
+ */
+const MAX_PART_RATIO = 0.7;
+/**
+ * A part whose outline runs along the clicked part for at least this share is wrapped by it. True one-pixel shares,
+ * measured 2026-12-17 on the working grid: an insert in a body 0.75 (joins); a touching product 0.33 and a box behind a
+ * shoe 0.16 (refused).
+ */
 const MIN_WRAPPED_SEAM_SHARE = 0.5;
-/** A narrow joint is at most this share of the part's outline. */
-const MAX_NARROW_SEAM_SHARE = 0.12;
+/** A narrow joint is at most this share of the part's outline (an arm meeting a shade measured 0.026). */
+const MAX_NARROW_SEAM_SHARE = 0.06;
 /** A part at a narrow joint has a mean outline gradient of at least this share of the clicked part's. */
 const MIN_OUTLINE_RATIO = 0.6;
 /** And at least this gradient (smoothed Lab units across two grid pixels). */
@@ -123,7 +138,7 @@ function outlineStrength(mask: Uint8Array, grid: ObjectPartsGrid): number {
 
 /** Floods one colour region from `seed` outside `part`, marking `judged`. Null when it grows to background size or stays texture-sized. */
 function floodRegion(
-  seed: number, part: Uint8Array, near: Uint8Array, ring: Uint8Array, judged: Uint8Array, grid: ObjectPartsGrid, weakBelow: number,
+  seed: number, part: Uint8Array, near: Uint8Array, judged: Uint8Array, grid: ObjectPartsGrid, weakBelow: number,
 ): Region | null {
   const { w, h, sL, sA, sB, grad } = grid;
   const n = w * h;
@@ -166,7 +181,10 @@ function floodRegion(
     }
     if (edge) outlinePx += 1;
     if (onFrame) frame += 1;
-    if (ring[i]) seam += 1;
+    // The seam is the part of this outline that meets the clicked part: the same one-pixel outline as `outlinePx`, so
+    // the share is true (counting the two-pixel seed band instead read about twice the real share and joined a touching
+    // product as 'wrapped').
+    if (edge && touchesPart) seam += 1;
     if (!touchesPart && outer && !onFrame) {
       outerPx += 1;
       outerSum += grad[i]!;
@@ -252,13 +270,13 @@ export function joinObjectParts(part: Uint8Array, grid: ObjectPartsGrid, onDecis
   const reference = outlineStrength(part, grid);
   const minOutline = Math.max(MIN_OUTLINE_GRAD, reference * MIN_OUTLINE_RATIO);
 
-  const ring = dilate(part, w, h, 2);
+  const seeds = dilate(part, w, h, 2);
   const near = dilate(part, w, h, 1);
   const judged = new Uint8Array(n);
   const joined: Region[] = [];
   for (let s = 0; s < n; s += 1) {
-    if (!ring[s] || near[s] || judged[s]) continue;
-    const region = floodRegion(s, part, near, ring, judged, grid, reference * WEAK_EDGE_RATIO);
+    if (!seeds[s] || near[s] || judged[s]) continue;
+    const region = floodRegion(s, part, near, judged, grid, reference * WEAK_EDGE_RATIO);
     if (!region) continue;
     const reason = judge(region, partPixels, minOutline);
     const { members: _members, ...measures } = region;

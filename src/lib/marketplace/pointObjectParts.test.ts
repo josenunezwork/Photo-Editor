@@ -66,6 +66,15 @@ describe('joinObjectParts through the point segmenter', () => {
     expect(at(230, 60)).toBe(false);
   });
 
+  it('leaves out a product of about the same size touching the clicked one (two boxes side by side on a shelf)', () => {
+    const s = scene(240, 180, [255, 255, 255]);
+    s.paint((x, y) => y >= 34 && y < 150 && x >= 44 && x < 108, [212, 46, 40]);
+    s.paint((x, y) => y >= 34 && y < 150 && x >= 108 && x < 172, [36, 140, 218]);
+    const at = s.pick(76, 92);
+    expect(at(76, 92)).toBe(true);
+    expect(at(140, 92)).toBe(false);
+  });
+
   it('leaves out a separate thing across a gap (a spoon beside a mug)', () => {
     const s = scene();
     s.paint((x, y) => x >= 80 && x < 170 && y >= 60 && y < 170, WHITE);
@@ -105,7 +114,8 @@ describe('joinObjectParts on a grid', () => {
     const w = 80, h = 50;
     const g = grid(w, h, (x, y) => {
       if (x >= 10 && x < 40 && y >= 25 && y < 42) return 95;
-      if (x >= 25 && x < 60 && y >= 8 && y < 25) return 60;
+      // Smaller than the part (0.57x) so the seam share, not the size cap, is what refuses it.
+      if (x >= 25 && x < 42 && y >= 8 && y < 25) return 60;
       return 30;
     });
     const part = new Uint8Array(w * h);
@@ -113,6 +123,40 @@ describe('joinObjectParts on a grid', () => {
     const decisions: PartDecision[] = [];
     expect(joinObjectParts(part, g, d => decisions.push(d))).toBe(part);
     expect(decisions.map(d => d.reason)).toContain('long-seam');
+  });
+
+  it('measures the seam on the one-pixel outline and refuses an equal-size touching neighbour by size', () => {
+    const w = 80, h = 50;
+    const g = grid(w, h, (x, y) => {
+      if (x >= 10 && x < 30 && y >= 10 && y < 40) return 90;
+      if (x >= 30 && x < 50 && y >= 10 && y < 40) return 60;
+      return 30;
+    });
+    const part = new Uint8Array(w * h);
+    for (let y = 10; y < 40; y += 1) part.fill(1, y * w + 10, y * w + 30);
+    const decisions: PartDecision[] = [];
+    expect(joinObjectParts(part, g, d => decisions.push(d))).toBe(part);
+    const neighbour = decisions.find(d => d.pixels === 600)!;
+    // The neighbour meets the part along its 30-pixel left column: a true share of 30 / 96, not the 2x a seed band reads.
+    expect(neighbour.seam).toBe(30);
+    expect(neighbour.outlinePx).toBe(96);
+    expect(neighbour.reason).toBe('too-large');
+  });
+
+  it('does not count a smaller neighbour sharing one side as wrapped (true share 0.3, read as 0.6 by a two-pixel band)', () => {
+    const w = 80, h = 50;
+    const g = grid(w, h, (x, y) => {
+      if (x >= 10 && x < 30 && y >= 10 && y < 40) return 90;
+      if (x >= 30 && x < 45 && y >= 10 && y < 30) return 60;
+      return 30;
+    });
+    const part = new Uint8Array(w * h);
+    for (let y = 10; y < 40; y += 1) part.fill(1, y * w + 10, y * w + 30);
+    const decisions: PartDecision[] = [];
+    expect(joinObjectParts(part, g, d => decisions.push(d))).toBe(part);
+    const neighbour = decisions.find(d => d.pixels === 300)!;
+    expect(neighbour.seam).toBe(20);
+    expect(neighbour.reason).toBe('long-seam');
   });
 
   it('does not join a soft-edged patch at a narrow joint (out-of-focus background)', () => {
