@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
@@ -207,8 +207,10 @@ export function GeneralImageConnectionStatus({
         <EngineCopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
         </EngineCopyCommand>
-        {variant !== 'project' ? <details className="min-w-0">
-          <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
+        {variant !== 'project' ? <details className="group min-w-0">
+          <summary className="focus-ring inline-flex w-fit cursor-pointer list-none items-center gap-1 rounded text-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-secondary transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.troubleshooting}
+          </summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
             {fixKind === 'doctor' ? null : <>

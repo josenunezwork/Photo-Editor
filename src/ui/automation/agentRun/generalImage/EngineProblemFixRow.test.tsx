@@ -53,14 +53,16 @@ describe('EngineProblemFixRow: Check Again', () => {
     vi.useFakeTimers();
     const discover = vi.spyOn(generalImageConnection, 'discover').mockResolvedValue(undefined);
     const { container } = render(<EngineProblemFixRow problem={{ kind: 'offline' }} blocking={false} />);
-    fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.checkConnection }));
     expect(discover).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(ENGINE_PROBLEM_CHECK_MIN_MS - 1); });
     expect(container.querySelector('[data-busy-mark]')).not.toBeNull();
     expect(screen.getByRole('button', { name: COPY.checking }).getAttribute('aria-busy')).toBe('true');
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(container.querySelector('[data-busy-mark]')).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
+    // An unreachable engine is checked in the setup card's words, unlike the card's own Try Again beside it.
+    expect(screen.getByRole('button', { name: COPY.checkConnection })).toBeTruthy();
+    expect(COPY.checkConnection).toBe('Check Connection');
   });
 });
 

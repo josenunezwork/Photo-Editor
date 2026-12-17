@@ -55,7 +55,7 @@ function FixControl({ action, primary, runActive }: Readonly<{ action: EnginePro
     case 'restart-engine': return <RestartEngine className={className} runActive={runActive} />;
     case 'copy-command': return <CopyCommand className={className} command={action.command} label={action.label} />;
     case 'wait-until': return <WaitUntil until={action.until} />;
-    case 'check-again': return <CheckAgain className={className} arrived={false} />;
+    case 'check-again': return <CheckAgain className={className} arrived={false} label={COPY.checkConnection} />;
   }
 }
 
@@ -126,14 +126,14 @@ function WaitUntil({ until }: Readonly<{ until: number }>) {
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - at));
     return () => window.clearTimeout(timer);
   }, [now, passed, until]);
-  if (passed) return <CheckAgain className={ASK_CONTROL_CLASS} arrived={true} />;
+  if (passed) return <CheckAgain className={ASK_CONTROL_CLASS} arrived={true} label={COPY.checkAgain} />;
   // Plain words with the clock, not a pill: nothing here can be pressed until the limit lifts.
   return <span data-engine-problem-wait="true" className="numeric inline-flex min-h-7 w-fit items-center gap-1.5 text-[12px] leading-4 text-secondary">
     <ClockGlyph /><span>{engineProblemWaitLabel(until, now)}</span>
   </span>;
 }
 
-function CheckAgain({ className, arrived }: Readonly<{ className: string; arrived: boolean }>) {
+function CheckAgain({ className, arrived, label }: Readonly<{ className: string; arrived: boolean; label: string }>) {
   const [busy, setBusy] = useState(false);
   const still = usePrefersReducedMotion();
   const live = useRef(true);
@@ -160,7 +160,7 @@ function CheckAgain({ className, arrived }: Readonly<{ className: string; arrive
   return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-problem-checking={busy ? 'true' : undefined}
     aria-busy={busy || undefined} className={`${className} w-fit gap-1.5`} onClick={() => void check()}>
     <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AgainGlyph />}</span>
-    {busy ? COPY.checking : COPY.checkAgain}
+    {busy ? COPY.checking : label}
   </button>;
 }
 
