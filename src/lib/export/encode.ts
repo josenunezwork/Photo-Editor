@@ -240,6 +240,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       : encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
   }
   const encoding = await import('./encoding');
+  // No MozJPEG here: high-compression JPEG runs in exportEncode.worker.ts, which registers it (mozjpegRegister.ts).
+  // Importing it from this shared file would inline the glue into every IIFE worker that reaches encode.ts.
   return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
 }
 

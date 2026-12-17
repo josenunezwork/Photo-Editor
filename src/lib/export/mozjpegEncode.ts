@@ -208,10 +208,16 @@ async function instantiate(): Promise<ReadyMozjpeg | null> {
           // Always instantiate asynchronously so Chromium's main-thread 4 kB sync limit never triggers.
           void WebAssembly.instantiate(wasmModule, imports).then(
             (inst) => {
-              memory = Object.values(inst.exports).find(
-                (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
-              ) ?? null;
-              receiveInstance(inst);
+              // Emscripten runs initRuntime/static constructors inside receiveInstance; a throw there must
+              // reject the race below, not escape as an unhandled rejection that hangs every encode.
+              try {
+                memory = Object.values(inst.exports).find(
+                  (value): value is WebAssembly.Memory => value instanceof WebAssembly.Memory,
+                ) ?? null;
+                receiveInstance(inst);
+              } catch (error: unknown) {
+                rejectAsyncInstantiate?.(error);
+              }
             },
             (error: unknown) => {
               rejectAsyncInstantiate?.(error);
@@ -244,6 +250,33 @@ async function readyInstance(): Promise<ReadyMozjpeg | null> {
 }
 
 /**
+ * Runs one encode; a progressive file whose DQT is 16-bit is encoded again in the baseline mode.
+ * Progressive mode does not force-baseline the tables, so low qualities write Pq=1 tables under an 8-bit SOF2,
+ * which T.81 B.2.4.1 forbids (and `inspectSource` rejects). Browser, worker and CLI encoders all go through here.
+ */
+export function encodeWithTableGuard<T extends Uint8Array | null | undefined>(
+  encode: (options: MozjpegRawOptions) => T, quality: number, mode: MozjpegMode,
+): T {
+  const first = encode(mozjpegOptionsFor(quality, mode));
+  return mode === 'progressive' && first && hasWideQuantTable(first) ? encode(mozjpegOptionsFor(quality, 'baseline')) : first;
+}
+
+/** True when any DQT segment before the first scan declares 16-bit precision (Pq=1). */
+export function hasWideQuantTable(jpeg: Uint8Array): boolean {
+  let offset = 2;
+  while (offset + 4 <= jpeg.length && jpeg[offset] === 0xff && jpeg[offset + 1] !== 0xda) {
+    const length = (jpeg[offset + 2]! << 8) | jpeg[offset + 3]!;
+    if (jpeg[offset + 1] === 0xdb) {
+      for (let at = offset + 4; at < offset + 2 + length; at += 1 + (jpeg[at]! >> 4 ? 128 : 64)) {
+        if (jpeg[at]! >> 4 !== 0) return true;
+      }
+    }
+    offset += 2 + length;
+  }
+  return false;
+}
+
+/**
  * Encode RGBA8 pixels (alpha ignored, opaque matte expected from caller) as 4:4:4 JPEG using
  * MozJPEG WASM with trellis quantisation and optimised Huffman tables (`'progressive'` or
  * `'baseline'`). Returns `null` when unavailable, refused, or on any error/trap so the caller
@@ -265,8 +298,10 @@ export async function encodeMozjpeg(
 
   try {
     ready.messages.length = 0;
-    encodeCalls += 1;
-    const encoded = ready.module.encode(data, width, height, mozjpegOptionsFor(quality, mode));
+    const encoded = encodeWithTableGuard((options) => {
+      encodeCalls += 1;
+      return ready.module.encode(data, width, height, options);
+    }, quality, mode);
     if (!encoded || encoded.byteLength < 4 || ready.messages.length > 0) {
       return latch();
     }

@@ -11,7 +11,7 @@ import {
   MOZJPEG_ENCODER_NAME,
   MOZJPEG_WASM_SHA256,
   ensureClosureFreeImageData,
-  mozjpegOptionsFor,
+  encodeWithTableGuard,
   type MozjpegMode,
   type MozjpegRawOptions,
 } from '@/lib/export/mozjpegEncode';
@@ -108,7 +108,7 @@ const defaultMozjpegCliEncoder: MozjpegCliEncoder = {
     if (!active) return null;
     try {
       active.messages.length = 0;
-      const encoded = active.encode(data, width, height, mozjpegOptionsFor(quality, mode));
+      const encoded = encodeWithTableGuard((options) => active.encode(data, width, height, options), quality, mode);
       if (!encoded || encoded.byteLength < 4 || active.messages.length > 0) {
         mozjpegLoadFailed = true;
         mozjpegActive = null;

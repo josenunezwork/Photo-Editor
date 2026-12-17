@@ -152,6 +152,8 @@ function jpegInfo(bytes: Buffer, options: InspectSourceOptions = {}): SourceInfo
           const id = chunk[1]!, table = chunk[2]!;
           if (!ids.has(id)) throw new Error('jpeg-invalid-scan-component');
           tables.requireProgressiveAcHuffman(table & 15);
+          // Every AC scan of a component follows that component's first DC scan.
+          if (dcAl.get(id) === -1) throw new Error('jpeg-invalid-scan');
           const band = acAl.get(id)!;
           for (let k = ss; k <= se; k++) {
             if (ah === 0 ? band[k] !== -1 : band[k] !== ah) throw new Error('jpeg-invalid-scan');
@@ -199,7 +201,8 @@ function jpegInfo(bytes: Buffer, options: InspectSourceOptions = {}): SourceInfo
       if (dcAl.get(id) !== 0) throw new Error('jpeg-invalid-scan-component');
       const band = acAl.get(id)!;
       for (let k = 1; k <= 63; k++) {
-        if (band[k]! > 0) throw new Error('jpeg-invalid-scan');
+        // Every AC band must have been delivered down to full precision (Al 0); -1 means never seen.
+        if (band[k]! !== 0) throw new Error('jpeg-invalid-scan');
       }
     }
   } else if (scanIds.size !== components) {

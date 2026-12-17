@@ -678,6 +678,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
+  // High-compression JPEG: loaded on first use only, so it ships in the on-demand image-codecs root, not the install precache.
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/mozjpegRegister.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
@@ -2017,7 +2020,7 @@ export function libheifPageChunkFileName(): string {
 
 /** `libheif.wasm` and `icc_transform.wasm` sit in the on-demand `heic-lazy/` root (never install-precached); every other page asset keeps Vite's default. */
 export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
-  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm');
+  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm') || asset.names.includes('mozjpeg_enc.wasm');
   return `${heicLazy ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
 }
 
@@ -2089,7 +2092,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/heal-wasm/heal.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
-  { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: 'assets' },
+  { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },
 ];
 
 export interface SharedLazyWasmBuildState {
@@ -2388,6 +2391,8 @@ export default defineConfig(({ command }) => {
           if (id.includes('node_modules/libheif-js/')) return undefined;
           // @jsquash/jpeg's mozjpeg_enc glue is reached only through `mozjpegEncode.ts` when high-compression
           // JPEG export is chosen; keep it in that lazy dynamic chunk, never in the boot `vendor` chunk.
+          // It rides with the loader pinned to `image-codecs-lazy/`, so it is on-demand, never install-precached.
+          if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'image-codecs';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (

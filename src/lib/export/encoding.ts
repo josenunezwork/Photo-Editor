@@ -187,6 +187,13 @@ async function finalizePngExport(
   return finalizeRasterExport(new Blob([bytes as BlobPart], { type }), 'png', metadata, resolution, omitColorProfile);
 }
 
+type MozjpegEncoderFn = (
+  data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number, mode: 'progressive' | 'baseline',
+) => Promise<Uint8Array | null>;
+let mozjpegEncoder = null as MozjpegEncoderFn | null;
+/** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
+export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
+
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
@@ -284,11 +291,11 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     && (options.jpegCompression === 'mozjpeg' || options.jpegCompression === 'mozjpeg-baseline');
   let mozjpegBytes = null as Uint8Array | null;
   if (useMozjpeg && quality !== undefined) {
-    // Loaded lazily only when high-compression JPEG is explicitly chosen, never in boot bytes.
-    // Returns null on load failure, digest mismatch, or trap so the standard encoders below stay the fallback.
-    const { encodeMozjpeg } = await import('./mozjpegEncode');
+    // The encoder is registered by the one caller that ships it (see mozjpegRegister.ts), never imported here:
+    // a dynamic import in this file would inline the glue into every IIFE worker that reaches encoding.ts.
+    // No registration, a load failure, a digest mismatch or a trap return null, so the standard encoders below stay the fallback.
     const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
-    mozjpegBytes = await encodeMozjpeg(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode);
+    mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
   }
   if (mozjpegBytes) {
     encoded = new Blob([mozjpegBytes as BlobPart], { type: mimeType });

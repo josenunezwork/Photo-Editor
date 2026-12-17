@@ -2,6 +2,7 @@ import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
+import './mozjpegRegister';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './encode';
 import { installSizePackWorker } from './pngSizePack/sizePack.worker';
@@ -37,7 +38,7 @@ scope.onmessage = ({ data: request }) => {
       }
       const pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
-      // High-compression JPEG (`request.options.jpegCompression`) stays lazy inside encodePixelsToBlob.
+      // High-compression JPEG (`request.options.jpegCompression`) uses the encoder registered by mozjpegRegister.
       const blob = await encodePixelsToBlob(pixels, request.options);
       scope.postMessage({ id: request.id, blob, thumbnailPending: !!request.previewMaxEdge });
       if (request.previewMaxEdge) {

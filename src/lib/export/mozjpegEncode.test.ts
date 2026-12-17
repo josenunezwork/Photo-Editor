@@ -8,6 +8,7 @@ import { decode as decodeJpeg } from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodePixelsToBlob } from './encoding';
+import './mozjpegRegister';
 import { setJpegWasmSourceForTests } from './jpegWasmEncode';
 import {
   MOZJPEG_WASM_BYTES,
@@ -149,8 +150,8 @@ describe('lazy MozJPEG high-compression JPEG export', () => {
     expect(createHash('sha256').update(wasmBytes).digest('hex')).toBe(MOZJPEG_WASM_SHA256);
     expect(wasmBytes.byteLength).toBe(MOZJPEG_WASM_BYTES);
     const encodingSrc = readFileSync(new URL('./encoding.ts', import.meta.url), 'utf8');
-    expect(encodingSrc).toContain("import('./mozjpegEncode')");
-    expect(encodingSrc).not.toMatch(/^\s*import\s+[^;]*mozjpegEncode/m);
+    // The encoder reaches encoding.ts only through mozjpegRegister.ts (finding 2 of review round 1).
+    expect(encodingSrc).not.toMatch(/mozjpegEncode['"]/);
   });
 
   it('leaves default JPEG export untouched and routes explicit mozjpeg/mozjpeg-baseline through encodeMozjpeg', async () => {
