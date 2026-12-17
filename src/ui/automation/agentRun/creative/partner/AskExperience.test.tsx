@@ -2174,6 +2174,19 @@ describe('an engine-only request with no engine drafts its on-device version', (
     expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Blurred background'));
   });
 
+  it('says no draft was made, and offers the engine, when no on-device version can be drafted', async () => {
+    const words = 'Replace the background with a sunny beach';
+    const sent: string[] = [], onConnectEngine = vi.fn();
+    const mounted = render(<Harness words={words} sent={sent} onConnectEngine={onConnectEngine} answer={(_text, revision) => hintFor(words, revision)} />);
+    await send(mounted.container);
+    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white', 'submit:Blur the background']);
+    // Nothing is on the photo, so nothing in the thread may say it is.
+    expect(document.body.textContent).not.toMatch(/here is the on-device version/iu);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersionUnavailable);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(onConnectEngine).toHaveBeenCalledWith(words);
+  });
+
   it('drafts warmer, brighter light and then keeps it to the named side', async () => {
     const words = 'Add soft morning light from left and realistic cast shadow';
     const checked = await creativeAssignmentCheckedViewFixtureV1();
