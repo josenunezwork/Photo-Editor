@@ -76,6 +76,7 @@ import {
   askSetProjectLookCandidates, askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
   type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
 } from './askSetToProjectLook';
+import { resolveAskScope, resolveLiveSetProjectId, type AskActiveScope } from './askSetProjectScope';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -165,7 +166,7 @@ export interface AskSetInspectionView {
 export interface AskSetSessionView {
   readonly open: boolean;
   readonly intent: AskSetCompiledIntent | null;
-  readonly scope: AskSetResolvedScope;
+  readonly scope: AskActiveScope;
   readonly projectId: string | null;
   readonly projectName: string | null;
   readonly hasProject: boolean;
@@ -921,7 +922,15 @@ export function useAskSetController(options: {
 
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
-  const [scope, setScope] = useState<AskSetResolvedScope>('project');
+  const [scope, setScope] = useState<AskActiveScope>(() => {
+    const editor = useEditorStore.getState();
+    return resolveAskScope({
+      hasOpenPhoto: editor.document !== null,
+      hubOpen: editor.hubOpen,
+      projectScopeId: readEffectiveAskProjectScopeId(),
+      hubProjectId: useLibraryStore.getState().hubProjectId,
+    });
+  });
   const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null } | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
@@ -993,7 +1002,7 @@ export function useAskSetController(options: {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
-  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null } | null>(null);
+  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null; readonly startedInProjectScope: boolean } | null>(null);
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
@@ -1097,7 +1106,8 @@ export function useAskSetController(options: {
   const [engineSpendUnavailable, setEngineSpendUnavailable] = useState(false);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const sessionProjectIdRef = useRef<string | null>(null);
-  const scopeRef = useRef<AskSetResolvedScope>('project');
+  const sessionStartedInProjectRef = useRef(false);
+  const scopeRef = useRef<AskActiveScope>(scope);
   const transientLeaseDepthRef = useRef(0);
   const stableLinkedProjectIdRef = useRef<string | null>(null);
   // Keep reads this ref, not render state: a click queued before React re-renders must still be refused
@@ -1167,16 +1177,25 @@ export function useAskSetController(options: {
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
-    if (projectScopeId) return projectScopeId;
     const editor = useEditorStore.getState();
+    const transient = transientLeaseDepthRef.current > 0
+      || editor.automationDocumentIsolationActive
+      || useAgentWorkspaceStore.getState().hubAskTransientLeaseCount > 0;
     let linkedProjectId: string | null;
-    if (transientLeaseDepthRef.current > 0 || editor.automationDocumentIsolationActive) {
+    if (transient) {
       linkedProjectId = stableLinkedProjectIdRef.current;
     } else {
       linkedProjectId = editor.document ? getProjectDocumentLink(editor.document.id)?.projectId ?? null : null;
       stableLinkedProjectIdRef.current = linkedProjectId;
     }
-    return linkedProjectId ?? useLibraryStore.getState().hubProjectId;
+    return resolveLiveSetProjectId({
+      hubOpen: transient ? true : editor.hubOpen,
+      hasOpenPhoto: !transient && editor.document !== null,
+      explicitProjectScopeId: projectScopeId,
+      linkedProjectId,
+      hubProjectId: useLibraryStore.getState().hubProjectId,
+      startedInProjectScope: sessionStartedInProjectRef.current,
+    });
   }, []);
 
   const makePngUrl = useCallback((pngBytes: Uint8Array): string => {
@@ -1410,21 +1429,45 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
+    engineAssignmentRef.current = null;
+    engineSpendSourceRef.current = null;
+    setEngineRunning(false);
+    setEngineStarted(false);
+    setEngineSpend(null);
+    setEngineSpendUnavailable(false);
+    clearPendingEngineReply();
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
+    fixAbortRef.current?.abort();
+    keptRecordsRef.current.clear();
+    reviewRevisionRef.current += 1;
     revokeAllUrls();
     internalMapRef.current.clear();
     prepContextRef.current = null;
+    setJudgementRef.current = null;
+    referenceProfileRef.current = null;
+    frozenToneSamplesRef.current = new Map();
     commitTiles([]);
     pendingReferenceRef.current = null;
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
     followUpLogRef.current = emptySetFollowUpLog();
     sessionProjectIdRef.current = null;
+    sessionStartedInProjectRef.current = false;
+    chosenScopeRef.current = null;
+    const editor = useEditorStore.getState();
+    const nextScope = resolveAskScope({
+      hasOpenPhoto: editor.document !== null,
+      hubOpen: editor.hubOpen,
+      projectScopeId: readEffectiveAskProjectScopeId(),
+      hubProjectId: useLibraryStore.getState().hubProjectId,
+    });
+    scopeRef.current = nextScope;
+    setScope(nextScope);
     setOpen(false);
     setIntent(null);
     setProjectId(null);
-    setPreparing(false);
+    markPreparing(false);
     setPreparedCount(0);
     setKeepingAll(false);
     setKeepProgress(null);
@@ -1432,7 +1475,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, commitTiles, revokeAllUrls]);
+  }, [abortPrepRetries, beginSetLifecycleEvent, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -2427,7 +2470,8 @@ export function useAskSetController(options: {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
       const reply: AskSetReplyHandler = requestReply ?? ((text, drafted) => actionReply?.(text, drafted, actionId));
-      const openDoc = useEditorStore.getState().document;
+      const editorState = useEditorStore.getState();
+      const openDoc = editorState.document;
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
       // A refused reuse request starts nothing: it is answered before the set's lifecycle moment, so the open set,
@@ -2485,7 +2529,14 @@ export function useAskSetController(options: {
       const linkedProjectId = linkedLink?.projectId ?? null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
-      const activeProjectId = projectScopeId ?? linkedProjectId ?? library.hubProjectId;
+      const activeProjectId = resolveLiveSetProjectId({
+        hubOpen: editorState.hubOpen,
+        hasOpenPhoto: openDoc !== null,
+        explicitProjectScopeId: projectScopeId,
+        linkedProjectId,
+        hubProjectId: library.hubProjectId,
+        startedInProjectScope: false,
+      });
       const project = activeProjectId
         ? library.projects.find(item => item.id === activeProjectId) ?? null
         : null;
@@ -2524,8 +2575,15 @@ export function useAskSetController(options: {
       // removed or rescoped during that read still retires it (and the fence after the read holds). Stop during the
       // read puts the old binding back (and retires the old set if it no longer belongs where the person is).
       // A second new set during the first one's read keeps the binding from before the first: that is the set on screen.
-      if (!windowOpen) bindingBeforeNewSetRef.current = { projectId: sessionProjectIdRef.current };
+      if (!windowOpen) {
+        bindingBeforeNewSetRef.current = {
+          projectId: sessionProjectIdRef.current,
+          startedInProjectScope: sessionStartedInProjectRef.current,
+        };
+      }
+      const startedInProjectScope = chosenScope !== 'tabs' && Boolean(projectScopeId || editorState.hubOpen || openDoc === null);
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
+      sessionStartedInProjectRef.current = startedInProjectScope;
       const rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
@@ -2584,6 +2642,7 @@ export function useAskSetController(options: {
       }
       scopeRef.current = chosenScope;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
+      sessionStartedInProjectRef.current = startedInProjectScope;
       stableLinkedProjectIdRef.current = linkedProjectId;
       const engineOnly = isEngineOnlySetIntent(compiled);
       setScope(chosenScope);
@@ -4442,7 +4501,11 @@ export function useAskSetController(options: {
           reply?.(COPY.replyOutOfRange(ordinal, tilesRef.current.length), false);
           return;
         }
-        await runPreparation({ ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } }, scope, reply);
+        await runPreparation(
+          { ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } },
+          scope === 'photo' ? undefined : scope,
+          reply,
+        );
         return;
       }
 
@@ -4792,6 +4855,7 @@ export function useAskSetController(options: {
     haltSetChanges(turnRunning);
     if (pendingBinding) {
       sessionProjectIdRef.current = pendingBinding.projectId;
+      sessionStartedInProjectRef.current = pendingBinding.startedInProjectScope;
       const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId);
       if (pendingBinding.projectId !== null && (currentTargetProjectId() !== pendingBinding.projectId || !exists)) retire();
     }
@@ -4886,24 +4950,45 @@ export function useAskSetController(options: {
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);
+  const observedHubOpen = useEditorStore(state => state.hubOpen);
   const observedIsolated = useEditorStore(state => state.automationDocumentIsolationActive);
+  const observedHubAskTransient = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
   const observedHubProjectId = useLibraryStore(state => state.hubProjectId);
   const observedProjects = useLibraryStore(state => state.projects);
   useLayoutEffect(() => {
-    if (transientLeaseDepthRef.current === 0 && !observedIsolated) {
+    const transient = transientLeaseDepthRef.current > 0 || observedIsolated || observedHubAskTransient;
+    if (!transient) {
       stableLinkedProjectIdRef.current = observedDocId ? getProjectDocumentLink(observedDocId)?.projectId ?? null : null;
     }
     const boundProjectId = sessionProjectIdRef.current;
     if (boundProjectId !== null) {
-      const targetId = observedScopeId ?? stableLinkedProjectIdRef.current ?? observedHubProjectId;
+      const targetId = resolveLiveSetProjectId({
+        hubOpen: transient ? true : observedHubOpen,
+        hasOpenPhoto: !transient && observedDocId !== null,
+        explicitProjectScopeId: observedScopeId,
+        linkedProjectId: stableLinkedProjectIdRef.current,
+        hubProjectId: observedHubProjectId,
+        startedInProjectScope: sessionStartedInProjectRef.current,
+      });
       const exists = observedProjects.some(item => item.id === boundProjectId);
       if (targetId !== boundProjectId || !exists) {
         retire();
       }
     } else if (scopeRef.current === 'tabs' && intent !== null && observedScopeId !== null) {
       retire();
+    } else if (!open && intent === null && !transient) {
+      const idleScope = resolveAskScope({
+        hasOpenPhoto: observedDocId !== null,
+        hubOpen: observedHubOpen,
+        projectScopeId: observedScopeId,
+        hubProjectId: observedHubProjectId,
+      });
+      if (scopeRef.current !== idleScope) {
+        scopeRef.current = idleScope;
+        setScope(idleScope);
+      }
     }
-  }, [intent, observedDocId, observedHubProjectId, observedIsolated, observedProjects, observedScopeId, retire]);
+  }, [intent, observedDocId, observedHubAskTransient, observedHubOpen, observedHubProjectId, observedIsolated, observedProjects, observedScopeId, open, retire]);
 
   const projectObj = useLibraryStore(state =>
     projectId ? state.projects.find(item => item.id === projectId) ?? null : null,
