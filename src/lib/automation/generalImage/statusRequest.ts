@@ -14,6 +14,7 @@ import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from './glassContentsIntent';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader, parseGeneralImageProviderStateHeader, type GeneralImageProviderState } from './providerState';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, parseGeneralImageEngineProblemHeader, type GeneralImageEngineProblem } from './engineProblem';
 
 import { GENERAL_IMAGE_WORKER_ORIGIN as ORIGIN } from '@/lib/security/imageWorkerOrigin';
 const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET']);
@@ -82,7 +83,7 @@ function retryAfter(response: Response): number {
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
 export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
-  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; layerProgram: boolean; layerCandidateRanking: boolean; layerRepairFindings: boolean; layerSources?: readonly GeneralImageWorkerLayerSourceKind[]; layerSourceConcurrency?: number; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]; providerState?: GeneralImageProviderState; newerModels?: readonly string[] }>>;
+  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; layerProgram: boolean; layerCandidateRanking: boolean; layerRepairFindings: boolean; layerSources?: readonly GeneralImageWorkerLayerSourceKind[]; layerSourceConcurrency?: number; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]; providerState?: GeneralImageProviderState; engineProblem?: GeneralImageEngineProblem; newerModels?: readonly string[] }>>;
   assertActive: () => void;
   close: () => void;
 }> {
@@ -132,7 +133,8 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
               ? Number(concurrencyHeader) : undefined;
             const providerState = parseGeneralImageProviderStateHeader(response.headers.get(GENERAL_IMAGE_PROVIDER_STATE_HEADER));
             const newerModels = parseGeneralImageNewerModelsHeader(response.headers.get(GENERAL_IMAGE_NEWER_MODELS_HEADER));
-            return { value, ...(providerState ? { providerState } : {}), ...(newerModels ? { newerModels } : {}), ...(layerSourceConcurrency === undefined ? {} : { layerSourceConcurrency }), ...(localSkills ? { localSkills } : {}), ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}), ...(layerSources ? { layerSources } : {}), markRemoval: response.headers.get(GENERAL_IMAGE_REMOVAL_PLAN_HEADER) === GENERAL_IMAGE_REMOVAL_PLAN,
+            const engineProblem = parseGeneralImageEngineProblemHeader(response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER));
+            return { value, ...(providerState ? { providerState } : {}), ...(engineProblem ? { engineProblem } : {}), ...(newerModels ? { newerModels } : {}), ...(layerSourceConcurrency === undefined ? {} : { layerSourceConcurrency }), ...(localSkills ? { localSkills } : {}), ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}), ...(layerSources ? { layerSources } : {}), markRemoval: response.headers.get(GENERAL_IMAGE_REMOVAL_PLAN_HEADER) === GENERAL_IMAGE_REMOVAL_PLAN,
               operationPlan: response.headers.get(GENERAL_IMAGE_OPERATION_PLAN_HEADER) === GENERAL_IMAGE_OPERATION_PLAN,
               layerProgram: response.headers.get(GENERAL_IMAGE_LAYER_PROGRAM_HEADER) === GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
               layerCandidateRanking: response.headers.get(GENERAL_IMAGE_LAYER_RANK_HEADER) === GENERAL_IMAGE_LAYER_RANK_FEATURE,

@@ -30,6 +30,7 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from '@/lib/automation/generalImage/engineProblem';
 import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions, type Sam31WorkerRunner } from './service';
@@ -1152,6 +1153,20 @@ describe('paired worker HTTP boundary', () => {
   const response = await call('turn', payload);
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause: 'provider-auth' });
+ });
+ it('sends the engine problem with a refused turn as an exposed header, never in the body or as provider text', async () => {
+  const {call,backend} = await fixture();
+  const header = (response: Response) => response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER);
+  backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed with HTTP 401', 'provider-auth'); });
+  const refused = await call('turn', payload);
+  expect(refused.status).toBe(422);
+  expect(header(refused)).toBe('key-refused;tool=openai');
+  expect(refused.headers.get('Access-Control-Expose-Headers')).toContain(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER);
+  expect(await refused.json()).toEqual({ code: 'model-turn-refused', reason: 'provider-refused', receipt: null, cause: 'provider-auth' });
+  backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed before a response', 'provider-unavailable', undefined, { kind: 'offline' }); });
+  expect(header(await call('turn', payload))).toBe('offline;tool=openai');
+  backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('invalid-json'); });
+  expect(header(await call('turn', payload))).toBeNull();
  });
  it('returns an observation as a closed successful experiment outcome', async () => {
   const {call,runner} = await fixture();

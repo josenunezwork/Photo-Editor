@@ -16,6 +16,8 @@ import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipient
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
+import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
+import { engineProblemSentence } from './engineProblemCopy';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
@@ -300,8 +302,11 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       limitInputRef.current?.select();
     }
   }, [editingLimit]);
-  const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady;
-  const modelMissing = worker !== null && !worker.providerReady;
+  // A problem only the person can fix (engineProblem.ts) is said in the footer, and Send is not offered while it stands.
+  const engineProblem = worker?.engineProblem ?? null;
+  const problemBlocks = generalImageEngineProblemBlocksSend(engineProblem, Date.now());
+  const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady && !problemBlocks;
+  const modelMissing = worker !== null && !worker.providerReady && !problemBlocks;
   const service = worker?.imageService ?? null;
   const rawServiceName = generalImageServiceName(worker);
   const imageServiceActive = Boolean(allowImageServices && service);
@@ -349,7 +354,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const footerRef = useRef<HTMLElement>(null);
-  const connecting = !connected && !modelMissing;
+  const connecting = !connected && !modelMissing && !problemBlocks;
   const flatSend = connecting || sending;
   const referenceNoun = LOGO_WORD.test(goal) || references.some(ref => LOGO_WORD.test(ref.name)) ? 'logo' : 'reference';
   // Only references the image service will receive sit beside the request; an unticked one stays in its own row.
@@ -664,6 +669,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             <p data-general-image-send-service-recipient="true" className="min-w-0 break-words text-secondary">{recipients.imageServiceSentence}</p>
           </div> : null}
         </div>
+      ) : problemBlocks && engineProblem ? (
+        <p role="status" data-general-image-send-engine-problem="true" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p>
       ) : modelMissing ? (
         <p role="status" className="grid gap-0.5 text-[12px] leading-4 text-secondary">
           <span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span>

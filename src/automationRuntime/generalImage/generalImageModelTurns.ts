@@ -1,4 +1,5 @@
 import { GeneralImageAllowanceMismatchError, GeneralImageModelTurnError, GeneralImageUnsentModelRequestError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import {
   generalImageModelCallCapacity,
   isModelUsageWithinPolicy,
@@ -53,6 +54,7 @@ export class ModelAdmissionError extends Error {
     message: string,
     readonly reason: GeneralImageTaskTerminalReason,
     readonly refusalCause: GeneralImageModelRefusalCause | null = null,
+    readonly problem: GeneralImageEngineProblem | null = null,
   ) {
     super(message);
   }
@@ -247,6 +249,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
           error.refusalCause ? MODEL_COPY.refusal[error.refusalCause] : MODEL_COPY.providerUnavailable,
           'provider-unavailable',
           error.refusalCause,
+          error.problem,
         );
       }
       if (stalled) throw new GeneralImageCriticStallError();

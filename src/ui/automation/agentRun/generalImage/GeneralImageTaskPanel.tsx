@@ -696,7 +696,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const sendCardHoldSummary = holdSummaryFor('send-card', cardRegionalCropScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const letItSeeHoldSummary = holdSummaryFor('let-it-see');
-  const failureRetryHoldSummary = holdSummaryFor('failure-retry');
+  // Try Again repeats the latest Start with the same captured area, so its first image is held as Start's was.
+  const failureRetryHoldSummary = holdSummaryFor('failure-retry', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const startAgainHoldSummary = holdSummaryFor('start-again');
   const continueHoldSummary = holdSummaryFor('continue');
   const proceedHoldSummary = holdSummaryFor('proceed');

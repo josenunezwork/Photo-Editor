@@ -34,6 +34,7 @@ import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageE
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
+import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -239,6 +240,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
     GENERAL_IMAGE_PROVIDER_STATE_HEADER,
     GENERAL_IMAGE_NEWER_MODELS_HEADER,
+    GENERAL_IMAGE_ENGINE_PROBLEM_HEADER,
     REQUEST_ID_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -1723,7 +1725,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,newerModels:backendNewerModels,...visibleBackendStatus}=backendStatus;
+          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,engineProblem:_backendEngineProblem,newerModels:backendNewerModels,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
@@ -1737,6 +1739,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (backendProviderState) {
             try { response.setHeader(GENERAL_IMAGE_PROVIDER_STATE_HEADER, formatGeneralImageProviderStateHeader(backendProviderState)); } catch { /* A malformed advisory state is dropped, never the status. */ }
           }
+          // Why the engine cannot serve a request (a sign-in, a missing tool or key, a used-up quota, a stopped sandbox), in
+          // the closed form only, so the Send card can say it before anything is sent.
+          const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready);
+          if (engineProblem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(engineProblem));
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
@@ -2623,6 +2629,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             // The operator's one line on why: a structural check name, never provider text or request content.
             const detail = error.diagnostic ? formatGeneralImageProposalDiagnostic(error.diagnostic) : error.detail;
             process.stderr.write(`model-turn-refused ${error.reason}${detail ? `: ${detail}` : ''}\n`);
+            // The page's words for this stop come from this closed problem, named for the tool that served the turn.
+            const problem = generalImageEngineProblemForRefusal(error.problem, error.refusalCause, admittedPolicy[parsed.routing.route].provider ?? admittedPolicy.plannerProvider);
+            if (problem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(problem));
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}), ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         } finally { assignmentWatch.release(); }

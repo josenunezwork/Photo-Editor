@@ -127,7 +127,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       try { if (key) { policy = await routing(signal); providerReady = true; } }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null, ...(providerReady && newerModel ? { newerModels: [newerModel] } : {}) };
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'gemini', model: policy.routine.model, modelRouting: policy, providerReady, ...(key ? {} : { engineProblem: { kind: 'key-missing' as const, tool: 'gemini' as const } }), collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady }, imageService: null, ...(providerReady && newerModel ? { newerModels: [newerModel] } : {}) };
     },
     async propose(request, signal, deadlineAt) {
       const active = () => {
@@ -169,7 +169,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         countStatus = response.status;
         if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini count unavailable.'); }
         count = await boundedGeminiJson(response, 65_536);
-      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null); }
+      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null, undefined, countStatus === null ? { kind: 'offline' as const } : null); }
       if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused', null, 'the input token count is missing or over the limit', isRecord(count) && Number.isSafeInteger(count.totalTokens) && (count.totalTokens as number) > policy.maxInputTokens ? 'request-too-large' : null);
       active();
       refuseReplaced(selected.model);
@@ -221,7 +221,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       let parsed: unknown;
       try { parsed = JSON.parse(texts.join('')) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
       try { return { proposal: validateGeneralImageModelProposal(parsed, request), receipt }; }
-      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause); throw error; }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause, undefined, error.problem); throw error; }
     },
     async selectRepresentative(request, signal, deadlineAt?: number) {
       const active = () => {
