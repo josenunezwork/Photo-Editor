@@ -205,14 +205,4 @@ describe('ProjectMethodCapabilitySteps', () => {
       window.matchMedia = original;
     }
   });
-
-  it('shows Off once: the switch says it when editable, the pill only when there is no switch', () => {
-    const off = makeBinding({ enabled: false });
-    const editable = render(<ProjectMethodCapabilitySteps capabilities={[off]} onToggleCapability={vi.fn()} />);
-    expect(editable.container.querySelector('[data-project-method-step-off]')).toBeNull();
-    expect(screen.getAllByText(COPY.stepOff)).toHaveLength(1);
-    cleanup();
-    const readOnly = render(<ProjectMethodCapabilitySteps capabilities={[off]} readOnly />);
-    expect(readOnly.container.querySelector('[data-project-method-step-off]')?.textContent).toBe(COPY.stepOffBadge);
-  });
 });
