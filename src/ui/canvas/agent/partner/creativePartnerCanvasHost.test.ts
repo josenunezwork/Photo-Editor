@@ -927,7 +927,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
       expect(adoptedTarget).toBe('face');
       expect(adoptedAlpha![24 * 40 + 20]).toBe(0); // Torso inside subjectAlpha stays 0 in face mask
-      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
 
       expect(f.session.client.dispatch({
         type: 'steer',
@@ -942,7 +942,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         context: f.session.client.getView().inputContext!,
       }).code).toBe('accepted');
       await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
 
       // 2. Photo with no clear face on-device: asks for one drag over the face without setting a refusal banner, then reuses the dragged area.
       const fNoFace = fixture(40, 30);
@@ -984,7 +984,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(fNoFace.session.client.getView().reply).toEqual({
         kind: 'hint',
         reason: 'needs-area',
-        text: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
+        text: 'No clear face found. Drag over the face, then ask again.',
       });
 
       const dragged = new Float32Array(1200);
@@ -996,7 +996,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         context: fNoFace.session.client.getView().inputContext,
       }).code).toBe('accepted');
       await vi.waitFor(() => expect(fNoFace.session.client.getView().currentDraft).not.toBeNull());
-      expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
+      expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
     } finally {
       resetAskAreaState();
     }
