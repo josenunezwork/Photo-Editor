@@ -33,7 +33,20 @@ export interface AskMessage {
   readonly replyDrafted?: boolean;
   readonly discarded?: boolean;
   readonly unkept?: boolean;
+  /** How the person asked: typed words, or a chip, starter, look tile or offer they picked. Absent reads as typed. */
+  readonly via?: 'typed' | 'picked';
+  /** A picked turn's chip label, drawn in place of its words. */
+  readonly label?: string;
 }
+
+/**
+ * How an input from Ask came about, for the host's record of it. Absent: the person typed it. `then`: the follow-up
+ * steer of an offer the person picked; it rides on that picked turn and records no row of its own.
+ */
+export type AskInputMeta = Readonly<{ via: 'picked'; label: string; then?: boolean }>;
+
+/** A request waiting on the person to point at the photo: a prompt on the turn, never Ask's reply to it. */
+export type AskWaiting = Readonly<{ line: string; onCancel: () => void }>;
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
 export type AskRequestDraftResult = Readonly<{ code: 'staged' }> | Readonly<{ code: 'refused'; reason: AskRequestDraftRefusal }>;
@@ -157,7 +170,7 @@ export interface AskExperienceProps {
   readonly selectedArea?: CreativePartnerSelectedAreaControlsV1;
   readonly draft: AskDraft;
   readonly onDraftChange: (draft: AskDraft) => void;
-  readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;
+  readonly onInput: (input: CreativeAssignmentInputV1, meta?: AskInputMeta) => CreativeAssignmentDispatchResultV1 | void;
   /** Explicit human gesture only. The host revalidates and owns publication. */
   readonly onKeep: (review: CreativeAssignmentPublicationReviewV1) => void | Promise<void>;
   readonly presentation: AskPresentation;
@@ -180,6 +193,10 @@ export interface AskExperienceProps {
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
    */
   readonly onOpenEngine?: (text: string) => void;
+  /** The one place to turn the engine on, check it and fix it. Opening it starts, connects and sends nothing. */
+  readonly onOpenEngineDoor?: () => void;
+  /** Starts a new conversation about this photo; kept edits stay. */
+  readonly onStartFresh?: () => void;
   /** A small on-device picture of the open photo, shown before a first request. */
   readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */
