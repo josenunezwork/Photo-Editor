@@ -1,14 +1,14 @@
 {
-  "base": "38ed70dcc9854b6bbe7158bc43d8d5559af8d7fd799f2fc578a00feaa073cc0b",
-  "accepted": "1ba71ca40318b0411abb1640fc50e03a01c0b3d9da29b64e3a83061fef604f50",
+  "base": "1ba71ca40318b0411abb1640fc50e03a01c0b3d9da29b64e3a83061fef604f50",
+  "accepted": "b0962ba4cf909232a8edd1db2753c8775fd47c59fa8ca62486dcee25d14df641",
   "declarations": [
     {
-      "lane": "bs-sweeponce",
+      "lane": "markparts",
       "files": [
-        "src/lib/marketplace/qualification.ts"
+        "src/lib/marketplace/busySceneCutout.ts"
       ],
       "kind": "equivalent",
-      "reason": "measureSourceObjectEnvelope takes an optional already-measured default-option studio-sweep field (null included) for the same bytes and skips its own estimateStudioSweepField lookup; without the argument it is unchanged. Envelopes are deep-equal to main with and without the passed field on every synthetic cell in scripts/catalogue/editorRuntime.sweepOnce.test.ts. Other exports are byte-identical."
+      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): after the existing point outline, joinObjectParts (new, pointObjectParts.ts) may add neighbouring parts of the clicked object. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
