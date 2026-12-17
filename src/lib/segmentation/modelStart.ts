@@ -39,6 +39,19 @@ export function asModelStartFailure(error: unknown): Error {
 }
 
 /**
+ * A model's code that failed to load in the page itself, as a model-start failure that says whether the server could be
+ * reached. It asks about the file the error names, or else the app's own address; an error that is already one is kept.
+ */
+export async function asLoadFailure(error: unknown): Promise<Error> {
+  if (isModelStartFailure(error)) return asModelStartFailure(error);
+  const page = (globalThis as { location?: { href: string } }).location?.href;
+  const url = /https?:\/\/[^\s'"]+/.exec(messageOf(error))?.[0] ?? (page ? new URL('./', page).href : undefined);
+  if (!url) return asModelStartFailure(error);
+  const { offline, reason } = await describeLoadFailure(url, error);
+  return modelStartError(offline ? 'offline' : 'failed', reason);
+}
+
+/**
  * Why a file did not load, for a fetch or import that errored. HEAD is never answered from the service worker's store
  * (it handles GET only), so it asks the server itself: no answer means no connection; an answer means the file is
  * missing (its status) or arrived damaged or refused. Run from its source text in a worker's start code, so it names

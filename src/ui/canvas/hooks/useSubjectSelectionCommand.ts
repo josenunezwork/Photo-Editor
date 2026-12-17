@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Compositor } from '@/engine/Compositor';
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
-import { asModelStartFailure, needsConnection } from '@/lib/segmentation/modelStart';
+import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -47,7 +47,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     if (!mounted.current) result.dispose();
     else controller.current = result;
     return result;
-  }).catch((error: unknown) => { loading.current = null; throw asModelStartFailure(error); }), [renderer]);
+  }).catch(async (error: unknown) => { loading.current = null; throw await asLoadFailure(error); }), [renderer]);
   useEffect(() => {
     mounted.current = true;
     const track = (event: KeyboardEvent | PointerEvent) => { modifiers.current = { shiftKey: event.shiftKey, altKey: event.altKey }; };
