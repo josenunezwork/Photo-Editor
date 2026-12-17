@@ -2056,7 +2056,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return true;
   };
   /** Ask's own input: a request carries how the person asked, which only the recorded turn reads. */
-  const askSurfaceInput = (input: CreativeAssignmentInputV1, meta?: AskInputMeta) => {
+  // Ask announces a pick's mark (`onInputMeta`) just before the submit or steer it belongs to; it is read once here.
+  const announcedMeta = useRef<AskInputMeta | null>(null);
+  const askSurfaceInput = (input: CreativeAssignmentInputV1) => {
+    const meta = announcedMeta.current;
+    announcedMeta.current = null;
     pickedInput.current = meta && (input.type === 'submit' || input.type === 'steer') ? { text: input.text, meta } : null;
     return askInput(input);
   };
@@ -2717,7 +2721,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskProjectSave actions={actions} active={active} />
-      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput}
+      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
         acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
