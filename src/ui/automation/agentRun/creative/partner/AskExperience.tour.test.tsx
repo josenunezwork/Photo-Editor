@@ -34,7 +34,7 @@ function running(execution: CreativeAssignmentViewV1['execution']): CreativeAssi
 const visible = (element: Element) => !element.closest('.sr-only');
 
 describe('Ask tour: a running request', () => {
-  it.each(['interpreting', 'proposing', 'rendering', 'evaluating'] as const)('narrates %s under the request with a live mark and Stop beside it', execution => {
+  it.each(['interpreting', 'proposing', 'rendering', 'evaluating'] as const)('narrates %s under the request with a live mark; the send button is its Stop', execution => {
     const onInput = vi.fn();
     render(<AskExperience {...props({ view: running(execution), onInput })} />);
     const working = document.querySelector('[data-ask-working="true"]');
@@ -47,9 +47,10 @@ describe('Ask tour: a running request', () => {
     expect(working!.querySelector('[data-ask-working-mark="true"]')).not.toBeNull();
     // Said once in view: the band's copy of the stage leaves the view.
     expect(screen.getAllByText(askStageCopy(running(execution))).filter(visible)).toHaveLength(1);
-    fireEvent.click(within(working as HTMLElement).getByRole('button', { name: ASK_COPY.stop }));
+    expect(within(working as HTMLElement).queryByRole('button')).toBeNull();
+    fireEvent.click(document.querySelector('[data-testid="drive-ask-stop"]')!);
     expect(onInput).toHaveBeenCalledWith({ type: 'stop' });
-    expect(screen.getAllByRole('button', { name: ASK_COPY.stop })).toHaveLength(1);
+    expect(document.querySelectorAll('[data-ask-stop="true"]')).toHaveLength(1);
   });
 
   it('says the running stages in plain sentence case', () => {

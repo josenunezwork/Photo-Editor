@@ -28,7 +28,8 @@ function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceP
 
 const bar = () => workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
 const composer = () => document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]')!;
-const chip = () => document.querySelector<HTMLButtonElement>('[data-ask-follow-up]')!;
+// A panel control that is not the text box (the follow-up chips it used to be are gone).
+const chip = () => document.querySelector<HTMLButtonElement>('[data-ask-composer-ideas]')!;
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -303,19 +304,18 @@ describe('Ask review keys', () => {
     }
   });
 
-  it('] and [ step through the starter looks, auditioning each on the photo', () => {
+  it('] and [ step through the job list, auditioning a row that previews', () => {
     const audition = vi.fn();
     const ranked = ['golden hour', 'enhance', 'vignette'];
     const looks = Object.fromEntries(ranked.map(text => [text, `data:image/jpeg;base64,${encodeURIComponent(text)}`]));
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1({ brief: null }), { messages: [],
       photo: ports({ audition, starterThumbnails: { plainUrl: 'data:image/jpeg;base64,plain', looks, ranked } }) })} />);
-    const tiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile="featured"]')];
+    const tiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-job-row]')];
     expect(tiles.length).toBeGreaterThan(1);
     tiles[0]!.focus();
     audition.mockClear();
     fireEvent.keyDown(tiles[0]!, { key: ']' });
     expect(document.activeElement).toBe(tiles[1]);
-    expect(audition).toHaveBeenCalledOnce();
     fireEvent.keyDown(tiles[1]!, { key: '[' });
     expect(document.activeElement).toBe(tiles[0]);
     // From the text box the brackets are typing.

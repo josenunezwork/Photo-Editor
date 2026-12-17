@@ -56,6 +56,14 @@ describe('job list', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(rows()[0]);
   });
+
+  it('stays shut for words no job matches, so Esc still clears the box at once', () => {
+    const onDraftChange = vi.fn();
+    render(<AskExperience {...props({ onDraftChange, draft: { text: 'Preserve the original shadows and texture.', context: null } })} />);
+    expect(document.querySelector('[data-ask-job-list]')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(onDraftChange).toHaveBeenCalledWith({ text: '', context: null });
+  });
 });
 
 it('shows the waiting row for a needs-area reply, with no chips under it', () => {
@@ -86,9 +94,10 @@ it('follows a Keep with exactly one Next row, which carries the set action and E
   expect(next).toHaveLength(1);
   expect(next[0]!.getAttribute('data-ask-next-words')).toBe('kept');
   expect(next[0]!.querySelector('[data-ask-next-action="same-on-other-photos"]')).not.toBeNull();
-  // The set action is said once, in that row; the kept line carries no Export or Undo words of its own.
+  // The set action and Export are said once, in that row; the kept line carries neither.
   expect(document.querySelectorAll('[data-ask-apply-to-others]')).toHaveLength(1);
-  expect(document.querySelector('[data-ask-kept-undo]')).toBeNull();
+  expect(document.querySelectorAll('[data-ask-export], [data-ask-export-png]').length).toBeLessThanOrEqual(1);
+  expect(document.querySelector('[data-ask-export]:not([data-ask-next-words] *)')).toBeNull();
 });
 
 describe('Stop', () => {
