@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1d3b664e70866d9686778d7cff26a535e043dbf3",
-  "editorRevision": "1d3b664e70866d9686778d7cff26a535e043dbf3",
+  "qualifiedBase": "d2a841fedfcf291d5aa869ae2edb57a68039d8f6",
+  "editorRevision": "d2a841fedfcf291d5aa869ae2edb57a68039d8f6",
   "files": [
     {
       "path": "index.html",
@@ -12941,8 +12941,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx",
-      "sha256": "5610695a764d4b6101a13d334bfb92010c196ee5600464c98c9bdd079d6dff34",
-      "bytes": 9730
+      "sha256": "fdbe4c567778f7441b440d8ecacc1d77242df5ce1d2781d582080ceab2d461ac",
+      "bytes": 17242
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx",
@@ -12961,8 +12961,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx",
-      "sha256": "3b31bb060a472842f606442d576bebb1b7fcca68022d4db68ed57a10e4e22c7c",
-      "bytes": 6897
+      "sha256": "37d1a9bc74b5243e7978f9ba18bdaf02442794dd786d8e22c897610cc2367fd3",
+      "bytes": 12649
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageInspectorDialog.tsx",
@@ -12971,8 +12971,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageLayerProgramPanel.tsx",
-      "sha256": "3a97450306b8fa8e3811a80fa5641824561ba4160565e80015bce38ddfe9f186",
-      "bytes": 22821
+      "sha256": "5b526ac0f5c4cd6d670552edd667dd24a62483d11004047d4da37aad1eb1968e",
+      "bytes": 23180
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/ChannelMixerReview.tsx",
-      "sha256": "19c88132ea3f84eaecec0fa99e6cf7ef74f1cccec63927a746f6c6f88ddf4467",
-      "bytes": 20588
+      "sha256": "23e79076157cc6daa0ff8c280ca8a76a544246a4b69c1e40d7ef76221fe8f9d1",
+      "bytes": 20967
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/channelMixerReviewApply.ts",
@@ -17871,8 +17871,8 @@
     },
     {
       "path": "src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx",
-      "sha256": "09f2c4ee969135b5de851f26ecffd78d8bd86a92e3378e2fe6b3b46fcbcb5d35",
-      "bytes": 13865
+      "sha256": "40931c5229e3a7c57303f4792770e5e6ec469f027e38ff6c21ac7748a4935a35",
+      "bytes": 19267
     },
     {
       "path": "src/ui/panels/text-format-lazy/textFormatCopy.ts",
@@ -18966,8 +18966,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodLogoControl.tsx",
-      "sha256": "5b65c4d4f098bcc05d1cbdf420084bd363db346ecdbf64d56cfc661fb1f98296",
-      "bytes": 20248
+      "sha256": "6adacf965cf25d0e58c6113791f13968e1503cbb114759972e6f1bc620deef13",
+      "bytes": 25961
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodMaskLegend.tsx",
@@ -19001,8 +19001,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRequest.tsx",
-      "sha256": "4322d27eefc1b55825a9b312c672d782c3f74558d3104029058b20ed2220f878",
-      "bytes": 38911
+      "sha256": "9a5eb9256bf793e0085c2fb19d15f16a0ef9f3abd8faded1dd8138c55eaa31c0",
+      "bytes": 39777
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
