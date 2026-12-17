@@ -337,7 +337,7 @@ export async function runHeicDecodeTrial(options: TrialOptions = {}): Promise<Tr
     const rgba = generateSyntheticRgba(width, height, 42);
     const untaggedPng = encodeRgba8Png({ width, height, data: rgba }, { level: 1 });
     const p3Profile = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
-    const p3Png = await embedPngIccProfile(untaggedPng, p3Profile, 'Display P3');
+    const p3Png = await embedPngIccProfile(untaggedPng, p3Profile, 'Source ICC');
 
     const untaggedPngPath = join(workDir, 'synthetic-srgb.png');
     const p3PngPath = join(workDir, 'synthetic-p3.png');
