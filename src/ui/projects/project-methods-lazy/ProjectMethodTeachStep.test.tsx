@@ -22,6 +22,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
 import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { isProjectMethodFixGroup, projectMethodFixGroups, type ProjectMethodFixGroup } from './projectMethodFixGroups';
@@ -336,8 +337,9 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
     const teachView = render(<ProjectMethodTeachStep {...props} />);
     expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
-    await user.click(await screen.findByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup }));
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    // The engine door: its one fix is in the open, with no setup disclosure to press first.
+    expect(await screen.findByRole('button', { name: ENGINE_DOOR_COPY.action.copyStart })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
     const stepName = screen.getByRole('textbox', { name: COPY.stepNameLabel });
     await user.clear(stepName);
     await user.type(stepName, 'Check hardware kits');

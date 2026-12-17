@@ -41,7 +41,8 @@ import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/ask
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState, resolveActiveAskArea, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
-import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
+import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
+import { engineDoorDisplayedCommand } from '@/ui/automation/agentRun/generalImage/engineDoorView';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
@@ -62,7 +63,7 @@ import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from 
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
-vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {}, generalImageConnection: {
   get: () => engineConnection.state, subscribe: () => () => undefined, probing: () => false,
   discover: engineConnection.discover, connect: engineConnection.connect,
 } }));
@@ -652,7 +653,7 @@ describe('Ask production workspace host', () => {
       expect(visible('details').map(details => details.querySelector('summary')?.textContent)).toEqual([ASK_COPY.moreOptions]);
       expect(visible('h2').map(heading => heading.textContent)).toEqual([ASK_COPY.title]);
       expect(screen.queryByRole('button', { name: GENERAL_IMAGE_COPY.launch })).toBeNull();
-      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Enter Address' })).toBeNull();
 
       // The request names its layer limit; optional engine setup keeps its place in More Options.
       fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
@@ -660,7 +661,7 @@ describe('Ask production workspace host', () => {
       expect(await screen.findByText(askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 7, editableLayers: 1, layerReason: 'layer-topology' }))).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Flatten/ })).toBeNull();
       expect(screen.queryByText(ENGINE_CONNECTION_COPY.absent)).toBeNull();
-      expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Enter Address' })).toBeNull();
     } finally { delete (actions as { flattenImage?: unknown }).flattenImage; }
   });
 
@@ -854,7 +855,7 @@ describe('Ask production workspace host', () => {
         await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.markRemovalDeclined('logo')));
         expect(screen.queryByTestId('engine-task')).toBeNull();
         expect(engineConnection.discover).not.toHaveBeenCalled();
-        expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+        expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeNull();
       } else {
         const task = await screen.findByTestId('engine-task');
         expect(task.textContent).toBe(words);
@@ -2064,14 +2065,14 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByTestId('engine-task')).toBeNull();
     expect((composer as HTMLTextAreaElement).value).toBe('');
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeTruthy();
     expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
     const dismiss = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel });
     // A Tooltip now, not a native title: the name stays on aria-label.
     expect(dismiss.getAttribute('title')).toBeNull();
     fireEvent.click(dismiss);
-    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
   });
 
@@ -2370,10 +2371,10 @@ describe('Ask production workspace host', () => {
     // 2. Clicking Connect Image Engine… opens dismissible inline setup without re-stuffing the composer or showing duplicate refusal banner.
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
     expect(composer.value).toBe('');
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeTruthy();
     expect(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeTruthy();
     expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
-    expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.enterAddress })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enter Address' })).toBeNull();
 
     // 3. Moving on to a clean on-device request produces Keep (not Keep Supported Changes), closes the old setup card, and has no Still to Address.
     fireEvent.change(composer, { target: { value: 'brighten it' } });
@@ -2381,7 +2382,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: ASK_COPY.keep }).length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: ASK_COPY.keepPartial })).toBeNull();
     expect(screen.queryByLabelText(ASK_STEP_COPY.notDone)).toBeNull();
-    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeNull();
 
     // 4. A mixed turn ("brighten it and remove the logo") still renders Still to Address.
     fireEvent.change(composer, { target: { value: 'warmer and remove the logo' } });
@@ -2401,11 +2402,11 @@ describe('Ask production workspace host', () => {
     fireEvent.change(composer, { target: { value: 'remove the logo in the corner' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.connectEngine }));
-    expect(screen.getByText(ENGINE_CONNECTION_COPY.setup)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeTruthy();
 
     act(() => useEditorStore.setState({ document: second }));
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-    expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel })).toBeNull();
   });
 
   it('shows a screen-resolution preview immediately for a cold global request and clears it on refused admission', async () => {
@@ -3254,8 +3255,13 @@ it.each(['absent', 'origin-refused'] as const)('checks an unmet request once and
   expect(engineConnection.discover).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
   expect(engineConnection.connect).not.toHaveBeenCalled();
-  expect(screen.getByText(ENGINE_CONNECTION_COPY.command)).toBeTruthy();
-  expect(screen.getByRole('button', { name: phase === 'origin-refused' ? ENGINE_CONNECTION_COPY.copyRestart : ENGINE_CONNECTION_COPY.copy })).toBeTruthy();
+  // The engine door: off shows the start command with the folder elided; a refused page on localhost is fixed by
+  // opening it on the engine's own address.
+  if (phase === 'origin-refused') expect(screen.getByRole('link', { name: /^Open this page on / })).toBeTruthy();
+  else {
+    expect(screen.getByText(engineDoorDisplayedCommand(ENGINE_CONNECTION_COPY.command))).toBeTruthy();
+    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.action.copyStart })).toBeTruthy();
+  }
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
 });

@@ -3,7 +3,11 @@ import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
-import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
+import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
+import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResults, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication,
+  type AskSetGridResults } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
+import { ASK_SET_GRID_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
@@ -14,8 +18,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
-import { useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
-import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession, takeCatalogueCheckReturn, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
+import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
@@ -266,8 +269,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
 // Saved recorded automations: the picker and its routing load on first use.
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
-// Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
-const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+// Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
+const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
@@ -445,6 +448,34 @@ function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; col
   </section>;
 }
 
+/**
+ * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
+ * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
+ */
+function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; results: AskSetGridResults; before: CatalogueBefore | null }) {
+  const keeping = set.keepingAll;
+  const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
+    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
+  const keepCount = results.keepAllTileIds.length;
+  const keepRefused = keeping || set.preparing || keepCount === 0;
+  return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
+    className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
+    data-ask-set-grid-bar="true">
+    <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
+    <span className="flex shrink-0 items-center gap-1">
+      {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
+      {set.preparing ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {results.drafts > 0 || set.preparing ? <>
+        <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
+          data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
+        <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
+          title={ASK_SET_GRID_COPY.keepAllMeaning(keepCount)} data-ask-set-grid-keep-all={keepCount}
+          onClick={() => { if (!keepRefused) set.onKeepAll(); }}>{ASK_SET_GRID_COPY.keepAll}</button>
+      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
+    </span>
+  </section>;
+}
+
 export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -481,50 +512,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
-  // Review opened from the strip by the person reopens the strip at its photo on close, once; a strip so reopened
-  // that finds nothing left closes to the band instead of reopening Review, until it shows a photo.
-  const stripReturn = useRef<CatalogueCheckSession | null>(null);
-  const returnedStrip = useRef<string | null>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
-    stripReturn.current = null;
-    rememberCatalogueCheckReturn(project.id, null);
     setMethodsOpenState(value);
   }, [project.id]);
-  // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
-  const [checkStrip, setCheckStripState] = useState<CatalogueCheckSession | null>(() => readCatalogueCheckSession(project.id));
-  const setCheckStrip = useCallback((value: CatalogueCheckSession | null) => {
-    rememberCatalogueCheckSession(project.id, value);
-    setCheckStripState(value);
-  }, [project.id]);
-  const checkStripJobId = checkStrip?.jobId;
-  const rememberCheckStripPhoto = useCallback((refId: string | null) => {
-    returnedStrip.current = null;
-    if (checkStripJobId) rememberCatalogueCheckSession(project.id, { jobId: checkStripJobId, refId });
-  }, [checkStripJobId, project.id]);
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
-  const openFullCheckReview = useCallback((jobId: string, returnToStrip = false) => {
-    rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
-    // The strip's current photo lives in the session (onPosition), not in the state it opened with.
-    const shown = readCatalogueCheckSession(project.id);
-    setCheckStrip(null);
-    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks', ...(shown?.jobId === jobId && shown.refId ? { reviewPhotoId: shown.refId } : {}) });
-    if (returnToStrip) {
-      stripReturn.current = { jobId, refId: shown?.jobId === jobId ? shown.refId : null };
-      rememberCatalogueCheckReturn(project.id, stripReturn.current);
-    }
-  }, [project.id, setCheckStrip, setMethodsOpen]);
-  const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
-    const returned = returnedStrip.current === checkStripJobId;
-    returnedStrip.current = null;
-    if (reason === 'nothing-here' && checkStripJobId && !returned) { openFullCheckReview(checkStripJobId); return; }
-    setCheckStrip(null);
-    focusCatalogueBand();
-  }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
   const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
   const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
@@ -721,11 +717,27 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
+  const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
+  // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridResults); it takes the
+  // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
+  useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
+  const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
+  const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
+  const askResults = useMemo(() => askSet ? askSetGridResults(askSet.tiles) : null, [askSet]);
+  // The project whose look proposal is folded: asking Ask for something folds it, and it stays folded until Show.
+  const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
+  const askedHere = askSet !== null;
+  useEffect(() => { if (askedHere) setLookFoldedFor(project.id); }, [askedHere, project.id]);
+  const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
+    if (askSet && askResults) {
+      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askResults);
+      if (resultGridShown(askOrder)) return askOrder;
+    }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
     return resultGridShown(order) ? order : null;
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal]);
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
   // The windowed grid holds everything below the pinned row.
@@ -2153,12 +2165,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return;
     }
     if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-    // Photos needing a check are settled on the page; the strip offers the full Review from there.
+    // Photos needing a check are settled on the grid, by group: the first group's first button takes focus.
     if (destination.kind === 'review' && destination.section === 'checks') {
-      if (checkStrip?.jobId === destination.jobId) {
-        document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-check-strip]')?.focus({ preventScroll: true });
-      } else setCheckStrip({ jobId: destination.jobId, refId: null });
-      return;
+      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
+      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); return; }
     }
     rememberDialogOpener(opener);
     setMethodsOpen(projectWaitingMethodsFlow(destination));
@@ -2246,7 +2256,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
-    && lookProposalAvailable !== false && !checkStrip && !working;
+    && lookProposalAvailable !== false && !working;
   // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
   // behind one line; Show Look reveals it for the rest of this selection.
   const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
@@ -2466,6 +2476,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       focus: grid.focus,
       blur: grid.blur,
       check: (ref, extendRange) => {
+        // While Ask's drafts are on the grid a draft's tick includes it in Keep All.
+        const askResult = askResults?.byRef.get(ref.id);
+        if (askSet && askResult?.state === 'ready') { askSet.onToggle(askResult.tileId, !askResult.included); return; }
         if (extendRange) selection.selectRange(ref.id, gridDocuments, true);
         else selection.toggle(ref.id);
       },
@@ -2532,8 +2545,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
-    const lookState = photoResolvedStates.get(ref.id) ?? 'none';
-    const tileThumbnail = projectUnsavedSessionPreview(ref, session);
+    const askResult = askResults?.byRef.get(ref.id);
+    const askDraft = askResult?.state === 'ready' ? askResult : null;
+    // An Ask draft shows as the tile's preview; held Before drops it, so the tile shows its original.
+    const lookState = askResult && askResult.state !== 'none' ? (askDraft && holdingOriginals ? 'none' : askResult.state) : photoResolvedStates.get(ref.id) ?? 'none';
+    const tileThumbnail = askDraft ? (holdingOriginals ? null : askDraft.afterUrl) : projectUnsavedSessionPreview(ref, session);
     const isPlaceholder = ref.source.kind === 'placeholder';
     // Revision counts belong only to the exact project/ref captured by this live document.
     const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
@@ -2557,8 +2573,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
     return (
       <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
-        selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
-        working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+        selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
+        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
         triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
@@ -2923,9 +2939,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
-        const back = stripReturn.current ?? takeCatalogueCheckReturn(project.id, methodsOpen.reviewJobId);
         setMethodsOpen(null);
-        if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
@@ -3253,7 +3267,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
@@ -3287,7 +3301,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopKeep: () => stopCatalogueKeepAll(project.id),
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-        }} />
+        }} />}
 
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
@@ -3303,7 +3317,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
+      {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
+        <p className="min-w-0 truncate">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
+        <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
+      </div> : null}
+      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -3313,13 +3333,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onStarted={focusCatalogueBand}
         onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
+        onChangeWithAsk={lookProposal => {
+          // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
+          if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
+          rememberDialogOpener(methodsTriggerRef.current);
+          setMethodsOpen({ reviewJobId: null, lookProposal });
+        }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense></div> : null}
-
-      {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
-      {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}
-        initialRefId={checkStrip.refId} onPosition={rememberCheckStripPhoto} onClose={closeCheckStrip}
-        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId, true)}
-        onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
@@ -3520,8 +3540,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           />
         </Suspense>
       ) : (<>
-        {resultPinned.length > 0 ? <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
-          pinned={resultPinned.map(ref => renderGridTile(ref, true))} /> : null}
+        {resultPinned.length > 0 ? (() => {
+          const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
+            pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
+          // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
+          return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+            runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
+            renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
+        })() : null}
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}

@@ -1,9 +1,11 @@
-import { createContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { createContext, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
 import { AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskKeepReadySheen } from './AskDraftBarGlyphs';
 import { playAskDraftStatusSwap } from './askDraftBarMotion';
+import { ASK_DRAFT_PARTS_COPY as PARTS_COPY } from './askDraftPartsCopy';
 import { ASK_RESULT_BAR_COPY as COPY } from './askResultBarCopy';
 
 /**
@@ -188,7 +190,14 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const rootRefLatest = useRef(rootRef);
   rootRefLatest.current = rootRef;
   const setRoot = useCallback((node: HTMLElement | null) => { setSection(node); assignRef(rootRefLatest.current, node); }, []);
-  const shownName = parts && parts.length > 1 ? COPY.parts(parts.map(part => part.name)) : name;
+  const activeParts = parts && parts.length > 1 ? parts : null;
+  const partCount = activeParts ? activeParts.length : 0;
+  const shownName = activeParts ? PARTS_COPY.partsJoined(activeParts.map(part => part.name)) : name;
+  const collapsedMiddle = activeParts && activeParts.length > 3 ? activeParts.slice(1, -2) : [];
+  const [morePartsOpen, setMorePartsOpen] = useState(false);
+  const morePartsId = useId();
+  const morePartsRef = useRef<HTMLDivElement | null>(null);
+  const morePartsToggleRef = useRef<HTMLButtonElement | null>(null);
   const hasAmount = amount !== null && amount !== undefined && amount !== false;
   const barWidth = useElementWidth(section);
   const widthLayout = askResultBarLayout(barWidth);
@@ -201,14 +210,30 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   // The look's name beside the slider takes its room from the slider, so it seldom costs the name its row.
   const layout = { ...widthLayout, stacked: nameSqueezed || widthLayout.stacked, slider: amountOf ? 88 : widthLayout.slider };
   const statusId = useId();
-  const visibleNameRef = useRef<HTMLParagraphElement | null>(null);
+  const visibleNameRef = useRef<HTMLElement | null>(null);
   const fullNameRef = useRef<HTMLSpanElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
   const isSettled = settled !== null && settled !== undefined && settled !== false;
+  useEffect(() => {
+    if (collapsedMiddle.length === 0 || isSettled) setMorePartsOpen(false);
+  }, [collapsedMiddle.length, isSettled]);
+  useEffect(() => {
+    if (!morePartsOpen) return undefined;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && morePartsRef.current?.contains(target)) return;
+      setMorePartsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [morePartsOpen]);
   useLayoutEffect(() => {
     const full = fullNameRef.current;
     const visible = visibleNameRef.current;
-    if (!full || !visible) return undefined;
+    if (!full || !visible || activeParts !== null) {
+      setNameOverflow(false);
+      return undefined;
+    }
     // One line: the full name, unwrapped, against the room the visible name has.
     const measure = () => setNameOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
     measure();
@@ -216,7 +241,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     observer?.observe(visible);
     observer?.observe(full);
     return () => observer?.disconnect();
-  }, [section, shownName, layout.stacked, layout.slider, isSettled]);
+  }, [section, shownName, activeParts, layout.stacked, layout.slider, isSettled]);
   // The loupe's glyph or a wide amount can leave a one-row bar no room for the name, which then read as a single
   // letter. The room is worked out from the fixed-size parts, which do not change when the bar stacks (the stacked
   // controls keep their own width), so the layouts cannot chase each other.
@@ -315,22 +340,82 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
 
   if (isSettled) {
     return <div ref={setRoot} data-ask-result-bar="settled" {...rootProps} style={style}
-      className={`pointer-events-auto flex justify-center ${className}`}>{settled}</div>;
+      className={`pointer-events-none flex items-end justify-end ${className}`}>{settled}</div>;
   }
 
   const keepOff = !keep.canKeep || before.showing;
+  const removeDisabled = keep.pending === true || discard.disabled === true;
   const hasCheck = checkLine !== null && (checkLine.text.length > 0 || checkLine.end !== undefined && checkLine.end !== null && checkLine.end !== false);
   const hasAbove = above !== null && above !== undefined && above !== false;
+  const renderPartChip = (part: AskResultBarPart, isNewest: boolean) => <span key={part.key} data-ask-result-draft-part={part.key}
+    data-ask-result-part-newest={isNewest ? 'true' : undefined}
+    className="inline-flex min-w-0 items-center gap-0.5">
+    <span className="min-w-0 truncate">{part.name}</span>
+    {/* First cut: only the newest unkept part offers × (sends the existing newest-request withdrawal). */}
+    {isNewest && part.onRemove ? <button type="button" data-ask-result-part-remove={part.key}
+      aria-label={PARTS_COPY.removePart(part.name)} title={PARTS_COPY.removePart(part.name)}
+      aria-disabled={removeDisabled || undefined}
+      onClick={() => { if (!removeDisabled) part.onRemove?.(); }}
+      className="focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary opacity-70 hover:bg-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent">
+      <svg aria-hidden="true" focusable="false" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+        <path d={ASK_BARE_CROSS_PATH} />
+      </svg>
+    </button> : null}
+  </span>;
+  const partSep = (key: string) => <span key={key} aria-hidden="true" className="shrink-0 text-secondary">·</span>;
   return <section ref={setRoot} tabIndex={-1} aria-label={label} data-ask-result-bar="true" {...rootProps}
     style={{ ...style, '--ask-strength-slider-width': `${layout.slider}px` } as CSSProperties}
     className={`group/askbar pointer-events-auto grid min-h-10 focus-ring items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material py-1.5 pl-3 pr-1.5 shadow-xl shadow-black/30 ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'} ${className}`}>
     <div className="flex min-w-0 items-center gap-2" data-ask-result-part="name" data-ask-name-truncated={nameOverflow || undefined}>
-      <p ref={visibleNameRef} className="relative min-w-0 truncate text-[12px] font-medium leading-4 text-primary" data-ask-draft-name="true" title={shownName}>
+      {activeParts ? <div ref={node => { visibleNameRef.current = node; }} data-ask-draft-name="true" data-ask-result-parts={String(partCount)} title={shownName}
+        className="relative flex min-w-0 items-center gap-1 text-[12px] font-medium leading-4 text-primary">
+        <span ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
+          className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap">{shownName}</span>
+        {collapsedMiddle.length === 0 ? activeParts.map((part, index) => <Fragment key={part.key}>
+          {index > 0 ? partSep(`sep-${part.key}`) : null}
+          {renderPartChip(part, index === activeParts.length - 1)}
+        </Fragment>) : <>
+          {renderPartChip(activeParts[0]!, false)}
+          {partSep('sep-before-more')}
+          <div ref={morePartsRef} className="relative inline-flex shrink-0 items-center">
+            <button ref={morePartsToggleRef} type="button" data-ask-result-parts-more="true"
+              aria-expanded={morePartsOpen} aria-controls={morePartsId}
+              aria-label={PARTS_COPY.morePartsLabel(collapsedMiddle.length)} title={PARTS_COPY.morePartsLabel(collapsedMiddle.length)}
+              onClick={() => setMorePartsOpen(open => !open)}
+              onKeyDown={event => {
+                if (!morePartsOpen || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setMorePartsOpen(false);
+              }}
+              className="focus-ring numeric inline-flex h-5 shrink-0 items-center rounded px-1 text-[11px] font-medium leading-4 text-secondary hover:bg-hover hover:text-primary">
+              {PARTS_COPY.moreParts(collapsedMiddle.length)}
+            </button>
+            {morePartsOpen ? <div id={morePartsId} role="region" aria-label={PARTS_COPY.morePartsRegion} data-ask-result-parts-list="true"
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setMorePartsOpen(false);
+                morePartsToggleRef.current?.focus();
+              }}
+              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded border border-border floating-material p-1.5 shadow-xl shadow-black/30 ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
+              <ul className="grid gap-0.5 text-[12px] leading-4 text-primary">
+                {collapsedMiddle.map(part => <li key={part.key} data-ask-result-hidden-part={part.key} className="truncate px-1.5 py-0.5">{part.name}</li>)}
+              </ul>
+            </div> : null}
+          </div>
+          {partSep('sep-after-more')}
+          {renderPartChip(activeParts[activeParts.length - 2]!, false)}
+          {partSep('sep-newest')}
+          {renderPartChip(activeParts[activeParts.length - 1]!, true)}
+        </>}
+      </div> : <p ref={node => { visibleNameRef.current = node; }} className="relative min-w-0 truncate text-[12px] font-medium leading-4 text-primary" data-ask-draft-name="true" title={shownName}>
         <span ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
           className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap">{shownName}</span>
         <span aria-hidden={nameOverflow || undefined}>{askResultBarReply(shownName, nameOverflow)}</span>
         {nameOverflow ? <span className="sr-only">{shownName}</span> : null}
-      </p>
+      </p>}
       {/* Said only while true, in the name's trailing room: a result at rest is named and nothing else. */}
       {said ? <p ref={statusLineRef} id={statusId} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] leading-4 text-secondary"
         data-ask-draft-status={said.kind}>{said.mark ?? null}{said.text}</p> : null}
@@ -362,7 +447,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       {/* Last, spaced from Discard so a misplaced click cannot take its neighbour, and the only filled control. Its
           label never changes, so its place never moves; the words beside the name say when it is checking or keeping.
           With nothing to keep it is not shown but keeps its seat, so the bar does not reflow as an amount passes zero. */}
-      <AskTip content={before.showing ? COPY.keepWhileBefore : askKeyTitle(ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
+      <AskTip content={before.showing ? COPY.keepWhileBefore : askKeyTitle(partCount > 1 ? PARTS_COPY.keepCountTip(partCount) : ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
         className={`${ASK_RESULT_BAR_KEEP_CLASS} ml-1.5`} data-ask-result-part="keep" data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
         data-ask-keep-ready-beat={keep.beat !== undefined && keep.beat > 0 ? keep.beat : undefined}
         aria-disabled={keepOff || undefined} aria-describedby={said ? statusId : undefined}
@@ -372,7 +457,8 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
         onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
         onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}>
-        <AskKeepReadySheen beat={keep.beat ?? 0} /><AskDraftKeepGlyph beat={keep.beat ?? 0} />{ASK_COPY.keep}
+        <AskKeepReadySheen beat={keep.beat ?? 0} /><AskDraftKeepGlyph beat={keep.beat ?? 0} />
+        <span>{ASK_COPY.keep}{partCount > 1 ? <span aria-hidden="true" data-ask-result-keep-count="true" className="numeric opacity-85">{PARTS_COPY.keepCount(partCount)}</span> : null}</span>
         {enterKeeps ? <kbd aria-hidden="true" data-ask-result-enter-cap="true"
           className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded border border-current px-0.5 font-sans text-[10px] leading-none opacity-80">{COPY.enterCap}</kbd> : null}
       </button></AskTip>

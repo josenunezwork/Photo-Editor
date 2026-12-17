@@ -3,7 +3,7 @@ import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import { regionMaskIsAdmittedV1, type SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readEffectiveAskProjectScopeId, useEffectiveAskProjectScopeId } from './host/askProjectContext';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -41,7 +41,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -66,7 +66,8 @@ import { askSetStorageFit } from './askSetStorage';
 import { askSetLinkedFileStamp, askSetLinkedReadUnchanged, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
+import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -77,6 +78,7 @@ import {
   type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
 } from './askSetToProjectLook';
 import { resolveAskScope, resolveLiveSetProjectId, type AskActiveScope } from './askSetProjectScope';
+import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -2465,7 +2467,11 @@ export function useAskSetController(options: {
       compiled: AskSetCompiledIntent,
       requestedScopeOverride?: AskSetResolvedScope,
       requestReply?: AskSetReplyHandler,
-      prepOptions?: { readonly preserveKept?: boolean },
+      prepOptions?: {
+        readonly preserveKept?: boolean;
+        /** Exactly these photos of this project (Ask's after-Keep repeat), whatever is selected or open. */
+        readonly only?: { readonly projectId: string; readonly refIds: readonly string[] };
+      },
     ) => {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
@@ -2529,7 +2535,8 @@ export function useAskSetController(options: {
       const linkedProjectId = linkedLink?.projectId ?? null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
-      const activeProjectId = resolveLiveSetProjectId({
+      const only = prepOptions?.only ?? null;
+      const activeProjectId = only ? only.projectId : resolveLiveSetProjectId({
         hubOpen: editorState.hubOpen,
         hasOpenPhoto: openDoc !== null,
         explicitProjectScopeId: projectScopeId,
@@ -2543,7 +2550,7 @@ export function useAskSetController(options: {
       const workspace = useAgentWorkspaceStore.getState();
       const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
       const previousChoice = chosenScopeRef.current;
-      const selectedIds = project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
+      const selectedIds = only ? new Set(only.refIds) : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
       const tabsState = useDocumentTabsStore.getState();
       const docTabs = tabsState.tabs.flatMap(tab => {
         const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
@@ -2963,7 +2970,11 @@ export function useAskSetController(options: {
       markPreparing(false);
 
       replyPending = false;
-      reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
+      // With the project's grid on screen the drafts are painted there, so the panel says one line and points at it.
+      const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(sessionProjectIdRef.current)
+        && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
+      reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
+        : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
       makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleJudgement, stopEngineWork, tearDownReplacedSet],
@@ -4823,6 +4834,11 @@ export function useAskSetController(options: {
   );
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
+  const [gridHold, setGridHold] = useState(false);
+  const startSetDraftHeld = useCallback((...args: Parameters<typeof runPreparation>) => {
+    setGridHold(true);
+    return startSetDraft(...args);
+  }, [startSetDraft]);
 
   /**
    * A scope change is a set-changing action like Keep or Undo: refused while any change runs (refuseWhileBusy).
@@ -4835,6 +4851,34 @@ export function useAskSetController(options: {
       void runPreparation(intent, nextScope, undefined, { preserveKept: true });
     },
     [intent, refuseWhileBusy, runPreparation],
+  );
+
+  /**
+   * Ask's after-Keep repeat (askProjectRepeatFix): the kept words drafted as a new set on exactly the plan's photos
+   * of its project. Nothing is kept until the person keeps. A device plan drafts on the device and returns to the
+   * project. An engine plan only queues its photos for the engine and stays in Ask: nothing is sent until the person
+   * accepts the set's own sharing choice and spend prompt (startEngine), which counts those photos and their total.
+   * Null when nothing started (busy, no such photos, or words the set cannot read).
+   */
+  const repeatKeptFix = useCallback(
+    async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
+      if (refuseWhileBusy()) return null;
+      const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
+      const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
+      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      if (!project || refIds.length === 0 || !read) return null;
+      // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
+      const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
+        ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
+        referenceLook: null, directAdjustmentWords: null, reusedOperations: undefined, reuseCurrentLook: false,
+      }) : read;
+      await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
+      const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
+      if (drafted.length === 0) return null;
+      if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
+      return { count: drafted.length, needsConsent: plan.needsConsent };
+    },
+    [refuseWhileBusy, runPreparation],
   );
 
   /**
@@ -5029,8 +5073,31 @@ export function useAskSetController(options: {
     }
   }
 
+  // A project set whose grid is on screen paints its drafts there (askSetGridResults) instead of in Ask's review:
+  // Ask sees the set as closed, so its panel keeps the thread and the composer in place. The image engine, a product
+  // to point at and the 100% view still need the review. `gridHold` keeps a new set reported open for one commit, so
+  // the deferred host, which marked it open when the request started, hears the close.
+  const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
+  const onGrid = open && !gridHold && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
+    && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
+  useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
+  const gridLabel = intent?.summaryLabel ?? '';
+  const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
+    projectId, label: gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress,
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
+  const publishedRef = useRef<AskSetGridPublication | null>(null);
+  useLayoutEffect(() => {
+    if (publication) publishAskSetGrid(publication);
+    else if (publishedRef.current && askSetGridSnapshot().publication === publishedRef.current) publishAskSetGrid(null);
+    publishedRef.current = publication;
+  }, [publication]);
+  useEffect(() => () => {
+    if (publishedRef.current && askSetGridSnapshot().publication === publishedRef.current) publishAskSetGrid(null);
+  }, []);
+
   const view: AskSetSessionView = {
-    open,
+    open: open && !onGrid,
     intent,
     scope,
     projectId,
@@ -5058,7 +5125,7 @@ export function useAskSetController(options: {
 
   return {
     view,
-    startSetDraft,
+    startSetDraft: startSetDraftHeld,
     startEngine,
     markEnginePreviewPresented: (tileId: string, url: string, candidateId: string) => {
       const internal = internalMapRef.current.get(tileId);
@@ -5088,6 +5155,7 @@ export function useAskSetController(options: {
     fixTileAtPoint,
     closeInspection: () => setInspection(null),
     changeScope,
+    repeatKeptFix,
     setFidelity,
     stop,
     close,

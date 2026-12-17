@@ -29,7 +29,7 @@ const status: GeneralImageWorkerStatus = {
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   const real = actual.generalImageConnection;
-  return { ...actual, generalImageConnection: { ...real, discover: async () => {}, get: () => effects.connection ?? real.get() } };
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...real, discover: async () => {}, get: () => effects.connection ?? real.get() } };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null };

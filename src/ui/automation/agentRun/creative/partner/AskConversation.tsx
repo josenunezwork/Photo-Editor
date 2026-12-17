@@ -9,7 +9,7 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
-import { AskStepStack } from './AskStepRow';
+import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskWaitingRow } from './AskWaitingRow';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { askTurnWords, formatAskReplySentence, type AskTurnMessage } from './askTurnSummary';
@@ -208,8 +208,10 @@ export interface AskConversationProps {
    * nothing is offered under it. It is a prompt, not a reply, and is never recorded as one.
    */
   readonly waiting?: Readonly<{ sentence: string; onCancel: () => void }> | null;
-  /** At the right edge of a step row (Undo on the newest kept step, Redo on an undone one). */
+  /** A caller's own control at the right edge of a step row; where it gives none, the row's Undo or Redo stands there. */
   readonly rowAction?: (turn: AskMessage) => ReactNode;
+  /** The host's Keep Undo (and its Redo twin) for the step rows: the newest kept row carries Undo, the undone one Redo. */
+  readonly stepHistory?: AskStepHistory | null;
 }
 
 const ASK_WORKING_ENERGY = energyView('working');
@@ -434,7 +436,7 @@ function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void
   });
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowBelow = null, waiting = null, rowAction }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowBelow = null, waiting = null, rowAction, stepHistory = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -525,7 +527,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   return <div ref={threadRef} data-ask-conversation="true" className="relative grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
-    <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} details={turnDetails}
+    <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}

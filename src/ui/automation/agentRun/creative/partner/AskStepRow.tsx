@@ -1,10 +1,12 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { AskMessage } from './askPresentationTypes';
 import { AskTurnAgain } from './AskTurnActions';
-import { AskTurnMark } from './AskTurnGlyph';
-import type { AskKeepStanding } from './askTurnFate';
+import { AskTurnMark, showHistoryPanel } from './AskTurnGlyph';
+import { askKeepDropped, askTurnKey, type AskKeepStanding } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
-import { askFoldSteps, askTurnSummary, formatAskReplySentence, type AskStepSummary, type AskStepTone } from './askTurnSummary';
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { askFoldSteps, askTurnSummary, askTurnWords, formatAskReplySentence, type AskStepSummary, type AskStepTone, type AskTurnMessage } from './askTurnSummary';
+import { isAskRestoredTurn } from './host/askDocumentConversations';
 
 /** Reuse of an opened row's words: More Options' Use as Draft path (or its review path), with that path's refusals. */
 export interface AskStepAgain {
@@ -32,13 +34,15 @@ export interface AskStepRowProps {
   readonly again?: AskStepAgain | null;
   /** Extra lines of the opened row (the photos a turn touched, its saved versions). */
   readonly details?: ReactNode;
+  /** An older kept step: its opened state offers Show in History, which opens the History panel. */
+  readonly showInHistory?: boolean;
 }
 
 /**
  * One settled turn as one 24 px line: its mark, what it reads as, and one state word. Click or Enter opens it in
  * place to the person's exact words, Ask's whole reply and Ask Again; nothing in it is ever cut short once open.
  */
-export function AskStepRow({ step, open, onToggle, action = null, again = null, details = null }: AskStepRowProps) {
+export function AskStepRow({ step, open, onToggle, action = null, again = null, details = null, showInHistory = false }: AskStepRowProps) {
   const panelId = useId();
   const { message } = step;
   const asked = message.role === 'user';
@@ -58,9 +62,10 @@ export function AskStepRow({ step, open, onToggle, action = null, again = null, 
       <p data-ask-step-words="true" className="min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-secondary">{asked ? `“${message.text}”` : message.text}</p>
       {reply ? <p data-ask-step-reply="true" className="min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-primary">{reply}</p> : null}
       {details}
-      {asked && again ? <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-        <AskTurnAgain messageId={message.id} onUseRequestAsDraft={again.onAgain} label={again.review ? ASK_STEP_COPY.askAgainReview : undefined}
-          disabledReason={again.disabledReason} reasonId={again.reasonId} />
+      {(asked && again) || showInHistory ? <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        {asked && again ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={again.onAgain} label={again.review ? ASK_STEP_COPY.askAgainReview : undefined}
+          disabledReason={again.disabledReason} reasonId={again.reasonId} /> : null}
+        {showInHistory ? <button type="button" data-ask-step-show-history="true" className={ASK_QUIET_ACTION_CLASS} onClick={showHistoryPanel}>{ASK_STEP_COPY.showInHistory}</button> : null}
       </div> : null}
     </div> : null}
   </li>;
@@ -83,28 +88,70 @@ function AskStepFold({ id, label, open, onToggle, children }: Readonly<{ id: str
   </li>;
 }
 
+/**
+ * Undo and Redo of the Keeps the stack's rows name: the host's existing expected-command History calls, with their
+ * own refusals. The stack only decides which row carries them.
+ */
+export interface AskStepHistory {
+  readonly onUndo: () => void;
+  /** False while the host's Keep Undo is not offered (the existing `keptUndo` guard); Undo is then not drawn. */
+  readonly undoAvailable?: boolean;
+  /** Absent until the host binds Redo of the same History step; no Redo is drawn without it. */
+  readonly onRedo?: (() => void) | null;
+}
+
 export interface AskStepStackProps {
   /** Every turn before the latest request, oldest first. */
   readonly turns: readonly AskMessage[];
   readonly keeps: AskKeepStanding;
+  /** A caller's own control at a row's right edge; where it gives none, the row's Undo or Redo stands there. */
   readonly rowAction?: ((turn: AskMessage) => ReactNode) | undefined;
   readonly again?: AskStepAgain | null;
   readonly details?: ((turn: AskMessage) => ReactNode) | undefined;
+  readonly history?: AskStepHistory | null;
+}
+
+/** A turn's row, with one correction `askTurnSummary` cannot see: a Keep undone and then cleared from Redo changed nothing. */
+function askStepSummary(turn: AskTurnMessage, keeps: AskKeepStanding): AskStepSummary {
+  const step = askTurnSummary(turn, keeps);
+  return step.tone === 'earlier' && askKeepDropped(turn, keeps)
+    ? { ...step, tone: 'no-change', meta: ASK_STEP_COPY.state['no-change'], muted: true, glyph: 'said', primary: askTurnWords(turn) } : step;
+}
+
+/** The newest row whose key is in `keys`: one Keep can settle several turns, and only its newest carries the action. */
+function newestIn(steps: readonly AskStepSummary[], tone: AskStepTone, keys: ReadonlySet<string> | undefined): string | null {
+  if (!keys?.size) return null;
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index]!;
+    if (step.tone === tone && keys.has(askTurnKey(step.message))) return step.id;
+  }
+  return null;
 }
 
 /**
  * The record above the turn in progress: what is on the photo, one line a step, oldest first. One row is open at a
  * time. Each row's state is read from its own turn (`askTurnSummary`), so the list is the same whatever follows it.
+ * The newest kept row carries Undo while its Keep is the top of History; an undone row carries Redo while its Keep
+ * is the top of Redo; every other kept row offers Show in History when opened.
  */
-export function AskStepStack({ turns, keeps, rowAction, again = null, details }: AskStepStackProps) {
+export function AskStepStack({ turns, keeps, rowAction, again = null, details, history = null }: AskStepStackProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [openFold, setOpenFold] = useState<string | null>(null);
   if (turns.length === 0) return null;
-  const steps = turns.map(turn => askTurnSummary(turn, keeps));
+  const steps = turns.map(turn => askStepSummary(turn, keeps));
+  const undoRow = history && history.undoAvailable !== false ? newestIn(steps, 'kept', keeps.top) : null;
+  const redoRow = history?.onRedo ? newestIn(steps, 'undone', keeps.redoTop) : null;
+  const earlier = turns.some(turn => isAskRestoredTurn(turn));
+  const historyAction = (step: AskStepSummary): ReactNode => step.id === undoRow && history
+    ? <button type="button" data-ask-step-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onUndo}>{ASK_STEP_COPY.undo}</button>
+    : step.id === redoRow && history?.onRedo
+      ? <button type="button" data-ask-step-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onRedo}>{ASK_STEP_COPY.redo}</button> : null;
   const row = (step: AskStepSummary) => <AskStepRow key={step.id} step={step} open={openRow === step.id}
     onToggle={() => setOpenRow(current => current === step.id ? null : step.id)}
-    action={rowAction?.(step.message)} again={again} details={details?.(step.message)} />;
+    action={rowAction?.(step.message) ?? historyAction(step)} again={again} details={details?.(step.message)}
+    showInHistory={step.tone === 'kept' && step.id !== undoRow} />;
   return <section data-ask-step-stack="true" aria-label={ASK_STEP_COPY.heading} className="grid min-w-0 grid-cols-1">
+    {earlier ? <p data-ask-step-earlier="true" className="px-1 pb-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
     {steps.some(step => step.tone === 'kept') ? <h3 data-ask-step-heading="true" className="flex h-6 items-center px-1 text-[11px] font-medium leading-4 text-secondary">{ASK_STEP_COPY.heading}</h3> : null}
     <ol className="grid min-w-0 grid-cols-1">{askFoldSteps(steps).map(item => item.kind === 'row' ? row(item.step)
       : <AskStepFold key={item.id} id={item.id} label={item.label} open={openFold === item.id}

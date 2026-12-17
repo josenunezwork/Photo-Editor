@@ -55,7 +55,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async im
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   const real = actual.generalImageConnection;
   // `effects.connection`, when set, is the engine's connection state; Connect makes it connected and tells readers.
-  return { ...actual, generalImageConnection: { ...real, discover: effects.discover,
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...real, discover: effects.discover,
     get: () => effects.connection ?? real.get(),
     subscribe: (listener: () => void) => { effects.connectionListeners.add(listener); const stop = real.subscribe(listener); return () => { effects.connectionListeners.delete(listener); stop(); }; },
     connect: async () => {

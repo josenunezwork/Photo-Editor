@@ -238,7 +238,8 @@ describe('CatalogueBand: batch track', () => {
       return value;
     };
     expect(fillOf({ importing: { label: 'Adding 3 of 10…', stopping: false } })).toBe('var(--accent)');
-    expect(fillOf({ waiting: { ...live, label: 'Preparing 3 of 11…', progress: 0.3 } })).toBe('var(--ask)');
+    // A live look run draws its own split bar (CatalogueBand.run.test.tsx); a Keep still takes the Ask hue.
+    expect(fillOf({ waiting: { ...ready, readyCount: 8 }, keeping: { done: 3, total: 8, stopping: false } })).toBe('var(--ask)');
   });
 
   it('draws no track without a count, or at rest', () => {

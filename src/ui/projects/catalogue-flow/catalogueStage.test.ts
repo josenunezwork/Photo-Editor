@@ -3,7 +3,10 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import { resolveProjectWaitingPair, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
-import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import {
+  catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueBandShown, catalogueStage, nextRunPace, runPaceLine, type CatalogueStageInputs,
+} from './catalogueStage';
+import { PROJECT_METHOD_RUNNING_COPY as RUN_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunningCopy';
 
 const base: CatalogueStageInputs = {
   photoCount: 14,
@@ -36,7 +39,7 @@ describe('catalogueStage: one stage, one primary', () => {
     ['importing', { photoCount: 3, importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding' } }, 'importing', 'stop-import', 'Adding 3 of 14…'],
     ['a hub drop importing', { photoCount: 3, importing: { label: 'Adding 3 of 14 to “Walk”…', stopping: false } }, 'importing', undefined, 'Adding 3 of 14 to “Walk”…'],
     ['photos and no look', {}, 'no-look', undefined, COPY.noLookNext],
-    ['live run', { waiting: live }, 'running', 'waiting', live.label],
+    ['live run', { waiting: live }, 'running', 'stop', COPY.runCount(3, 11)],
     ['ready unkept, held drafts only', { waiting: ready }, 'ready', undefined, ready.label],
     ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
     ['all settled and not exported', { withLook: 11 }, 'settled', 'export', COPY.settled(14)],
@@ -56,7 +59,7 @@ describe('catalogueStage: one stage, one primary', () => {
   });
 
   it('names the primary with the old strips’ labels', () => {
-    expect(catalogueStage({ ...base, waiting: live }).primary?.label).toBe(PROJECT_CARD_COPY.viewWaiting);
+    expect(catalogueStage({ ...base, waiting: live }).primary?.label).toBe(COPY.stopRun);
     expect(catalogueStage({ ...base, waiting: stopped }).primary?.label).toBe(PROJECT_CARD_COPY.resumeOrReview);
     expect(catalogueStage({ ...base, waiting: fresh }).primary?.label).toBe(PROJECT_CARD_COPY.applyToPhotos(3));
     expect(catalogueStage({ ...base, waiting: stale }).primary?.label).toBe(PROJECT_CARD_COPY.retryStaleLook);
@@ -135,7 +138,7 @@ describe('catalogueStage: priority', () => {
     const model = catalogueStage({ ...base, waiting: pair.waiting, secondaryWaiting: pair.secondaryWaiting });
     expect(model.stage).toBe(stage);
     expect(model.secondary).toBe(secondary);
-    expect(model.primary?.kind).toBe(stage === 'ready' ? 'keep-ready' : 'waiting');
+    expect(model.primary?.kind).toBe(stage === 'ready' ? 'keep-ready' : stage === 'running' ? 'stop' : 'waiting');
   });
 });
 
@@ -164,7 +167,7 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
     expect(catalogueStage({ ...base, waiting: readyRun }).details).toEqual(['full-review']);
     expect(catalogueStage({ ...base, waiting: ready }).details).toEqual(['full-review']);
     expect(catalogueStage({ ...base, waiting: checks }).details).toEqual([]);
-    expect(catalogueStage({ ...base, waiting: live }).details).toEqual([]);
+    expect(catalogueStage({ ...base, waiting: live }).details).toEqual(['run']);
   });
 
   it('gives held drafts alone no band button: they are pinned on the grid', () => {
@@ -231,7 +234,7 @@ describe('catalogueStage: the suggested look', () => {
     expect(stage).toMatchObject({ stage: 'no-look', headline: COPY.noLook(14), primary: { kind: 'show-proposal', label: COPY.showProposal } });
   });
   it('is read only in the no-look stage', () => {
-    expect(catalogueStage({ ...base, waiting: live, proposal: 'dismissed' }).primary?.kind).toBe('waiting');
+    expect(catalogueStage({ ...base, waiting: live, proposal: 'dismissed' }).primary?.kind).toBe('stop');
     expect(catalogueStage({ ...base, canChooseLook: false, proposal: 'showing' }).headline).toBe(COPY.noLook(14));
   });
 });
@@ -255,5 +258,55 @@ describe('catalogueStage: one filled primary per page', () => {
     const stage = catalogueStage({ ...base, ...inputs });
     expect(catalogueBandFillsPrimary(stage)).toBe(expected.fills);
     expect(catalogueBandOffersExport(stage)).toBe(expected.export);
+  });
+});
+
+describe('catalogueStage: the band is the running screen', () => {
+  const run = { ready: 31, held: 6, stopping: false, done: 40, total: 120 };
+  const running: ProjectWaiting = { ...live, label: 'Preparing 40 of 120…', progress: 40 / 120 };
+
+  it('counts, splits ready from need-you, lights the mark and offers Stop instead of a way into Review', () => {
+    const model = catalogueStage({ ...base, waiting: running, run });
+    expect(model).toMatchObject({
+      stage: 'running', headline: COPY.runCount(40, 120), secondary: '31 ready · 6 need you',
+      primary: { kind: 'stop', label: COPY.stopRun, disabled: false, jobId: 'run' },
+      work: { progress: 40 / 120 }, split: { ready: 31, held: 6, done: 40, total: 120 },
+    });
+    expect(model.details).toEqual(['run']);
+    expect(catalogueBandFillsPrimary(model)).toBe(false);
+  });
+
+  it('says it is stopping and holds Stop once a stop was asked for', () => {
+    expect(catalogueStage({ ...base, waiting: running, run: { ...run, stopping: true } }))
+      .toMatchObject({ headline: COPY.stoppingRun, primary: { kind: 'stop', disabled: true }, split: { ready: 31, held: 6 } });
+  });
+
+  it('reads the count from the waiting words and the pinned photos as held when the page hands over no counts, claiming nothing ready', () => {
+    const model = catalogueStage({ ...base, waiting: running, needYou: 4 });
+    expect(model.split).toEqual({ ready: 0, held: 4, done: 40, total: 120 });
+    expect(model).toMatchObject({ headline: COPY.runCount(40, 120), secondary: '4 need you' });
+    expect(catalogueStage({ ...base, waiting: live }).secondary).toBeUndefined();
+  });
+
+  it('never lets the split exceed what has finished', () => {
+    expect(catalogueStage({ ...base, waiting: running, run: { ready: 90, held: 60, stopping: false, done: 40, total: 120 } }).split)
+      .toEqual({ ready: 0, held: 40, done: 40, total: 120 });
+  });
+});
+
+describe('runPaceLine: nothing until there is a number', () => {
+  it('is empty before the first pace, never the estimating sentence', () => {
+    expect(runPaceLine(null, 2, 40, false)).toBe('');
+    expect(runPaceLine(nextRunPace(nextRunPace(null, 2, 0), 3, 1_000), 3, 40, false)).toBe('');
+    expect(runPaceLine(null, 2, 40, false)).not.toBe(RUN_COPY.estimating);
+  });
+
+  it('says the pace once three photos settle, the start before the first and the end when too few remain', () => {
+    let pace = nextRunPace(null, 10, 0);
+    for (const [at, completed] of [[1_000, 11], [1_200, 12], [1_400, 13], [1_600, 14]] as const) pace = nextRunPace(pace, completed, at);
+    expect(runPaceLine(pace, 14, 300, false)).toBe(RUN_COPY.pace(300, 57.2));
+    expect(runPaceLine(null, 0, 40, false)).toBe(RUN_COPY.starting);
+    expect(runPaceLine(null, 38, 40, false)).toBe(RUN_COPY.almostDone);
+    expect(runPaceLine(null, 2, 40, true)).toBe(RUN_COPY.stillOnNext);
   });
 });

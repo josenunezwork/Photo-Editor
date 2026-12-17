@@ -21,7 +21,7 @@ export const ASK_SET_COPY = {
   lookLabel: 'Look',
   targets: 'Photos to preview', tabs: 'Open photos', project: 'This project', selection: 'Selected photos',
   projectMeaning: 'Keep saves each changed photo as a version of its project item. Original files and existing versions stay available.',
-  fidelity: 'Save project results as', editable: 'Editable versions', rendered: 'Rendered versions (one layer)',
+  fidelity: 'Save project results as', editable: 'With layers', rendered: 'One layer',
   renderedMeaning: 'One-layer versions bake layers, masks and effects into the pixels; they are no longer separately editable.',
   saveFailed: 'The project version couldn’t be saved. Open this sheet again to retry.',
   savedSummary: (saved: number, changed: number, skipped: number) => `${countNoun(saved, 'version')} saved; ${countNoun(changed, 'photo')} kept in tabs; ${countNoun(skipped, 'photo')} skipped.`,
@@ -54,12 +54,56 @@ export const ASK_SET_HEADER_COPY = {
   title: (scope: string) => `${scope.replace(/[.!?…]+$/u, '')}. Ask for an edit across your photos.`,
 };
 
+/** The request's label as the bar's title word: "warmer" reads "Warmer". */
+function titleWord(label: string): string {
+  const trimmed = label.trim();
+  return trimmed ? trimmed.charAt(0).toLocaleUpperCase() + trimmed.slice(1) : trimmed;
+}
+
+/** A label that finishes "Made all 6 …" as a sentence: a comparative ("warmer", "more contrast", "less shine"). */
+function readsAsChange(label: string): boolean {
+  return /^(?:(?:a bit |slightly |much )?(?:more|less) \S|\S+er$)/iu.test(label.trim());
+}
+
+/** A project Ask result painted on the grid: the bar across the top of the grid and the panel's one line. */
+export const ASK_SET_GRID_COPY = {
+  region: 'Ask drafts',
+  /** The bar's line: count first, then what was asked. */
+  barLine: (drafts: number, label: string) => {
+    const word = titleWord(label);
+    return word ? `${countNoun(drafts, 'draft')} · ${word}` : countNoun(drafts, 'draft');
+  },
+  keptLine: (kept: number, label: string) => {
+    const word = titleWord(label);
+    return word ? `${kept} kept · ${word}` : `${kept} kept`;
+  },
+  preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
+  keepAll: 'Keep All',
+  keepAllMeaning: (count: number) => count > 0 ? `Keeps the ${countNoun(count, 'ticked photo')}, with one Undo each.` : 'Tick a photo to keep it.',
+  keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
+  discard: 'Discard',
+  discardMeaning: 'Drops the drafts. No photo changes.',
+  done: 'Done',
+  stop: 'Stop',
+  /** The panel's one line once the drafts are on the grid. */
+  panelLine: (drafts: number, total: number, label: string) => {
+    const change = label.trim().toLocaleLowerCase();
+    if (drafts === 0) return 'No drafts were made. The photos are unchanged.';
+    if (readsAsChange(change)) {
+      return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
+    }
+    return `Made ${countNoun(drafts, 'draft')}${change ? `: ${change}` : ''}. Check them on the grid.`;
+  },
+  /** The look proposal folded to its title row once a person asks for something. */
+  showLook: 'Show',
+};
+
 function keepAllOutcome(count: number): string {
-  return count ? `Keep All initially included ${countNoun(count, 'photo')}.` : 'No drafts were initially checked for Keep All.';
+  return count ? `${countNoun(count, 'photo')} ticked for Keep All.` : 'None are ticked for Keep All.';
 }
 
 export const ASK_SET_REVIEW_COPY = {
-  title: 'Set Draft Review',
+  title: 'Drafts',
   projectAskButton: 'Ask Set…',
   projectScopeHint: (projectName: string, count: number) => `Ready for “${projectName}” (${countNoun(count, 'photo')}). Ask for an edit across the set.`,
   selectionScopeHint: (projectName: string, count: number) => `Ready for ${countNoun(count, 'selected photo')} in “${projectName}”. Ask for an edit across the selection.`,

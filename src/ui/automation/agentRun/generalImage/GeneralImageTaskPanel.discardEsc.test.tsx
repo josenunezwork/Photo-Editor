@@ -94,11 +94,9 @@ const hover = async (element: HTMLElement) => {
   await act(() => new Promise(resolve => setTimeout(resolve, 400)));
 };
 
-// A pointer user sees Discard's Esc hint: in an open tooltip, or beside the button (never only in sr-only text).
-function discardHintVisible(button: HTMLElement) {
-  if (document.querySelector('[role="tooltip"]')?.textContent === askKeyTitle(CANVAS_COPY.discard, 'Esc')) return true;
-  // The key is shown beside the button (in its wrapper), never inside it, so the button's text stays its label.
-  return [...(button.parentElement ?? button).querySelectorAll('kbd')].some(key => key.textContent === 'Esc' && !key.closest('.sr-only'));
+// A pointer user sees Discard's Esc hint in its tooltip (never only in sr-only text).
+function discardHintVisible(_button: HTMLElement) {
+  return document.querySelector('[role="tooltip"]')?.textContent === askKeyTitle(CANVAS_COPY.discard, 'Esc');
 }
 
 const discarded = () => {
@@ -140,9 +138,9 @@ describe('u-undoview2 fix round 1: the first Esc on the on-photo Discard never d
     resize(false);
     resize(true);
     expect(screen.queryByRole('tooltip')).toBeNull();
-    const compare = within(layer).getByRole('button', { name: CANVAS_COPY.compare });
-    act(() => compare.focus());
-    fireEvent.keyDown(compare, { key: 'Escape' });
+    const divider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => divider.focus());
+    fireEvent.keyDown(divider, { key: 'Escape' });
     discarded();
   });
 
