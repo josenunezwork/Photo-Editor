@@ -140,3 +140,23 @@ it('does not move a slider that is switched off', () => {
   fireEvent.keyDown(slider, { key: 'End' });
   expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: COPY.size }).value).toBe('');
 });
+
+it('maps the size bar on a log scale: the middle of the bar is about 49 px, not 203 px', () => {
+  renderEditor();
+  setSize('24');
+  const slider = screen.getByRole('slider', { name: `${COPY.size} slider` });
+  slider.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 32, right: 200, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  fireEvent(slider, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100 }));
+  expect(Number(slider.getAttribute('aria-valuenow'))).toBeGreaterThan(45);
+  expect(Number(slider.getAttribute('aria-valuenow'))).toBeLessThan(54);
+});
+
+it('keeps tracking letters apart at 0 and squeezes them for negatives', () => {
+  renderEditor();
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.action(COPY.tracking) }), COPY.set);
+  const paths = () => [...document.querySelectorAll('[data-glyph="letterSpacing"] path')] as SVGElement[];
+  const x = (i: number) => parseFloat(/translate\(([-\d.]+)px/.exec(paths()[i]!.style.transform)![1]!);
+  expect(x(1) - x(0)).toBeGreaterThanOrEqual(6);
+  fireEvent.keyDown(screen.getByRole('slider', { name: `${COPY.tracking} slider` }), { key: 'Home' });
+  expect(x(1) - x(0)).toBeLessThan(6);
+});

@@ -1,7 +1,8 @@
 import { useId, useRef } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
+import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
+import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
@@ -10,6 +11,8 @@ import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
+
+const RADIUS_GLYPH_SPAN = 50;
 
 export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
@@ -34,6 +37,15 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
+  /** A glyph drag or key press previews the radius live on the workflow; a cancel puts the starting radius back. */
+  const radiusGesture = (): EffectGesture<number> => {
+    const start = currentRadius;
+    return {
+      preview: (radius) => { workflow.change(view.token, view.kind, radius); return true; },
+      commit: () => true,
+      cancel: () => { workflow.change(view.token, view.kind, start); return true; },
+    };
+  };
   const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
   const previewStatus = view.previewBusy ? COPY.previewBusy : view.preview ? (view.applied ? COPY.appliedPreview : COPY.preview) : COPY.previewFailed;
   return (
@@ -53,10 +65,12 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         <div className="space-y-1.5">
           <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef}
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
-          <Slider label={COPY.radius} min={0} max={1024} trackSpan={[0, 100]} step={1} fineDrag
-            value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0}
-            valueText={`${currentRadius} px`}
-            onChange={(radius) => workflow.change(view.token, view.kind, radius)} />
+          {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
+          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
+            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={RADIUS_GLYPH_SPAN} step={1} suffix="px" variant="blur"
+              onSet={(radius) => workflow.change(view.token, view.kind, radius)}
+              value={Number.isFinite(currentRadius) ? Math.min(RADIUS_GLYPH_SPAN, Math.max(0, currentRadius)) : 0} />
+          </div>
         </div>
         {view.kind === 'edge' && <EdgeRefinementArea workflow={workflow} view={view} />}
         <div className="flex items-center justify-between gap-2">

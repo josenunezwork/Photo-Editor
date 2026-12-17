@@ -48,6 +48,22 @@ describe('detached area decision', () => {
     expect(outer).not.toHaveBeenCalled();
     expect(f.adopt).not.toHaveBeenCalled();
   });
+  it('shows the brush as a solid size glyph and edge softness as a blur glyph, each a named slider', () => {
+    const f = setup(); fireEvent.click(screen.getByRole('button', { name: COPY.previewRectangle }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.refine }));
+    const size = screen.getByRole('slider', { name: COPY.brushSize });
+    const softness = screen.getByRole('slider', { name: COPY.edgeSoftness });
+    expect(size.closest('[data-radius-glyph="size"]')).not.toBeNull();
+    expect(softness.closest('[data-radius-glyph="blur"]')).not.toBeNull();
+    expect([size.getAttribute('aria-valuemin'), size.getAttribute('aria-valuemax')]).toEqual(['1', '256']);
+    expect([softness.getAttribute('aria-valuemin'), softness.getAttribute('aria-valuemax')]).toEqual(['0', '100']);
+    fireEvent.keyDown(size, { key: 'End' });
+    fireEvent.keyDown(softness, { key: 'PageUp' });
+    // Each write starts from the controller's current brush, so the second never undoes the first.
+    expect(f.controller.getView().refinement?.settings).toMatchObject({ size: 256, softness: 60 });
+    fireEvent.keyDown(softness, { key: 'Escape' });
+    expect(f.controller.getView().refinement?.settings.softness).toBe(50);
+  });
   it('controls a detached brush and local undo without introducing another acceptance step', async () => {
     const f = setup(); fireEvent.click(screen.getByRole('button', { name: COPY.previewRectangle }));
     const drawn = f.controller.getPreviewMask();

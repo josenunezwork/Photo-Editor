@@ -10,6 +10,7 @@ import {
 } from './resultSplitGeometry';
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
 import { RESULT_SPLIT_COMPARE_COPY as COPY } from './resultSplitCompareCopy';
+import { CompareGripGlyph } from '@/ui/primitives/energyEdge';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 /** A press on the handle glides the divider to its place; a drag and a view change never wait for it. */
@@ -30,17 +31,6 @@ const PILL_FADE_PX = 28;
 const GRIP_GROW = { idle: 1, hover: 1.2, drag: 1.3 } as const;
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
-
-/** The grip's glyph on a 16-unit grid, 1.5 px strokes: a chevron each way around a centre bar. */
-function GripGlyph() {
-  return <svg aria-hidden="true" data-result-split-compare-glyph="true" width="16" height="16" viewBox="0 0 16 16" fill="none"
-    stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M5.5 5 2.5 8l3 3" />
-    <path d="M8 4v8" />
-    <path d="M10.5 5 13.5 8l-3 3" />
-  </svg>;
-}
-
 
 /** The photo without the result, as a picture of the whole photo. The caller owns `image` and may close it once replaced. */
 export interface ResultSplitCompareBefore {
@@ -263,7 +253,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
         style={{ background: engaged ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
           transform: still ? undefined : `scale(${String(GRIP_GROW[dragging ? 'drag' : hovering ? 'hover' : 'idle'])})`,
           transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}, background-color ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>
-        <GripGlyph />
+        <CompareGripGlyph hook="data-result-split-compare-glyph" />
       </span>
     </div>
   </section>, area.host);

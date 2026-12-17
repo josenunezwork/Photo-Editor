@@ -46,6 +46,10 @@ const CHANNEL_DOT_CLASS: Record<ChannelMixerOutput, string> = {
 const FIELD_CLASS =
   'focus-ring h-8 w-full rounded bg-elevated px-2 text-right text-[12px] text-primary tabular-nums shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
 
+/** The row's weights as one percent figure, so float noise such as 1.0999999999999999 never reaches the screen. */
+const rowTotalText = (values: readonly number[]): string =>
+  `Row total: ${Number((values.reduce((sum, value) => sum + value, 0) * 100).toFixed(1))}%`;
+
 const MATRIX_RANGE = { min: -2, max: 2, step: 0.01 } as const;
 
 const QUIET_ROW_BUTTON =
@@ -190,7 +194,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                       </span>
                     ) : null}
                     <span className={'text-[11px] tabular-nums ' + (candidateValues ? 'text-muted' : 'font-medium text-danger')}>
-                      {candidateValues ? COPY.rowTotal(candidateValues) : COPY.invalidRow}
+                      {candidateValues ? rowTotalText(candidateValues) : COPY.invalidRow}
                     </span>
                   </div>
                   <button aria-label={COPY.resetLabel(COPY.outputs[row.name])} className={QUIET_ROW_BUTTON} disabled={!enabled} onClick={() => {
@@ -198,6 +202,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                     if (current) replaceDraft(resetChannelMixerRow(current, row.name), row.name);
                   }} type="button">{COPY.reset}</button>
                 </div>
+                <DialogDetails summary="Exact values">
                 <div className="space-y-1.5">
                   {row.fields.map((field, index) => {
                     const inputId = `${baseId}-${field}`;
@@ -249,6 +254,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                     </div>;
                   })}
                 </div>
+                </DialogDetails>
               </fieldset>;
             })}
           </form>
@@ -266,8 +272,8 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                       <h4 className="text-[12px] font-medium text-primary">{COPY.outputs[row.name]}</h4>
                     </div>
                     <dl className="mt-1 grid gap-2 text-[11px] leading-4 sm:grid-cols-2">
-                      <div className="min-w-0"><dt className="text-muted">{COPY.original}</dt><dd className="break-words text-secondary tabular-nums">{COPY.rowValues(originalValues)} · {COPY.rowTotal(originalValues)}</dd></div>
-                      <div className="min-w-0"><dt className="text-muted">{COPY.candidate}</dt><dd className="break-words text-primary tabular-nums">{candidateValues ? `${COPY.rowValues(candidateValues)} · ${COPY.rowTotal(candidateValues)}` : COPY.invalidRow}</dd></div>
+                      <div className="min-w-0"><dt className="text-muted">{COPY.original}</dt><dd className="break-words text-secondary tabular-nums">{COPY.rowValues(originalValues)} · {rowTotalText(originalValues)}</dd></div>
+                      <div className="min-w-0"><dt className="text-muted">{COPY.candidate}</dt><dd className="break-words text-primary tabular-nums">{candidateValues ? `${COPY.rowValues(candidateValues)} · ${rowTotalText(candidateValues)}` : COPY.invalidRow}</dd></div>
                     </dl>
                   </div>;
                 })}

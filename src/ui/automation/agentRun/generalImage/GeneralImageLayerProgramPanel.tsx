@@ -38,6 +38,9 @@ function sameNormRect(a: NormRect | null | undefined, b: NormRect | null | undef
   return !!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
 }
 
+/** A unit-interval value as whole percent (0.08 reads 8%). */
+const percentText = (value: number): string => `${String(Math.round(value * 100))}%`;
+
 /** Radius-like parameters get the glyph that grows with the value; every other amount gets the fill bar. */
 const GLYPH_PARAMS: Readonly<Record<string, RadiusGlyphVariant>> = { radius: 'radius', stdDev: 'radius', feather: 'blur', blur: 'blur', size: 'size' };
 
@@ -358,6 +361,7 @@ export function GeneralImageLayerProgramPanel({
                       min={control.min}
                       max={control.max}
                       step={control.step}
+                      format={percentText}
                       value={shown}
                       defaultValue={control.value}
                       disabled={steeringDisabled}
@@ -417,10 +421,12 @@ export function GeneralImageLayerProgramPanel({
                 };
                 const gesture = steerGesture(send, numericValue);
                 const defaultNumber = typeof control.defaultValue === 'number' ? control.defaultValue : undefined;
+                const isUnit = control.kind === 'adjust-opacity' || control.kind === 'reframe-margin' || (control.kind === 'adjust-param' && max <= 1 && min >= 0 && !control.suffix);
                 const glyph = control.kind === 'adjust-param' ? GLYPH_PARAMS[control.paramName] : undefined;
                 return (
                   <div key={key} className="text-[12px] text-primary" data-general-image-steer-slider={key} {...(steeringDisabled ? { inert: '', 'aria-disabled': true } : {})}>
                     {glyph ? (
+                      <div className="rounded-floating bg-inset pr-2 [&_[role=slider]]:!bg-transparent">
                       <RadiusGlyph
                         label={control.label}
                         min={min}
@@ -433,6 +439,7 @@ export function GeneralImageLayerProgramPanel({
                         createGesture={gesture}
                         onSet={send}
                       />
+                      </div>
                     ) : (
                       <FillBar
                         label={control.label}
@@ -442,6 +449,7 @@ export function GeneralImageLayerProgramPanel({
                         value={numericValue}
                         defaultValue={defaultNumber}
                         suffix={control.kind === 'adjust-param' || control.kind === 'reframe-rotation' ? control.suffix : undefined}
+                        format={isUnit ? percentText : undefined}
                         disabled={steeringDisabled}
                         createGesture={gesture}
                       />

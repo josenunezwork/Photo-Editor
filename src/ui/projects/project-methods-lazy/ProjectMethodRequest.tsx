@@ -29,7 +29,6 @@ import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { NumberInput } from '@/ui/primitives/NumberInput';
-import { Slider } from '@/ui/primitives/Slider';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
@@ -305,7 +304,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
   const sizeError = sizeIssue === 'edge' ? COPY.sizeInvalid : sizeIssue === 'area' ? COPY.sizeArea : null;
   const tryDescription = blockedReason ? blockedReasonId : sizeError ? sizeErrorId : !backgroundValid ? backgroundErrorId : referenceStatus ? referenceStatusId : showLogoControl ? logoErrorId : undefined;
   const onDeviceDetails = useRef<HTMLDetailsElement>(null);
-  const marginSlider = useRef<HTMLSpanElement>(null);
+  const marginSlider = useRef<HTMLDivElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (showLogoSettings) settingsTitle.current?.focus();
@@ -492,24 +491,14 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
                 <MethodValueGlyph
                   disabled={engineBusy}
                   kind="scale"
+                  label={COPY.enlargementSliderLabel}
+                  valueText={COPY.enlargementValue(maxEnlargement)}
                   max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
                   min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
                   onChange={value => onSettingsChange({ ...settings, maxEnlargement: Math.round(value * 100) / 100 })}
                   step={0.05}
                   value={maxEnlargement}
                 />
-                <div className="w-56">
-                  <Slider
-                    disabled={engineBusy}
-                    label={COPY.enlargementSliderLabel}
-                    max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
-                    min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
-                    onChange={value => onSettingsChange({ ...settings, maxEnlargement: Math.round(value * 100) / 100 })}
-                    step={0.05}
-                    value={maxEnlargement}
-                    valueText={COPY.enlargementValue(maxEnlargement)}
-                  />
-                </div>
                 <span aria-hidden="true" className="tabular-nums">{COPY.enlargementValue(maxEnlargement)}</span>
               </div>
             ) : null}
@@ -520,26 +509,16 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
             <MethodValueGlyph
               disabled={engineBusy}
               kind="margin"
+              label={COPY.margin}
+              describedBy={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined}
+              thumbRef={marginSlider}
+              valueText={COPY.marginValue(marginPercent(settings.margin))}
               max={HAND_BUILT_MAX_MARGIN * 100}
               min={HAND_BUILT_MIN_MARGIN * 100}
               onChange={value => onSettingsChange({ ...settings, margin: Math.round(value * 10) / 1000 })}
               step={0.5}
               value={marginPercent(settings.margin)}
             />
-            <div className="w-56">
-              <Slider
-                describedBy={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined}
-                disabled={engineBusy}
-                label={COPY.margin}
-                max={HAND_BUILT_MAX_MARGIN * 100}
-                min={HAND_BUILT_MIN_MARGIN * 100}
-                onChange={value => onSettingsChange({ ...settings, margin: Math.round(value * 10) / 1000 })}
-                step={0.5}
-                thumbRef={marginSlider}
-                value={marginPercent(settings.margin)}
-                valueText={COPY.marginValue(marginPercent(settings.margin))}
-              />
-            </div>
             <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span>
           </div>
         </FormRow>
