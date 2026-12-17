@@ -64,6 +64,19 @@ describe('GeneralImagePhaseGlyph', () => {
     expect(drawings.size).toBe(GENERAL_IMAGE_RAIL_STEPS.length);
   });
 
+  it('gives the spark to Drafting alone and draws Planning as a list with no diagonal stroke', () => {
+    for (const step of GENERAL_IMAGE_RAIL_STEPS) {
+      const svg = glyph(render(<GeneralImagePhaseGlyph step={step} status="todo" paused={false} still={false} />).container);
+      expect(svg.querySelectorAll('[data-general-image-rail-glyph-spark]')).toHaveLength(step === 'painting' ? 1 : 0);
+      cleanup();
+    }
+    const plan = glyph(render(<GeneralImagePhaseGlyph step="planning" status="todo" paused={false} still={false} />).container);
+    const lines = [...plan.querySelectorAll('path')].map(path => pathPoints(path.getAttribute('d')!));
+    expect(lines).toHaveLength(3);
+    for (const [from, to] of lines) expect(from![1]).toBe(to![1]);
+    expect(plan.querySelectorAll('circle')).toHaveLength(3);
+  });
+
   it('moves only on the live step, each glyph in its own way at the one tempo', () => {
     for (const step of GENERAL_IMAGE_RAIL_STEPS) {
       const todo = glyph(render(<GeneralImagePhaseGlyph step={step} status="todo" paused={false} still={false} />).container);
