@@ -1,10 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { askReducedMotion } from './AskBeforePreview';
-
-/** Local copy of the motion tokens this file uses; the shared motion module replaces it. */
-const MO = { tickDraw: 220, reveal: 520 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_AI = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
 const GLYPH_PX = 14;
 /** 1.5 screen px at 14 px on the 16-unit grid. */
@@ -51,7 +47,7 @@ export function AskDraftKeepGlyph({ beat = 0 }: Readonly<{ beat?: number }>) {
     const path = tick.current;
     if (beat <= 0 || !path || typeof path.animate !== 'function' || askReducedMotion()) return undefined;
     const animation = path.animate([{ strokeDasharray: '1', strokeDashoffset: '1' }, { strokeDasharray: '1', strokeDashoffset: '0' }],
-      { duration: MO.tickDraw, easing: EASE_OUT });
+      { duration: MOTION_MS.tick, easing: MOTION_EASE.out });
     return () => animation.cancel();
   }, [beat]);
   return <svg {...SVG} data-ask-draft-bar-glyph="keep">
@@ -71,7 +67,7 @@ export function AskKeepReadySheen({ beat = 0 }: Readonly<{ beat?: number }>) {
     const travel = node.parentElement?.offsetWidth ?? 0;
     if (travel <= 0) return undefined;
     const animation = node.animate([{ opacity: 0.35, transform: 'translateX(-12px)' }, { opacity: 0.35, transform: `translateX(${String(travel)}px)` }],
-      { duration: MO.reveal, easing: EASE_AI });
+      { duration: MOTION_MS.reveal, easing: MOTION_EASE.ai });
     return () => animation.cancel();
   }, [beat]);
   if (askReducedMotion()) return null;

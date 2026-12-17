@@ -658,9 +658,7 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
     const discard = within(bar()!).getByRole('button', { name: ASK_COPY.discard });
     for (const button of [keepButton, discard, within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })]) {
-      expect(button.className).toContain('enabled:active:scale-[0.97]');
-      expect(button.className).toContain('transform_90ms_var(--ease-out)');
-      expect(button.className).toContain('motion-reduce:enabled:active:scale-100');
+      expect(button.className).toContain('mo-press');
     }
     expect(keepButton.className).toContain('motion-safe:enabled:hover:-translate-y-px');
     expect(keepButton.className).toContain('overflow-hidden');
