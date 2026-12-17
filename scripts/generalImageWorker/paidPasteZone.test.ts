@@ -110,10 +110,10 @@ describe.each(['gemini', 'openai'] as const)('a paste-back area wider than the s
         expect(changed(pixels, HELD, () => true), `${name}: kept though it was sent`).toBe(0);
       } else expect(pixels, `${name}: as today`).toEqual(old);
       expect(after.result.measurements.pasteZoneTooComplex, name).toBe(name === 'complex' ? 1 : undefined);
-      expect(changed(pixels, whole, (x, y) => !inside(WIDE, x, y) && !inside(name === 'labels' ? { x: CAST.x - 12, y: CAST.y, w: CAST.w + 24, h: CAST.h + 12 } : SENT, x, y)), `${name}: nothing outside`).toBe(0);
-      const lit = changed(pixels, CAST, cast);
-      if (name === 'labels') expect(lit, 'the cast shadow goes with the mark').toBeGreaterThan(0.95 * CAST.w * (CAST.y + CAST.h - WIDE.y - WIDE.h));
-      else expect(lit, `${name}: no following`).toBe(0);
+      expect(changed(pixels, whole, (x, y) => !inside(WIDE, x, y) && !inside(SENT, x, y)), `${name}: nothing outside`).toBe(0);
+      // Following is built but off (ADR 0288): the labels allow it, so the receipt says so and the cast shadow stays.
+      expect(changed(pixels, CAST, cast), `${name}: no following`).toBe(0);
+      expect(after.result.measurements.followedShadowOff, name).toBe(name === 'labels' ? 1 : undefined);
     }
   }, 60_000);
 });

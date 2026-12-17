@@ -294,6 +294,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |
 | 0286 | [ADR — Draft — Sharpen and Clarity draw no coloured or dark outlines](0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) |
 | 0287 | [What works offline the first time, decided file by file](0287-what-works-offline-the-first-time-decided-file-by-file.md) |
-| 0288 | [Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and follows a lifted shadow](0288-draft-adr-mb-pasteback-a-paid-removal-s-paste-zone-travels.md) |
+| 0288 | [Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and can follow a lifted shadow](0288-draft-adr-mb-pasteback-a-paid-removal-s-paste-zone-travels.md) |
 | 0289 | [ADR — Draft — A look asked for on an open crop or turn joins it, keeps to its area through the frame, and adds the white faces the flood missed](0289-adr-draft-a-look-asked-for-on-an-open-crop-or-turn-joins-it.md) |
 | 0290 | [ADR — Draft: The app is cross-origin isolated, and on-device models use several threads where that is safe](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) |
