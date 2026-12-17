@@ -57,7 +57,9 @@ import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askO
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
-import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { askStarterGlyph } from './askStarterGlyphs';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -603,11 +605,11 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary [transition:color_160ms_var(--ease-out),background-color_160ms_var(--ease-out),border-color_160ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring group inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary [transition:color_160ms_var(--ease-out),background-color_160ms_var(--ease-out),border-color_160ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
-    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? starter.label : <><span aria-hidden="true" className="mr-1">{ASK_ENGINE_GLYPH}</span>{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
+    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? <>{askStarterGlyph(starter) ? <AskGlyph name={askStarterGlyph(starter)!} size={12} motion="twinkle" className="mr-1 text-secondary" /> : null}{starter.label}</> : <><AskGlyph name={askStarterGlyph(starter) ?? 'spark'} size={12} tone="ask" motion="twinkle" className="mr-1" />{starter.label}{starter.paid || starterMayPaid(starter) ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     if (starterThumbnails?.looks[starter.text] === null) return null;
     return <button type="button" key={starter.id} className={ASK_STARTER_TILE_CLASS}

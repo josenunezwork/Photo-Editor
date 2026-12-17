@@ -1,6 +1,8 @@
 import { useRef, type CSSProperties } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { askChangeKindGlyph } from './askStarterGlyphs';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { PartialTally, reducedMotionNow } from './PartialTally';
@@ -45,9 +47,9 @@ function glyphProps(mark: string) {
     strokeWidth: GLYPH_STROKE, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false } as const;
 }
 
-/** The shared tick; a later lane swaps it per `kind` for the shared glyph family. */
+/** The family glyph for the kind of edit that was done; the mark and kind hooks sit on a wrapper. */
 function DoneMark({ kind }: Readonly<{ kind: AskChangeKind }>) {
-  return <svg {...glyphProps('done')} data-ask-change-kind={kind} className="text-secondary"><path d="M5.2 8.3l2 2 3.6-4" /></svg>;
+  return <span data-ask-change-mark="done" data-ask-change-kind={kind} className="inline-flex text-secondary"><AskGlyph name={askChangeKindGlyph(kind)} size={12} /></span>;
 }
 
 /** The shared ring in Ask's hue; its centre fills while the row is hovered or focused. */

@@ -206,14 +206,14 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn(), imageRouteAvailable: true })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
   });
 
   it('shows image starting points without enabling an image service or requiring a connection', () => {
     const onDraftChange = vi.fn();
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''));
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''));
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
@@ -403,7 +403,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -2349,8 +2349,11 @@ describe('starting point honesty', () => {
     const chips = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter]'));
     const engine = chips.filter(chip => chip.getAttribute('data-ask-starter') === 'engine');
     expect(engine.length).toBeGreaterThan(0);
-    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
-    expect(chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device').some(chip => chip.textContent?.includes('✦'))).toBe(false);
+    for (const chip of engine) {
+      expect(chip.querySelector('[data-ask-glyph]')).not.toBeNull();
+      expect(chip.querySelector('[data-ask-glyph-spark]')?.getAttribute('fill')).toBe('var(--ask)');
+    }
+    for (const chip of chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device')) expect(chip.querySelector('[data-ask-glyph-spark]')?.getAttribute('fill') ?? '').not.toBe('var(--ask)');
     expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(ASK_ENGINE_STARTERS.length + ASK_IMAGE_STARTERS.length);
     for (const id of ['white-background', 'contact-shadow', 'recolor']) {
       const chip = engine.find(c => c.textContent?.includes(ASK_ENGINE_STARTERS.find(s => s.id === id)!.label));
@@ -2358,7 +2361,7 @@ describe('starting point honesty', () => {
       expect(chip?.getAttribute('title')).toBe(ASK_COPY.starterMayUsePaid);
     }
     expect(engine.find(c => c.textContent?.includes('Remove'))?.getAttribute('title')).toBe('Uses paid image generation');
-    const labels = chips.map(chip => chip.textContent?.replace('✦', '').replace(/Paid$/u, '').trim().toLowerCase());
+    const labels = chips.map(chip => chip.textContent?.replace(/Paid$/u, '').trim().toLowerCase());
     expect(new Set(labels).size).toBe(labels.length);
   });
 });
@@ -2369,7 +2372,7 @@ it('shows no Paid badge on engine chips when the image route is unknown or block
     const { unmount } = render(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter: vi.fn(), onSendToEngine: vi.fn(), imageRouteAvailable })} />);
     const engine = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter="engine"]'));
     expect(engine.length).toBeGreaterThan(0);
-    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
+    for (const chip of engine) expect(chip.querySelector('[data-ask-glyph]')).not.toBeNull();
     expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(0);
     unmount();
   }

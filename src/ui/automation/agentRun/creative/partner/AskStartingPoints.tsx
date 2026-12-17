@@ -8,6 +8,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import type { AskStarterSubjectStatus } from './askPresentationTypes';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 
 export type AskStarterTileRoom = 'featured';
@@ -171,8 +172,8 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
       </svg> : null}
       {chosen ? <span ref={badgeRef} data-ask-starter-badge="true"
         className="pointer-events-none absolute right-1 top-1 z-[3] grid size-4 place-items-center rounded-full bg-[var(--ask-action,var(--ask))]">
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="white" strokeWidth="1.5" strokeLinejoin="round">
-          <path d="M8 2.5C8.4 5.4 10.6 7.6 13.5 8C10.6 8.4 8.4 10.6 8 13.5C7.6 10.6 5.4 8.4 2.5 8C5.4 7.6 7.6 5.4 8 2.5Z" />
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="white" stroke="white" strokeWidth="0.75" strokeLinejoin="round">
+          <path d={askSparkPath(8, 8, 5.5)} />
         </svg>
       </span> : null}
     </span>
@@ -340,7 +341,7 @@ export function AskStartingPoints({
     {extra.length > 0 && !waiting ? <button type="button" data-ask-starters-more="true" aria-expanded={expanded} aria-controls={gridId}
       className="focus-ring -ml-1 inline-flex h-7 w-fit items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
       onClick={toggleMore}>
-      <ChevronDown aria-hidden="true" size={14} className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+      <ChevronDown aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
       {expanded ? ASK_STARTING_POINTS_COPY.fewerStartingPoints : ASK_STARTING_POINTS_COPY.moreStartingPoints}
     </button> : null}
   </div>;
