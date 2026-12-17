@@ -9,6 +9,7 @@ import {
   clampBatchExportLongEdgePx,
   clampBatchExportQuality,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
+  DEFAULT_BATCH_EXPORT_SETTINGS,
   MAX_BATCH_EXPORT_QUALITY,
   MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
   MIN_BATCH_EXPORT_LONG_EDGE_PX,
@@ -68,7 +69,8 @@ import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } fro
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
+import { localValueGesture } from '@/ui/primitives/compareSplit';
+import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -1195,30 +1197,26 @@ export function ProjectBatchExportReviewDialog({
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
-            <div className="flex items-center justify-between gap-2">
+            {supportsQuality ? (
+              losslessWebp ? <span className="numeric text-right text-[12px] font-medium tabular-nums text-primary">{qualityValue}</span> : null
+            ) : (
               <span className={FIELD_LABEL_CLASS}>
                 {COPY.qualityLabel}
               </span>
-              {supportsQuality ? (
-                <span className="numeric text-[12px] font-medium tabular-nums text-primary">
-                  {qualityValue}
-                </span>
-              ) : null}
-            </div>
+            )}
             {supportsQuality ? (
-              <Slider
+              <FillBar
+                createGesture={localValueGesture(
+                  () => draft.quality,
+                  (next) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) })),
+                )}
+                defaultValue={DEFAULT_BATCH_EXPORT_SETTINGS.quality}
                 label={COPY.qualityLabel}
                 max={MAX_BATCH_EXPORT_QUALITY}
                 min={MIN_BATCH_EXPORT_QUALITY}
-                onChange={(next) =>
-                  setDraft((current) => ({
-                    ...current,
-                    quality: clampBatchExportQuality(next),
-                  }))
-                }
                 step={1}
+                suffix="%"
                 value={draft.quality}
-                valueText={qualityValue}
               />
             ) : (
               <p className={`rounded-floating bg-control-fill px-3 py-2 ${META_CLASS}`}>

@@ -5,7 +5,7 @@ import { ChevronRight, CircleHelp, Columns2, Minus, Plus, SplitSquareHorizontal 
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { useVersionReviewPreviews } from './useVersionReviewPreviews';
@@ -478,31 +478,20 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
             </div>
             <div
               aria-hidden="true"
-              className="absolute inset-y-0 z-10 w-6 -translate-x-1/2 cursor-ew-resize"
+              className="group absolute inset-y-0 z-10 w-8 -translate-x-1/2 cursor-ew-resize"
               data-version-review-split-handle="true"
               onPointerDown={viewport.handleSplitPointerDown}
               style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
             >
-              <div className="mx-auto h-full w-0.5 bg-white shadow-sm" />
-              <div className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-elevated text-[11px] font-medium text-primary shadow-md ring-1 ring-hairline">
-                ↔
-              </div>
+              <CompareDividerArt />
             </div>
-            <span className="pointer-events-none absolute left-2.5 top-2.5 z-10 rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-primary shadow-sm ring-1 ring-hairline">
-              {COPY.head}
-            </span>
-            <span className="pointer-events-none absolute right-2.5 top-2.5 z-10 rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-primary shadow-sm ring-1 ring-hairline">
-              {COPY.version}
-            </span>
+            <ComparePills after={COPY.version} before={COPY.head} percent={viewport.splitPercent} />
           </div>
           <div className="mt-2 flex items-center gap-3 rounded bg-elevated px-3 py-1.5">
             <span className="shrink-0 text-[11px] font-medium text-secondary">{COPY.head}</span>
-            <Slider
+            <CompareSplitSlider
               label={COPY.splitSliderLabel}
-              max={100}
-              min={0}
               onChange={(next) => viewport.setSplitPercent(next)}
-              step={1}
               value={Math.round(viewport.splitPercent)}
               valueText={COPY.splitValueText(viewport.splitPercent)}
             />

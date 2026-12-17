@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 
-import { Slider } from '@/ui/primitives/Slider';
+import { CompareDividerArt, ComparePills, localValueGesture } from '@/ui/primitives/compareSplit';
+import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -301,6 +302,7 @@ export function AgentDiffViewer({
                 src={afterDataUrl}
                 style={{ clipPath: `inset(0 0 0 ${wipePercent}%)` }}
               />
+              <ComparePills after="After" before="Before" percent={wipePercent} />
             </div>
             <div
               aria-label="Wipe divider position"
@@ -309,7 +311,7 @@ export function AgentDiffViewer({
               aria-valuemin={0}
               aria-valuenow={wipePercent}
               aria-valuetext={`${wipePercent}% before, ${100 - wipePercent}% after`}
-              className="focus-ring absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center"
+              className="focus-ring group absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center"
               onKeyDown={onDividerKeyDown}
               onLostPointerCapture={endDividerDrag}
               onPointerCancel={endDividerDrag}
@@ -320,15 +322,7 @@ export function AgentDiffViewer({
               style={{ left: `${wipePercent}%` }}
               tabIndex={0}
             >
-              <span
-                aria-hidden="true"
-                className="h-full w-0.5 bg-accent shadow-sm shadow-black/20"
-              />
-              {/* Grab affordance: the 2 px line alone reads as decoration. */}
-              <span
-                aria-hidden="true"
-                className="absolute left-1/2 h-6 w-3 -translate-x-1/2 rounded border border-strong bg-panel-raised shadow-sm shadow-black/30"
-              />
+              <CompareDividerArt />
             </div>
           </div>
           <p className={STAGE_NOTE}>
@@ -354,14 +348,18 @@ export function AgentDiffViewer({
               />
             </>,
           )}
-          <label className="mt-2 flex min-h-11 items-center gap-3 text-[12px] text-secondary">
-            <span className="whitespace-nowrap">After opacity</span>
-            <div className="min-w-0 flex-1">
-              <Slider label="After opacity" min={0} max={100} step={1} value={onionOpacityPercent}
-                onChange={value => setOnionOpacityPercent(clampPercent(value))} />
-            </div>
-            <span className="numeric w-10 text-right">{onionOpacityPercent}%</span>
-          </label>
+          <div className="mt-2 min-h-11">
+            <FillBar
+              createGesture={localValueGesture(() => onionOpacityPercent, value => setOnionOpacityPercent(clampPercent(value)))}
+              defaultValue={50}
+              label="After opacity"
+              max={100}
+              min={0}
+              step={1}
+              suffix="%"
+              value={onionOpacityPercent}
+            />
+          </div>
         </>
       ) : null}
 
