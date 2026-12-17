@@ -30,9 +30,11 @@ function halfRamp(): Uint16Array {
 const rgba8 = () => ({ width: W, height: H, data: new Uint8Array(W * H * 4).fill(200) });
 const file = (bytes: Uint8Array, name = 'deep.gimpshop') => new File([bytes as Uint8Array<ArrayBuffer>], name);
 
-function rewriteManifest(archive: Uint8Array, change: (manifest: Record<string, any>, entries: Record<string, Uint8Array>) => void): Uint8Array {
+type LooseManifest = { version: number; layers: Array<Record<string, unknown>> };
+
+function rewriteManifest(archive: Uint8Array, change: (manifest: LooseManifest, entries: Record<string, Uint8Array>) => void): Uint8Array {
   const entries = unzipSync(archive);
-  const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as Record<string, any>;
+  const manifest = JSON.parse(strFromU8(entries['manifest.json']!)) as LooseManifest;
   change(manifest, entries);
   return zipSync({ ...entries, 'manifest.json': strToU8(JSON.stringify(manifest)) });
 }
@@ -61,12 +63,12 @@ describe('V8 deep raster layers always carry an 8-bit fallback (review F2)', () 
 
   it('refuses to open a V8 deep layer whose 8-bit raster asset is missing, instead of opening it blank', async () => {
     const deepOnly = rewriteManifest(await deepArchive(), (manifest, entries) => {
-      manifest.layers[0].rasterAsset = null;
+      manifest.layers[0]!.rasterAsset = null;
       delete entries['layers/deep.png'];
     });
     await expect(parseGimpshopProject(file(deepOnly))).rejects.toThrow(/deep raster/i);
     await expect(syncArchiveToSnapshot(rewriteManifest(await deepArchive(true), (manifest, entries) => {
-      manifest.layers[0].rasterAsset = null;
+      manifest.layers[0]!.rasterAsset = null;
       delete entries['layers/deep.png'];
     }))).rejects.toThrow(/deep raster/i);
   });
@@ -98,9 +100,9 @@ describe('deep raster declarations are validated strictly (review F4)', () => {
 
   it('refuses a V8 manifest whose layer declares deepRasterAsset "" with no format', async () => {
     const corrupt = rewriteManifest(await deepArchive(), (manifest, entries) => {
-      manifest.layers[0].rasterAsset = null;
-      manifest.layers[0].deepRasterAsset = '';
-      delete manifest.layers[0].deepRasterFormat;
+      manifest.layers[0]!.rasterAsset = null;
+      manifest.layers[0]!.deepRasterAsset = '';
+      delete manifest.layers[0]!.deepRasterFormat;
       delete entries['layers/deep.png'];
     });
     await expect(parseGimpshopProject(file(corrupt))).rejects.toThrow(/invalid deep raster declaration/i);
