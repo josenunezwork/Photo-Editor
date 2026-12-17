@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   AGENT_WORKSPACE_DEFAULT_WIDTH,
   AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
+  AGENT_WORKSPACE_SHARED_MIN_WIDTH,
+  AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH,
+  AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH,
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
   agentWorkspaceSeating,
@@ -39,6 +42,13 @@ afterEach(() => {
 });
 
 describe('the shared row geometry', () => {
+  it('pins the desktop floor, photo floor and separate Ask width', () => {
+    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH).toBe(1280);
+    expect(AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH).toBe(560);
+    expect(AGENT_WORKSPACE_SHARED_MIN_WIDTH).toBe(360);
+    expect(AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH).toBe(360);
+  });
+
   it.each([ESSENTIALS_RAIL, PRO_RAIL])('seats the minimum dock and Ask at 1280 with a %i px rail', toolbarWidth => {
     const geometry = { viewportWidth: 1280, toolbarWidth, dockWidth: PANEL_DOCK_MIN_WIDTH, preferredWidth: 360 };
     expect(agentWorkspaceSharedRowWidth(geometry)).toBe(360);
