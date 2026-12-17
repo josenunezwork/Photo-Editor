@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3863810800e8beee203a1d19ea3b5595f33adab8",
-  "editorRevision": "3863810800e8beee203a1d19ea3b5595f33adab8",
+  "qualifiedBase": "77371878041f2d0d99275a3bfb143a5a42cae647",
+  "editorRevision": "77371878041f2d0d99275a3bfb143a5a42cae647",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "13faec41893ef7263f94d3766257a81c02224f364a91bf05f8027aa34d4e11af",
-      "bytes": 214090
+      "sha256": "c2c22bf454692aa3eaed873ecc3d3a6f8e937d565138bbe41a4f33f30e3ddde9",
+      "bytes": 214724
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -1926,8 +1926,8 @@
     },
     {
       "path": "scripts/graphicsPack/decode.ts",
-      "sha256": "d7dedcfcc71fbda4e44d64f50421741babf954c8e4ab2dfb942c1b41a4666877",
-      "bytes": 8906
+      "sha256": "195e17067578d0bdac86a72f38ae7b0831eb8481899c4866617afdc73dee2bec",
+      "bytes": 12124
     },
     {
       "path": "scripts/graphicsPack/files.ts",
@@ -1936,8 +1936,8 @@
     },
     {
       "path": "scripts/graphicsPack/jpegAdmission.ts",
-      "sha256": "20406ec04f989ce035a0cd837fd8f789d62e8a82546b62b1484d89e20c2cef99",
-      "bytes": 2341
+      "sha256": "b629016c865f095681a34a3ad884ccd92fe85ffb77a89c8c99f96846c65daf6f",
+      "bytes": 3442
     },
     {
       "path": "scripts/graphicsPack/pipeline.ts",
@@ -2016,8 +2016,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
-      "sha256": "4f950a1391ff19c4992d82e1e788a9310e88ee894c88f5177481d23e5351492b",
-      "bytes": 6977
+      "sha256": "d4dad84c5526337f1c756637711fb743b169811a0e534f9f75db45c8fa866ab2",
+      "bytes": 13245
     },
     {
       "path": "scripts/marketplaceBatch/fixtures.ts",
@@ -2471,8 +2471,8 @@
     },
     {
       "path": "scripts/webDelivery/contract.ts",
-      "sha256": "d6747c8d82510ecb17866f093bc474b5e62034f96873fb978856dd1cc292ad95",
-      "bytes": 8859
+      "sha256": "e61f72da739e3a25293e9ee5cb12c8b9ec806db23bd4987a21976e994e7e87f0",
+      "bytes": 10784
     },
     {
       "path": "scripts/webDelivery/copy.ts",
@@ -2511,8 +2511,8 @@
     },
     {
       "path": "scripts/webDelivery/row.ts",
-      "sha256": "d01cabd695ae8fc3d7b0cea43c3422c848b3412b73661d0725ba06ef8f5a15cf",
-      "bytes": 5732
+      "sha256": "01d20df917e1da06c10f0f939a9b4b076f8f3486a69ad7bbd114a45a95d3c3cd",
+      "bytes": 6217
     },
     {
       "path": "scripts/webDelivery/source.ts",
@@ -8746,8 +8746,8 @@
     },
     {
       "path": "src/lib/export/encode.ts",
-      "sha256": "120821681749a7dc2b589d3d9f64d23fd35278b4953066ac11660c48f4620381",
-      "bytes": 13882
+      "sha256": "a4a706db59b6836db72caab1186ba3f1edba89e50e52bce790ee48b59f0be32a",
+      "bytes": 14504
     },
     {
       "path": "src/lib/export/encoderWorker.ts",
@@ -8756,8 +8756,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "2d3160a7f9832e5129a3181788bb9c464134cff8aad32f4f28f586452134ae49",
-      "bytes": 20697
+      "sha256": "27fe370372573a4eea8b064d9ee425e9c47df2d908506924b275584d6b52c06f",
+      "bytes": 22055
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8781,13 +8781,13 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "044d2cfbf26b5a86b25d4b5f2489c0668f412c851c1644bae69a957e82781e52",
-      "bytes": 3362
+      "sha256": "90eb5438a0fefe00f86934b24f9c1fed33e84a11654f24a70b0ed6ddab9c1dbc",
+      "bytes": 4834
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
-      "sha256": "e274bdaf3f9be3a1a1e5ccc83b6ce84f3bd633b2b93ccbe8a297c61d9eeeac82",
-      "bytes": 1545
+      "sha256": "8529dd29d647d63cdac351d963579db771dc5853e77b7e618329d7a40ec4e786",
+      "bytes": 1579
     },
     {
       "path": "src/lib/export/exportEncodePool.ts",
@@ -8833,6 +8833,16 @@
       "path": "src/lib/export/metadata.ts",
       "sha256": "81de8726e7f061b331a943ec49127f37563134cb24344c3cd7a39983dd45fedc",
       "bytes": 26150
+    },
+    {
+      "path": "src/lib/export/mozjpegEncode.ts",
+      "sha256": "67c34b02c9b59f96c3758bafe561fe1caf41be820b8336eaa22f83bdeb8a7270",
+      "bytes": 14421
+    },
+    {
+      "path": "src/lib/export/mozjpegRegister.ts",
+      "sha256": "4e49218ba19b4d4c91df9c0030be65c306b8ae9f29aa1832120f196f08123353",
+      "bytes": 341
     },
     {
       "path": "src/lib/export/pdf.ts",
@@ -20186,8 +20196,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "e9bbda5d738579ecd2d7c9244504d9adc4fc7b8c9b54c84ed278883a0cb6842f",
-      "bytes": 186119
+      "sha256": "8c89728dd3138bb6d7198369b66a32f534547a83fe778946dee6bdf73733d06b",
+      "bytes": 188596
     }
   ]
 }
