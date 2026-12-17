@@ -236,11 +236,11 @@ licence gate above.
 
 ### Threads
 
-`public/_headers` sends `Cross-Origin-Opener-Policy: same-origin` but no `Cross-Origin-Embedder-Policy`, so the page
-is not cross-origin isolated and `SharedArrayBuffer` is unavailable. Adding COEP would change how every cross-origin
-image and fetch loads, so it needs its own decision. Until then, modules are single-threaded and do not use
-`SharedArrayBuffer`. To use more cores, a feature splits
-the image into bands across ordinary Workers, each with its own instance.
+Until 2026-12-16 `public/_headers` sent no `Cross-Origin-Embedder-Policy`, so `SharedArrayBuffer` was unavailable.
+[The decision on isolation and on-device model threads](draft-wasmthreads.md) sends it on built files now and on the
+page in a later deploy, never in the hosted build. The modules this ADR covers stay single-threaded and do not use `SharedArrayBuffer`: they must also run where
+the header is missing. To use more cores, a feature splits the image into bands across ordinary Workers, each with
+its own instance.
 
 ### Gate
 

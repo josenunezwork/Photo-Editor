@@ -3,6 +3,7 @@ import {
   type LiteRtGeneralImageUpscaler,
   type UpscaleLiteRt,
 } from '@/lib/automation/generalImage/upscaleLiteRt';
+import { compileForCpu, loadWasmOnce } from './createLiteRtWorker';
 
 export type UpscaleWorkerRequest =
   | Readonly<{
@@ -32,14 +33,11 @@ export type UpscaleWorkerReply =
     }>
   | Readonly<{ kind: 'released'; id: number }>;
 
-interface WorkerLiteRtModule extends UpscaleLiteRt<import('@litertjs/core').Tensor> {
-  loadLiteRt(path: string): Promise<unknown>;
-}
+type InputTensor = import('@litertjs/core').Tensor;
+type WorkerLiteRtModule = UpscaleLiteRt<InputTensor> & Parameters<typeof loadWasmOnce>[0];
 
 // On-device LiteRT upscaler worker. Cancel aborts only one request by id so the verified compiled model survives
 // across drafts and releases automatically after 3 idle minutes.
-let loadedWasmUrl = null as string | null;
-let loadedWasm = null as Promise<void> | null;
 let cachedWasmUrl = null as string | null;
 let cachedModelUrl = null as string | null;
 let cachedUpscaler = null as LiteRtGeneralImageUpscaler | null;
@@ -56,35 +54,20 @@ function resolveSameOrigin(rawUrl: string): string {
   return resolved.href;
 }
 
-function loadLiteRtWasmOnce(module: WorkerLiteRtModule, wasmUrl: string): Promise<void> {
-  if (loadedWasm && loadedWasmUrl === wasmUrl) return loadedWasm;
-  const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
-  environment.Module = { ...environment.Module, locateFile: (path: string) => new URL(path, wasmUrl).href };
-  loadedWasmUrl = wasmUrl;
-  const attempt = module.loadLiteRt(wasmUrl).then(() => undefined);
-  loadedWasm = attempt;
-  void attempt.catch(() => {
-    if (loadedWasm === attempt) {
-      loadedWasm = null;
-      loadedWasmUrl = null;
-    }
-  });
-  return attempt;
-}
-
 function upscalerFor(wasmUrl: string, modelUrl: string): LiteRtGeneralImageUpscaler {
   if (cachedUpscaler && cachedWasmUrl === wasmUrl && cachedModelUrl === modelUrl) return cachedUpscaler;
   cachedUpscaler?.release();
   cachedWasmUrl = wasmUrl;
   cachedModelUrl = modelUrl;
-  cachedUpscaler = createLiteRtGeneralImageUpscaler<import('@litertjs/core').Tensor>(async signal => {
-    const [module, response] = await Promise.all([
+  cachedUpscaler = createLiteRtGeneralImageUpscaler<InputTensor>(async signal => {
+    const [litert, response] = await Promise.all([
       import('@litertjs/core'),
       fetch(modelUrl, { signal, credentials: 'same-origin', cache: 'force-cache', redirect: 'error' }),
     ]);
     if (!response.ok) throw new Error('The bundled upscale model is unavailable.');
-    await loadLiteRtWasmOnce(module as unknown as WorkerLiteRtModule, wasmUrl);
-    return { module, bytes: new Uint8Array(await response.arrayBuffer()) };
+    const module = litert as unknown as WorkerLiteRtModule;
+    await loadWasmOnce(module, wasmUrl);
+    return { module: { Tensor: module.Tensor, loadAndCompile: model => compileForCpu(module, model) }, bytes: new Uint8Array(await response.arrayBuffer()) };
   });
   return cachedUpscaler;
 }

@@ -857,17 +857,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         idlePhotoPrep.current = startProjectIdlePrep(latestPrepView.current.project, {
           visiblePhotoIds: () => latestPrepView.current.visible.map(ref => ref.id),
           viewPhoto: id => latestPrepView.current.project.documents.find(ref => ref.id === id),
-          objectModel: {
-            cached: async () => {
-              if (typeof caches === 'undefined') return false;
-              const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
-                import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
-                import('@/lib/segmentation/salientObjectModel'),
-              ]);
-              return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
-            },
-            workerFactory: () => new Worker(new URL('@/ui/canvas/segmentation-lazy/projectPhotoPrepObject.worker.ts', import.meta.url), { type: 'module' }),
-          },
         });
       }).catch(() => undefined);
     };

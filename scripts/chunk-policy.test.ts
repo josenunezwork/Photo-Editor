@@ -556,8 +556,7 @@ describe('worker-build output root', () => {
     }
   });
 
-  it('routes the cache-only object prep worker with the local segmentation model', () => {
-    expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrepObject.worker' })).toBe('segmentation-lazy/[name]-[hash].js');
+  it('routes the photo prep worker to the common worker root', () => {
     expect(chunkPolicy.workerEntryFileName({ name: 'projectPhotoPrep.worker' })).toBe('worker-lazy/[name]-[hash].js');
   });
 

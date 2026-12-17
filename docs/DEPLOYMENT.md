@@ -147,13 +147,37 @@ therefore lose:
   longer denied by policy.
 - **`Referrer-Policy`**, **`Cross-Origin-Opener-Policy`**, and
   **`X-Content-Type-Options: nosniff`**.
+- **`Cross-Origin-Embedder-Policy`** — sent on the built folders now and on the
+  page once isolation is turned on (below). Without it the page is not
+  cross-origin isolated and the on-device models run on one thread. Results are
+  the same, only slower.
 - The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
 
 Bottom line: **the CSP is preserved (except clickjacking) everywhere, but HSTS,
-clickjacking, Permissions-Policy, referrer, COOP, nosniff, and cache tuning are
-lost on a host that ignores `_headers`.** For a public deployment, use
+clickjacking, Permissions-Policy, referrer, COOP, COEP, nosniff, and cache
+tuning are lost on a host that ignores `_headers`.** For a public deployment, use
 Cloudflare Pages or Netlify, or front the header-less host with a proxy that
 re-adds these headers.
+
+### Turning isolation on, and rolling back
+
+Isolation lets the on-device models use several threads
+([decision](adr/draft-wasmthreads.md)). It goes live in two deploys, in order:
+
+1. **Step 1 (this build).** `_headers` sends
+   `Cross-Origin-Embedder-Policy: require-corp` on every built folder
+   (`/assets/*`, `/worker-lazy/*`, `/segmentation-lazy/*`, …) but not on the
+   page, so nothing changes for people yet. The build fails if a folder it emits
+   has no such rule.
+2. **Step 2.** The header moves to `/*`, which isolates the page. Publish it only
+   after a step 1 build is live, and never roll back past step 1 afterwards.
+
+> **After step 2, never republish a build from before step 1.** A tab opened on
+> an isolated build stays on it, and starts only workers whose script carries the
+> header. In every tab left open, autosave and Save to Projects then fail until
+> the tab is reloaded, and work done since the last save can be lost. Rolling
+> back to a step 1 build, or to step 2 with the header deleted from `/*`, is
+> safe.
 
 ---
 

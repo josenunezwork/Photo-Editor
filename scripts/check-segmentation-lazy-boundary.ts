@@ -220,7 +220,7 @@ export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] 
   if (workerMathReachesUi(distPath, `segmentation-lazy/${worker}`)) {
     errors.push('Segmentation lazy boundary: worker math statically imports UI initialization');
   }
-  for (const file of files.filter(file => /^(?:projectPhotoPrepObject|objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
+  for (const file of files.filter(file => /^(?:objectSegmentation|promptSegmentation)\.worker-[^/]+\.js$/u.test(file))) {
     const entry = `segmentation-lazy/${file}`;
     if (workerMathReachesUi(distPath, entry)) errors.push(`Worker module boundary: ${entry} statically imports UI initialization`);
   }

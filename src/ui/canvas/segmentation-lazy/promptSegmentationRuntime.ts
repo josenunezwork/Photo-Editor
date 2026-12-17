@@ -1,7 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { PROMPT_OBJECT_MODEL, preprocessForPromptObject, type PromptObjectModelFile } from '@/lib/segmentation/promptObjectModel';
 import { PROMPT_ZOOM_SOURCE_EDGE, zoomCropFrame, zoomFrameRect, zoomLocalPoint, zoomSourceFrame, zoomSourceUpgrade, type PromptZoomDecode, type PromptZoomWindow } from '@/lib/segmentation/sam2ZoomSelection';
-import { browserUrl, loadWasmOnce } from './localSegmentationRuntime';
+import { loadWasmOnce } from './createLiteRtWorker';
+import { browserUrl } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath';
 import type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';

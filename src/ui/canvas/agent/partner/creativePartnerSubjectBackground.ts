@@ -4,6 +4,7 @@ import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './ask
 import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { CreativePartnerRegionReviewV1, CreativePartnerSubjectBackgroundControls } from './creativePartnerCanvasTypes';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 export interface CreativePartnerSubjectBackgroundPorts extends SubjectBackgroundPreparationPorts {
   isLocal(): boolean;
@@ -36,6 +37,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       return;
     }
     const status = cache.getStatus();
+    if (cache.needsConnection()) { failure = MODEL_START_COPY.message; return; }
     failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
       ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
       : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered

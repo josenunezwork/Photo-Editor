@@ -12,12 +12,7 @@ const post = (reply: PromptSegmentationReply, transfer: Transferable[] = []) => 
 
 function runtimeFor(wasmUrl: string): PromptSegmentationRuntime {
   if (new URL(wasmUrl).origin !== self.location.origin) throw new Error('Local model assets must be on this device.');
-  if (!runtime) {
-    const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
-    environment.Module = { locateFile: path => new URL(path, wasmUrl).href };
-    runtime = new PromptSegmentationRuntime({ wasmUrl });
-  }
-  return runtime;
+  return runtime ??= new PromptSegmentationRuntime({ wasmUrl });
 }
 
 /** Asks the page for the photo at most `maxEdge` long; an abort answers null so the decode can stop. */

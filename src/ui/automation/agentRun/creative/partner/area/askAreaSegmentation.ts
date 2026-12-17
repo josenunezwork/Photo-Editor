@@ -6,6 +6,7 @@ import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushR
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { noteAskAreaModelObject } from './askAreaBrushObject';
 import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -59,12 +60,13 @@ export interface PickObjectAtPointOptions {
    * Point only: called before the pick resolves when the answer is not a clean object. 'background': the mark
    * touches three or more photo edges (the object finder's own, or the quick pick's after the finder refused the click).
    * 'unclear': the object finder's mask is a piece of the background itself (null is returned, nothing is marked).
+   * 'needs-connection': the pick's model could not start (offline before it was stored); the pick ran without it.
    */
   readonly onPickWarning?: (warning: AskAreaPickWarning) => void;
 }
 
-/** Why a Point pick is not a clean object; the composer says it before Send (askAreaCopy.ts). */
-export type AskAreaPickWarning = 'background' | 'unclear';
+/** Why a Point pick is not a clean object; the composer says it before Send (askAreaCopy.ts, modelStartCopy.ts). */
+export type AskAreaPickWarning = 'background' | 'unclear' | 'needs-connection';
 
 /**
  * A warning belongs to one photo and to the mark that was the area when it was said: the new mark for
@@ -161,8 +163,10 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
     }, signal);
     if (!pick && read && !signal.aborted) options.onNoSample?.();
     return pick;
-  } catch {
+  } catch (error) {
     if (signal.aborted) return null;
+    // A model that could not start is said, whatever this thread's pick then finds.
+    if (needsConnection(error)) options.onPickWarning?.('needs-connection');
     // A worker that failed (it could not start, it crashed) hands the pick back to this thread. A reader reads the
     // pixels again; pixels handed over as an array have moved to the worker and cannot be.
     return read && typeof sample !== 'function' ? null : undefined;

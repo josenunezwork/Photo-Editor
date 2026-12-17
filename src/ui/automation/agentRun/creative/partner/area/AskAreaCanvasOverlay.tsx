@@ -899,17 +899,18 @@ export function AskAreaCanvasOverlay({
           noteAskAreaPointPick(mask);
           setTrace({ mask, from: pt });
           applyMark(binding, mask);
-          // The finder refused the click as background and the quick pick marked it anyway: say so before Send.
-          if (warning === 'background') setAskAreaPickWarning('background', mask, binding.documentId);
+          // The finder refused the click as background and the quick pick marked it anyway: say so before Send. A
+          // model that could not start is said too: the mark came from this thread's fallback.
+          if (warning === 'background' || warning === 'needs-connection') setAskAreaPickWarning(warning, mask, binding.documentId);
         } else if (boxFallback) {
           applyMark(binding, boxFallback);
         } else if (refused) {
           refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
-        } else if (warning === 'unclear') {
+        } else if (warning === 'unclear' || warning === 'needs-connection') {
           // Nothing is marked, and Point stays on for another click. Said only on the photo and revision clicked:
           // a pick that lands after a new selection or another photo says nothing.
           if (liveDoc && liveDoc.id === binding.documentId && liveDoc.revision === binding.revision) {
-            setAskAreaPickWarning('unclear', askAreaWarningMark(resolveActiveAskArea(liveDoc), liveDoc.selection), binding.documentId);
+            setAskAreaPickWarning(warning, askAreaWarningMark(resolveActiveAskArea(liveDoc), liveDoc.selection), binding.documentId);
           }
         } else {
           setAskAreaToolMode('idle');
