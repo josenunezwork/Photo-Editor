@@ -101,7 +101,8 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(screen.getByText(COPY.stepKindLabel['exclusion-mask'])).toBeTruthy();
     expect(screen.getByText(COPY.stepKindLabel.verdict)).toBeTruthy();
     expect(screen.getByText(COPY.stepUsesSetSummary)).toBeTruthy();
-    expect(document.querySelector('[data-project-method-step-off="true"]')?.textContent).toBe(COPY.stepOffBadge);
+    // Editable: the switch says Off, so the title pill is dropped (the read-only case keeps it; see below).
+    expect(document.querySelector('[data-project-method-step-off="true"]')).toBeNull();
     expect(screen.getByText(cleanMargin.sentence)).toBeTruthy();
     expect(screen.getByText(holdCheck.sentence)).toBeTruthy();
 
@@ -204,5 +205,15 @@ describe('ProjectMethodCapabilitySteps', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+
+  it('shows Off once: the switch says it when editable, the pill only when there is no switch', () => {
+    const off = makeBinding({ enabled: false });
+    const editable = render(<ProjectMethodCapabilitySteps capabilities={[off]} onToggleCapability={vi.fn()} />);
+    expect(editable.container.querySelector('[data-project-method-step-off]')).toBeNull();
+    expect(screen.getAllByText(COPY.stepOff)).toHaveLength(1);
+    cleanup();
+    const readOnly = render(<ProjectMethodCapabilitySteps capabilities={[off]} readOnly />);
+    expect(readOnly.container.querySelector('[data-project-method-step-off]')?.textContent).toBe(COPY.stepOffBadge);
   });
 });
