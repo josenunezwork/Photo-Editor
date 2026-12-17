@@ -3,6 +3,7 @@ import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_ENGINE_STEP_WORDS } from './projectMethodsCopy';
 
 /** Local motion tokens (ms) until the shared motion module lands; a later lane swaps this const for it. */
 const MO = { swap: 160, tick: 220, arrive: 320, halfTempo: 1200 } as const;
@@ -15,11 +16,7 @@ export type ProjectEngineSegmentState = 'empty' | 'filled' | 'dashed';
 
 const ORDER: readonly ProjectEngineActivity[] = ['preparing', 'writing', 'trial'];
 /** The words under the three nodes. The live sentence stays the card's `role="status"` line. */
-export const PROJECT_ENGINE_STEPS_COPY: Readonly<Record<ProjectEngineActivity, string>> = {
-  preparing: 'Read samples',
-  writing: 'Write the Look',
-  trial: 'Try on samples',
-};
+export const PROJECT_ENGINE_STEPS_COPY: Readonly<Record<ProjectEngineActivity, string>> = PROJECT_ENGINE_STEP_WORDS;
 /** Engine calls drawn as pips; past this the last pip pulses instead of the row growing. */
 export const PROJECT_ENGINE_PIP_CAP = 6;
 

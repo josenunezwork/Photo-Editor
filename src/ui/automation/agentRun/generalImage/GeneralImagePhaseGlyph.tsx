@@ -17,7 +17,7 @@ const SWATH = 'M3.25 12Q4.75 7 7 9.25T9.75 7.75';
 const LOUPE_HANDLE = 'M10.4 10.4L13.75 13.75';
 const LOUPE_TICK = 'M4.9 7.1L6.4 8.6L9.1 5.5';
 
-const spark = <path data-general-image-rail-glyph-spark="true" d={CORNER_SPARK} fill="currentColor" strokeWidth={0.5} />;
+const spark = <path data-general-image-rail-glyph-spark="true" d={CORNER_SPARK} fill="currentColor" strokeWidth={0.75} />;
 /** A stroke that draws itself needs a unit path length; a still one carries no dash at all. */
 const drawable = (moving: boolean) => (moving ? { pathLength: 1, strokeDasharray: 1 } : {});
 

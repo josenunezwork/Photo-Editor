@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 
 /** The status dot's three looks: the engine is ready, it needs the person to act, or it is being checked. */
 export type EngineConnectionTone = 'ready' | 'action' | 'checking';
@@ -44,7 +45,7 @@ export function EngineSignal({ tone, live, still: forceStill = false }: Readonly
   const colour = tone === 'ready' ? 'text-success' : tone === 'action' ? 'text-warn' : 'text-muted';
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={`shrink-0 ${colour}`}
     data-engine-connection-dot={live ? 'live' : 'idle'} data-engine-connection-tone={tone} data-engine-signal-motion={still ? 'still' : 'live'}
-    fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" style={{ transition: `color 200ms ${SIGNAL_EASE}` }}>
+    fill="none" stroke="currentColor" strokeWidth={askGlyphStrokeWidth(12)} strokeLinecap="round" strokeLinejoin="round" style={{ transition: `color 200ms ${SIGNAL_EASE}` }}>
     {tone === 'ready' ? <circle ref={ring} data-engine-signal-ping="true" cx="8" cy="13" r="7" stroke="none" fill="currentColor"
       style={{ opacity: 0, transformBox: 'fill-box', transformOrigin: 'center' }} /> : null}
     {SIGNAL_ARCS.map((d, index) => <path key={d} d={d} data-engine-signal-arc={index}

@@ -112,6 +112,29 @@ it('draws Ready and Need a check as a split bar with a legend', () => {
   expect(container.querySelector('[data-project-method-running-segment="remaining"]')!.getAttribute('style')).toContain('flex-grow: 245');
 });
 
+it('fills the bar to the count: kept, undone and older-Look photos fill a settled share, never the remaining one', () => {
+  const grows = (container: HTMLElement) => Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-project-method-running-segment]')]
+    .map(node => [node.getAttribute('data-project-method-running-segment'), Number(node.style.flexGrow)]));
+  const filled = (grow: Record<string, number>) => (grow.ready ?? 0) + (grow.needsCheck ?? 0) + (grow.settled ?? 0);
+  const cases = [
+    { completed: 0, total: 10, ready: 0, needsCheck: 0 },
+    { completed: 8, total: 10, ready: 3, needsCheck: 2 },
+    { completed: 10, total: 10, ready: 4, needsCheck: 1 },
+    { completed: 0, total: 0, ready: 0, needsCheck: 0 },
+  ];
+  for (const patch of cases) {
+    const { container, unmount } = render(<ProjectMethodRunningView recent={[]} summary={summary(patch)} />);
+    const grow = grows(container);
+    expect(filled(grow)).toBe(patch.completed);
+    expect(filled(grow) + (grow.remaining ?? 0)).toBe(patch.total);
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(String(patch.completed));
+    expect(container.querySelector('[data-project-method-running-count]')!.textContent).toBe(COPY.progressCount(patch.completed, patch.total));
+    unmount();
+  }
+  render(<ProjectMethodRunningView recent={[]} summary={summary({ completed: 8, total: 10, ready: 3, needsCheck: 2 })} />);
+  expect(screen.getByText(COPY.settled(3))).toBeTruthy();
+});
+
 describe('RunFinishNoticeOptIn', () => {
   const port = (initial: RunNoticePermission, answer: RunNoticePermission = initial) => ({
     read: vi.fn(() => initial),

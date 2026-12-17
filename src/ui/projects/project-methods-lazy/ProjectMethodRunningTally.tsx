@@ -11,7 +11,7 @@ const DEFAULT_REASON_LIMIT = 4;
 const MIN_REASON_BAR_PX = 8;
 
 interface Segment {
-  readonly key: 'ready' | 'needsCheck' | 'remaining';
+  readonly key: 'ready' | 'needsCheck' | 'settled' | 'remaining';
   readonly count: number;
   readonly className: string;
   readonly style?: string;
@@ -60,9 +60,12 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
   readonly remaining: number;
 }) {
   const reduced = usePrefersReducedMotion();
+  // Done rows that are neither ready nor held (kept, undone, made with an older Look) so the filled share equals `completed`.
+  const settled = Math.max(0, completed - ready - needsCheck);
   const segments: readonly Segment[] = [
     { key: 'ready', count: ready, className: 'bg-accent' },
     { key: 'needsCheck', count: needsCheck, className: 'bg-warn' },
+    { key: 'settled', count: settled, className: 'bg-accent-muted' },
     { key: 'remaining', count: remaining, className: '', style: 'var(--control-track-fill)' },
   ];
   const drawn = segments.filter(segment => segment.count > 0);
@@ -78,6 +81,7 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
     <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-secondary" data-project-method-running-legend="true">
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-accent" />{COPY.ready(ready)}</li>
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-warn" />{COPY.needsCheck(needsCheck)}</li>
+      {settled ? <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-accent-muted" />{COPY.settled(settled)}</li> : null}
       {retried ? <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-muted" />{COPY.retried(retried)}</li> : null}
     </ul>
   </div>;

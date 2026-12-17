@@ -1033,3 +1033,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Open in the editor to check the photo, or try again with other settings.',
   },
 });
+
+/** The words under the engine steps' three nodes (ProjectMethodEngineSteps). */
+export const PROJECT_ENGINE_STEP_WORDS = Object.freeze({
+  preparing: 'Read samples',
+  writing: 'Write the Look',
+  trial: 'Try on samples',
+});

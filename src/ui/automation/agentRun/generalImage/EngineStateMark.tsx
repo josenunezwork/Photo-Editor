@@ -35,7 +35,7 @@ export function engineStateMarkKind(view: MarkView): EngineStateMarkKind {
   // A `partial` end that delivered nothing is presented as a request that could not finish, so it is not "part done".
   if (view.phase === 'partial' && (view.candidates.length > 0 || view.steps.length > 0)) return 'partial';
   if (view.phase === 'expired' || view.terminalReason === 'expired' || view.terminalReason === 'deadline-none') return 'timed-out';
-  if (view.terminalReason === 'variants-partial') return 'partial';
+  if (view.terminalReason === 'variants-partial' && view.phase !== 'partial') return 'partial';
   return 'unknown';
 }
 

@@ -113,7 +113,7 @@ export function ProjectMethodRunningView({ summary, recent, projectId, jobId, ph
       <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
       <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceLine(pace, completed, total, stalled)}</p>
     </div>
-    <ProjectMethodRunningSplit completed={completed} needsCheck={needsCheck} ready={ready} remaining={Math.max(0, total - ready - needsCheck)}
+    <ProjectMethodRunningSplit completed={completed} needsCheck={needsCheck} ready={ready} remaining={Math.max(0, total - completed)}
       retried={retried ?? 0} total={total} />
     <ProjectMethodRunningNow jobId={jobId} photoOf={photoOf} projectId={projectId} recent={recent} />
     <ProjectMethodRunningReasons holdReasons={holdReasons} limit={RUNNING_REASON_LIMIT} />

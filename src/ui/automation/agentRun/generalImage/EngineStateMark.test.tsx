@@ -53,6 +53,7 @@ describe('engineStateMarkKind', () => {
     expect(engineStateMarkKind(view({ phase: 'failed', terminalReason: 'variants-partial' }))).toBe('partial');
     // Partial with nothing delivered reads as a request that could not finish.
     expect(engineStateMarkKind(view({ phase: 'partial' }))).toBe('unknown');
+    expect(engineStateMarkKind(view({ phase: 'partial', terminalReason: 'variants-partial' }))).toBe('unknown');
     expect(engineStateMarkKind(view({ phase: 'failed', terminalReason: 'internal' }))).toBe('unknown');
     expect(engineStateMarkKind(view({ phase: 'unsupported' }))).toBe('unknown');
     expect(engineStateMarkKind(view({ phase: 'failed' }))).toBe('unknown');

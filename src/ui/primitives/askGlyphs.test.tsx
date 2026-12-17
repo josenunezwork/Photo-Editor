@@ -278,7 +278,8 @@ describe.runIf(process.env.ASK_GLYPH_SHEET === '1')('askGlyphs specimen sheet', 
     const css = 'body{margin:0;display:flex;font:12px/1.3 system-ui,sans-serif}section{padding:16px 24px;flex:1}h2{font-size:12px;color:var(--label)}'
       + 'th{font-weight:400;color:var(--label);text-align:left;padding:4px 12px 4px 0}td{padding:6px 10px;vertical-align:middle}svg{display:block}'
       + '.big svg{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:6px 6px}';
-    writeFileSync('.tmp/ask-glyphs/specimen.html', `<!doctype html><meta charset="utf-8"><title>Ask glyphs</title><style>${css}</style>${panels}`);
+    const sheet = `<!doctype html><meta charset="utf-8"><title>Ask glyphs</title><style>${css}</style>${panels}`;
+    writeFileSync('.tmp/ask-glyphs/specimen.html', sheet);
 
     const [rowHeight, labelWidth, cell] = [40, 16, 40];
     for (const theme of THEMES) {
@@ -291,6 +292,6 @@ describe.runIf(process.env.ASK_GLYPH_SHEET === '1')('askGlyphs specimen sheet', 
       writeFileSync(`.tmp/ask-glyphs/specimen-${theme.id}.svg`,
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${theme.panel}"/>${body}</svg>`);
     }
-    expect(readFileSync('.tmp/ask-glyphs/specimen.html', 'utf8').match(/data-ask-glyph="/g)).toHaveLength(NAMES.length * 9 * THEMES.length);
+    expect(sheet.match(/data-ask-glyph="/g)).toHaveLength(NAMES.length * 9 * THEMES.length);
   });
 });

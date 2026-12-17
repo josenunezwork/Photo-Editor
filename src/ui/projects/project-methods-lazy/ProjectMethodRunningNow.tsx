@@ -122,7 +122,8 @@ function DoneSlot({ photo, draw }: { readonly photo: RunNowPhoto; readonly draw:
   const held = photo.state === 'held';
   return <li className={SLOT} data-project-run-now-slot={photo.id} data-project-run-now-state={held ? 'held' : 'ready'}
     title={held ? COPY.slotHeld(photo.title) : COPY.slotReady(photo.title)}>
-    <LibraryThumbnailImage alt={photo.title} className="max-h-full max-w-full object-contain" fallback={null} value={photo.thumbnail} wrapperClassName={FRAME} />
+    <span className="sr-only">{held ? COPY.slotHeld(photo.title) : COPY.slotReady(photo.title)}</span>
+    <LibraryThumbnailImage alt="" className="max-h-full max-w-full object-contain" fallback={null} value={photo.thumbnail} wrapperClassName={FRAME} />
     <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg-floating)]"
       data-project-run-now-badge={held ? 'held' : 'ready'}>
       {held ? <HeldBadgeGlyph /> : <ReadyBadgeGlyph draw={draw} />}

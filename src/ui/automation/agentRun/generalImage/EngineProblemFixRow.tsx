@@ -195,6 +195,6 @@ function AgainGlyph() {
   return <svg aria-hidden="true" focusable="false" data-engine-again-glyph="true" viewBox="0 0 16 16" width="14" height="14" className="shrink-0"
     fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round">
     <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
-    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.5} />
+    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.75} />
   </svg>;
 }
