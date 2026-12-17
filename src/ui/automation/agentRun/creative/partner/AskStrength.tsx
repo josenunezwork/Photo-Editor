@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ASK_COPY } from './askCopy';
 import { askLookLabel } from './askDraftBarCopy';
-import { AskTip } from './AskTip';
+import { AskResultAmountContext } from './AskResultBar';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
 export const ASK_STRENGTH_MIN = 0;
 export const ASK_STRENGTH_MAX = 200;
-/** The − and + buttons and Page Up/Down move in quarters; the arrow keys in twentieths. */
+/** Page Up/Down move in quarters; the arrow keys in twentieths. */
 export const ASK_STRENGTH_STEP = 25;
 export const ASK_STRENGTH_KEY_STEP = 5;
 /** A refusal for a context that moved under a coalesced value is retried with the newest context, this many times. */
@@ -27,7 +27,7 @@ export interface AskStrengthControl {
   readonly enabled: boolean;
   /** The look this scales, when a later request (a straighten) is what the bar and words are about. */
   readonly look?: string;
-  /** `final` sends at once (release, a key, a button); otherwise at most once per animation frame. */
+  /** `final` sends at once (release, a key); otherwise at most once per animation frame. */
   readonly set: (percent: number, final: boolean) => void;
 }
 
@@ -105,12 +105,11 @@ export function useAskStrength(view: CreativeAssignmentViewV1, dispatch: AskStre
     ...(view.strength?.earlierLook ? { look: askLookLabel(view.strength.earlierLook) } : {}) };
 }
 
-/** Quiet 24 px ghost steps beside the slider (44 px on a coarse pointer); the slider is the control people see. */
-const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[13px] leading-none text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-
 /** 100 % is "as asked": the detent the dose track is drawn around, and a drag within this many points of it settles onto it. */
 export const ASK_STRENGTH_DETENT = 100;
 export const ASK_STRENGTH_SNAP = 4;
+/** Where the line sits in the control's height; the thumb's label has the room above it. */
+const TRACK_Y = '68%';
 /** The four-point Ask spark on its 16-unit grid (the same path as the AskMark primitive; this one is the thumb). */
 const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
@@ -140,11 +139,12 @@ function usePrefersStill(): boolean {
 
 /**
  * The dose track: a fine neutral line with a notched detent at 100 % ("as asked"); the fill grows outward from the
- * detent, muted to the left (less) and in full Ask hue to the right (more); the thumb is the Ask spark. Everything
- * is decoration inside one `role="slider"`; keys, the percent and the final-on-release rule are the control's own.
+ * detent, muted to the left (less) and in full Ask hue to the right (more); the thumb is the Ask spark, and the one
+ * amount rides over it as `thumbLabel`. Everything is decoration inside one `role="slider"`; keys, the value and the
+ * final-on-release rule are the control's own.
  */
-function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readonly<{
-  value: number; pending: boolean; enabled: boolean; label: string; valueText: string;
+function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, set }: Readonly<{
+  value: number; pending: boolean; enabled: boolean; label: string; valueText: string; thumbLabel: string | null;
   set: (percent: number, final: boolean) => void;
 }>) {
   const still = usePrefersStill();
@@ -211,10 +211,15 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readon
   return <div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
     aria-valuemin={ASK_STRENGTH_MIN} aria-valuemax={ASK_STRENGTH_MAX} aria-valuenow={value} aria-valuetext={valueText}
     aria-disabled={enabled ? undefined : true} data-ask-dose="true" data-held={held || undefined} data-disabled={enabled ? undefined : ''}
-    className={`focus-ring relative h-6 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
+    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
     onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
+    {/* The label and the track share one box, so the label's `left` is the thumb's own. The line sits low in it
+        (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}
+    <div className="pointer-events-none relative h-full w-full">
+    {thumbLabel ? <span aria-hidden="true" data-ask-dose-label="true" style={{ left: `${percent.toString()}%` }}
+      className="numeric absolute top-0 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium leading-3 tabular-nums text-primary">{thumbLabel}</span> : null}
     <svg ref={track} aria-hidden="true" focusable="false" width="100%" height="100%" overflow="visible" className="pointer-events-none block text-secondary">
-      <svg y="50%" width="100%" height="1" overflow="visible">
+      <svg y={TRACK_Y} width="100%" height="1" overflow="visible">
         <defs>
           <linearGradient id={sheenId} gradientUnits="objectBoundingBox" x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" stopColor="#fff" stopOpacity="0" /><stop offset="0.5" stopColor="#fff" stopOpacity="0.6" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
@@ -233,28 +238,25 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, set }: Readon
         </svg>
       </svg>
     </svg>
+    </div>
   </div>;
 }
 
 /**
- * The bar's strength control: a quiet −, the dose track (neutral line, a notch at 100 %, a fill that grows from it,
- * the Ask spark as the thumb), a quiet +, and the value. Arrow keys step by 5, Page Up/Down by 25, Home/End go to 0
- * and 200; each key sends at once, and a drag sends once per frame and again on release.
+ * The bar's amount: the dose track alone (neutral line, a notch at 100 %, a fill that grows from it, the Ask spark as
+ * the thumb). One amount is said, on the thumb: the named value the bar hands down ("+23%") when the slider scales the
+ * change the bar names, else the strength itself once it is off "as asked". Arrow keys step by 5, Page Up/Down by 25,
+ * Home/End go to 0 and 200; each key sends at once, and a drag sends once per frame and again on release.
  */
 export function AskStrengthControlView({ control }: Readonly<{ control: AskStrengthControl }>) {
   const { value, enabled, pending, set, look } = control;
+  const named = useContext(AskResultAmountContext);
   const label = look ? ASK_COPY.strengthOf(look) : ASK_COPY.strength;
-  const down = Math.ceil(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP - ASK_STRENGTH_STEP;
-  const up = Math.floor(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP + ASK_STRENGTH_STEP;
-  return <div role="group" aria-label={label} data-ask-strength="true" className="flex shrink-0 items-center gap-1">
-    <AskTip content={ASK_COPY.strengthDown}><button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown}
-      disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button></AskTip>
-    <div style={{ width: 'var(--ask-strength-slider-width, 96px)' }}>
-      <AskDoseTrack value={value} pending={pending} enabled={enabled} label={label} valueText={ASK_COPY.strengthValue(value)} set={set} />
+  const thumbLabel = named ?? (value === ASK_STRENGTH_DETENT ? null : ASK_COPY.strengthValue(value));
+  return <div role="group" aria-label={label} data-ask-strength="true" className="flex shrink-0 items-center">
+    <div style={{ width: 'calc(var(--ask-strength-slider-width, 96px) + 1rem)' }}>
+      <AskDoseTrack value={value} pending={pending} enabled={enabled} label={label} valueText={named ?? ASK_COPY.strengthValue(value)} thumbLabel={thumbLabel} set={set} />
     </div>
-    <AskTip content={ASK_COPY.strengthUp}><button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp}
-      disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button></AskTip>
-    <span aria-hidden="true" data-ask-strength-value="true" style={{ display: 'var(--ask-strength-value-display, block)' }} className="numeric w-9 shrink-0 text-right text-[11px] leading-4 tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
   </div>;
 }
 

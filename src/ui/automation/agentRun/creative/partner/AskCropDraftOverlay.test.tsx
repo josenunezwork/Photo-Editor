@@ -161,13 +161,15 @@ describe('AskCropDraftOverlay and straighten draft controls', () => {
     fireEvent.click(within(followUps as HTMLElement).getByRole('button', { name: 'A bit tighter' }));
     expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'A bit tighter' }));
 
-    // Holding Before hides the crop overlay so the uncropped photo is visible cleanly.
+    // Showing Before hides the crop overlay so the uncropped photo is visible cleanly; the next click on Before ends it.
     const bar = workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
-    const hold = within(bar).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-    await waitFor(() => expect(hold.disabled).toBe(false));
+    const hold = within(bar).getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBeNull());
     fireEvent.pointerDown(hold, { button: 0, pointerId: 2 });
     expect(workspace.querySelector('[data-ask-crop-overlay="true"]')).toBeNull();
     fireEvent.pointerUp(hold, { button: 0, pointerId: 2 });
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 3 });
+    fireEvent.pointerUp(hold, { button: 0, pointerId: 3 });
     expect(workspace.querySelector('[data-ask-crop-overlay="true"]')).not.toBeNull();
   });
 

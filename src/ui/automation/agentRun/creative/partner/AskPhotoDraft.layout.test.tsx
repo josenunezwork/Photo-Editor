@@ -11,7 +11,6 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); docume
 describe('bar width steps', () => {
   it.each([
     ['stacked', 440, true, false],
-    ['percent', 560, false, true],
     ['slider', 600, 88, 112],
   ] as const)('%s changes at %s in both directions', (field, edge, below, above) => {
     expect(askDraftBarLayout(edge)[field]).toBe(above);
@@ -20,8 +19,8 @@ describe('bar width steps', () => {
   });
 
   it('stacks only a bar too narrow for one row and gives the full 640 px bar every control', () => {
-    expect(askDraftBarLayout(400)).toEqual({ stacked: true, percent: false, lookBeside: false, slider: 88 });
-    expect(askDraftBarLayout(640)).toEqual({ stacked: false, percent: true, lookBeside: true, slider: 112 });
+    expect(askDraftBarLayout(400)).toEqual({ stacked: true, lookBeside: false, slider: 88 });
+    expect(askDraftBarLayout(640)).toEqual({ stacked: false, lookBeside: true, slider: 112 });
   });
 });
 
@@ -73,22 +72,23 @@ it('floats in the bottom-centre seat as one 40 px row with Keep the only filled 
   expect(bar.style.top).toBe('');
   for (const token of ['floating-material', 'rounded-floating', 'min-h-10', 'grid-cols-[minmax(0,1fr)_auto]']) expect(bar.className).toContain(token);
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('112px');
-  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('block');
-  // Before keeps its full accessible name and shortcut; its visible label is the short one at every width.
-  const before = within(bar).getByRole('button', { name: ASK_COPY.holdBefore });
+  // The separate per-cent readout is gone, and with it the switch that hid it on a narrow bar.
+  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('');
+  expect(bar.querySelector('[data-ask-strength-value]')).toBeNull();
+  // Before is named by the word it shows, at every width.
+  const before = within(bar).getByRole('button', { name: ASK_COPY.before });
   expect(before.textContent).toBe(ASK_COPY.before);
   expect(within(bar).getByRole('slider').getAttribute('aria-valuetext')).toBe(ASK_COPY.strengthValue(100));
   expect(bar.querySelector('[data-ask-draft-name]')?.getAttribute('title')).toBe('A long name that must stay available in full');
   expect(bar.querySelector('[data-ask-draft-name]')?.className).toContain('truncate');
   expect(bar.querySelector('[data-ask-draft-name]')?.querySelector('.sr-only')).toBeNull();
-  // "Draft" is a quiet Meta label, never a coral chip.
-  const status = bar.querySelector<HTMLElement>('[data-ask-draft-status]')!;
-  expect(status.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
-  expect(status.className).toContain('text-[11px]');
-  expect(status.className).not.toMatch(/ask/);
+  // A draft at rest is named and nothing else: no "Draft" word, no dot.
+  expect(bar.querySelector('[data-ask-draft-status]')).toBeNull();
+  expect(bar.querySelector('[data-ask-draft-live-dot]')).toBeNull();
+  expect(bar.textContent).not.toContain('Draft');
   const keep = within(bar).getByRole('button', { name: ASK_COPY.keep });
   const discard = within(bar).getByRole('button', { name: ASK_COPY.discard });
-  const filled = [...bar.querySelectorAll('button')].filter(button => /(?:^|\s)bg-(?!accent-surface)/.test(button.className.replace(/(?:hover|aria-pressed):bg-\S+/g, '')));
+  const filled = [...bar.querySelectorAll('button')].filter(button => /(?:^|\s)bg-(?!accent-surface)/.test(button.className.replace(/(?:hover|aria-pressed|aria-disabled:hover):bg-\S+/g, '')));
   expect(filled).toEqual([keep]);
   expect(keep.className).toContain('bg-ask-action');
   for (const button of [before, discard, keep]) {
@@ -97,7 +97,6 @@ it('floats in the bottom-centre seat as one 40 px row with Keep the only filled 
   }
   resize(400);
   expect(bar.className).toContain('grid-cols-1');
-  expect(bar.style.getPropertyValue('--ask-strength-value-display')).toBe('none');
   expect(bar.style.getPropertyValue('--ask-strength-slider-width')).toBe('88px');
   expect(within(bar).getByRole('button', { name: ASK_COPY.keep })).toBe(keep);
   expect(before.textContent).toBe(ASK_COPY.before);
@@ -126,10 +125,11 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   for (const change of [{ keep: { ...props.keep, checking: true } }, { holding: true }, { keep: { ...props.keep, samePhoto: true } }, { keep: { ...props.keep, pending: true } }]) {
     rendered.rerender(<AskDraftBar {...props} {...change} />);
     expect(bar.querySelector('[data-ask-draft-status]')?.className).not.toBe('sr-only');
-    expect(bar.querySelector('[data-ask-draft-status]')?.textContent).not.toBe(ASK_DRAFT_BAR_COPY.draft);
+    expect(bar.querySelector('[data-ask-draft-status]')?.textContent).toBeTruthy();
   }
+  // The words replace the name's trailing room only while true.
   rendered.rerender(<AskDraftBar {...props} />);
-  expect(bar.querySelector('[data-ask-draft-status]')?.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
+  expect(bar.querySelector('[data-ask-draft-status]')).toBeNull();
 });
 
 it('says a short Keeping beside the name while a Keep settles, so the name keeps its room', () => {
@@ -194,7 +194,7 @@ describe('a long Keep label', () => {
   });
 
   it('keeps a 30-character reply whole: it takes its own row rather than clipping beside the controls', () => {
-    // A 640 px bar (the cap at 1440 and 1280): 640 - 411 controls - 28 chrome - 46 beside leaves 155 px; the reply needs 190.
+    // A 640 px bar (the cap at 1440 and 1280): 640 - 441 controls - 28 chrome leaves 171 px; the reply needs 190.
     expect(askDraftBarNameSqueezed(640, 411, 46, 190)).toBe(true);
     expect(askDraftBarNameSqueezed(640, 411, 46, 150)).toBe(false);
     // A long reply asks for no more than the short-reply room, so it stacks too instead of clipping at 155 px.
@@ -202,7 +202,7 @@ describe('a long Keep label', () => {
     const reply = 'Made the background whiter now';
     expect(reply).toHaveLength(30);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.askDraftControls ? 411 : this.dataset.askDraftStatus ? 38 : 0;
+      return this.dataset.askDraftControls ? 441 : 0;
     });
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
       return this.dataset.askFullDraftName ? 190 : 0;
@@ -215,17 +215,23 @@ describe('a long Keep label', () => {
     expect(bar.querySelector('[data-ask-name-truncated]')).toBeNull();
   });
 
-  it('gives the name its own row when the partial Keep label crowds it out, and one row again when it fits', () => {
-    const widths = { controls: 540 };
+  it('gives the name its own row when the controls crowd it out, and one row again when they fit', () => {
+    const widths = { controls: 560 };
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
       return this.dataset.askDraftControls ? widths.controls : this.dataset.askDraftStatus ? 30 : 0;
     });
     const { bar, rendered, props } = mountBar();
-    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keepPartial} />);
+    rendered.rerender(<AskDraftBar {...props} name="Warmer and brighter" />);
     expect(bar.className).toContain('grid-cols-1');
     expect(bar.querySelector('[data-ask-draft-controls]')?.className).toContain('justify-end');
     widths.controls = 411;
-    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keep} />);
+    rendered.rerender(<AskDraftBar {...props} name="Warmer" />);
     expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+  });
+
+  it('always says Keep, whatever label the panel uses for a partial result', () => {
+    const { bar, rendered, props } = mountBar();
+    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keepPartial} />);
+    expect(bar.querySelector('[data-ask-keep="bar"]')?.textContent).toBe(ASK_COPY.keep);
   });
 });

@@ -358,7 +358,7 @@ export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, hol
   const peek = !splitPeekPlayed;
   // The divider keeps its place across view changes and holds, so it stays mounted for as long as a draft is on the photo.
   const compare = draftKey && splitCompare && !marking
-    ? <ResultSplitCompare before={before} paused={holding || episode !== null} peek={peek} onPeek={() => { splitPeekPlayed = true; }} /> : null;
+    ? <ResultSplitCompare before={before} paused={holding || episode !== null} peek={peek} onPeek={() => { splitPeekPlayed = true; }} labelsWhenOpen /> : null;
   if (!before || !fits) return compare;
   if (marking || holding) {
     if (!draftKey || !available) return compare;
