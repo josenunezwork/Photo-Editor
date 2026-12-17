@@ -401,15 +401,22 @@ offers an **Install** action from its own interface. Installed, GIMPshop Web lau
 `standalone` window and runs with no network connection.
 
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
-requests. On install it warms Cache Storage from the build's emitted precache manifest — the app
-shell plus every hashed asset — so a client that goes offline right after a deploy still resolves
-the new chunks. Subsequent visits serve instantly from cache and refresh in the background.
+requests. On install it stores everything that protects your work and the small tools used every
+day: autosave and crash recovery, saving, opening and export, the selection outline, the Magic Wand,
+the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
+worker downloads the larger everyday parts in the background: Ask, opening HEIC and Photoshop files,
+project looks and every optional dialog. It skips this under data saver or on a 2G connection. A
+download that is cut off or does not match the build is not kept, and is asked for again when the
+browser is back online or on the next visit. Subsequent visits serve instantly from cache and refresh
+in the background.
 
 Deliberate details worth knowing:
 
 - The cache name is stamped with the build's git SHA (`gimpshop-<sha>`), so every deploy ships
-  byte-different worker source and the browser genuinely re-installs it. Old caches are pruned on
-  activate.
+  byte-different worker source and the browser genuinely re-installs it. Before it downloads
+  anything, the new worker copies every file an earlier build stored whose bytes match this build, so
+  an update downloads only what changed and keeps the parts you fetched on first use. Old caches are
+  pruned on activate.
 - **Query-bearing requests are never cached.** Authentication callbacks carry one-time PKCE codes
   in the query string, so any URL with a search string is passed through untouched.
 - Only same-origin GETs are handled. Cross-origin requests, POSTs, and range requests go straight
@@ -419,27 +426,21 @@ Deliberate details worth knowing:
 
 ### Optional payloads are fetched on first use, not at install
 
-Precaching everything would charge every visitor for features they may never open. Build policy
-excludes these optional segments from the install manifest. The ordinary fetch handler caches
-successful requests; a retained runtime-cache entry can support later offline use, while installation
-alone does not fetch every feature:
+Precaching everything would charge every visitor for features they may never open, so the largest
+parts are fetched the first time you use them and then kept:
 
-| Segment | Why it is deferred |
+| Fetched once, on first use | What needs it |
 | --- | --- |
-| `litert-wasm/` and the `.tflite` model | The local segmentation runtime and its model — tens of megabytes, behind Local Region Treatment. |
-| `agent-lazy/` | Ask and shared automation code; optional chunks load on first use. |
-| `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
-| The Batch Treatment local matcher | AI Treatment's **Start Batch Treatment** matcher downloads on its first successful use and is then available offline from the runtime cache. |
-| Workflow review surfaces | Review Tabs to Close, Photographic Merge review, Use Settings From, Historical Delivery Details and named History return review have separate configured first-use families. Their small launchers and existing native operations retain their own loading paths. |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** marks |
+| The upscaling model | Enlarging a photo on this device |
+| The performance panel | The **Performance HUD** |
 
-Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment,
-Ask, or Batch Treatment for the first time, that surface will not load. Open each once while
-online if you plan to rely on it offline. The workflow review surfaces also need their optional
-modules available on first use. A loading failure leaves the existing editor paths available and
-does not start a close, merge, adjustment, export or History return. Their source routing is
-configured; emitted placement, cache behavior and offline availability still need separate
-qualification evidence. Saved-source filters stay in the existing Project Detail graph, while
-Follow This Edit stays in the Ask graph.
+Practical consequence: open the app online once and let the background download finish. After that,
+editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
+once while online if you plan to rely on them offline. Offline, before its model is stored, Point
+shows *Preparing Point (once)*, and **Select Subject** and the other subject cutouts wait on
+*Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
+download has finished says it needs an internet connection the first time.
 
 ### The "new version available" banner
 
