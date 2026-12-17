@@ -602,7 +602,7 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
   return <div data-ask-request-options="true" className="grid gap-1 text-[12px] leading-5 text-primary">
     {reuse && (onReviewRequestReplacement || requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
-    {reuse ? <ul className="grid gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
+    {reuse ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
       <p className="min-w-0 flex-1 truncate text-secondary">{`“${message.text}”`}</p>
       {onReviewRequestReplacement
       ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`}
