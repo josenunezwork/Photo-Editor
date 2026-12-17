@@ -47,6 +47,7 @@ import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader';
+import { AskEngineChip } from './AskEngineChip';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
@@ -133,6 +134,14 @@ export function AskExperience(props: AskExperienceProps) {
     options.open = false;
     setOptionsOpen(false);
     if (stranded) summary?.focus({ preventScroll: true });
+  }, []);
+  // The header engine chip opens More Options at its Engine group. The group mounts on the open state, so it is looked
+  // up a frame later. Opening is all it does: nothing connects, starts or changes.
+  const openEngineOptions = useCallback(() => {
+    const options = optionsRef.current;
+    if (!options) return;
+    if (!options.open) { options.open = true; setOptionsOpen(true); }
+    requestAnimationFrame(() => { options.querySelector('[data-ask-option-group="engine"]')?.scrollIntoView({ block: 'nearest' }); });
   }, []);
   // The options are a popover now (E1-4): a press outside it closes it, as Escape does. A press inside the `Select`'s
   // own listbox (portalled to the body) is still inside the options.
@@ -1380,6 +1389,7 @@ export function AskExperience(props: AskExperienceProps) {
       hideEditorPanels={props.hideEditorPanels}
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
       options={optionsDisclosure}
+      engineChip={slots?.engineStatus && !taskWorkspaceActive ? <AskEngineChip onOpenEngineOptions={openEngineOptions} /> : null}
       titleId={`${id}-title`} />}
     body={<>
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (statusShown && !questionInConversation && failureOutcome === null || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage && workingLine === null && outcomeLine === null || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>

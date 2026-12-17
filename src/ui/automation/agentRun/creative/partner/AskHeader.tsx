@@ -51,6 +51,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
   readonly hideEditorPanels?: boolean;
   /** Ask's More Options disclosure: it sits between the panels toggle and Close and opens a popover under its button. */
   readonly options?: ReactNode;
+  /** The engine chip, first in the right-hand icon group; the caller omits it in the task workspace. */
+  readonly engineChip?: ReactNode;
 }
 
 /**
@@ -67,7 +69,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * This is CSS only, deliberately: nothing is reparented, because the same subtree change would take the unsent
  * words with it. Coarse pointers keep the 44 px floor on every icon.
  */
-export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options }: AskHeaderProps) {
+export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options, engineChip }: AskHeaderProps) {
   const markedArea = useActiveAskArea(useDocumentExceptEffectPreview()).hasArea;
   const scopeLabel = projectScopeLabel ?? (markedArea || selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
@@ -108,7 +110,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     {view.scope.kind === 'region' ? <button type="button" className={ASK_HEADER_TEXT_CLASS}
       disabled={!view.actions['set-scope'].enabled || view.inputContext === null}
       onClick={() => { if (view.actions['set-scope'].enabled && view.inputContext) onInput({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: view.inputContext }); }}>{ASK_COPY.useWholePhoto}</button> : null}
-    <div className="flex shrink-0 items-center gap-0.5">{escapes}</div>
+    <div className="flex shrink-0 items-center gap-0.5">{engineChip}{escapes}</div>
     {/* The switcher and involvement live in Ask's More Options popover (`AskExperience`), under its icon above. */}
   </header>;
 }
