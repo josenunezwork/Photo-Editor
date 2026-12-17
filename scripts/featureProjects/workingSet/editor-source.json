@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a063cfb66172389dcfe84f1b5319782728ead4e2",
-  "editorRevision": "a063cfb66172389dcfe84f1b5319782728ead4e2",
+  "qualifiedBase": "3d5f47b67ace379acb1b2b634c6fa68502fd9996",
+  "editorRevision": "3d5f47b67ace379acb1b2b634c6fa68502fd9996",
   "files": [
     {
       "path": "index.html",
@@ -20061,8 +20061,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
-      "sha256": "ae70e3b609c1aa4de0b8b75377768a1f62f0617642153eb7d6151cd74567c87d",
-      "bytes": 26339
+      "sha256": "b48ae6b5057bf981a9c8c8121eee5779e527f0d9cb8b8204e6e756f78b7f2824",
+      "bytes": 26725
     },
     {
       "path": "src/ui/projects/useProjectDuplicateWorkflow.ts",
