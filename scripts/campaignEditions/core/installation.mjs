@@ -12,7 +12,7 @@ export const SOURCE_FILES = ['scripts/campaignEditions/run.mjs', 'scripts/campai
   'src/lib/marketplace/resample.ts', 'src/lib/marketplace/color.ts', 'src/lib/marketplace/types.ts',
   'src/lib/color/color.ts', 'src/lib/mathUtils.ts'];
 export const PACKAGES = ['@esbuild/darwin-arm64', '@rollup/rollup-darwin-arm64', '@types/estree', 'cac', 'debug',
-  'es-module-lexer', 'esbuild', 'fflate', 'fsevents', 'jpeg-js', 'ms', 'nanoid', 'pathe', 'picocolors', 'picomatch',
+  'es-module-lexer', 'esbuild', 'fsevents', 'jpeg-js', 'ms', 'nanoid', 'pathe', 'picocolors', 'picomatch',
   'playwright', 'playwright-core', 'pngjs', 'postcss', 'rollup', 'source-map-js', 'tinyglobby', 'vite', 'vite-node'];
 const sha = value => createHash('sha256').update(value).digest('hex');
 const digest = value => sha(JSON.stringify(value));
