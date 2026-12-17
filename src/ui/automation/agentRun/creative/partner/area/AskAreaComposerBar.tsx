@@ -21,13 +21,13 @@ import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
-import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prefetchAskAreaSelector, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
 
 /**
- * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
- * first click finds both warm.
+ * Hovering or focusing Brush starts the photo's quick-pick matte so a stroke finds it warm;
+ * the one-time object-finder download starts only on click, never on hover.
  */
-const warmSelector = () => { prepareAskAreaQuickPick(); void prefetchAskAreaSelector(); };
+const warmQuickPick = () => { prepareAskAreaQuickPick(); };
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
@@ -47,8 +47,8 @@ function toggleButtonClass(active: boolean): string {
 }
 
 /**
- * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's surface
- * tools row so marking an area is one click away without adding idle vertical height.
+ * Inline `Brush Area` button mounted inside AskComposer's surface tools row; clicking the photo
+ * directly on Move marks objects in live mode, so Point is no longer a mode button to arm.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useDocumentExceptEffectPreview();
@@ -63,14 +63,12 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       data-ask-area-tools="true"
       className="inline-flex shrink-0 items-center gap-0.5"
     >
-      <AreaToolButton tool="point" active={area.toolMode === 'point'} unavailableReason={unavailableReason} />
       <AreaToolButton tool="brush" active={area.toolMode === 'brush'} unavailableReason={unavailableReason} />
     </div>
   );
 }
 
 const AREA_TOOLS = {
-  point: { Icon: PointGlyph, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
   brush: { Icon: BrushGlyph, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
 } as const;
 
@@ -81,7 +79,7 @@ const AREA_TOOLS = {
  * its tooltip (the chord, or the reason while the finder runs) stays shut so Esc reaches the marking.
  */
 function AreaToolButton({ tool, active, unavailableReason }: {
-  readonly tool: 'point' | 'brush';
+  readonly tool: 'brush';
   readonly active: boolean;
   readonly unavailableReason: string | null;
 }) {
@@ -98,8 +96,8 @@ function AreaToolButton({ tool, active, unavailableReason }: {
         aria-disabled={unavailableReason !== null || undefined}
         aria-keyshortcuts={areaToolAriaKeys(chord)}
         className={toggleButtonClass(active)}
-        onPointerEnter={warmSelector}
-        onFocus={warmSelector}
+        onPointerEnter={warmQuickPick}
+        onFocus={warmQuickPick}
         onClick={(event) => {
           if (unavailableReason !== null) return;
           toggleAskAreaToolMode(tool);
