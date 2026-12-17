@@ -47,6 +47,7 @@ import {
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
+import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -747,12 +748,37 @@ export function AskAreaCanvasOverlay({
       { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom });
   }, [openDocument, quickMask, visible, zoom]);
 
+  // Each edge becomes a vector hairline (AskAreaVectorEdge.tsx) once its rings are traced, after the raster edge is
+  // on screen. The raster edges stay underneath, clipped away: they are the first frame, and the fallback when
+  // tracing finds no ring. A Brush stroke being drawn keeps the raster edge (a trace per pointer sample is waste).
+  const edgeMask = liveBrushMask ? null : displayedMask;
+  const edgeRings = useAskAreaContourRings(edgeMask, documentWidth, documentHeight);
+  const quickWash = useMemo<AskAreaWashMask | null>(
+    () => (quickMask ? { data: quickMask, width: documentWidth, height: documentHeight } : null),
+    [documentHeight, documentWidth, quickMask],
+  );
+  const quickRings = useAskAreaContourRings(quickWash, documentWidth, documentHeight);
+  const objectWash = useMemo<AskAreaWashMask | null>(
+    () => (objectMask ? { data: objectMask, width: documentWidth, height: documentHeight } : null),
+    [documentHeight, documentWidth, objectMask],
+  );
+  const objectRings = useAskAreaContourRings(objectWash, documentWidth, documentHeight);
+  const vectorEdge = edgeMask !== null && edgeRings !== null && edgeRings.length > 0;
+  const vectorQuick = quickWash !== null && quickRings !== null && quickRings.length > 0;
+  const vectorObject = objectWash !== null && objectRings !== null && objectRings.length > 0;
+  const strokeEdgeOpacity = !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY;
+
   // A Point mark that just landed traces its outline on, then light runs round it once; at once under reduced motion.
   const traceMask = trace !== null && displayedMask !== null && !outline && area.featheredMask === trace.mask ? displayedMask : null;
   const tracedRef = useRef<typeof trace>(null);
+  /** When the mark landed: a raster trace the vector edge takes over continues from there rather than restarting. */
+  const [traceSince, setTraceSince] = useState<{ readonly trace: typeof trace; readonly at: number } | null>(null);
   useEffect(() => {
     if (!trace || !traceMask || tracedRef.current === trace) return undefined;
     tracedRef.current = trace;
+    setTraceSince({ trace, at: performance.now() });
+    // The vector edge draws the trace along the contour itself; the raster sweep below stops when it takes over.
+    if (vectorEdge) return undefined;
     const contour = canvasRef.current;
     if (!contour || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') return undefined;
     const centre = markCentre(traceMask);
@@ -761,7 +787,7 @@ export function AskAreaCanvasOverlay({
     const dy = trace.from.y / traceMask.height - centre.y;
     const startDeg = (Math.atan2(dx * traceMask.width, -dy * traceMask.height) * 180) / Math.PI;
     return traceMarkOutline(contour, shimmerCanvasRef.current, centre, startDeg);
-  }, [trace, traceMask]);
+  }, [trace, traceMask, vectorEdge]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -1125,7 +1151,7 @@ export function AskAreaCanvasOverlay({
               aria-label={ASK_AREA_COPY.canvasWashLabel}
               data-ask-area-wash={outline ? 'outline' : 'true'}
               data-ask-area-finding={findingObject ? 'true' : undefined}
-              style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
+              style={{ opacity: strokeEdgeOpacity, ...(vectorEdge ? RASTER_EDGE_CLIPPED : {}) }}
               className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none`}
             />
             <canvas
@@ -1142,6 +1168,7 @@ export function AskAreaCanvasOverlay({
             ref={quickCanvasRef}
             aria-hidden="true"
             data-ask-area-quick="true"
+            style={vectorQuick ? RASTER_EDGE_CLIPPED : undefined}
             className="pointer-events-none absolute inset-0 h-full w-full select-none animate-fade-in motion-reduce:animate-none"
           />
         ) : null}
@@ -1150,9 +1177,26 @@ export function AskAreaCanvasOverlay({
             ref={objectCanvasRef}
             aria-hidden="true"
             data-ask-area-object="true"
-            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
+            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0, ...(vectorObject ? RASTER_EDGE_CLIPPED : {}) }}
             className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
           />
+        ) : null}
+        {vectorEdge && edgeMask ? (
+          <AskAreaVectorEdge mask={edgeMask} docWidth={documentWidth} docHeight={documentHeight}
+            variant={strokeEdgeOpacity === QUIET_STROKE_OPACITY ? 'quiet' : 'solid'}
+            traceFrom={trace && traceMask ? trace.from : null}
+            {...(traceSince && traceSince.trace === trace ? { traceSince: traceSince.at } : {})}
+            {...(strokeEdgeOpacity === 0 ? { style: { opacity: 0 } } : {})}
+            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
+        ) : null}
+        {displayedMask && objectMask && vectorObject && objectWash ? (
+          <AskAreaVectorEdge mask={objectWash} docWidth={documentWidth} docHeight={documentHeight} variant="solid" traceFrom={null}
+            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
+            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
+        ) : null}
+        {vectorQuick && quickWash ? (
+          <AskAreaVectorEdge mask={quickWash} docWidth={documentWidth} docHeight={documentHeight} variant="dashed" traceFrom={null}
+            className="animate-fade-in motion-reduce:animate-none" />
         ) : null}
         {interactive && keyboardRect ? (
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"
