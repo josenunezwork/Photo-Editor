@@ -3046,6 +3046,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       });
     } catch (error) {
       if (!current()) return;
+      // Set before any stop below, beside the cause it explains; a run's start clears both.
+      ports.set({ engineProblem: error instanceof ModelAdmissionError ? error.problem : null });
       const reason = error instanceof ModelAdmissionError ? error.reason
         // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
         : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';

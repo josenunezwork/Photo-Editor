@@ -1,4 +1,5 @@
 import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
+import type { GeneralImageEngineProblem } from './engineProblem';
 import { parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -63,8 +64,10 @@ export class GeneralImageModelTurnError extends Error {
   readonly detail: string | null;
   /** The person-facing cause when the source knows it; named apart from `Error.cause`. */
   readonly refusalCause: GeneralImageModelRefusalCause | null;
+  /** What the person can fix, when the engine knows it (engineProblem.ts); closed, never provider text. */
+  readonly problem: GeneralImageEngineProblem | null;
 
-  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null, diagnostic?: GeneralImageProposalDiagnostic | null) {
+  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null, diagnostic?: GeneralImageProposalDiagnostic | null, problem: GeneralImageEngineProblem | null = null) {
     super('The model response could not be used.');
     this.name = 'GeneralImageModelTurnError';
     this.reason = reason;
@@ -72,6 +75,7 @@ export class GeneralImageModelTurnError extends Error {
     this.receipt = receipt;
     this.detail = detail;
     this.refusalCause = refusalCause;
+    this.problem = problem;
   }
 }
 

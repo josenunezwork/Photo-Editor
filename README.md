@@ -263,9 +263,11 @@ To deploy, serve `dist/` as static files. See [Deployment](./docs/DEPLOYMENT.md)
 ### Install as an app (PWA)
 
 The default build ships a web manifest and a service worker. In a supporting browser, use the
-browser's **Install** action. The installed app opens in its own window and works with no network
-connection. A few large optional parts, such as the on-device segmentation model, download on first
-use and are then cached. Open them once while online if you need them offline.
+browser's **Install** action. The installed app opens in its own window. After one online visit,
+autosave, crash recovery, saving, export and the main tools work with no network connection; larger
+everyday parts, such as Ask, finish downloading in the background soon after. The on-device models
+for cut-outs, Point and enlarging download the first time you use them and are then kept, so use each
+once while online if you need it offline.
 See [Offline and installing as an app](./docs/manual/performance-and-privacy.md#offline-and-installing-as-an-app).
 
 ### Feature stats

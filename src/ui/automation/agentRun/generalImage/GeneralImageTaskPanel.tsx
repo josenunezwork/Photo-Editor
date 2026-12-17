@@ -696,7 +696,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const sendCardHoldSummary = holdSummaryFor('send-card', cardRegionalCropScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const letItSeeHoldSummary = holdSummaryFor('let-it-see');
-  const failureRetryHoldSummary = holdSummaryFor('failure-retry');
+  // Try Again repeats the latest Start only while its capture and assets are the same objects (retryMatchesStart), so its
+  // first image is held as Start's was: marked-area only when that capture (or a mask among its assets) carried an area,
+  // exactly as Start's areaEdit, never from what is marked now.
+  const retryAreaScope = Boolean(sourceCapture?.areaEdit || sourceCapture?.selectionMask || sourceCapture?.canonicalRegionKey || assets.some(asset => asset.role === 'mask'));
+  const failureRetryHoldSummary = holdSummaryFor('failure-retry', retryAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const startAgainHoldSummary = holdSummaryFor('start-again');
   const continueHoldSummary = holdSummaryFor('continue');
   const proceedHoldSummary = holdSummaryFor('proceed');

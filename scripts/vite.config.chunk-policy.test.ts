@@ -71,6 +71,7 @@ import {
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
 import { buildPrecacheManifest } from './sw-build';
+import { offlineTier } from './offline-plan';
 
 /**
  * Every chunk name any reviewed registry reserves, plus the one first-use
@@ -799,7 +800,8 @@ describe('the reserved roots agree across all four registration files', () => {
       const manifest = JSON.parse(
         buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
       ) as string[];
-      expect(manifest).not.toContain(`./${root}/probe-abc123.js`);
+      // A root scripts/offline-plan.ts installs with the app (Export, the wand host, ...) is listed by that decision alone.
+      expect(manifest.includes(`./${root}/probe-abc123.js`), root).toBe(offlineTier(`${root}/probe-abc123.js`) === 'install');
       expect(manifest).toContain('./assets/app.js');
     }
   });
@@ -1555,6 +1557,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/collection/useCollectionRevision.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/engineProblemCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/engineProblemFreshness.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageActionCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageAreaPreview.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageAsset.ts': ['agent-image-task', 'agent-run'],

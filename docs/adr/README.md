@@ -293,3 +293,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0284 | [Draft ADR: noise reduction works on the photo's own pixels](0284-draft-adr-noise-reduction-works-on-the-photo-s-own-pixels.md) |
 | 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |
 | 0286 | [ADR — Draft — Sharpen and Clarity draw no coloured or dark outlines](0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) |
+| 0287 | [What works offline the first time, decided file by file](0287-what-works-offline-the-first-time-decided-file-by-file.md) |
