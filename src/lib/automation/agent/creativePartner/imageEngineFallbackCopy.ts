@@ -23,9 +23,10 @@ export type ImageEngineFallbackPlan = Readonly<{
 const sideWords: Readonly<Record<ImageEngineFallbackSide, string>> = { left: 'the left', right: 'the right', top: 'above', bottom: 'below' };
 
 export const IMAGE_ENGINE_FALLBACK_COPY = Object.freeze({
-  background: (request: string) => `For “${request}”, a new scene needs the image engine. Here is the on-device version: the subject on a plain white background.`,
+  // These answer the request before any draft exists, and stay on it when none can be made, so they offer, never claim.
+  background: (request: string) => `For “${request}”, a new scene needs the image engine. On this device I can put the subject on a plain white background.`,
   extension: (request: string, label = 'Extend to Square') => `For “${request}”, new photo content needs the image engine, and the engine keeps the photo’s size. On this device, ${label} enlarges the canvas and fills the new space from the photo’s own edges.`,
-  lighting: (request: string, side: ImageEngineFallbackSide | null = null) => `For “${request}”, a new light source and cast shadows need the image engine. Here is the on-device version: warmer, brighter light${side ? ` from ${sideWords[side]}` : ''}.`,
+  lighting: (request: string, side: ImageEngineFallbackSide | null = null) => `For “${request}”, a new light source and cast shadows need the image engine. On this device I can make the light warmer and brighter${side ? ` from ${sideWords[side]}` : ''}.`,
   whiteBackground: 'White Background', blurBackground: 'Blur Background',
   whiteBackgroundWords: 'Make the background white', blurBackgroundWords: 'Blur the background',
   lightWords: 'Make it warmer and brighter',

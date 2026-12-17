@@ -766,10 +766,15 @@ export function AskExperience(props: AskExperienceProps) {
   const substituteReady = replySettled && sendCount > 0 && !setReviewOpen && !taskWorkspaceActive && view.inputContext !== null
     && !composing && draft.text.trim().length === 0 && view.publication !== 'committing' && view.publication !== 'uncertain';
   const substituteDrafted = substituteFor !== null && currentRequestDrafted;
+  // The on-device version came back with no draft and nothing else to try (the effect below sends the next version
+  // only while one is left and Send is open). An area request keeps its own prompt: it names what the person can do.
+  const substituteFailed = substituteFor !== null && replySettled && !currentRequestDrafted && !askIsStopped(view)
+    && substituteFor.step !== 'then' && view.reply?.kind === 'hint' && view.reply.reason !== 'needs-area'
+    && !(substituteFor.step === 'words' && substituteFor.plan.alternatives[substituteFor.index + 1] && view.actions.submit.enabled);
   // The request a one-click extension answered: its reply says what happened and its button is gone.
   const [extendedFor, setExtendedFor] = useState<string | null>(null);
   const extendedLine = extendedFor !== null && extendedFor === latestMessage?.id ? ASK_COPY.extended : null;
-  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : null;
+  const substituteReply = substituteDrafted ? ASK_COPY.onDeviceVersion(askReplyLineV1(view)) : substituteFailed ? ASK_COPY.onDeviceVersionUnavailable : null;
   // The request itself is answered with what the engine would do and what the device does instead.
   const fallbackLine = fallbackPlan && fallbackPlan.kind !== 'extension' && !currentRequestDrafted && view.reply?.kind === 'hint' && !engineReply
     ? fallbackPlan.sentence : null;
@@ -979,7 +984,7 @@ export function AskExperience(props: AskExperienceProps) {
     : engineOneLineLink ?? (engineReplyShown ? <button type="button" className={ASK_CONTROL_CLASS}
       onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button> : null);
   // The on-device version keeps the way to the engine one step away, never in front of Keep.
-  const substituteEngine = substituteDrafted && !kept && !undone && substituteFor
+  const substituteEngine = (substituteDrafted || substituteFailed) && !kept && !undone && substituteFor
     ? onConnectEngine ? <button key="engine-connect-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine(substituteFor.request)}>{ASK_COPY.connectEngine}</button>
       : onOpenEngine ? <button key="engine-open-secondary" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine(substituteFor.request)}>{ASK_COPY.openInEngine}</button> : null
     : null;
