@@ -114,6 +114,26 @@ describe('GeneralImageRegionStatus region link', () => {
     expect(workspace.querySelector('[data-general-image-region-spotlight]')).toBeNull();
   });
 
+  it('draws nothing on another photo of the same proportions once the source document is known', () => {
+    const open = useEditorStore.getState().document;
+    if (!open) throw new Error('document missing');
+    render(<GeneralImageRegionStatus regions={[region]} capabilities={[]} activeRequest={null} sourceSize={source} documentId={`${open.id}-other`} />);
+    expect(workspace.querySelector('[data-general-image-region-spotlight]')).toBeNull();
+    cleanup();
+    render(<GeneralImageRegionStatus regions={[region]} capabilities={[]} activeRequest={null} sourceSize={source} documentId={open.id} />);
+    expect(workspace.querySelector('[data-general-image-region-badge="region-1"]')).not.toBeNull();
+  });
+
+  it('keeps the badge as an unseen hover target while the working layer numbers the object', () => {
+    render(<GeneralImageRegionStatus regions={[region]} capabilities={[]} activeRequest={null} sourceSize={source} numbersOnPhoto />);
+    const badge = workspace.querySelector<HTMLElement>('[data-general-image-region-badge="region-1"]');
+    if (!badge) throw new Error('badge missing');
+    expect(badge.getAttribute('data-unseen')).toBe('true');
+    expect(badge.className).toContain('opacity-0');
+    fireEvent.pointerEnter(badge);
+    expect(row('region-1')?.getAttribute('data-linked')).toBe('true');
+  });
+
   it('a link made by this list does not outlive it', () => {
     const { unmount } = render(<GeneralImageRegionStatus regions={[region]} capabilities={[]} activeRequest={null} sourceSize={source} />);
     const target = row('region-1');

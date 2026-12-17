@@ -2692,7 +2692,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 : stageInDetails ? null : stageSection}
               {view.regions && view.regions.length > 0 && !selected ? (
                 <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} sourceSize={view.source} />
+                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} sourceSize={view.source}
+                  documentId={sourceCapture?.binding.documentId ?? null} numbersOnPhoto={progressLayerShown && view.phase !== 'needs-input'} />
               ) : null}
               <details data-general-image-details="true" open={detailsOpen} className="group/details border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
@@ -2718,7 +2719,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
               {!(view.regions && view.regions.length > 0 && !selected) ? <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} sourceSize={view.source} /> : null}
+                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} sourceSize={view.source}
+                documentId={sourceCapture?.binding.documentId ?? null} numbersOnPhoto={progressLayerShown && view.phase !== 'needs-input'} /> : null}
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">

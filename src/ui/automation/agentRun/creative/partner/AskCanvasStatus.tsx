@@ -3,7 +3,7 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/Ed
 
 import type { AskExperienceProps } from './askPresentationTypes';
 import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
-import { AskStopControl, ASK_STOPPING_LABEL } from './AskStopControl';
+import { AskStopControl } from './AskStopControl';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { askEnergyForPanelStage } from './askEnergy';
 
@@ -50,6 +50,6 @@ export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurren
     {markStage === null ? null : <span data-ask-canvas-status-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(markStage)} /></span>}
     <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
     <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{needsAnswer ? ASK_COPY.answerInAsk : ASK_COPY.openAsk}</button>
-    {askCanvasStatusStopVisibleV1(view) ? <AskStopControl label={ASK_COPY.stop} stoppingLabel={ASK_STOPPING_LABEL} onStop={() => { onInput({ type: 'stop' }); }} /> : null}
+    {askCanvasStatusStopVisibleV1(view) ? <AskStopControl label={ASK_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={() => { onInput({ type: 'stop' }); }} /> : null}
   </section>;
 }

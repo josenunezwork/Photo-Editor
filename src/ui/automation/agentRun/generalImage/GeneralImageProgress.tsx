@@ -4,7 +4,7 @@ import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/o
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
-import { generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
+import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
@@ -15,9 +15,9 @@ import { GeneralImageAboutNumbers, GeneralImagePerformance } from './GeneralImag
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageSpendCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/askWorkingCopy';
-import { AskStopControl, ASK_STOPPING_LABEL } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
+import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
@@ -70,12 +70,24 @@ const wallClock = () => Date.now();
  * out (its quiet seconds may appear) or an event's sentence is waiting to hand the line back.
  */
 function useLiveLine(view: GeneralImageTaskView): GeneralImageLiveLine | null {
-  const next = generalImageLiveLine(view, Date.now());
+  const live = generalImageLiveLine(view, Date.now());
   // With a deadline, GeneralImageProgress's own clock already re-renders the rail every second; a second timer here
   // would only double the wake-ups, so this one runs only for a run without a deadline.
-  useTaskClock(wallClock, view.deadlineAt === null && (view.activeRequest !== null || next?.key.startsWith('event:') === true));
+  useTaskClock(wallClock, view.deadlineAt === null && (view.activeRequest !== null || live?.key.startsWith('event:') === true));
+  // A fresh draft is owed its sentence even when the critic starts at once: it waits its turn, then holds like any line.
+  const draft = generalImageDraftLine(view);
+  const [owedDraft, setOwedDraft] = useState<GeneralImageLiveLine | null>(null);
+  const handledDraft = useRef<string | null>(null);
+  useEffect(() => {
+    if (!draft || draft.line.key === handledDraft.current) return;
+    handledDraft.current = draft.line.key;
+    if (Date.now() - draft.at < GENERAL_IMAGE_LIVE_EVENT_MS) setOwedDraft(draft.line);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the entry and its text follows from it
+  }, [draft?.line.key]);
+  const next = owedDraft ?? live;
   const [shown, setShown] = useState(next);
   const shownAt = useRef(0);
+  useEffect(() => { if (owedDraft && shown?.key === owedDraft.key) setOwedDraft(null); }, [owedDraft, shown?.key]);
   useEffect(() => {
     if (next?.key === shown?.key) return undefined;
     const wait = Math.max(0, shownAt.current + LIVE_LINE_HOLD_MS - Date.now());
@@ -245,7 +257,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
         {running && view.holdRequested ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.pausing}</p> : null}
       </div>
       {stopShown || (running && onHold && stage !== 'saving') ? <div data-general-image-run-controls="true" className="grid shrink-0 justify-items-end gap-1">
-        {stopShown ? <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_STOPPING_LABEL} onStop={onStop} /> : null}
+        {stopShown ? <AskStopControl label={RESULT_COPY.stop} stoppingLabel={ASK_COPY.stopping} onStop={onStop} /> : null}
         {running && onHold && stage !== 'saving' ? <button type="button" className={`${ASK_CONTROL_CLASS} text-[11px]`} disabled={view.transitionPending}
           onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </div> : null}

@@ -1,7 +1,5 @@
-import { arrowText } from '@/lib/shell/copyFormat';
-
 export const GENERAL_IMAGE_FOLLOWUP_COPY = {
-  stepArrow: arrowText('', '').trim(), steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
+  steps: 'Your steps', original: 'Original', step: (step: number) => `Step ${String(step)}`,
   strength: 'Result strength', followup: 'Refine this result',
   less: 'A bit less', detail: 'Preserve fine detail', removal: 'Preserve surrounding texture', lighting: 'Soften the light', background: 'Blend the background edges', retry: 'Try again', undo: 'Undo that',
   cost: (model: string, image: string) => `Model budget · ${model} left · Image budget · ${image} left`,

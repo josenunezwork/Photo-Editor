@@ -17,10 +17,14 @@ export interface GeneralImageRegionStatusProps {
   readonly onAdjustArea?: (mode: 'point' | 'brush') => void;
   /** The source photo's size; without it the rows draw no locator and nothing is lit on the photo. */
   readonly sourceSize?: Readonly<{ width: number; height: number }> | null;
+  /** The source photo's document; when known, a different photo of the same proportions is never lit. */
+  readonly documentId?: string | null;
+  /** True while the working layer already draws each object's number on the photo. */
+  readonly numbersOnPhoto?: boolean;
 }
 
 /** Shows source-bound region facts without turning detector scores into an editing verdict. */
-export function GeneralImageRegionStatus({ regions, capabilities, activeRequest, previews = [], collapsed = false, onAdjustArea, sourceSize = null }: Readonly<GeneralImageRegionStatusProps>) {
+export function GeneralImageRegionStatus({ regions, capabilities, activeRequest, previews = [], collapsed = false, onAdjustArea, sourceSize = null, documentId = null, numbersOnPhoto = false }: Readonly<GeneralImageRegionStatusProps>) {
   const available = capabilities ?? [];
   const current = useMemo(() => regions ?? [], [regions]);
   const sized = sourceSize && sourceSize.width > 0 && sourceSize.height > 0 ? sourceSize : null;
@@ -64,6 +68,6 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
       })}
       </ol>
     </details> : null}
-    {sized && current.length > 0 ? <GeneralImageRegionSpotlight regions={spotlightRegions} sourceSize={sized} listOpen={listOpen} /> : null}
+    {sized && current.length > 0 ? <GeneralImageRegionSpotlight regions={spotlightRegions} sourceSize={sized} listOpen={listOpen} documentId={documentId} numbersOnPhoto={numbersOnPhoto} /> : null}
   </section>;
 }

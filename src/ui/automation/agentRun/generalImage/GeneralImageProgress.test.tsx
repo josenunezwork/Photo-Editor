@@ -164,6 +164,27 @@ describe('GeneralImageProgress', () => {
     vi.unstubAllGlobals();
   });
 
+  it('gives a fresh draft its sentence even when the critic starts right after it', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const entry = (sequence: number, event: GeneralImageTaskView['journal'][number]['event']) => ({ sequence, at: Date.now(), event, taskId: 'task-1', step: 1, stage: 'plan' as const, summary: '' });
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+    const first = entry(1, 'task-started');
+    const rendered = render(<ProgressLine {...props} view={view({ deadlineAt: null, journal: [first] })} />);
+    const latest = () => rendered.container.querySelector('[data-general-image-rail-latest]')?.textContent ?? null;
+    act(() => { vi.advanceTimersByTime(2_000); });
+    const drafted = entry(2, 'candidate');
+    // The critic starts 50 ms after the draft is logged, so the pure sentence already names the critic.
+    rendered.rerender(<ProgressLine {...props} view={view({ deadlineAt: null, phase: 'reviewing', journal: [first, drafted], candidates: [{ id: 'c1' } as GeneralImageTaskView['candidates'][number]], activeRequest: { kind: 'critic', startedAt: Date.now() + 50 } })} />);
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(latest()).toBe('Draft 1 is on the photo');
+    act(() => { vi.advanceTimersByTime(1_200); });
+    expect(latest()).toBe('Draft 1 is on the photo');
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(latest()).toBe('Comparing the draft with what you asked');
+  });
+
   it('says what is running in a person\u2019s words under the running step, changing at most once every 1.5 s', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();

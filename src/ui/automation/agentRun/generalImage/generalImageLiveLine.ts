@@ -40,3 +40,18 @@ export function generalImageLiveLine(view: LiveLineView, now: number): GeneralIm
   if (!stage) return null;
   return { key: request ? `request:${request.kind}:${String(request.startedAt)}` : `stage:${stage}`, text: GENERAL_IMAGE_PROGRESS_COPY.stage[stage], quietSeconds };
 }
+
+/**
+ * The newest "Draft n is on the photo" sentence of this task and when its event was logged, or null. The rail owes this
+ * sentence its screen time even when the next request starts at once, so the hook queues it instead of letting the
+ * request's sentence skip it.
+ */
+export function generalImageDraftLine(view: LiveLineView): Readonly<{ line: GeneralImageLiveLine; at: number }> | null {
+  let newest: GeneralImageTaskView['journal'][number] | null = null;
+  for (const entry of view.journal) {
+    if (entry.taskId !== view.taskId || entry.event !== 'candidate') continue;
+    if (!newest || entry.at > newest.at || (entry.at === newest.at && entry.sequence > newest.sequence)) newest = entry;
+  }
+  if (!newest) return null;
+  return { line: { key: `event:${newest.taskId}:${String(newest.sequence)}`, text: COPY.draftOnPhoto(Math.max(1, view.candidates.length)), quietSeconds: null }, at: newest.at };
+}

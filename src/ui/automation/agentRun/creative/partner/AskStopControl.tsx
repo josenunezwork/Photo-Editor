@@ -7,9 +7,6 @@ import { ASK_CONTROL_CLASS } from './askCopy';
 // Local copy of the motion tokens until the shared module exists on this base.
 const MO = { swap: 160, ring: 560 } as const;
 
-/** The word a locked Stop shows; callers pass it so each surface keeps its own copy file in step. */
-export const ASK_STOPPING_LABEL = 'Stopping…';
-
 export type AskStopControlProps = Readonly<{
   onStop: () => void;
   label: string;

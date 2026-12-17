@@ -162,7 +162,7 @@ export const ASK_COPY = Object.freeze({
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping this draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
-  stop: 'Stop', resume: 'Continue',
+  stop: 'Stop', stopping: 'Stopping…', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words are kept.',
   reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
   sourceUnavailable: 'Return to this photo or choose another one.',
@@ -340,7 +340,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
-    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: `Stopped. Type a new request, or choose ${ASK_COPY.resume} to pick up where you left off.`,
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: `Stopped. Type a new request, or choose ${ASK_COPY.resume} to pick up where you left off.`,
   };
   return phases[view.execution];
 }

@@ -20,11 +20,13 @@ export type GeneralImageSpotlightRegion = Readonly<{ id: string; number: number;
 
 /**
  * Where source-pixel bounds sit in the canvas area, in screen px: the bounds as fractions of the source, laid on the
- * open document's frame at the viewport's pan and zoom. Null when the document is not the source's proportions (another
- * photo, or a crop since), so light never lands on the wrong object.
+ * open document's frame at the viewport's pan and zoom. Null when the document is not the source's proportions (a crop
+ * since) or, when the source's document id is known, not that document (another photo of the same proportions), so light
+ * never lands on the wrong object.
  */
-export function generalImageSpotlightBox(bounds: GeneralImageSpotlightRegion['bounds'], source: Size, document: Size | null, viewport: Readonly<{ zoom: number; panX: number; panY: number }>): Box | null {
-  if (!document || !(source.width > 0 && source.height > 0 && document.width > 0 && document.height > 0)) return null;
+export function generalImageSpotlightBox(bounds: GeneralImageSpotlightRegion['bounds'], source: Size, document: (Size & Readonly<{ id?: string }>) | null, viewport: Readonly<{ zoom: number; panX: number; panY: number }>, documentId: string | null = null): Box | null {
+  if (!document || (documentId !== null && document.id !== documentId)) return null;
+  if (!(source.width > 0 && source.height > 0 && document.width > 0 && document.height > 0)) return null;
   if (Math.abs(document.width * source.height - document.height * source.width) > 0.01 * document.width * source.height) return null;
   const fw = document.width * viewport.zoom, fh = document.height * viewport.zoom;
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -50,9 +52,11 @@ function brackets(box: Box): readonly { corner: string; d: string; dx: number; d
 /**
  * Lights the linked detected object on the photo: the rest of the photo dimmed, corner brackets at the object's bounds,
  * and, while the list is open with nothing linked, a numbered badge per object that links its row. DOM over the canvas
- * area only; it draws nothing while a draft is on the photo, because the draft shows its own area frame.
+ * area only; it draws nothing while a draft is on the photo, because the draft shows its own area frame. While the
+ * working layer already numbers each object (`numbersOnPhoto`), the badges stay as unseen hover targets on the same
+ * spot, so each object shows one number.
  */
-export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen }: Readonly<{ regions: readonly GeneralImageSpotlightRegion[]; sourceSize: Size; listOpen: boolean }>) {
+export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, documentId = null, numbersOnPhoto = false }: Readonly<{ regions: readonly GeneralImageSpotlightRegion[]; sourceSize: Size; listOpen: boolean; documentId?: string | null; numbersOnPhoto?: boolean }>) {
   const linked = useLinkedRegion();
   const draftPresent = useCanvasDraftPresent();
   const viewport = useEditorStore(state => state.viewport);
@@ -94,7 +98,7 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen }: R
   if (!host || draftPresent) return null;
   const photo = openDocument ? { left: viewport.panX, top: viewport.panY, width: openDocument.width * viewport.zoom, height: openDocument.height * viewport.zoom } : null;
   const boxes = regions.flatMap(region => {
-    const box = generalImageSpotlightBox(region.bounds, sourceSize, openDocument, viewport);
+    const box = generalImageSpotlightBox(region.bounds, sourceSize, openDocument, viewport, documentId);
     return box ? [{ ...region, box }] : [];
   });
   const lit = shown === null ? null : boxes.find(region => region.id === shown) ?? null;
@@ -115,8 +119,8 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen }: R
         </g>)}
       </g>
     </svg> : null}
-    {badges.map(region => <span key={region.id} data-general-image-region-badge={region.id}
-      className={`numeric pointer-events-auto absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-[120ms] ease-[var(--ease-out)] ${linked === region.id ? 'bg-ask' : ''}`}
+    {badges.map(region => <span key={region.id} data-general-image-region-badge={region.id} data-unseen={numbersOnPhoto ? 'true' : undefined}
+      className={`numeric pointer-events-auto absolute flex h-4 w-4 items-center justify-center rounded text-[10px] font-medium leading-none text-white transition-colors duration-[120ms] ease-[var(--ease-out)] ${numbersOnPhoto ? 'opacity-0' : ''} ${linked === region.id ? 'bg-ask' : ''}`}
       style={{ left: region.box.left, top: region.box.top, backgroundColor: linked === region.id ? undefined : CASING }}
       onPointerEnter={() => { setLinkedRegion(region.id); }} onPointerLeave={() => { releaseLinkedRegion(region.id); }}
       onPointerDown={hold}>{String(region.number)}</span>)}
