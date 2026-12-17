@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "043dcce1aaa75eefe6c0550e72a77d1a2cacbab7",
-  "editorRevision": "043dcce1aaa75eefe6c0550e72a77d1a2cacbab7",
+  "qualifiedBase": "1d3b664e70866d9686778d7cff26a535e043dbf3",
+  "editorRevision": "1d3b664e70866d9686778d7cff26a535e043dbf3",
   "files": [
     {
       "path": "index.html",
@@ -18246,8 +18246,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a50dfea139111e35799d0468454a8b89c3e5add112d91dfc73cf63f7f1dd8100",
-      "bytes": 235830
+      "sha256": "65a66440a03c556acaf03f0ec0411112e39eb2cc18de5fee5685c5cf985f8702",
+      "bytes": 236360
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -18616,8 +18616,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "8061c0a0d767f83df52ea11b4237f6780540d23f75c2bfd333cd2440f219a053",
-      "bytes": 13771
+      "sha256": "12ce57fcf69ac8226d40bdbc57ce3989116f98b0131aef3f74e26c0929a9ad96",
+      "bytes": 15924
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
