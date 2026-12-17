@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { ENGINE_CONNECTION_COPY as ENGINE, ENGINE_CONNECTION_STATES } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as ENGINE } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
