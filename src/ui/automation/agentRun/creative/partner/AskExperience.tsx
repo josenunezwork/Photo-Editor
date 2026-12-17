@@ -19,7 +19,7 @@ import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/cr
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { ASK_REFUSAL_STARTER_COUNT, askRankedStarters } from './AskStartingPoints';
 import { AskJobList, type AskJobListHandle } from './AskJobList';
-import type { AskJobRow } from './askJobRows';
+import { askJobList, type AskJobRow } from './askJobRows';
 import { filterAskSuggestions, recentKinds, type AskSuggestionKind, type AskSuggestionStack } from './askSuggestionFilter';
 import { provideAskAreaMenuHandlers, type AskAreaMenuHandlers } from './area/askAreaMenu';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
@@ -681,8 +681,10 @@ export function AskExperience(props: AskExperienceProps) {
   // Seated only beside an open photo; open on a fresh photo, then only once the person asks for it (typing, Down Arrow,
   // Ideas, the mark's More). Esc closes it until the box is emptied; a send puts it back to `auto`.
   const jobListSeated = !setReviewOpen && hasOpenPhoto && !showHelp;
-  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && (!hasRequests || draft.text.trim().length > 0));
   const jobEngine = props.onOpenEngineStarter && props.engineConnected !== false ? 'on' as const : 'off' as const;
+  // Open only when a row fits: words that match no job leave nothing open, so Esc and Down Arrow keep their box meaning.
+  const jobListOpen = jobListSeated && (jobListState === 'open' || jobListState === 'auto' && (!hasRequests || draft.text.trim().length > 0))
+    && askJobList({ text: draft.text, area: areaStarters, engine: jobEngine, measuredEnhance: photo?.measuredEnhance ?? null, looks: starterThumbnails?.looks }) !== null;
   useEffect(() => { setJobListState('auto'); }, [sendCount]);
   useEffect(() => { if (draft.text.length === 0) setJobListState(state => state === 'closed' ? 'auto' : state); }, [draft.text]);
   const replacementNotice = draftReplacement?.announcement ?? null;
@@ -935,13 +937,16 @@ export function AskExperience(props: AskExperienceProps) {
   // A request that needs the person to point at the photo is waiting on them: its prompt is not Ask's reply, so it is
   // never recorded as one. The conversation shows it as `waiting`, with Cancel doing what Escape does.
   const waitingLine = view.reply?.kind === 'hint' && view.reply.reason === 'needs-area' && !activeAskArea.hasArea ? askReplyLineV1(view) : null;
-  const waitingOnPerson = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
+  // Waiting only while the pick is armed: Cancel (or Esc) disarms it, and the hint then reads as Ask's line with its
+  // Brush or Point button, so the person can arm it again without retyping.
+  const pointPrompt = waitingLine !== null && retainedReplyLine === waitingLine && !setReviewOpen && !taskWorkspaceActive;
+  const waitingOnPerson = pointPrompt && activeAskArea.toolMode !== 'idle';
   const waiting: AskWaiting | null = waitingOnPerson ? { sentence: waitingLine, onCancel: () => cancelAskAreaPendingRequest() } : null;
   useEffect(() => {
-    if (!setReviewOpen && replySettled && retainedReplyLine && !waitingOnPerson && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
+    if (!setReviewOpen && replySettled && retainedReplyLine && !pointPrompt && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
       onReply?.(retainedReplyLine, requestDrafted && !needsAnswer);
     }
-  }, [setReviewOpen, onReply, retainedReplyLine, waitingOnPerson, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled, question, questionSetAside, offTopic, needsAnswer]);
+  }, [setReviewOpen, onReply, retainedReplyLine, pointPrompt, requestDrafted, latestMessage?.id, kept, undone, view.reply, currentFailure, replySettled, question, questionSetAside, offTopic, needsAnswer]);
   // A picked offer's `then` step ("Only the left side") rides on that pick: once the pick's own draft is on the photo it
   // is sent once, as a steer the host records as no row. Without a draft, or after Stop, it is dropped.
   const pickedThen = useRef<AskPickedThen | null>(null);
@@ -1042,12 +1047,18 @@ export function AskExperience(props: AskExperienceProps) {
   const engineNeededReply = engineNeeded ? <AskEngineNeededReply key="engine-needed" plan={engineNeeded} engineOn={onSendToEngine !== undefined && props.engineConnected !== false}
     onTurnOnEngine={turnOnEngine} onSendToEngine={onSendToEngine ? () => onSendToEngine(engineNeededWords) : undefined}
     onPick={pickOffer} pickDisabled={!offerSendable} describedBy={`${id}-stage`} /> : null;
-  const replyAction = setReviewOpen || retouchReply ? null
+  // Kept: Export and the set action are in the one Next row; Undo stays a quiet word on the kept line until the step
+  // row's Undo and the bar's Kept pill are mounted beside it (steps-hist, wire-draft), so a Keep never loses its Undo.
+  const keptUndoAction = kept && !undone && keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+    if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
+    keptUndo.onUndo();
+  }}>{ASK_COPY.undoKeep}</button> : null;
+  const replyAction = setReviewOpen ? null : retouchReply ? keptUndoAction
     : engineNeededReply ? engineNeededReply : extensionAction ? extensionAction : enginePrompt.kind === 'full'
-    ? <button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button>
+    ? <>{keptUndoAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
-      ? engineOneLineLink
-      : glareOffer.engineAction ? <>{panelKeep}{glareOffer.engineAction}</> : panelKeep;
+      ? <>{keptUndoAction}{engineOneLineLink}</>
+      : keptUndoAction ?? (glareOffer.engineAction ? <>{panelKeep}{glareOffer.engineAction}</> : panelKeep);
   // The marking request is said once, in the composer's status; the thread does not print the same sentence again.
   const needsAreaPromptShown = needsAreaHint && openDocument !== null && hasOpenPhoto && replyLine !== null && activeAskArea.toolMode !== 'idle' && activeAskArea.pendingRequest?.prompt === replyLine;
   // Under a refusal: Healing Brush then the engine for a removal, or Point for "this", then three starting points.
@@ -1381,8 +1392,8 @@ export function AskExperience(props: AskExperienceProps) {
       event.preventDefault();
       if (!event.repeat && beforeAvailable && !keepControl.pending) { beforeKeyHeld.current = true; setHolding(true); }
     } else if (action === 'next' || action === 'previous') {
-      // The starter looks: focusing one auditions it on the photo, as Tab does.
-      const tiles = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile]')].filter(tile => !tile.disabled
+      // The job list's rows: focusing one that previews auditions it on the photo, as Tab does.
+      const tiles = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-ask-job-row]')].filter(tile => !tile.disabled
         && tile.closest('[hidden], [inert], details:not([open]) > :not(summary)') === null && getComputedStyle(tile).visibility !== 'hidden');
       if (tiles.length === 0) return;
       event.preventDefault();
