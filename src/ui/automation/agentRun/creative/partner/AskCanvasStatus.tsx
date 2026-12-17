@@ -3,6 +3,7 @@ import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/Ed
 
 import type { AskExperienceProps } from './askPresentationTypes';
 import { ASK_COPY, askCanvasStatusLine, askUnavailableFollowUpHint } from './askCopy';
+import { AskOutcomeMark, askOutcomeKindForRefusal } from './AskOutcomeMark';
 
 export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;
 
@@ -41,7 +42,8 @@ export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurren
   const needsAnswer = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint'
     || (view.refusal === 'needs-clarification' && askUnavailableFollowUpHint(view) === null);
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
-    className={EDITOR_NOTICE_CLASS + ' border-ask bg-panel'}>
+    className={EDITOR_NOTICE_CLASS + (view.refusal !== null ? ' border-border' : ' border-ask') + ' bg-panel'}>
+    {view.refusal !== null ? <span className="inline-flex shrink-0 text-secondary"><AskOutcomeMark kind={askOutcomeKindForRefusal(view.refusal)} /></span> : null}
     <p className={EDITOR_NOTICE_MESSAGE_CLASS} role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
     <button type="button" className={STATUS_BUTTON_CLASS} onClick={onRequestReview}>{needsAnswer ? ASK_COPY.answerInAsk : ASK_COPY.openAsk}</button>
     {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={STATUS_BUTTON_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}

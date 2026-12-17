@@ -13,6 +13,7 @@ import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
+import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
@@ -251,9 +252,14 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
 
 /** A request that ended without a draft, said where the working line stood. Its words are announced by the live region, so this copy is hidden from screen readers. */
 function AskOutcome({ line, action, reveal }: Readonly<{ line: string; action: ReactNode; reveal: boolean }>) {
-  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
-  return <div ref={rowRef} data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1">
-    <p ref={lineRef} aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{line}</p>
+  const { lineRef, rowRef } = useAskSpoken<HTMLSpanElement, HTMLDivElement>(line, reveal);
+  // The mark sits in the working mark's seat, outside the sentence's reveal, so the words do not shift when working becomes outcome.
+  const retry = useAskOutcomeRetry(line);
+  return <div ref={rowRef} data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1" onClickCapture={retry.onClickCapture}>
+    <p aria-hidden="true" className="flex min-w-0 items-start gap-1.5 text-[13px] leading-5 text-primary">
+      <AskOutcomeSeat kind={askOutcomeKind(line)} reveal={reveal} phase={retry.phase} onTurned={retry.onTurned} working={<EnergyMark view={ASK_WORKING_ENERGY} />} />
+      <span ref={lineRef} className="min-w-0 break-words">{line}</span>
+    </p>
     {action}
   </div>;
 }
