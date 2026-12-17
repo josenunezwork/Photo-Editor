@@ -37,6 +37,7 @@ async function ensureMozjpegRegistered(options: EncoderRequest['options']): Prom
     await import('./mozjpegRegister');
   } catch (error) {
     mozjpegImportFailed = true;
+    // eslint-disable-next-line no-console -- deliberate, once per worker session: the orchestrator ruling asks for the fallback to be logged.
     console.warn('High-compression JPEG could not be loaded; exporting with the standard JPEG encoder.', error);
   }
 }
