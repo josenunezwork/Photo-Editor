@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { asLoadFailure, modelStartError, needsConnection } from './modelStart';
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const IMPORT_FAILED = new TypeError('Failed to fetch dynamically imported module: http://localhost/segmentation-lazy/LocalSegmentationSelectionHost-x.js');
 
@@ -28,4 +28,25 @@ it('asks about the app\'s own address when the error names no file, and keeps an
   expect(fetch).toHaveBeenCalledWith('http://localhost/app/', expect.objectContaining({ method: 'HEAD' }));
   const offline = modelStartError('offline', 'x');
   expect(await asLoadFailure(offline)).toBe(offline);
+});
+
+/** A request the server never answers: it ends only if it is cancelled, and `ignoresCancel` never even then. */
+const silentServer = (ignoresCancel = false) => vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_done, fail) => {
+  if (!ignoresCancel) init?.signal?.addEventListener('abort', () => fail(new DOMException('The operation was aborted.', 'AbortError')));
+}));
+
+it.each([['cancels', false], ['ignores cancelling', true]])('stops asking a server that never answers after about 5 s, with the ordinary message (request %s)', async (_kind, ignoresCancel) => {
+  vi.useFakeTimers();
+  const fetch = silentServer(ignoresCancel);
+  vi.stubGlobal('fetch', fetch);
+  let ended: Error | undefined;
+  void asLoadFailure(IMPORT_FAILED).then((failure) => { ended = failure; });
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect(ended).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ended).toBeDefined();
+  expect(needsConnection(ended)).toBe(false);
+  expect(ended?.message).toContain('(failed)');
+  expect(ended?.message).toContain('the server did not answer in time');
+  if (!ignoresCancel) expect((fetch.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(true);
 });

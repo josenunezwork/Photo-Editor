@@ -54,16 +54,24 @@ export async function asLoadFailure(error: unknown): Promise<Error> {
 /**
  * Why a file did not load, for a fetch or import that errored. HEAD is never answered from the service worker's store
  * (it handles GET only), so it asks the server itself: no answer means no connection; an answer means the file is
- * missing (its status) or arrived damaged or refused. Run from its source text in a worker's start code, so it names
- * nothing from this module.
+ * missing (its status) or arrived damaged or refused. A server that has not answered after 5 s is not known to be
+ * unreachable, so that ends as an ordinary failure, and the request is cancelled. Run from its source text in a
+ * worker's start code, so it names nothing from this module.
  */
 export async function describeLoadFailure(url: string, error: unknown): Promise<{ readonly offline: boolean; readonly reason: string }> {
   const said = (error instanceof Error ? error.message || error.name : String(error)) || 'The file did not load.';
   if ((globalThis as { navigator?: { onLine?: boolean } }).navigator?.onLine === false) return { offline: true, reason: said };
+  const cancel = typeof AbortController === 'function' ? new AbortController() : undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Settled before the cancel, so the cancelled request's own error never reads as no connection.
+  const silence = new Promise<undefined>((done) => { timer = setTimeout(() => { done(undefined); cancel?.abort(); }, 5_000); });
   try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin' });
+    const response = await Promise.race([fetch(url, { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: cancel?.signal }), silence]);
+    if (!response) return { offline: false, reason: `${said} (the server did not answer in time)` };
     return { offline: false, reason: response.ok ? `${said} (the file arrived damaged or was refused)` : `${said} (HTTP ${response.status})` };
   } catch {
     return { offline: true, reason: said };
+  } finally {
+    clearTimeout(timer);
   }
 }

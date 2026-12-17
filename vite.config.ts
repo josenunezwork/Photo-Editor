@@ -85,6 +85,7 @@ import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
+import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
 const exportJpegEncoderSpecifier = 'jpeg-js/lib/encoder.js';
@@ -2266,6 +2267,9 @@ export function isViteNodeProcess(argv: readonly string[] = nodeArgv, env: Recor
   return /^vite-node(\.mjs)?$/.test(basename(argv[1] ?? ''));
 }
 
+/** Worker builds the page build runs at once; each project worker holds about 300 MB while it builds. */
+const WORKER_BUILDS_AT_ONCE = 4;
+
 export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
@@ -2434,7 +2438,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

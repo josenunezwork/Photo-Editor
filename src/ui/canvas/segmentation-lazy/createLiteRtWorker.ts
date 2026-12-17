@@ -150,9 +150,10 @@ interface FetchScope {
 type Reads = Record<'arrayBuffer' | 'blob' | 'bytes' | 'formData' | 'json' | 'text', ((...args: unknown[]) => Promise<unknown>) | undefined>;
 
 /**
- * Counts this worker's open downloads for the page: each fetch from its start until its body has been read to the end,
- * failed or been cancelled (an error response counts as read). While any is open the page's start clock waits. A body
- * that is never read keeps its download open, which only means the clock waits, as it does for a download.
+ * Counts this worker's open downloads for the page: a fetch while it waits for its answer, and its body while it is
+ * being read, until the end, a failure or a cancel. While any is open the page's start clock waits; a read that has
+ * stalled stays open, since it may still move. A body nobody is reading is not a download in progress, so it does not
+ * hold the clock: upscale fetches its model beside the runtime start and reads it only once the runtime has started.
  */
 export function trackWorkerFetches(scope: FetchScope): void {
   if (scope.gimpshopLiteRtFetches) return;
@@ -162,21 +163,28 @@ export function trackWorkerFetches(scope: FetchScope): void {
   const change = (by: number) => { open += by; scope.postMessage({ liteRtFetches: open }); };
   scope.fetch = async (...args: Parameters<typeof fetch>) => {
     change(1);
-    let closed = false;
-    const close = () => { if (!closed) { closed = true; change(-1); } };
     let response: Response;
-    try { response = await original(...args); } catch (error) { close(); throw error; }
+    try { response = await original(...args); } finally { change(-1); }
     const body = response.body;
-    if (!response.ok || !body) { close(); return response; }
+    if (!response.ok || !body) return response;
     const reads = response as unknown as Reads;
+    // A runtime may read a whole body through its own reader; that read is already counted.
+    let whole = false;
     for (const name of ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'] as const) {
       const read = reads[name];
-      if (read) reads[name] = (...more: unknown[]) => read.apply(response, more).finally(close);
+      if (read) reads[name] = (...more: unknown[]) => { whole = true; change(1); return read.apply(response, more).finally(() => change(-1)); };
     }
     const getReader = body.getReader.bind(body) as () => ReadableStreamDefaultReader<Uint8Array>;
     (body as { getReader: () => ReadableStreamDefaultReader<Uint8Array> }).getReader = () => {
-      const reader = getReader(), next = reader.read.bind(reader), cancel = reader.cancel.bind(reader);
-      reader.read = () => next().then(part => { if (part.done) close(); return part; }, (error: unknown) => { close(); throw error; });
+      const reader = getReader();
+      if (whole) return reader;
+      const next = reader.read.bind(reader), cancel = reader.cancel.bind(reader);
+      let reading = false;
+      const close = () => { if (reading) { reading = false; change(-1); } };
+      reader.read = () => {
+        if (!reading) { reading = true; change(1); }
+        return next().then(part => { if (part.done) close(); return part; }, (error: unknown) => { close(); throw error; });
+      };
       reader.cancel = (reason?: unknown) => { close(); return cancel(reason); };
       return reader;
     };
@@ -284,11 +292,15 @@ async function loadFailure(url: string, error: unknown): Promise<Error> {
   return modelStartError(offline ? 'offline' : 'failed', `${url.slice(url.lastIndexOf('/') + 1)}: ${reason}`);
 }
 
-/** A service worker stores what it served a moment after the last byte. The next worker reads that copy, not the line. */
-async function untilStored(url: string): Promise<void> {
+/**
+ * A service worker stores what it served a moment after the last byte, so a worker waiting its turn for the file can
+ * read that copy rather than the line. The wait is only for such a worker: with none, or once none is left, it ends.
+ */
+async function untilStored(url: string, othersWaiting: () => Promise<boolean>): Promise<void> {
   const entry = globalThis.performance?.getEntriesByName?.(url, 'resource').at(-1) as PerformanceResourceTiming | undefined;
   if (!entry?.workerStart || typeof caches === 'undefined') return;
   for (let waited = 0; waited < STORE_WAIT_MS; waited += STORE_CHECK_MS) {
+    if (!(await othersWaiting())) return;
     if (await caches.match(url).catch(() => undefined)) return;
     await new Promise(resolve => setTimeout(resolve, STORE_CHECK_MS));
   }
@@ -300,6 +312,9 @@ async function untilStored(url: string): Promise<void> {
  * take turns per file (Web Locks), so the first downloads it and the rest read the copy the service worker stored.
  */
 async function fetchRuntimeFile(url: string): Promise<Uint8Array<ArrayBuffer>> {
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  const name = `gimpshop-litert-runtime ${url}`;
+  const othersWaiting = async () => Boolean((await locks?.query?.().catch(() => undefined))?.pending?.some(lock => lock.name === name));
   const read = async (): Promise<Uint8Array<ArrayBuffer>> => {
     host().postMessage({ liteRtStart: 'fetching', loaded: 0 });
     let response: Response;
@@ -322,11 +337,10 @@ async function fetchRuntimeFile(url: string): Promise<Uint8Array<ArrayBuffer>> {
     const bytes = new Uint8Array(loaded);
     let at = 0;
     for (const part of parts) { bytes.set(part, at); at += part.byteLength; }
-    await untilStored(url);
+    await untilStored(url, othersWaiting);
     return bytes;
   };
-  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-  return locks ? locks.request(`gimpshop-litert-runtime ${url}`, read) : read();
+  return locks ? locks.request(name, read) : read();
 }
 
 /** The runtime's bytes, script first so that its `importScripts` later reads a stored copy. Returns the `.wasm`. */

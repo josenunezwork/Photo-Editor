@@ -53,6 +53,21 @@ describe('the worker start code', () => {
     expect(posted).toEqual([{ liteRtStart: 'failed', reason: 'offline', offline: true }]);
     vi.unstubAllGlobals();
   });
+
+  it('ends its start as an ordinary failure, from its own source text, when the server never answers its question', async () => {
+    vi.useFakeTimers();
+    const { scope, posted } = workerScope();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    new Function('self', 'load', 'describe', `(${startWorkerScript.toString()})(self, load, error => (${describeLoadFailure.toString()})('http://localhost/w.js', error));`)(
+      scope, () => Promise.reject(new TypeError('Failed to fetch dynamically imported module')));
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(posted).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(posted).toEqual([{ liteRtStart: 'failed', reason: 'Failed to fetch dynamically imported module (the server did not answer in time)', offline: false }]);
+    expect(scope.close).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 });
 
 describe('why a file did not load', () => {
@@ -192,27 +207,52 @@ describe('a worker\'s downloads, as the page counts them', () => {
     return { target, posted };
   };
 
-  it('keeps a download open until its body has been read to the end', async () => {
+  it('keeps a download open while it waits for its answer, and while its body is read to the end', async () => {
     const { target, posted } = scope(new Response(new Uint8Array(8)));
-    const reader = (await target.fetch('/m.tflite')).body!.getReader();
+    const answer = target.fetch('/m.tflite');
     expect(posted).toEqual([1]);
-    while (!(await reader.read()).done);
+    const reader = (await answer).body!.getReader();
     expect(posted).toEqual([1, 0]);
+    const first = reader.read();
+    expect(posted).toEqual([1, 0, 1]);
+    await first;
+    while (!(await reader.read()).done);
+    expect(posted).toEqual([1, 0, 1, 0]);
   });
 
   it('closes it when the whole body is read at once, when it is cancelled, and when the fetch fails or answers with an error', async () => {
     let s = scope(new Response('x'));
     await (await s.target.fetch('/a')).arrayBuffer();
-    expect(s.posted).toEqual([1, 0]);
+    expect(s.posted).toEqual([1, 0, 1, 0]);
     s = scope(new Response('x'));
-    await (await s.target.fetch('/a')).body!.getReader().cancel();
-    expect(s.posted).toEqual([1, 0]);
+    const reader = (await s.target.fetch('/a')).body!.getReader();
+    void reader.read();
+    await reader.cancel();
+    expect(s.posted).toEqual([1, 0, 1, 0]);
     s = scope(new TypeError('Failed to fetch'));
     await expect(s.target.fetch('/a')).rejects.toThrow('Failed to fetch');
     expect(s.posted).toEqual([1, 0]);
     s = scope(new Response('missing', { status: 404 }));
     await s.target.fetch('/a');
     expect(s.posted).toEqual([1, 0]);
+  });
+
+  it('does not hold the start clock for a body nobody reads yet, and counts it again while it is read', async () => {
+    // Upscale fetches its model beside the runtime start and reads it only once the runtime has started.
+    const { target, posted } = scope(new Response(new Uint8Array(8)));
+    const response = await target.fetch('/m.tflite');
+    expect(posted.at(-1)).toBe(0);
+    const whole = response.arrayBuffer();
+    expect(posted.at(-1)).toBe(1);
+    await whole;
+    expect(posted.at(-1)).toBe(0);
+  });
+
+  it('keeps a read that has stalled open, since it may still move', async () => {
+    const { target, posted } = scope(new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) })));
+    void (await target.fetch('/m.tflite')).body!.getReader().read();
+    await new Promise(done => setTimeout(done, 0));
+    expect(posted.at(-1)).toBe(1);
   });
 });
 
@@ -299,5 +339,22 @@ describe('a runtime load', () => {
     started(serve);
     await loadWasmOnce({ supportsFeature: async () => true, loadLiteRt: vi.fn(async () => undefined) }, 'http://localhost/litert-wasm/');
     expect(names).toEqual(['gimpshop-litert-runtime http://localhost/litert-wasm/litert_wasm_internal.js', 'gimpshop-litert-runtime http://localhost/litert-wasm/litert_wasm_internal.wasm']);
+  });
+
+  it('waits for the service worker to store a runtime file only while another worker waits its turn for it', async () => {
+    // Storage is full: the service worker never stores anything.
+    const match = vi.fn(async (_url: string) => undefined);
+    vi.stubGlobal('caches', { match });
+    const entries = vi.spyOn(performance, 'getEntriesByName').mockReturnValue([{ workerStart: 1 } as unknown as PerformanceEntry]);
+    const wasm = 'gimpshop-litert-runtime http://localhost/litert-wasm/litert_wasm_internal.wasm';
+    // Another worker waits for the .wasm until it has seen two checks; nobody waits for the .js.
+    vi.stubGlobal('navigator', { onLine: true, locks: {
+      request: (_name: string, work: () => Promise<unknown>) => work(),
+      query: async () => ({ held: [], pending: match.mock.calls.length < 2 ? [{ name: wasm }] : [] }),
+    } });
+    started(serve);
+    await loadWasmOnce({ supportsFeature: async () => true, loadLiteRt: vi.fn(async () => undefined) }, 'http://localhost/litert-wasm/');
+    expect(match.mock.calls.map(([url]) => url)).toEqual(['http://localhost/litert-wasm/litert_wasm_internal.wasm', 'http://localhost/litert-wasm/litert_wasm_internal.wasm']);
+    entries.mockRestore();
   });
 });

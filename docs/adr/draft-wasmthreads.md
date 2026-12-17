@@ -39,13 +39,15 @@ cross-origin isolated page.
 - **Every start ends, and the page hears how; no download is ever cut off.** A download that is still moving, or may
   still move, is never a failure. A model worker's script is imported untimed. Its runtime's script and `.wasm` are
   fetched whole first, untimed, with progress to the page, and LiteRT is handed those bytes. Workers that start together
-  take turns on each file (Web Locks), so one downloads it and the rest read the service worker's copy. Only the start
-  is timed, from all bytes being here to ready: a minute, and the clock waits while the worker has any download open, so
-  it never ends a worker that is downloading a model. A stall with no error keeps waiting, as before, until the person
+  take turns on each file (Web Locks), so one downloads it and the rest read the service worker's copy; the first waits
+  up to 2 s for that copy only while another is waiting its turn. Only the start is timed, from all bytes being here to
+  ready: a minute, and the clock waits while the worker waits for an answer or reads a body, so it never ends a worker
+  that is downloading a model. A body nobody is reading yet does not hold it. A stall with no error keeps waiting, as before, until the person
   cancels. A fetch or import that errors ends the start at once, with its reason. The worker's first code reports a
   script that could not load, because a failed import inside a worker never reaches the page as an error and every
   request would wait forever. Whether the device lacked a connection is asked of the server itself with a HEAD request,
-  which the service worker never answers from its store: only when the server cannot be reached do callers say "This
+  which the service worker never answers from its store; a server that has not answered after 5 s is an ordinary
+  failure. Only when the server cannot be reached do callers say "This
   feature needs to load once while you're online", in their own place (Select Subject and Select Background, Ask's
   Point mark, Ask's subject and background areas, the subject cut-out step of recipes, and on-device upscale). A
   missing or damaged file, WebAssembly blocked, or a start that timed out gives each caller's usual failure message
@@ -87,6 +89,10 @@ project capabilities, the export preview window, links to other sites, and the d
 of the Ask marking model allows cross-origin reads, which is what the app uses. The app does not open images by link.
 
 ## Cost
+
+The production build bundles at most four workers at once (`scripts/worker-build-gate.ts`). Without that bound, which
+before came only from the order modules were found in, the project workers built together and the build went past
+CI's 4 GB heap.
 
 The threaded binary is 9,445,834 bytes, 2,864,090 compressed. The total WebAssembly limits rise by that and no more: to
 28,546 kB raw and 8,714 kB gzip. A device downloads one LiteRT pair for these models, as before, unless it falls back.
