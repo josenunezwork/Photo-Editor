@@ -1,4 +1,8 @@
-import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
+import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
+import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES, RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION } from '@/engine/gl/rawTextureSnapshot';
+import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResourcePlane';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -359,6 +363,82 @@ export function installOrderedFrameEffectsV1(
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
   }));
   return { ...after, layers };
+}
+
+export type FrameMaskRequestV1 = Extract<TransientLayerResourceRequestV1, { kind: 'mask' }>;
+
+/** Runs Keep's own resource transform over captured textures, and always frees them. */
+function cutWithKeepTransformV1<T>(work: DocumentGeometryResourceWork, capture: () => AgentDocumentGeometryResourceBundle,
+  read: (cut: AgentDocumentGeometryResourceBundle) => T): T | null {
+  let before: AgentDocumentGeometryResourceBundle | null = null, cut: AgentDocumentGeometryResourceBundle | null = null;
+  try {
+    before = capture();
+    cut = transformDocumentGeometryResourceBundle(work, before, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    return read(cut);
+  } catch { return null; } finally {
+    disposeAgentDocumentGeometryResourceBundle(before);
+    disposeAgentDocumentGeometryResourceBundle(cut);
+  }
+}
+
+/**
+ * The masks of the look layers a crop or turn cuts onto the new frame, cut by Keep's own code
+ * (`transformDocumentGeometryResourceBundle`), for the cropped photo a preview shows (`shown`). A preview may not touch
+ * a layer's own mask, so `rename` gives each of those layers a new id and `masks` carries its cut mask for that id.
+ * Null when a mask cannot be read.
+ */
+export async function cutLookMasksOnFrameV1(plan: DocumentGeometryPlan, shown: Document,
+  renderer: Pick<Compositor, 'captureAgentDocumentGeometryResources' | 'prepareAgentDocumentGeometryResources'>):
+  Promise<Readonly<{ rename: (document: Document) => Document; masks: readonly FrameMaskRequestV1[] }> | null> {
+  const work = planDocumentGeometryResources(plan);
+  const looks = new Set(plan.expectedDocument.layers.filter(layer => layer.type !== 'raster' && layer.hasMask && layer.maskEnabled
+    && shown.layers.some(placed => placed.id === layer.id && placed.hasMask && placed.maskEnabled)).map(layer => layer.id));
+  const picked = work.beforePlan.flatMap((entry, index) => entry.mask && looks.has(entry.layerId) ? [index] : []);
+  if (picked.length === 0) return { rename: document => document, masks: [] };
+  // The renderer reads textures for a crop only once its codec is ready, as Keep's own crop waits for it.
+  try { await renderer.prepareAgentDocumentGeometryResources(); } catch { return null; }
+  const slice = { ...work, beforePlan: picked.map(index => work.beforePlan[index]!), afterPlan: picked.map(index => work.afterPlan[index]!) };
+  const cut = cutWithKeepTransformV1(slice, () => renderer.captureAgentDocumentGeometryResources(slice.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
+    bundle => bundle.entries.map(entry => {
+      const { mask } = entry;
+      if (!mask || !(mask.data instanceof Uint8Array)) throw new Error('cp-frame-mask-unreadable');
+      // Mask textures hold their value in every channel, in WebGL's lower-left rows, as a transient mask takes them.
+      const data = new Float32Array(mask.width * mask.height);
+      for (let index = 0; index < data.length; index += 1) data[index] = mask.data[index * 4]! / 255;
+      return { from: entry.layerId, mask: Object.freeze({ kind: 'mask' as const, layerId: createId('cp-frame-mask'), width: mask.width, height: mask.height, data }) };
+    }));
+  if (!cut) return null;
+  const ids = new Map(cut.map(({ from, mask }) => [from, mask.layerId]));
+  return {
+    masks: cut.map(({ mask }) => mask),
+    rename: document => ({ ...document, activeLayerId: document.activeLayerId !== null ? ids.get(document.activeLayerId) ?? document.activeLayerId : null,
+      layers: document.layers.map(layer => ids.has(layer.id) ? { ...layer, id: ids.get(layer.id)! } : layer) }),
+  };
+}
+
+/**
+ * An area's mask (top-down rows, 0 to 255) cut by a crop that turns or reads between pixels, with Keep's own code, as
+ * Keep cuts the mask of a look already on the photo. Null when it cannot be cut.
+ */
+export function cutAreaMaskOnFrameV1(alpha8: Uint8Array, width: number, height: number, crop: CropOperation,
+  outputWidth: number, outputHeight: number): Uint8Array | null {
+  // Mask textures hold their value in every channel, in WebGL's lower-left rows.
+  const rows = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = ((height - 1 - y) * width + x) * 4;
+    rows.fill(alpha8[y * width + x]!, at, at + 4);
+  }
+  const layerId = 'area';
+  const work: DocumentGeometryResourceWork = { operation: crop,
+    beforePlan: [{ layerId, source: false, mask: true, width, height }], afterPlan: [{ layerId, source: false, mask: true, width: outputWidth, height: outputHeight }] };
+  const snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-mask' as const, width, height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8' as const, data: rows };
+  return cutWithKeepTransformV1(work, () => ({ entries: [{ layerId, source: null, mask: snapshot }], byteLength: rows.length }), bundle => {
+    const mask = bundle.entries[0]?.mask;
+    if (!mask || !(mask.data instanceof Uint8Array)) throw new Error('cp-area-mask-unreadable');
+    const out = new Uint8Array(outputWidth * outputHeight);
+    for (let y = 0; y < outputHeight; y += 1) for (let x = 0; x < outputWidth; x += 1) out[y * outputWidth + x] = mask.data[((outputHeight - 1 - y) * outputWidth + x) * 4]!;
+    return out;
+  });
 }
 
 export const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;

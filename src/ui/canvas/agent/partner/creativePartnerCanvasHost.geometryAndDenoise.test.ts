@@ -5,6 +5,7 @@ import {
   planDocumentGeometry,
   type DocumentGeometryOperation,
 } from '@/lib/document/documentGeometry';
+import { creativeAssignmentDraftCropFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
@@ -15,6 +16,8 @@ import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayed
 import { replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
+import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -144,6 +147,19 @@ function createRealSessionHarness(options: {
     resources: { getMask: (id: string) => maskStore.get(id) ?? null, isLayerResourcePaged: () => false },
     deepColorReadbackSupported: () => false,
     captureLayerResourceWitness: () => ({}),
+    prepareAgentDocumentGeometryResources: async () => {},
+    captureAgentDocumentGeometryResources: (plan: readonly { layerId: string; source: boolean; mask: boolean; width: number; height: number }[]) => {
+      const snapshot = (role: 'resource-color' | 'resource-mask', w: number, h: number, data: Uint8Array) =>
+        ({ version: 1, role, width: w, height: h, origin: 'webgl-lower-left', storage: 'rgba8', data });
+      const entries = plan.map(entry => {
+        const mask = maskStore.get(entry.layerId);
+        return { layerId: entry.layerId,
+          source: entry.source ? snapshot('resource-color', entry.width, entry.height, new Uint8Array(entry.width * entry.height * 4)) : null,
+          mask: entry.mask && mask ? snapshot('resource-mask', mask.width, mask.height,
+            Uint8Array.from({ length: mask.width * mask.height * 4 }, (_, i) => Math.round(255 * mask.data[i >> 2]!))) : null };
+      });
+      return { entries, byteLength: entries.reduce((sum, entry) => sum + (entry.source?.data.length ?? 0) + (entry.mask?.data.length ?? 0), 0) };
+    },
     layerResourceWitnessMatches: () => reading.intact,
     captureLayerHistoryResourceProof: (id: string) => {
       const entry = maskStore.get(id) ?? layerStore.get(id);
@@ -289,6 +305,14 @@ function createRealSessionHarness(options: {
     const uncropMasks = () => { for (const [id, mask] of masksBefore) maskStore.set(id, { ...mask }); };
     const cropMasks = () => { for (const [id, mask] of masksBefore) {
       const size = rawAfter.layers.find(layer => layer.id === id)!.sourceSize;
+      if (operation.angle) {
+        // A turn cuts each mask as the editor's Keep does.
+        const alpha8 = Uint8Array.from({ length: mask.width * mask.height }, (_, i) => Math.round(255 * mask.data[(mask.height - 1 - Math.floor(i / mask.width)) * mask.width + i % mask.width]!));
+        const cut = cutAreaMaskOnFrameV1(alpha8, mask.width, mask.height, operation, size.w, size.h)!;
+        maskStore.set(id, { width: size.w, height: size.h, storageMutationGeneration: 1,
+          data: Float32Array.from({ length: size.w * size.h }, (_, i) => cut[(size.h - 1 - Math.floor(i / size.w)) * size.w + i % size.w]! / 255) });
+        continue;
+      }
       const bottom = mask.height - operation.y - size.h;
       maskStore.set(id, { width: size.w, height: size.h, storageMutationGeneration: 1, data: Float32Array.from({ length: size.w * size.h },
         (_, i) => mask.data[(bottom + Math.floor(i / size.w)) * mask.width + operation.x + i % size.w]!) });
@@ -1452,7 +1476,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
 
   it('covers the whole photo with the opposite of a look kept across the whole photo', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
-    await ask.say('make it warmer and crop to square');
+    await ask.say('make it warmer across the whole photo and crop to square');
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     for (const text of ['make it cooler', 'sharpen it']) await ask.say(text);
     expect(ask.view().currentDraft!.graph.operations.find(operation => operation.kind === 'temperature')!.scope).toEqual({ kind: 'whole-photo' });
@@ -1590,6 +1614,252 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toMatchObject({ width: 400, height: 300 });
     if (mask) expect(ask.h.maskStore.get('look')!.data).toEqual(mask);
+  });
+
+  /** The first and last columns of a mask's middle row (lower-left rows, as the renderer holds it) that are at least half on. */
+  const maskBand = (data: Float32Array, width: number, height: number) => {
+    const row = Math.floor((height - 1) / 2) * width, on = [...data.subarray(row, row + width)].flatMap((value, x) => value >= 0.5 ? [x] : []);
+    return [on[0], on.at(-1)];
+  };
+  /** One step: Keep makes one History command, Undo puts the photo back as it was and Redo puts the kept photo back exactly. */
+  const keepsInOneStep = async (ask: Awaited<ReturnType<typeof conversing>>, size: readonly [number, number] | null) => {
+    const before = useEditorStore.getState().document!, depth = useEditorStore.getState().history.undoStack.length;
+    const masks = new Map([...ask.h.maskStore].filter(([id]) => before.layers.some(layer => layer.id === id)).map(([id, mask]) => [id, mask.data.slice()]));
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    if (size) expect([kept.width, kept.height]).toEqual(size);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ width: before.width, height: before.height, layers: before.layers });
+    for (const [id, data] of masks) expect(ask.h.maskStore.get(id)!.data).toEqual(data);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toEqual(kept);
+    return kept;
+  };
+  /** A light product photo: Ask keeps a look asked for alone to the product. */
+  const lightProduct = () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [244, 244, 244, 255], (y * 400 + x) * 4);
+    }
+    return pixels;
+  };
+
+  // A look asked for while a crop or turn draft is open joins that draft in the order asked, as both in one message.
+  it.each([['rotate it 3 degrees', 'add a vignette'], ['crop to square', 'add a vignette'], ['add a vignette', 'rotate it 3 degrees'],
+    ['add a vignette', 'crop to square']])('adds "%s" then "%s" on a photo with a masked look, and keeps the draft it shows', async (first, second) => {
+    const mask = Float32Array.from({ length: 400 * 300 }, (_, i) => i % 400 > 100 && i % 400 < 300 ? 1 : 0);
+    const ask = await reopenedWithLook(mask);
+    await ask.say(first);
+    await ask.say(second);
+    expect(ask.view().refusal).toBeNull();
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph).toMatchObject({ operationOrder: 'request' });
+    expect(graph.operations.map(operation => operation.kind)).toEqual([first, second].map(words => words.includes('vignette') ? 'vignette'
+      : words.includes('rotate') ? 'straighten' : 'crop'));
+    const shown = ask.h.shownPreview()!;
+    const drawn = ask.h.maskStore.get(shown.layers.find(layer => layer.effects.some(effect => effect.id === 'look-effect'))!.id)?.data.slice();
+    const kept = await keepsInOneStep(ask, first.includes('square') || second.includes('square') ? [300, 300] : [shown.width, shown.height]);
+    // The draft is the cropped photo itself, with the vignette laid out on the new frame as Keep lays it.
+    expect([shown.width, shown.height]).toEqual([kept.width, kept.height]);
+    const vignette = (document: Document) => document.layers.find(layer => layer.effects.some(effect => effect.type === 'vignette'));
+    expect(vignette(shown)).toMatchObject({ size: { w: kept.width, h: kept.height }, offset: { x: 0, y: 0 }, rotation: 0 });
+    expect(vignette(kept)).toMatchObject({ size: { w: kept.width, h: kept.height }, offset: { x: 0, y: 0 }, rotation: 0 });
+    // The masked look lies where the kept photo has it: on the new frame, its mask cut as Keep cuts it.
+    const look = shown.layers.find(layer => layer.effects.some(effect => effect.id === 'look-effect'))!;
+    expect(look).toMatchObject({ size: { w: kept.width, h: kept.height }, offset: { x: 0, y: 0 }, rotation: 0, hasMask: true });
+    expect(kept.layers.find(layer => layer.id === 'look')).toMatchObject({ size: { w: kept.width, h: kept.height }, offset: { x: 0, y: 0 }, rotation: 0 });
+    expect(maskBand(drawn!, kept.width, kept.height)).toEqual(maskBand(ask.h.maskStore.get('look')!.data, kept.width, kept.height));
+    // The band of the look (x 101 to 299 of 400) on the middle row: moved by a crop, turned about the middle by a turn.
+    const [left, right] = maskBand(drawn!, kept.width, kept.height);
+    const operation = ask.h.commitDocumentGeometry.mock.calls[0]![0] as Extract<DocumentGeometryOperation, { kind: 'crop' }>;
+    if (operation.angle) {
+      expect(left).toBeCloseTo(kept.width / 2 - 99.5 / Math.cos(operation.angle), -0.5);
+      expect(right).toBeCloseTo(kept.width / 2 + 99.5 / Math.cos(operation.angle), -0.5);
+    } else expect([left, right]).toEqual([101 - operation.x, 299 - operation.x]);
+  });
+
+  /** A product on a pure white background, which a look asked for alone leaves white. */
+  const whiteProduct = () => {
+    const pixels = new Uint8Array(400 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 400; x++) {
+      pixels.set((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2 ? [136, 85, 34, 255] : [255, 255, 255, 255], (y * 400 + x) * 4);
+    }
+    return pixels;
+  };
+  /**
+   * The white background stays 255, 255, 255: the photo there is white, and every look over it is held off by its mask,
+   * which is 0 in each corner of the frame and on in the product's middle. `masks` is how the renderer holds them.
+   */
+  const whiteStays = (document: Document, masks: Map<string, { width: number; height: number; data: Float32Array }>) => {
+    const looks = document.layers.filter(layer => layer.type !== 'raster' && layer.effects.length > 0);
+    expect(looks.length).toBeGreaterThan(0);
+    for (const look of looks) {
+      expect(look).toMatchObject({ hasMask: true, maskEnabled: true });
+      const { width, height, data } = masks.get(look.id)!;
+      const at = (x: number, y: number) => data[(height - 1 - y) * width + x]!;
+      expect([at(2, 2), at(width - 3, 2), at(2, height - 3), at(width - 3, height - 3)]).toEqual([0, 0, 0, 0]);
+      expect(at(width >> 1, height >> 1)).toBeGreaterThan(0.9);
+    }
+  };
+
+  // A look kept to the product, with a crop or turn, in either order, in one message or after a Keep: the product keeps
+  // its look, the background stays white and the photo turns. What the draft shows is what Keep gives: the photo framed
+  // as Keep frames it, or the whole photo under the crop frame Ask draws, of the kept shape.
+  it.each([
+    [['make it warmer', 'rotate it 3 degrees']], [['darken it', 'rotate it 3 degrees']], [['rotate it 3 degrees', 'make it warmer']],
+    [['make it warmer', 'crop to square']], [['crop to square', 'make it warmer']], [['rotate it 3 degrees and make it warmer']],
+    [['make it warmer and crop to square']], [['crop to square and make it warmer']], [['rotate it 3 degrees, crop to square and make it warmer']],
+    [['make it warmer', 'Keep', 'crop to square']],
+  ])('keeps %j to the product and the background white, in the draft and in the kept photo', async steps => {
+    const ask = await conversing(whiteProduct());
+    for (const step of steps) {
+      if (step === 'Keep') expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      else await ask.say(step);
+    }
+    expect(ask.view().refusal).toBeNull();
+    const graph = ask.view().currentDraft!.graph, framing = new Set(['crop', 'straighten']);
+    expect(graph.regions).toHaveLength(1);
+    expect(graph.operations.filter(operation => !framing.has(operation.kind)).map(operation => operation.scope))
+      .toEqual(graph.operations.filter(operation => !framing.has(operation.kind)).map(() => ({ kind: 'region', regionId: graph.regions[0]!.regionId })));
+    const shown = ask.h.shownPreview()!;
+    whiteStays(shown, ask.h.maskStore);
+    const turned = graph.operations.some(operation => operation.kind === 'straighten');
+    const cropped = graph.operations.some(operation => operation.kind === 'crop');
+    if (turned) expect(shown.layers[0]!.rotation).toBeCloseTo(3 * Math.PI / 180);
+    const frame = creativeAssignmentDraftCropFrameV1(graph);
+    const kept = await keepsInOneStep(ask, turned ? null : cropped ? [300, 300] : null);
+    whiteStays(kept, ask.h.maskStore);
+    if (frame) {
+      expect([shown.width, shown.height]).toEqual([400, 300]);
+      expect(frame.aspectWidth / frame.aspectHeight).toBeCloseTo(kept.width / kept.height, 2);
+    } else {
+      expect(shown.width / shown.height).toBeCloseTo(kept.width / kept.height, 2);
+      if (!turned) expect([shown.width, shown.height]).toEqual([kept.width, kept.height]);
+    }
+    expect([...ask.h.layerStore.get('base')!.data.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+  });
+
+  /**
+   * A white cabinet on a white background: faces of 246 in a faint 228 outline, panels with faint bevels and a dark lock.
+   * With `fades` its right side brightens into the background with no edge, so no mask can hold it whole; only the
+   * lock differs enough from the background for the flood by tone to hold it.
+   */
+  const whiteCabinet = (fades = false) => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 60; y < 240; y++) for (let x = 110; x < 290; x++) {
+      const rim = x === 110 || x === 289 || y === 60 || y === 239;
+      const bevel = (x - 110) % 60 === 2 || (y - 60) % 90 === 2;
+      const lock = Math.abs(x - 200) < 4 && Math.abs(y - 150) < 6;
+      const v = lock ? 95 : fades ? Math.min(255, 244 + Math.max(0, x - 200) / 4) : rim ? 228 : bevel ? 253 : 246;
+      pixels.set([v, v, v, 255], (y * 400 + x) * 4);
+    }
+    return pixels;
+  };
+  // A look asked alone and one said with a crop take the same product mask: the flood's, with the faces it missed.
+  it.each(['darken it', 'darken it and crop to square'])('keeps "%s" on the whole white cabinet and the background white', async words => {
+    const ask = await conversing(whiteCabinet());
+    await ask.say(words);
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(1);
+    const shown = ask.h.shownPreview()!;
+    whiteStays(shown, ask.h.maskStore);
+    const look = shown.layers.find(layer => layer.hasMask && layer.effects.length > 0)!;
+    const { width, height, data } = ask.h.maskStore.get(look.id)!;
+    // A panel face, left of and above the lock, is held; the backdrop beside the cabinet is not.
+    expect(data[(height - 1 - (height / 2 - 50)) * width + width / 2 - 60]).toBeGreaterThan(0.99);
+    expect(data[(height - 1 - height / 2) * width + width / 2 - 100]).toBe(0);
+    const kept = await keepsInOneStep(ask, words.includes('square') ? [300, 300] : null);
+    whiteStays(kept, ask.h.maskStore);
+  });
+
+  // When the mask cannot hold the product whole, a look asked alone keeps the flood's own mask, exactly as before, and
+  // one said with a crop goes on the whole photo, as one message did before.
+  it('keeps "darken it" to the flood\'s own mask when a white product fades into the background', async () => {
+    const ask = await conversing(whiteCabinet(true));
+    await ask.say('darken it');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(1);
+    const shown = ask.h.shownPreview()!;
+    const look = shown.layers.find(layer => layer.hasMask && layer.effects.length > 0)!;
+    const { width, height, data } = ask.h.maskStore.get(look.id)!;
+    // The lock is held; a face beside it is not, as the flood had it.
+    expect(data[(height - 1 - height / 2) * width + width / 2]).toBeGreaterThan(0.99);
+    expect(data[(height - 1 - (height / 2 - 50)) * width + width / 2 - 60]).toBe(0);
+  });
+  it('puts "darken it and crop to square" on the whole photo when a white product fades into the background', async () => {
+    const ask = await conversing(whiteCabinet(true));
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
+  });
+
+  // Said in one message, a crop and a look keep the order asked, so Ask draws no crop frame: the draft itself is the
+  // square Keep makes, not the whole photo.
+  it.each(['make it warmer and crop to square', 'crop to square and make it warmer'])('shows "%s" cropped to the square Keep makes', async words => {
+    const ask = await conversing(whiteProduct());
+    await ask.say(words);
+    expect(creativeAssignmentDraftCropFrameV1(ask.view().currentDraft!.graph)).toBeNull();
+    const shown = ask.h.shownPreview()!;
+    expect([shown.width, shown.height]).toEqual([300, 300]);
+    whiteStays(shown, ask.h.maskStore);
+    const kept = await keepsInOneStep(ask, [300, 300]);
+    whiteStays(kept, ask.h.maskStore);
+  });
+
+  // On a light backdrop that is not white the look lies over the whole photo, as before; the draft is still the square.
+  it('lays a crop and a look said in one message over the whole of a light grey photo, cropped as Keep crops it', async () => {
+    const ask = await conversing(lightProduct());
+    await ask.say('make it warmer and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(creativeAssignmentDraftCropFrameV1(graph)).toBeNull();
+    const shown = ask.h.shownPreview()!;
+    expect([shown.width, shown.height]).toEqual([300, 300]);
+    await keepsInOneStep(ask, [300, 300]);
+  });
+
+  // A turn over a look already kept with a mask is refused, as before: Keep would take that mask away before it is
+  // published (see `localMaskedCrop`). The kept photo stays as it was, its background white.
+  it('refuses a turn after a look kept to the product, and leaves the kept photo and its white background alone', async () => {
+    const ask = await conversing(whiteProduct());
+    await ask.say('make it warmer');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const kept = useEditorStore.getState().document!;
+    const history = useEditorStore.getState().history;
+    expect(ask.h.session.client.dispatch({ type: 'submit', text: 'rotate it 3 degrees', context: ask.view().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: expect.any(String) }));
+    expect(ask.h.shownPreview()).toBeNull();
+    expect(useEditorStore.getState().document).toBe(kept);
+    expect(useEditorStore.getState().history).toBe(history);
+    whiteStays(kept, ask.h.maskStore);
+    expect([...ask.h.layerStore.get('base')!.data.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+  });
+
+  it('keeps a look on the product alone through a crop, which carries its mask', async () => {
+    const ask = await conversing(lightProduct());
+    await ask.say('crop to square');
+    await ask.say('brighten it');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operationOrder).toBeUndefined();
+    expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'region')).toBe(true);
+  });
+
+  it('leaves a turn refused on a photo with a see-through background when a vignette joins it: its draft cannot show the background turned', async () => {
+    const ask = await conversing(undefined, h => {
+      h.maskStore.set('backdrop', { width: 400, height: 300, storageMutationGeneration: 1,
+        data: Float32Array.from({ length: 400 * 300 }, (_, i) => (i % 400 - 200) ** 2 + (Math.floor(i / 400) - 150) ** 2 < 60 ** 2 ? 0 : 1) });
+      const document = useEditorStore.getState().document!;
+      const backdrop = { ...createAdjustmentLayer({ id: 'backdrop', name: 'Background', width: 400, height: 300,
+        effects: [{ id: 'backdrop-fill', type: 'color-fill', enabled: true, params: { r: 0, g: 0, b: 0, subjectSafeMask: true, transparent: true } }] }), hasMask: true };
+      useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, backdrop] });
+    });
+    await ask.say('rotate it 3 degrees');
+    ask.h.session.client.dispatch({ type: 'submit', text: 'add a vignette', context: ask.view().inputContext });
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'turn-hides-backdrop' }));
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(['straighten']);
+    expect(askPreviousDraftLine(ask.view().refusal)).toMatch(/see-through background.*Turn it and Keep/u);
   });
 
   it('accepts the next request after a crop rebuilt the mask of a look kept earlier', async () => {
