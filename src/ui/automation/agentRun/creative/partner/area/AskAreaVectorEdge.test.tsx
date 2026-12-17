@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
-import { AskAreaVectorEdge } from './AskAreaVectorEdge';
+import { AskAreaVectorEdge, sameVectorEdgeProps } from './AskAreaVectorEdge';
 import { resetAskAreaState, setAskMarkedArea } from './askAreaState';
 
 const W = 40;
@@ -123,5 +123,19 @@ describe('the overlay with the vector edge', () => {
     expect(contour.getAttribute('aria-label')).not.toBeNull();
     expect(contour.style.opacity).toBe('1');
     expect(contour.style.clipPath).toBe('inset(50%)');
+  });
+});
+
+describe('AskAreaVectorEdge memo', () => {
+  it('skips a re-render when the overlay passes the same props with a fresh inline style (pointer moves, pan frames)', () => {
+    const mask = { data: squareMask(), width: W, height: H };
+    const base = { mask, docWidth: W, docHeight: H, variant: 'solid' as const, traceFrom: null, className: 'x' };
+    expect(sameVectorEdgeProps({ ...base, style: { opacity: 0 } }, { ...base, style: { opacity: 0 } })).toBe(true);
+    expect(sameVectorEdgeProps(base, { ...base })).toBe(true);
+    expect(sameVectorEdgeProps({ ...base, style: { opacity: 0 } }, { ...base, style: { opacity: 1 } })).toBe(false);
+    expect(sameVectorEdgeProps({ ...base, style: { opacity: 0 } }, base)).toBe(false);
+    expect(sameVectorEdgeProps(base, { ...base, mask: { ...mask } })).toBe(false);
+    expect(sameVectorEdgeProps(base, { ...base, traceFrom: { x: 1, y: 2 } })).toBe(false);
+    expect(sameVectorEdgeProps(base, { ...base, traceSince: 5 })).toBe(false);
   });
 });
