@@ -101,7 +101,8 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(screen.getByText(COPY.stepKindLabel['exclusion-mask'])).toBeTruthy();
     expect(screen.getByText(COPY.stepKindLabel.verdict)).toBeTruthy();
     expect(screen.getByText(COPY.stepUsesSetSummary)).toBeTruthy();
-    expect(document.querySelector('[data-project-method-step-off="true"]')?.textContent).toBe(COPY.stepOffBadge);
+    // Editable: the switch says Off, so the title pill is dropped (the read-only case keeps it; see below).
+    expect(document.querySelector('[data-project-method-step-off="true"]')).toBeNull();
     expect(screen.getByText(cleanMargin.sentence)).toBeTruthy();
     expect(screen.getByText(holdCheck.sentence)).toBeTruthy();
 
