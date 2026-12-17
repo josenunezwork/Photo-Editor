@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -6,7 +6,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { Checkbox } from '@/ui/primitives';
-import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
@@ -88,14 +88,96 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-/** The state dot beside the caption's second line: yellow needs a check, blue is ready, grey is kept or fixed. */
-export const LOOK_STATE_DOT_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
-  'needs-check': 'bg-warn',
-  ready: 'bg-accent',
-  kept: 'bg-muted',
+/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept or fixed. */
+export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
+  'needs-check': 'text-warn',
+  ready: 'text-accent',
+  kept: 'text-muted',
   // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
-  fixed: 'bg-secondary',
+  fixed: 'text-secondary',
 };
+
+const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const GLYPH_RING = 6.25;
+const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx: 8, cy: 8 } as const;
+
+/**
+ * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
+ * dashed ring, a kept photo a filled dot inside its ring, a held photo a solid warn dot, a fixed photo a ring with a tick.
+ */
+export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
+  return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={'shrink-0 ' + LOOK_STATE_GLYPH_CLASS[state]}
+    data-project-look-glyph={state}>
+    {state === 'ready' ? <circle {...glyphStroke} r={GLYPH_RING - 0.5} strokeDasharray="2.6 2.6" strokeLinecap="round" /> : null}
+    {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
+    {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
+    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M5.2 8.2L7.2 10.2L10.8 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
+  </svg>;
+}
+
+/** A hollow ring with one gap at the top, the notch where the photo's turn will come: Waiting. */
+function ProjectRunWaitingGlyph() {
+  return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14" data-project-run-glyph="waiting" style={{ color: 'var(--text-muted)' }}>
+    <circle {...glyphStroke} r={GLYPH_RING} strokeLinecap="round" strokeDasharray="34 5.3" transform="rotate(-80 8 8)" />
+  </svg>;
+}
+
+/** How long the finished check stays in place of the look glyph, and the one-shot ring flash on the photo. */
+const FINISH_MS = 1400;
+const FLASH_MS = 320;
+const DRAW_MS = 220;
+const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+/** A check that draws itself once (stroke-dashoffset, 220ms) inside a success ring; still under reduced motion. */
+function ProjectRunDoneGlyph() {
+  const stroke = useRef<SVGPathElement>(null);
+  useLayoutEffect(() => {
+    const node = stroke.current;
+    if (!node || stillRequested() || typeof node.animate !== 'function') return;
+    node.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: SETTLE_EASE, fill: 'backwards' });
+  }, []);
+  return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
+    <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
+    <path ref={stroke} d="M5 8.4L7.1 10.5L11.2 5.7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+      pathLength={100} strokeDasharray="100" />
+  </svg>;
+}
+
+/**
+ * True for `FINISH_MS` after a photo this tile watched being made settles into a result (a draft, kept or fixed). A
+ * held photo is not a success, so it never reports finished; the timer outlives the state changes that follow.
+ */
+function useRunFinished(runState: ProjectRunTileState, lookState: ProjectPhotoResolvedLookState): boolean {
+  const [finished, setFinished] = useState(false);
+  const worked = useRef(false);
+  const timer = useRef<number | null>(null);
+  useEffect(() => {
+    if (runState === 'working') { worked.current = true; return; }
+    if (runState === 'waiting' || !worked.current || lookState === 'none' || lookState === 'needs-check') return;
+    worked.current = false;
+    setFinished(true);
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { timer.current = null; setFinished(false); }, FINISH_MS);
+  }, [runState, lookState]);
+  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  return finished;
+}
+
+/** One soft ring in the success colour around the photo as its run finishes. Nothing is drawn under reduced motion. */
+function ProjectTileFinishFlash({ square, thumbnailHeight }: { square: boolean; thumbnailHeight: number }) {
+  const ring = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = ring.current;
+    if (!node || stillRequested() || typeof node.animate !== 'function') return;
+    node.animate([
+      { boxShadow: '0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent)', opacity: 1 },
+      { boxShadow: '0 0 0 6px color-mix(in srgb, var(--success) 0%, transparent)', opacity: 0 },
+    ], { duration: FLASH_MS, easing: SETTLE_EASE, fill: 'both' });
+  }, []);
+  return <span ref={ring} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 rounded-lg" data-project-run-flash=""
+    style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined, opacity: 0 }} />;
+}
 
 /** The last characters of a caption name that never shrink, so names that differ only at the end stay apart. */
 const CAPTION_NAME_TAIL = 10;
@@ -118,24 +200,26 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  * A state as a dot and a word on the caption, so nothing sits over the photo. A held photo whose reason is known says
  * the reason instead (the yellow dot already means "needs a check"), cut to one line, with the full sentence on hover.
  */
-export function ProjectGridLookState({ state, reason }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null }) {
+export function ProjectGridLookState({ state, reason, finished = false }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean }) {
   const word = PROJECT_GRID_COPY.lookStates[state];
   const held = state === 'needs-check' && reason ? reason : null;
   return <span className={'inline-flex items-center gap-1 text-secondary ' + (held ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
     title={held?.full}>
-    <span aria-hidden="true" className={'h-1.5 w-1.5 shrink-0 rounded-full ' + LOOK_STATE_DOT_CLASS[state]} />
+    {finished ? <ProjectRunDoneGlyph /> : <ProjectLookGlyph state={state} />}
     {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
       <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', holdReason = null, runState = 'none', tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', holdReason = null, runState = 'none', finished = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
   /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
   holdReason?: ProjectGridHoldReason | null;
   /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
   runState?: ProjectRunTileState;
+  /** True briefly after this photo's run result lands: the look glyph is a drawn check meanwhile. */
+  finished?: boolean;
   hideVersion: boolean;
   showProductSlot: boolean;
   tabIndex?: number;
@@ -162,9 +246,16 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
         {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
-          <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState} />
+          {/* The old dot's classes stay as the hooks; the glyph inside replaces its look. */}
+          <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState}
+            style={{ width: 12, height: 12, border: 0, background: 'transparent', position: 'relative' }}>
+            {/* The caption line is 12px tall; the 14px mark is scaled into it so nothing clips. */}
+            <span style={{ position: 'absolute', left: '50%', top: '50%', display: 'flex', transform: 'translate(-50%, -50%) scale(0.857)' }}>
+              {runState === 'working' ? <EnergyMark view={TILE_WORKING_ENERGY} ask={false} /> : <ProjectRunWaitingGlyph />}
+            </span>
+          </span>
           {PROJECT_GRID_COPY.runStates[runState]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} /> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -213,6 +304,7 @@ function ProjectGridTileView({
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const runState = useProjectRunTileState(projectId, ref.id);
+  const finished = useRunFinished(runState, lookState);
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
@@ -352,12 +444,13 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
+      {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} holdReason={holdReason} runState={runState}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} holdReason={holdReason} runState={runState} finished={finished}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
