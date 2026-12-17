@@ -1,32 +1,52 @@
 import { describe, expect, it } from 'vitest';
-import { GENERAL_IMAGE_ENGINE_PROBLEM_KINDS, GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS } from '@/lib/automation/generalImage/engineProblem';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_KINDS, GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS, GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemSentence } from './engineProblemCopy';
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0);
+const web = { now: NOW, desktop: false } as const;
+const desktop = { now: NOW, desktop: true } as const;
 
 describe('engine problem words: one sentence with the next step, per closed reason', () => {
-  it('says each reason the engine names, in these exact words', () => {
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, NOW)).toBe('The Claude command-line tool isn’t signed in. Run claude in Terminal and sign in, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'agy-cli' }, NOW)).toBe('The Antigravity command-line tool isn’t signed in. Run agy in Terminal and sign in, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'cli-signed-out' }, NOW)).toBe('The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, NOW)).toBe('The Codex command-line tool isn’t installed on this computer. Install it and sign in, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, NOW)).toBe('Codex has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
-    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 90 * 60_000 }, NOW, 'en-US'))
+  it('in a browser, says each reason in these exact words, and restarts the engine only for a key or another model', () => {
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, web)).toBe('The Claude command-line tool isn’t signed in. Run claude in Terminal and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t signed in. Run codex in Terminal and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'agy-cli' }, web)).toBe('The Antigravity command-line tool isn’t signed in. Run agy in Terminal and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out' }, web)).toBe('The engine’s command-line tool isn’t signed in. Sign in to it in Terminal, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, web)).toBe('The Codex command-line tool isn’t installed on this computer. Install it and sign in, then send again.');
+    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, web)).toBe('Codex has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
+    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 90 * 60_000 }, { ...web, locale: 'en-US' }))
       .toBe(`Claude has reached its usage limit until ${new Date(NOW + 90 * 60_000).toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' })}. Try again then, or restart the engine with a different model.`);
-    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 44 * 3_600_000 }, NOW, 'en-US'))
+    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW + 44 * 3_600_000 }, { ...web, locale: 'en-US' }))
       .toContain(new Date(NOW + 44 * 3_600_000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }));
-    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until: NOW - 1 }, NOW)).toBe('Claude has reached its usage limit. Try again when it resets, or restart the engine with a different model.');
-    expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, NOW)).toBe('The engine has no Gemini key. Add the key, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, NOW)).toBe('OpenAI didn’t accept the engine’s key or sign-in. Check it, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'sandbox-down' }, NOW)).toBe('The engine’s sandbox isn’t running. Start Docker, then restart the engine.');
-    expect(engineProblemSentence({ kind: 'offline', tool: 'gemini' }, NOW)).toBe('The engine couldn’t reach Gemini. Check this computer’s internet connection, then try again.');
-    expect(engineProblemSentence({ kind: 'provider-refused', tool: 'openai' }, NOW)).toBe('OpenAI refused this request. Change the request, then send it again.');
-    expect(engineProblemSentence({ kind: 'timed-out', tool: 'claude-cli' }, NOW)).toBe('Claude took too long to answer. Try again in a moment.');
+    expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, web)).toBe('The engine has no Gemini key. Add the key, then restart the engine.');
+    expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, web)).toBe('OpenAI didn’t accept the engine’s key. Check the key, then restart the engine.');
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, web)).toBe('The engine’s sandbox isn’t running. Start Docker, then send again.');
+    expect(engineProblemSentence({ kind: 'offline', tool: 'gemini' }, web)).toBe('The engine couldn’t reach Gemini. Check this computer’s internet connection, then try again.');
+    expect(engineProblemSentence({ kind: 'provider-refused', tool: 'openai' }, web)).toBe('OpenAI refused this request. Change the request, then send it again.');
+    expect(engineProblemSentence({ kind: 'timed-out', tool: 'openai' }, web)).toBe('OpenAI took too long to answer. Try again in a moment.');
   });
 
-  it('never says an internal role name, a path, a key-like token or raw engine text, for any reason and tool', () => {
-    for (const kind of GENERAL_IMAGE_ENGINE_PROBLEM_KINDS) for (const tool of [undefined, ...GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS]) {
-      const sentence = engineProblemSentence({ kind, ...(tool ? { tool } : {}) }, NOW);
+  it('in the desktop app, points at its own Accounts and Restart Engine instead of Terminal', () => {
+    expect(engineProblemSentence({ kind: 'cli-signed-out', tool: 'claude-cli' }, desktop)).toBe('The Claude command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for Claude, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-signed-out' }, desktop)).toBe('The engine’s command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for it, then send again.');
+    expect(engineProblemSentence({ kind: 'cli-missing', tool: 'codex-cli' }, desktop)).toBe('The Codex command-line tool isn’t installed on this Mac. Install it and sign in under Preferences › Accounts…, then send again.');
+    expect(engineProblemSentence({ kind: 'usage-limit', tool: 'codex-cli' }, desktop)).toBe('Codex has reached its usage limit. Try again when it resets, or choose another under Ask plans with in Preferences › Accounts… and choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'key-missing', tool: 'gemini' }, desktop)).toBe('The engine has no Gemini key. Add it in Preferences › Accounts…, then choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'key-refused', tool: 'openai' }, desktop)).toBe('OpenAI didn’t accept the engine’s key. Check it in Preferences › Accounts…, then choose Restart Engine.');
+    expect(engineProblemSentence({ kind: 'sandbox-down' }, desktop)).toBe('The engine’s sandbox isn’t running. In Preferences › Accounts…, choose Start helper, then send again.');
+    expect(engineProblemSentence({ kind: 'timed-out', tool: 'gemini' }, desktop)).toBe('Gemini took too long to answer. Try again in a moment.');
+  });
+
+  it('ignores a reset time that is past or absurdly far away', () => {
+    const unknown = 'Claude has reached its usage limit. Try again when it resets, or restart the engine with a different model.';
+    for (const until of [NOW - 1, NOW, NOW + GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS + 60_000, 8_000_000_000_000_000]) {
+      expect(engineProblemSentence({ kind: 'usage-limit', tool: 'claude-cli', until }, web)).toBe(unknown);
+    }
+  });
+
+  it('never says an internal role name, a path, a key-like token or raw engine text, for any reason, tool and window', () => {
+    for (const kind of GENERAL_IMAGE_ENGINE_PROBLEM_KINDS) for (const tool of [undefined, ...GENERAL_IMAGE_ENGINE_PROBLEM_TOOLS]) for (const options of [web, desktop]) {
+      const sentence = engineProblemSentence({ kind, ...(tool ? { tool } : {}) }, options);
       expect(sentence).not.toMatch(/provider|planner|critic|worker|CLI is not signed in|HTTP|\/|\\|sk-|AIza|token|undefined|null|-cli\b/i);
       expect(sentence).toMatch(/^[A-Z].*\.$/u);
       expect(sentence.split('. ').length).toBeGreaterThanOrEqual(2);

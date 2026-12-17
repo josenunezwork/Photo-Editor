@@ -18,6 +18,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, general
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemSentence } from './engineProblemCopy';
+import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
@@ -302,9 +303,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       limitInputRef.current?.select();
     }
   }, [editingLimit]);
-  // A problem only the person can fix (engineProblem.ts) is said in the footer, and Send is not offered while it stands.
-  const engineProblem = worker?.engineProblem ?? null;
-  const problemBlocks = generalImageEngineProblemBlocksSend(engineProblem, Date.now());
+  // A problem only the person can fix (engineProblem.ts) is said in the footer. Send is withheld only while the engine
+  // (or the desktop app's offline sign-in check) has just checked it; remembered news is a warning and Send stays on.
+  const engineProblem = useFreshEngineProblem(worker?.engineProblem ?? null);
+  const problemBlocks = generalImageEngineProblemBlocksSend(engineProblem);
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady && !problemBlocks;
   const modelMissing = worker !== null && !worker.providerReady && !problemBlocks;
   const service = worker?.imageService ?? null;
@@ -670,12 +672,13 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           </div> : null}
         </div>
       ) : problemBlocks && engineProblem ? (
-        <p role="status" data-general-image-send-engine-problem="true" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p>
+        <p role="status" data-general-image-send-engine-problem="blocking" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p>
       ) : modelMissing ? (
         <p role="status" className="grid gap-0.5 text-[12px] leading-4 text-secondary">
           <span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span>
         </p>
       ) : null}
+      {connected && engineProblem ? <p role="status" data-general-image-send-engine-problem="warning" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p> : null}
       {connected && worker.imageProviderRefusal ? <p role="status" className="break-words text-[12px] leading-4 text-primary">
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}

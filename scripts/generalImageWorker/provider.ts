@@ -24,6 +24,7 @@ import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, generalImageModelRefusalCauseForStatus } from '@/lib/automation/generalImage/errors';
+import { generalImageNoReplyProblem } from '@/lib/automation/generalImage/engineProblem';
 import {
   GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
@@ -241,7 +242,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       let countStatus: number | null = null;
       try {
         countValue = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536, observe: attempt => { if (attempt.httpStatus !== null) countStatus = attempt.httpStatus; } });
-      } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}; the request carried ${String(content.filter(part => part.type === 'input_image').length)} images`, generalImageModelRefusalCauseForStatus(countStatus), undefined, countStatus === null ? { kind: 'offline' as const } : null); }
+      } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}; the request carried ${String(content.filter(part => part.type === 'input_image').length)} images`, generalImageModelRefusalCauseForStatus(countStatus), undefined, countStatus === null ? generalImageNoReplyProblem(error, deadlineAt) : null); }
       if (!isRecord(countValue) || !finiteInteger(countValue.input_tokens, 0, modelRouting.maxInputTokens)) throw new GeneralImageModelTurnError('provider-refused', null, `the request is ${isRecord(countValue) && typeof countValue.input_tokens === 'number' ? String(countValue.input_tokens) : 'an unknown number of'} input tokens; the limit is ${String(modelRouting.maxInputTokens)}`, isRecord(countValue) && typeof countValue.input_tokens === 'number' && countValue.input_tokens > modelRouting.maxInputTokens ? 'request-too-large' : null);
       const reservedMicros = upperModelCostMicros(selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
       if (reservedMicros > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the per-call limit is ${String(selected.maxCostMicrosPerCall)}`, 'call-over-limit');
@@ -252,7 +253,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body),
       });
       // A failure before any response is an unreachable service; nothing came back to bill against, and the ceiling stays charged.
-      const sendOrRefuse = async () => { try { return await send(); } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed before a response', 'provider-unavailable', undefined, { kind: 'offline' as const }); } };
+      const sendOrRefuse = async () => { try { return await send(); } catch (error) { if (signal.aborted) throw error; active(); throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed before a response', 'provider-unavailable', undefined, generalImageNoReplyProblem(error, deadlineAt)); } };
       let response = await sendOrRefuse();
       // A 429 is a rate refusal: nothing was generated or billed, so one resend after the provider's stated wait is not a paid retry.
       // Every other failure stays single-shot, because it may have run.

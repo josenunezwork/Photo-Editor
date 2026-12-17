@@ -43,20 +43,25 @@ async function statusWith(extra: Readonly<{ providerState?: GeneralImageProvider
 const header = (response: Response) => response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER);
 const exposed = (response: Response) => (response.headers.get('Access-Control-Expose-Headers') ?? '').split(',').map(value => value.trim().toLowerCase());
 
-it('says before Send that the planner’s CLI is signed out, as an exposed header outside the exact body', async () => {
+it('says before Send that the planner’s CLI was signed out, unchecked, as an exposed header outside the exact body', async () => {
   const response = await statusWith({ claude: true, providerState: { kind: 'signed-out', since: 1_000 } });
   expect(header(response)).toBe('cli-signed-out;tool=claude-cli');
   expect(exposed(response)).toContain(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER.toLowerCase());
 });
 
-it('says a missing command, a used-up quota with its reset and a stopped sandbox', async () => {
-  expect(header(await statusWith({ claude: true, providerReady: false, engineProblem: { kind: 'cli-missing' } }))).toBe('cli-missing;tool=claude-cli');
+it('marks as checked only what this status read checked: a missing command and a stopped sandbox', async () => {
+  expect(header(await statusWith({ claude: true, providerReady: false, engineProblem: { kind: 'cli-missing' } }))).toBe('cli-missing;tool=claude-cli;checked');
   await service?.close();
-  expect(header(await statusWith({ claude: true, providerState: { kind: 'quota', since: 1_000, until: 1_800_000_000_000 } }))).toBe('usage-limit;tool=claude-cli;until=1800000000000');
+  expect(header(await statusWith({}, false))).toBe('sandbox-down;checked');
+});
+
+it('says a remembered refused key and a used-up quota unchecked, keeping only a reset time within reach', async () => {
+  const until = Date.now() + 3_600_000;
+  expect(header(await statusWith({ claude: true, providerState: { kind: 'quota', since: 1_000, until } }))).toBe(`usage-limit;tool=claude-cli;until=${String(until)}`);
+  await service?.close();
+  expect(header(await statusWith({ claude: true, providerState: { kind: 'quota', since: 1_000, until: Date.now() + 400 * 86_400_000 } }))).toBe('usage-limit;tool=claude-cli');
   await service?.close();
   expect(header(await statusWith({ providerState: { kind: 'signed-out', since: 1_000 } }))).toBe('key-refused;tool=openai');
-  await service?.close();
-  expect(header(await statusWith({}, false))).toBe('sandbox-down');
 });
 
 it('sends no problem header for a ready engine', async () => {

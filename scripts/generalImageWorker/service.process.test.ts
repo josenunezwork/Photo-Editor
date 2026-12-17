@@ -1168,6 +1168,23 @@ describe('paired worker HTTP boundary', () => {
   backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('invalid-json'); });
   expect(header(await call('turn', payload))).toBeNull();
  });
+ it('after one refused sign-in, says it unchecked before the next Send and lets the next turn through once signed in again, without a restart', async () => {
+  const {call,backend} = await fixture();
+  const header = (response: Response) => response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER);
+  const ready = await backend.status(new AbortController().signal);
+  let signedOut = false;
+  const succeed = backend.propose;
+  backend.status = vi.fn(async () => ({ ...ready, ...(signedOut ? { providerState: { kind: 'signed-out' as const, since: Date.now() } } : {}) }));
+  backend.propose = vi.fn(async () => { signedOut = true; throw new GeneralImageModelTurnError('provider-refused', null, 'the model request failed with HTTP 401', 'provider-auth'); });
+  expect((await call('turn', payload)).status).toBe(422);
+  const before = await call('status');
+  expect(before.status).toBe(200);
+  expect(header(before)).toBe('key-refused;tool=openai');
+  // The person fixes it outside the engine; the remembered news cannot hold the next turn back.
+  backend.propose = vi.fn(async (...args: Parameters<GeneralImageWorkerBackend['propose']>) => { signedOut = false; return succeed(...args); });
+  expect((await call('turn', payload)).status).toBe(200);
+  expect(header(await call('status'))).toBeNull();
+ });
  it('returns an observation as a closed successful experiment outcome', async () => {
   const {call,runner} = await fixture();
   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } }));

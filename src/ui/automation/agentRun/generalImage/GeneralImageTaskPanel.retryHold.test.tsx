@@ -77,3 +77,37 @@ it('Try Again after a marked-area request names the same most-it-can-cost as the
   const [first, second] = vi.mocked(task.controller.start).mock.calls.map(call => call[0]);
   expect(second!.maxImageCostMicros).toBe(first!.maxImageCostMicros);
 });
+
+it('Try Again after a whole-photo request keeps the whole-photo amount when an area is marked afterwards', async () => {
+  window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
+  act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+  const doc = createBlankDocument(4, 4, 'Photo');
+  act(() => { useEditorStore.setState({ document: doc }); });
+  const wholePhoto: GeneralImageCapture = { binding: capture.binding, sourceKey: capture.sourceKey, asset: sourceAsset };
+  const task = makeController();
+  render(<GeneralImageTaskPanel initialGoal="Warm up the colours" confirmFromAsk onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: worker }))}
+    readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => wholePhoto)} />);
+  const sendCardLine = () => document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent ?? '';
+  await waitFor(() => expect(sendCardLine()).toMatch(/^Never more than \$/));
+  const wholeAmount = sendCardLine().split(' · ')[0];
+  expect(wholeAmount).not.toBe('Never more than $0.15');
+  const send = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
+  await waitFor(() => expect(send.disabled).toBe(false));
+  fireEvent.click(send);
+  await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(task.controller.start).mock.calls[0]![0].areaEdit).toBeUndefined();
+
+  act(() => { task.setView({ ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', source: sourceAsset, goal: 'Warm up the colours' }); });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Try Again' })).toBeTruthy());
+  expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe(wholeAmount);
+  // Marking an area now changes nothing Try Again sends, so it must not change the amount it names.
+  act(() => {
+    const mask = new Float32Array(16); mask[5] = 1;
+    setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: doc.width, height: doc.height }, mask);
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Try Again' })).toBeTruthy());
+  expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe(wholeAmount);
+  fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+  await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(task.controller.start).mock.calls[1]![0].areaEdit).toBeUndefined();
+});

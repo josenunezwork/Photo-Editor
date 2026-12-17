@@ -4,6 +4,7 @@ import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelC
 import { Buffer } from 'node:buffer';
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, generalImageModelRefusalCauseForStatus } from '@/lib/automation/generalImage/errors';
+import { generalImageNoReplyProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageCollectionSampleModelContract, validateGeneralImageCollectionSampleModelDecision } from './collectionSampleSelectionModelContract';
 import type { GeneralImageProviderBackend } from './provider';
@@ -169,7 +170,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
         countStatus = response.status;
         if (!response.ok) { await response.body?.cancel(); throw new Error('Gemini count unavailable.'); }
         count = await boundedGeminiJson(response, 65_536);
-      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null, undefined, countStatus === null ? { kind: 'offline' as const } : null); }
+      } catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused', null, `the input token count request failed${countStatus === null ? ' before a response' : ` with HTTP ${String(countStatus)}`}`, countStatus === null || countStatus < 200 || countStatus > 299 ? generalImageModelRefusalCauseForStatus(countStatus) : null, undefined, countStatus === null ? generalImageNoReplyProblem(error, deadlineAt) : null); }
       if (!isRecord(count) || !Number.isSafeInteger(count.totalTokens) || (count.totalTokens as number) < 0 || (count.totalTokens as number) > policy.maxInputTokens) throw new GeneralImageModelTurnError('provider-refused', null, 'the input token count is missing or over the limit', isRecord(count) && Number.isSafeInteger(count.totalTokens) && (count.totalTokens as number) > policy.maxInputTokens ? 'request-too-large' : null);
       active();
       refuseReplaced(selected.model);
@@ -197,7 +198,7 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       } catch (error) {
         if (signal.aborted) throw error;
         if (error instanceof GeneralImageModelTurnError) throw error;
-        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold, null, error instanceof SyntaxError ? null : 'provider-unavailable');
+        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold, null, error instanceof SyntaxError ? null : 'provider-unavailable', undefined, error instanceof SyntaxError ? null : generalImageNoReplyProblem(error, deadlineAt));
       }
       // A reply from another model is remembered before Stop is honoured, so the next call is refused either way.
       const redirected = isRecord(payload) && answered.record(selected.model, payload.modelVersion);
