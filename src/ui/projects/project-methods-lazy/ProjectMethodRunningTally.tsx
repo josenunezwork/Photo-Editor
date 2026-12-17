@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
-import { RUNNING_REASON_LIMIT, type ProjectMethodRunningReason } from './ProjectMethodRunningView';
+import type { ProjectMethodRunningReason } from './ProjectMethodRunningView';
 
 /** Local copy of the shared motion tokens until the shared module lands. */
 const MO = { swap: 160, enter: 240, arrive: 320 } as const;
 const SETTLE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+/** The view passes its own limit; this default only keeps the type-only import from the view cycle-free. */
+const DEFAULT_REASON_LIMIT = 4;
 const MIN_REASON_BAR_PX = 8;
 
 interface Segment {
@@ -49,15 +51,16 @@ function useRankMotion(keys: readonly string[], reduced: boolean) {
  * One split bar (ready, need a check, remaining) with a legend, and the ranked reasons photos were held.
  * Segment share is each segment's flex-grow, so a count change moves the bar without touching width.
  */
-export function ProjectMethodRunningTally({ ready, needsCheck, retried, remaining, holdReasons }: {
+export function ProjectMethodRunningTally({ ready, needsCheck, retried, remaining, holdReasons, limit = DEFAULT_REASON_LIMIT }: {
   readonly ready: number;
   readonly needsCheck: number;
   readonly retried: number;
   readonly remaining: number;
   readonly holdReasons: readonly ProjectMethodRunningReason[];
+  readonly limit?: number;
 }) {
   const reduced = usePrefersReducedMotion();
-  const rows = holdReasons.slice(0, RUNNING_REASON_LIMIT);
+  const rows = holdReasons.slice(0, limit);
   const refFor = useRankMotion(rows.map(row => row.key), reduced);
   const largest = Math.max(1, ...rows.map(row => row.count));
   const segments: readonly Segment[] = [
