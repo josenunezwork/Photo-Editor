@@ -23,6 +23,7 @@ import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentStat
 import { AskReferencePill, AskReferenceRefusal } from './AskReferencePill';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
+import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -132,6 +133,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
+  // Clear exists only with unsent words, plus the exit beat its fade out needs.
+  const clearPresence = usePresence(text.length > 0, MOTION_MS.exit);
   const glyphRef = useRef<SVGSVGElement | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -488,10 +491,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       </> : null}
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      {/* Kept mounted so the row never reflows: it fades in with words and out without them. */}
-      <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
+      {/* Only there with unsent words; once the box empties it stays for its fade out, out of reach, then leaves. */}
+      {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
-        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
+        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
         tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} />
     </div>

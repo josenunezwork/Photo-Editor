@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { TooltipProvider } from '@/ui/primitives';
-import { act, cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -65,18 +65,23 @@ describe('AskComposer motion', () => {
     expect(wordsGhost()).toBeNull();
   });
 
-  it('keeps the clear button mounted but hidden and out of the tab order while the box is empty', () => {
-    const view = render(<AskComposer {...props({ text: 'warmer' })} />);
+  it('shows the clear button only with unsent words: out of reach during its fade out, then gone', async () => {
+    const view = render(<AskComposer {...props()} />);
+    expect(document.querySelector(`button[aria-label="${ASK_COPY.clearUnsentWords}"]`)).toBeNull();
+    view.rerender(<AskComposer {...props({ text: 'warmer' })} />);
     const clear = screen.getByRole('button', { name: ASK_COPY.clearUnsentWords });
     expect(clear.style.visibility).toBe('visible');
     expect(clear.tabIndex).toBe(0);
     view.rerender(<AskComposer {...props()} />);
-    const hidden = document.querySelector<HTMLButtonElement>(`button[aria-label="${ASK_COPY.clearUnsentWords}"]`);
-    expect(hidden).toBe(clear);
-    expect(hidden!.style.visibility).toBe('hidden');
-    expect(hidden!.style.opacity).toBe('0');
-    expect(hidden!.tabIndex).toBe(-1);
+    // The same node stays for the exit beat, faded, unfocusable and out of the accessibility tree.
+    const leaving = document.querySelector<HTMLButtonElement>(`button[aria-label="${ASK_COPY.clearUnsentWords}"]`);
+    expect(leaving).toBe(clear);
+    expect(leaving!.style.visibility).toBe('hidden');
+    expect(leaving!.style.opacity).toBe('0');
+    expect(leaving!.tabIndex).toBe(-1);
+    expect(leaving!.disabled).toBe(true);
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
+    await waitFor(() => { expect(document.querySelector(`button[aria-label="${ASK_COPY.clearUnsentWords}"]`)).toBeNull(); });
   });
 
   it('draws the attach button as an add-reference glyph, and as a used reference once a file is attached', async () => {

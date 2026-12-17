@@ -64,7 +64,7 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
-  get: () => engineConnection.state, subscribe: () => () => undefined,
+  get: () => engineConnection.state, subscribe: () => () => undefined, probing: () => false,
   discover: engineConnection.discover, connect: engineConnection.connect,
 } }));
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn(),
@@ -632,8 +632,7 @@ describe('Ask production workspace host', () => {
     try {
       render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-      // A control kept mounted for its fade (the composer's clear) is out of sight, focus and the accessibility tree by `visibility`.
-      const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only') && getComputedStyle(element).visibility !== 'hidden'
+      const shown = (element: Element) => !element.closest('[hidden]') && !element.closest('.sr-only')
         && !(element.parentElement?.closest('details:not([open])') && !element.closest('summary'));
       const root = document.querySelector('[data-ask-experience="true"]')!;
       const visible = (selector: string) => [...root.querySelectorAll(selector)].filter(shown);
