@@ -1,7 +1,7 @@
 import { useRef, type CSSProperties } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { ASK_BARE_CROSS_PATH, AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askChangeKindGlyph } from './askStarterGlyphs';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
@@ -60,7 +60,7 @@ function OpenMark() {
 }
 
 function CrossMark() {
-  return <svg {...glyphProps('withdraw')}><path d="M5.75 5.75L10.25 10.25M10.25 5.75L5.75 10.25" /></svg>;
+  return <svg {...glyphProps('withdraw')}><path d={ASK_BARE_CROSS_PATH} /></svg>;
 }
 
 const ROW_CLASS = 'group relative grid min-h-7 min-w-0 grid-cols-[12px_1fr_auto] items-center gap-2 rounded-sm px-1';

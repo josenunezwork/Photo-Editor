@@ -20,7 +20,8 @@ const TICK = 'M5.2 8.3l2 2 3.6-4';
 const RETURN_ARROW = 'M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4';
 const RETURN_HEAD = 'M6.6 3.8L4.2 6.2L6.6 8.6';
 const DISCARD_BAR = 'M5.75 10.25L10.25 5.75';
-const SAID_DASH = 'M5 8H11';
+/** A plain reply's mark: the family's small dot (a dash here read as a minus sign before the words). */
+const SAID_DOT = { cx: 8, cy: 8, r: 1.5 } as const;
 /** Stroke in screen pixels for each size; the SVG width is that times 16 / size. */
 const STROKE_PX = { 12: 1.25, 14: 1.5 } as const;
 
@@ -97,7 +98,7 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
     {kind === 'undone' ? <><path d={RETURN_ARROW} /><path d={RETURN_HEAD} /></> : null}
     {kind === 'draft' ? <circle cx={8} cy={8} r={1.75} fill="currentColor" stroke="none" /> : null}
     {kind === 'discarded' ? <path d={DISCARD_BAR} /> : null}
-    {kind === 'said' ? <path d={SAID_DASH} /> : null}
+    {kind === 'said' ? <circle {...SAID_DOT} fill="currentColor" stroke="none" /> : null}
   </svg>;
 }
 

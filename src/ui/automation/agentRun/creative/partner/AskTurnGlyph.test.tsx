@@ -206,4 +206,11 @@ describe('AskEarlierDivider', () => {
     expect(screen.getByRole('separator', { name: ASK_TURN_MARKS_COPY.earlier })).toBeTruthy();
     expect(animate).not.toHaveBeenCalled();
   });
+
+  it('marks a plain reply with the family dot, never a dash that reads as a minus sign before the words', () => {
+    const { container } = render(<AskTurnGlyph kind="said" size={12} />);
+    const dot = container.querySelector('circle')!;
+    expect(['cx', 'cy', 'r', 'fill', 'stroke'].map(name => dot.getAttribute(name))).toEqual(['8', '8', '1.5', 'currentColor', 'none']);
+    expect(container.querySelector('path')).toBeNull();
+  });
 });

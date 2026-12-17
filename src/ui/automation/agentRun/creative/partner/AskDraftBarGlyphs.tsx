@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { askReducedMotion } from './AskBeforePreview';
 
@@ -10,12 +11,13 @@ const SVG = {
   strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false, className: 'shrink-0',
 } as const;
 
-/** Family shapes, kept as the exact shared paths so the shared glyph module can replace these drawings one for one. */
+/** Family shapes. Keep's tick stands alone, so it is the full-size one; Discard is the thread's discarded mark, ring and all. */
 export const ASK_DRAFT_BAR_PATHS = {
   beforeDivider: 'M8 2.25V13.75',
   beforeHalf: 'M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H8Z',
+  discardRing: { cx: 8, cy: 8, r: 5.75 },
   discardBar: 'M5.75 10.25L10.25 5.75',
-  tick: 'M5.2 8.3l2 2 3.6-4',
+  tick: ASK_BARE_TICK_PATH,
 } as const;
 
 /** Before: the photo's frame split down the middle, the left half tinted; the tint fills while Before is held. */
@@ -28,11 +30,12 @@ export function AskDraftBeforeGlyph({ holding = false }: Readonly<{ holding?: bo
 }
 
 /**
- * Discard: the same bar the thread draws in a discarded turn's mark, so one glyph means discard everywhere; the
- * return arrow is left to mean undone and back.
+ * Discard: the ring and bar the thread draws for a discarded turn, so one glyph means discard everywhere (the bar
+ * alone was a stray slash at this size); the return arrow is left to mean undone and back.
  */
 export function AskDraftDiscardGlyph() {
   return <svg {...SVG} data-ask-draft-bar-glyph="discard">
+    <circle {...ASK_DRAFT_BAR_PATHS.discardRing} />
     <path d={ASK_DRAFT_BAR_PATHS.discardBar} />
   </svg>;
 }

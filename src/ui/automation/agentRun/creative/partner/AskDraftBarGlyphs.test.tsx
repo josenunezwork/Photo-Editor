@@ -54,7 +54,7 @@ describe('draft bar glyphs', () => {
   });
 
   it('keeps every stroke centre on the grid', () => {
-    for (const d of Object.values(ASK_DRAFT_BAR_PATHS)) {
+    for (const d of Object.values(ASK_DRAFT_BAR_PATHS).flatMap(shape => (typeof shape === 'string' ? [shape as string] : []))) {
       const points = penPoints(d);
       expect(points.length).toBeGreaterThan(1);
       for (const [x, y] of points) {
@@ -67,11 +67,17 @@ describe('draft bar glyphs', () => {
     expect(['x', 'y', 'width', 'height', 'rx'].map(name => frame.getAttribute(name))).toEqual(['2.25', '2.25', '11.5', '11.5', '2.75']);
   });
 
-  it('uses the thread\'s own tick and discard bar, so Keep and Discard look as their turns do', () => {
-    expect(ASK_DRAFT_BAR_PATHS.tick).toBe('M5.2 8.3l2 2 3.6-4');
-    expect(ASK_DRAFT_BAR_PATHS.discardBar).toBe('M5.75 10.25L10.25 5.75');
-    render(<AskTurnGlyph kind="discarded" size={14} />);
-    expect(document.querySelector('[data-ask-turn-glyph="discarded"] path')!.getAttribute('d')).toBe(ASK_DRAFT_BAR_PATHS.discardBar);
+  it('draws Discard as the thread\'s discarded mark, ring and bar, and Keep as the full-size tick', () => {
+    // A tick with no ring round it spans the box: the ring's own tick is a third of it and blobs at 14 px.
+    expect(ASK_DRAFT_BAR_PATHS.tick).toBe('M3.25 8.5l3 3 6.5-7');
+    const xs = penPoints(ASK_DRAFT_BAR_PATHS.tick).map(([x]) => x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(9);
+    const turn = render(<AskTurnGlyph kind="discarded" size={14} />).container;
+    const bar = render(<AskDraftDiscardGlyph />).container;
+    expect(bar.querySelector('path')!.getAttribute('d')).toBe(turn.querySelector('path')!.getAttribute('d'));
+    const ring = (root: Element) => ['cx', 'cy', 'r'].map(name => root.querySelector('circle')!.getAttribute(name));
+    expect(ring(bar)).toEqual(['8', '8', '5.75']);
+    expect(ring(bar)).toEqual(ring(turn));
   });
 
   it('tints the photo as it was, and fills that half while Before is held', () => {
