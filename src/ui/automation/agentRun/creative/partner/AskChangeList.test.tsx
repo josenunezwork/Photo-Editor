@@ -88,4 +88,22 @@ describe('AskChangeList', () => {
     expect(rows[1]!.style.animationDelay).toBe('');
     expect(rows[3]!.style.animationDelay).toBe('40ms');
   });
+
+  it('lets an open row be clicked to put its words in the box, and says why not while it cannot', () => {
+    const onAnswer = vi.fn();
+    const shown = render(<AskChangeList done={[brighter]} open={[openRow()]} partial={false} withdrawEnabled onAnswer={onAnswer} />);
+    const row = screen.getByRole('button', { name: ASK_CHANGE_LIST_COPY.answerOpen('Make the wall cooler') });
+    fireEvent.click(row);
+    expect(onAnswer).toHaveBeenCalledWith('Make the wall cooler', row);
+    shown.rerender(<AskChangeList done={[brighter]} open={[openRow()]} partial={false} withdrawEnabled onAnswer={onAnswer} answerDisabledReason="Send or clear your words first." />);
+    const refused = screen.getByRole('button', { name: ASK_CHANGE_LIST_COPY.answerOpen('Make the wall cooler') });
+    expect((refused as HTMLButtonElement).disabled).toBe(true);
+    expect(refused.title).toBe('Send or clear your words first.');
+    expect(onAnswer).toHaveBeenCalledOnce();
+  });
+
+  it('keeps open rows as plain words where no path writes into the box', () => {
+    render(<AskChangeList done={[brighter]} open={[openRow()]} partial={false} withdrawEnabled />);
+    expect(document.querySelector('[data-ask-change-answer]')).toBeNull();
+  });
 });

@@ -39,6 +39,8 @@ export interface AskTurnAgainProps {
   readonly disabledReason?: string | null;
   /** The id of the element that already says `disabledReason` (in More Options). */
   readonly reasonId?: string | undefined;
+  /** The button's name and tooltip; the review path while the box holds unsent words names itself. */
+  readonly label?: string;
 }
 
 /**
@@ -46,10 +48,10 @@ export interface AskTurnAgainProps {
  * is hovered or holds focus; Tab from the bubble's row reaches it. The press dips the bubble once (*launch*), played
  * beside the call, never before it, so the words land at once.
  */
-export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = null, reasonId }: AskTurnAgainProps) {
+export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = null, reasonId, label = ASK_TURN_ACTIONS_COPY.again }: AskTurnAgainProps) {
   const still = usePrefersReducedMotion();
   const disabled = disabledReason !== null;
-  return <button type="button" data-ask-turn-again="true" aria-label={ASK_TURN_ACTIONS_COPY.again} title={ASK_TURN_ACTIONS_COPY.again}
+  return <button type="button" data-ask-turn-again="true" aria-label={label} title={label}
     disabled={disabled} aria-describedby={disabled ? reasonId : undefined}
     onClick={event => {
       const owner = event.currentTarget;

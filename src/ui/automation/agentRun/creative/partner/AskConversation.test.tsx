@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
+import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
 afterEach(cleanup);
@@ -547,5 +548,33 @@ describe('Ask conversation: Ask this again on a request bubble', () => {
   it('is not rendered where no reuse path is bound', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} />);
     expect(document.querySelector('[data-ask-turn-again]')).toBeNull();
+  });
+
+  it('takes More Options\' review path, named for it, while the box holds unsent words', () => {
+    const onUseRequestAsDraft = vi.fn();
+    const onReviewRequestReplacement = vi.fn();
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={onUseRequestAsDraft}
+      onReviewRequestReplacement={onReviewRequestReplacement} />);
+    const button = again('r1')!;
+    expect(button.getAttribute('aria-label')).toBe(ASK_TURN_ACTIONS_COPY.againReview);
+    fireEvent.click(button);
+    expect(onReviewRequestReplacement).toHaveBeenCalledWith('r1', button);
+    expect(onUseRequestAsDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask conversation: answering an open part from the change list', () => {
+  it('puts an open row\'s words in the box through the given path, and disables the rows with the refusal as title', async () => {
+    const view = await withUnmetClause();
+    const onUseWordsAsDraft = vi.fn();
+    const shown = render(<AskConversation view={view} onUseWordsAsDraft={onUseWordsAsDraft} />);
+    const row = document.querySelector<HTMLButtonElement>('[data-ask-change-answer]')!;
+    fireEvent.click(row);
+    expect(onUseWordsAsDraft).toHaveBeenCalledWith('Give it a vintage film look', row);
+    const refusal = 'Send or clear your words before using an earlier request.';
+    shown.rerender(<AskConversation view={view} onUseWordsAsDraft={onUseWordsAsDraft} wordsDraftDisabledReason={refusal} />);
+    const disabled = document.querySelector<HTMLButtonElement>('[data-ask-change-answer]')!;
+    expect(disabled.disabled).toBe(true);
+    expect(disabled.title).toBe(refusal);
   });
 });

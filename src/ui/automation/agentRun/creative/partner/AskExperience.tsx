@@ -63,7 +63,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import type { AskBodyView, AskExperienceHostProps } from './askPresentationTypes';
+import type { AskBodyView, AskExperienceHostProps, AskRequestDraftResult } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
@@ -305,15 +305,28 @@ export function AskExperience(props: AskExperienceProps) {
     const visibility = document.defaultView?.getComputedStyle(input).visibility;
     if (visibility !== 'hidden' && visibility !== 'collapse') input.focus({ preventScroll: true });
   };
-  const useRequestAsDraft = (messageId: string, owner: HTMLButtonElement) => {
-    if (!onUseRequestAsDraft) return;
+  /** Use as Draft's one path: the composing guard, the host's refusals in their own words, and the focus return. */
+  const stageAsDraft = (owner: HTMLButtonElement, stage: () => AskRequestDraftResult) => {
     if (composingRef.current) { publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY.composing); return; }
     const priorFocus = document.activeElement;
     try {
-      const result = onUseRequestAsDraft(messageId);
+      const result = stage();
       if (result.code === 'refused') publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY[result.reason]);
       else { setFailure(null); restoreComposerFocus(owner, priorFocus); }
     } catch { publishFailure(ASK_COPY.failedAction); }
+  };
+  const useRequestAsDraft = (messageId: string, owner: HTMLButtonElement) => {
+    if (!onUseRequestAsDraft) return;
+    stageAsDraft(owner, () => onUseRequestAsDraft(messageId));
+  };
+  // An open part of the request, answered from the change list: its words go in the box under the same refusals
+  // (unsent words first), never over words the person is writing.
+  const useWordsAsDraft = (words: string, owner: HTMLButtonElement) => {
+    stageAsDraft(owner, () => {
+      if (requestDraftDisabledReason !== null) return { code: 'refused', reason: requestDraftDisabledReason };
+      onDraftChange({ text: words, context: view.inputContext });
+      return { code: 'staged' };
+    });
   };
   const latestRequest = () => {
     const container = conversationScrollRef.current;
@@ -1463,6 +1476,11 @@ export function AskExperience(props: AskExperienceProps) {
           renderBackgroundStarter={backgroundStarterButton} /></AskStageFold>
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
+          onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
+            if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
+          } : undefined}
+          onUseWordsAsDraft={onUseRequestAsDraft ? useWordsAsDraft : undefined}
+          wordsDraftDisabledReason={composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null}
           reply={needsAreaPromptShown ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: workingLine === null ? null : acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} aria-keyshortcuts="Escape" onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>

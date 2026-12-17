@@ -34,6 +34,10 @@ export interface AskChangeListProps {
   /** The runtime reported a partial result for this request: the open list is headed Partial Draft. */
   readonly partial: boolean;
   readonly withdrawEnabled: boolean;
+  /** Puts an open row's words in the box (Use as Draft's guards); without it the rows only say what is open. */
+  readonly onAnswer?: ((words: string, owner: HTMLButtonElement) => void) | undefined;
+  /** Why words cannot go in the box right now; the rows are then disabled and titled with it. */
+  readonly answerDisabledReason?: string | null;
 }
 
 function glyphProps(mark: string) {
@@ -68,7 +72,7 @@ const HEADING_CLASS = 'flex h-7 min-w-0 items-center gap-2 px-1 text-[11px] font
  * Each list shows under the same rule the two cards it replaces had, and keeps their region names and data hooks.
  * Mount it unconditionally: rows on screen when it mounts stay still, rows added later arrive with a short stagger.
  */
-export function AskChangeList({ done, open, partial, withdrawEnabled }: AskChangeListProps) {
+export function AskChangeList({ done, open, partial, withdrawEnabled, onAnswer, answerDisabledReason = null }: AskChangeListProps) {
   const reduced = usePrefersReducedMotion();
   const ghosts = useRef<HTMLDivElement>(null);
   const atMount = useRef<ReadonlySet<string> | null>(null);
@@ -139,7 +143,11 @@ export function AskChangeList({ done, open, partial, withdrawEnabled }: AskChang
         const withdraw = row.onWithdraw;
         return <li key={row.id} title={row.note} className={`${ROW_CLASS} hover:bg-ask-muted focus-within:bg-ask-muted${motion.className}`} style={motion.style}>
           <OpenMark />
-          <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>
+          {onAnswer ? <button type="button" data-ask-change-answer="true" aria-label={ASK_CHANGE_LIST_COPY.answerOpen(row.wording)}
+            title={answerDisabledReason ?? ASK_CHANGE_LIST_COPY.answerOpen(row.wording)} disabled={answerDisabledReason !== null}
+            onClick={event => onAnswer(row.wording, event.currentTarget)}
+            className="focus-ring min-w-0 break-words rounded-sm text-left text-[13px] leading-5 text-primary disabled:cursor-not-allowed">{row.wording}</button>
+            : <span className="min-w-0 break-words text-[13px] leading-5 text-primary">{row.wording}</span>}
           <span className="sr-only">{row.note}</span>
           {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
           {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}

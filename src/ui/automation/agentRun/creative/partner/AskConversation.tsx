@@ -10,6 +10,7 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { ASK_TURN_BUBBLE_STYLE, ASK_TURN_ROW_CLASS, AskTurnAgain } from './AskTurnActions';
+import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
@@ -205,8 +206,14 @@ export interface AskConversationProps {
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
   /** More Options' Use as Draft path; when present, each request bubble offers "Ask this again" on hover. */
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
+  /** More Options' Review Replacement path, present while the box holds unsent words; "Ask this again" takes it then. */
+  readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
+  /** Puts an open part's words in the box, with Use as Draft's guards; when present, open rows can be clicked. */
+  readonly onUseWordsAsDraft?: (words: string, owner: HTMLButtonElement) => void;
+  /** Why words cannot go in the box right now (unsent words, composing); the open rows are then disabled. */
+  readonly wordsDraftDisabledReason?: string | null;
 }
 
 const ASK_WORKING_ENERGY = energyView('working');
@@ -392,7 +399,7 @@ function AskEarlierReply({ text, kept = false }: Readonly<{ text: string; /** A 
     : <p ref={node => { lineRef.current = node; }} title={text} className={className}>{text}</p>;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, requestDraftDisabledReason = null, requestDraftReasonId }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // Only a change to `kept` while mounted plays it; reopening Ask on an old receipt does not.
   const wasKept = useRef(replyKind === 'kept');
@@ -461,7 +468,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         <p data-ask-turn-bubble="true" title={message.text} style={ASK_TURN_BUBBLE_STYLE} className={`${ASK_REQUEST_BUBBLE_CLASS} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
         {/* Not on the request still running, nor on one only acknowledged: neither has words Ask has finished with. */}
         {onUseRequestAsDraft && message.id !== acknowledged?.id && !(working && message.id === latestRequestId)
-          ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={onUseRequestAsDraft} disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
+          ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={onReviewRequestReplacement ?? onUseRequestAsDraft}
+            label={onReviewRequestReplacement ? ASK_TURN_ACTIONS_COPY.againReview : undefined} disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
       </div>
       : <p title={message.text} className={` ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>}
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
@@ -492,7 +500,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     <AskChangeList done={draftSteps} partial={view.decision?.kind === 'partial'} withdrawEnabled={view.actions['withdraw-clause'].enabled}
-      open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
+      onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
         onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {followUps}
   </div>;
