@@ -100,7 +100,7 @@ describe('provider state', () => {
     expect(quota).not.toMatch(/planner/i);
     expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'rate-limited', since: 1 } })))
       .toBe('Antigravity is busy. Try again in a few minutes.');
-    expect(engineProviderStateSentence(worker({ providerState: { kind: 'signed-out', since: 1 } }))).toBe('Codex is signed out. Sign in, then restart the engine.');
+    expect(engineProviderStateSentence(worker({ providerState: { kind: 'signed-out', since: 1 } }))).toBe('Codex is signed out. Sign in, then send again.');
     const until = new Date(2026, 11, 9, 15, 12).getTime();
     expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'halted', since: until - 60_000, until } }), 'en-US'))
       .toBe(`Antigravity paused after a cleanup problem until ${new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`);
