@@ -3,6 +3,12 @@
  * reaches the entry bundle. On the page the decode runs in the decode worker, which loads this file
  * (`decodeForeignImageForOpen`); the other functions decode in place where there is no worker.
  *
+ * Browsers that natively decode HEIC via `createImageBitmap` (Safari/WebKit) take the native gate first for
+ * `'surface'` and `'pixels'` requests, normalizing to straight-alpha sRGB via `OffscreenCanvas` and reading
+ * embedded/nclx colour metadata directly from the ISO-BMFF `colr` box without downloading `libheif.wasm`.
+ * Browsers without native HEIC support (Chromium via `ImageDecoder.isTypeSupported`, Firefox via one-shot fallback
+ * latch), `'png'` requests, oversized photos and Node/CLI callers keep libheif.
+ *
  * libheif (LGPL-3.0, via `libheif-js`, WebAssembly) applies the file's rotation and mirror
  * transforms, so the result is upright. The file's primary image is the one decoded.
  *
@@ -59,6 +65,94 @@ const MAX_ICC_PROFILE_BYTES = 4 * 1024 * 1024;
 const MAX_RETAINED_HEAP_BYTES = 192 * 1024 * 1024;
 
 const CANNOT_DECODE = 'This HEIC image could not be decoded.';
+
+const NATIVE_HEIC_BITMAP_OPTIONS = {
+  colorSpaceConversion: 'default',
+  imageOrientation: 'from-image',
+  premultiplyAlpha: 'none',
+} as const;
+
+interface ImageDecoderCapability {
+  isTypeSupported?(type: string): Promise<boolean>;
+}
+
+/**
+ * Whether this runtime's `createImageBitmap` decodes HEIC natively (Safari/WebKit: true; Chromium/Firefox: false;
+ * unknown until checked: null). Latched false only from `ImageDecoder.isTypeSupported` or when native fails on a
+ * valid HEIC that libheif subsequently decodes, so a single corrupt file never disables Safari's native path.
+ */
+let nativeHeicSupport = null as boolean | null;
+
+async function canTryNativeHeic(): Promise<boolean> {
+  if (nativeHeicSupport === false) return false;
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return false;
+  if (nativeHeicSupport === true) return true;
+  const decoder = (globalThis as { ImageDecoder?: ImageDecoderCapability }).ImageDecoder;
+  if (typeof decoder?.isTypeSupported === 'function') {
+    try {
+      const supported = await decoder.isTypeSupported('image/heic') || await decoder.isTypeSupported('image/heif');
+      if (!supported) {
+        nativeHeicSupport = false;
+        return false;
+      }
+    } catch {
+      // Probe threw: fall through to a single createImageBitmap attempt.
+    }
+  }
+  return true;
+}
+
+type NativeHeicResult =
+  | { readonly tried: boolean; readonly pixels: { width: number; height: number; data: Uint8Array }; readonly iccProfile: Uint8Array | null }
+  | { readonly tried: boolean; readonly pixels: null };
+
+/**
+ * Decodes a HEIC natively via `createImageBitmap` + sRGB `OffscreenCanvas` readback when the platform supports it,
+ * avoiding `libheif.wasm`. Returns `pixels: null` whenever the caller must fall back to libheif (unsupported runtime,
+ * `maxTextureSize` overflow, or unavailable 2D context). Always closes the `ImageBitmap`.
+ */
+async function tryNativeHeicPixels(
+  file: File,
+  options: { maxTextureSize?: number; includeProfile: boolean },
+): Promise<NativeHeicResult> {
+  if (!await canTryNativeHeic()) return { tried: false, pixels: null };
+  const source = file.type === 'image/heic' || file.type === 'image/heif' ? file : new Blob([file], { type: 'image/heic' });
+  let bitmap = null as ImageBitmap | null;
+  try {
+    bitmap = await createImageBitmap(source, NATIVE_HEIC_BITMAP_OPTIONS);
+  } catch {
+    return { tried: true, pixels: null };
+  }
+  try {
+    const { width, height } = bitmap;
+    if (!(width > 0 && height > 0)) return { tried: true, pixels: null };
+    if (width * height > MAX_FOREIGN_PIXELS) checkSize(width, height, 'This HEIC image');
+    if (Boolean(options.maxTextureSize) && (width > options.maxTextureSize! || height > options.maxTextureSize!)) {
+      nativeHeicSupport = true;
+      return { tried: false, pixels: null };
+    }
+    let data = null as Uint8Array | null;
+    try {
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d', { colorSpace: 'srgb', alpha: true });
+      if (context) {
+        context.drawImage(bitmap, 0, 0, width, height);
+        const imageData = context.getImageData(0, 0, width, height);
+        if (imageData.width === width && imageData.height === height && imageData.data.byteLength === width * height * 4) {
+          data = new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength);
+        }
+      }
+    } catch {
+      data = null;
+    }
+    if (!data) return { tried: false, pixels: null };
+    nativeHeicSupport = true;
+    const iccProfile = options.includeProfile ? extractHeicColorProfile(new Uint8Array(await file.arrayBuffer())) : null;
+    return { tried: true, pixels: { width, height, data }, iccProfile };
+  } finally {
+    bitmap.close();
+  }
+}
 
 type StandInSource = Pick<DecodedHeic, 'width' | 'height' | 'data' | 'iccProfile'>;
 
@@ -130,7 +224,20 @@ async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccP
  */
 export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
   const { file, maxTextureSize } = request;
-  const image = await decodeForeignFile(file);
+  const format = await sniffForeignImageFile(file) ?? 'heic';
+  let triedNative = false;
+  if (format === 'heic' && request.foreign !== 'png') {
+    const native = await tryNativeHeicPixels(file, { maxTextureSize, includeProfile: true });
+    triedNative = native.tried;
+    if (native.pixels) {
+      return {
+        pixels: native.pixels,
+        foreign: { width: native.pixels.width, height: native.pixels.height, iccProfile: native.iccProfile },
+      };
+    }
+  }
+  const image = await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format);
+  if (triedNative && nativeHeicSupport === null) nativeHeicSupport = false;
   const { width, height, iccProfile } = image;
   const overLimit = Boolean(maxTextureSize) && (width > maxTextureSize! || height > maxTextureSize!);
   if (request.foreign === 'png' || overLimit) {
@@ -169,7 +276,15 @@ export async function decodeForeignImageToSrgbPixels(
     const converted = await srgbPixelsOfTaggedPng(reply.png, reply).catch(() => null);
     if (converted) return converted;
   }
-  const image = await decodeForeignFile(file);
+  const format = await sniffForeignImageFile(file) ?? 'heic';
+  let triedNative = false;
+  if (format === 'heic') {
+    const native = await tryNativeHeicPixels(file, { includeProfile: false });
+    triedNative = native.tried;
+    if (native.pixels) return native.pixels;
+  }
+  const image = await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format);
+  if (triedNative && nativeHeicSupport === null) nativeHeicSupport = false;
   if (!image.iccProfile) return { width: image.width, height: image.height, data: image.data };
   const converted = await convertProfiledPixelsInPlace(file, image, image.iccProfile);
   // Read only now: a partial conversion replaces `image.data` with a fresh decode.
@@ -309,6 +424,135 @@ function unpremultiply(data: Uint8Array): void {
   }
 }
 
+/** Validates an ICC profile's declared size and `acsp` signature at byte 36. */
+function validIccProfile(bytes: Uint8Array): Uint8Array | null {
+  const size = bytes.byteLength;
+  if (!(size >= 128 && size <= MAX_ICC_PROFILE_BYTES)) return null;
+  const declared = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
+  return declared === size && bytes[36] === 0x61 && bytes[37] === 0x63 && bytes[38] === 0x73 && bytes[39] === 0x70 ? bytes : null;
+}
+
+interface BoxRange {
+  readonly type: string;
+  readonly contentStart: number;
+  readonly end: number;
+}
+
+function readBoxHeader(bytes: Uint8Array, view: DataView, offset: number, limit: number): BoxRange | null {
+  if (offset + 8 > limit) return null;
+  let size = view.getUint32(offset, false);
+  let headerSize = 8;
+  if (size === 1) {
+    if (offset + 16 > limit) return null;
+    size = view.getUint32(offset + 8, false) * 0x1_0000_0000 + view.getUint32(offset + 12, false);
+    headerSize = 16;
+  } else if (size === 0) {
+    size = limit - offset;
+  }
+  if (!Number.isSafeInteger(size) || size < headerSize || offset + size > limit) return null;
+  const type = String.fromCharCode(bytes[offset + 4]!, bytes[offset + 5]!, bytes[offset + 6]!, bytes[offset + 7]!);
+  return { type, contentStart: offset + headerSize, end: offset + size };
+}
+
+/**
+ * Extracts the primary image's embedded ICC (`prof`/`rICC`) or wide-gamut SDR `nclx` profile directly from an
+ * ISO-BMFF HEIC container (`meta -> pitm / iprp -> (ipco, ipma)`), without loading `libheif.wasm`. Matches
+ * `readIccProfile ?? readNclxProfile` precedence and never throws.
+ */
+export function extractHeicColorProfile(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.byteLength < 16) return null;
+  try {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let meta = null as BoxRange | null;
+    for (let offset = 0; offset + 8 <= bytes.byteLength;) {
+      const box = readBoxHeader(bytes, view, offset, bytes.byteLength);
+      if (!box) break;
+      if (box.type === 'meta') { meta = box; break; }
+      offset = box.end;
+    }
+    if (!meta || meta.contentStart + 4 > meta.end) return null;
+
+    let primaryItemId = null as number | null;
+    let iprp = null as BoxRange | null;
+    // `meta` is a FullBox (4 bytes of version + flags before child boxes).
+    for (let offset = meta.contentStart + 4; offset + 8 <= meta.end;) {
+      const box = readBoxHeader(bytes, view, offset, meta.end);
+      if (!box) break;
+      if (box.type === 'pitm' && box.contentStart + 6 <= box.end) {
+        const version = bytes[box.contentStart]!;
+        if (version === 0) primaryItemId = view.getUint16(box.contentStart + 4, false);
+        else if (box.contentStart + 8 <= box.end) primaryItemId = view.getUint32(box.contentStart + 4, false);
+      } else if (box.type === 'iprp') {
+        iprp = box;
+      }
+      offset = box.end;
+    }
+    if (!iprp) return null;
+
+    const properties: BoxRange[] = [];
+    const primaryIndices: number[] = [];
+    for (let offset = iprp.contentStart; offset + 8 <= iprp.end;) {
+      const box = readBoxHeader(bytes, view, offset, iprp.end);
+      if (!box) break;
+      if (box.type === 'ipco') {
+        for (let propOffset = box.contentStart; propOffset + 8 <= box.end;) {
+          const prop = readBoxHeader(bytes, view, propOffset, box.end);
+          if (!prop) break;
+          properties.push(prop);
+          propOffset = prop.end;
+        }
+      } else if (box.type === 'ipma' && primaryItemId !== null && box.contentStart + 8 <= box.end) {
+        const version = bytes[box.contentStart]!;
+        const largeIndex = (bytes[box.contentStart + 3]! & 1) !== 0;
+        const entryCount = view.getUint32(box.contentStart + 4, false);
+        let at = box.contentStart + 8;
+        for (let entry = 0; entry < entryCount && at < box.end; entry += 1) {
+          const idSize = version < 1 ? 2 : 4;
+          if (at + idSize + 1 > box.end) break;
+          const itemId = version < 1 ? view.getUint16(at, false) : view.getUint32(at, false);
+          at += idSize;
+          const assocCount = bytes[at]!;
+          at += 1;
+          const indexSize = largeIndex ? 2 : 1;
+          if (at + assocCount * indexSize > box.end) break;
+          if (itemId === primaryItemId) {
+            for (let assoc = 0; assoc < assocCount; assoc += 1) {
+              const propIndex = largeIndex ? (view.getUint16(at + assoc * 2, false) & 0x7fff) : (bytes[at + assoc]! & 0x7f);
+              if (propIndex > 0) primaryIndices.push(propIndex);
+            }
+          }
+          at += assocCount * indexSize;
+        }
+      }
+      offset = box.end;
+    }
+
+    const candidates: BoxRange[] = primaryIndices.length > 0
+      ? primaryIndices.map(index => properties[index - 1]).filter((box): box is BoxRange => box !== undefined)
+      : properties;
+
+    let nclxProfile = null as Uint8Array | null;
+    for (const prop of candidates) {
+      if (prop.type !== 'colr' || prop.contentStart + 4 > prop.end) continue;
+      const subtype = String.fromCharCode(
+        bytes[prop.contentStart]!, bytes[prop.contentStart + 1]!, bytes[prop.contentStart + 2]!, bytes[prop.contentStart + 3]!,
+      );
+      if (subtype === 'prof' || subtype === 'rICC') {
+        const icc = validIccProfile(bytes.slice(prop.contentStart + 4, prop.end));
+        if (icc) return icc;
+      } else if (subtype === 'nclx' && !nclxProfile && prop.contentStart + 8 <= prop.end) {
+        nclxProfile = iccProfileForNclx({
+          colorPrimaries: view.getUint16(prop.contentStart + 4, false),
+          transferCharacteristics: view.getUint16(prop.contentStart + 6, false),
+        });
+      }
+    }
+    return nclxProfile;
+  } catch {
+    return null;
+  }
+}
+
 /** The raw ICC profile (`colr` box of type `prof` or `rICC`), or null. A profile is never worth failing the open for. */
 function readIccProfile(lib: LibHeif, image: HeifImage): Uint8Array | null {
   const handle = image.handle?.$$?.ptr;
@@ -323,10 +567,7 @@ function readIccProfile(lib: LibHeif, image: HeifImage): Uint8Array | null {
     if (!profile || !error) return null;
     lib._heif_image_handle_get_raw_color_profile(error, handle, profile);
     if (new DataView(lib.HEAPU8.buffer, lib.HEAPU8.byteOffset + error, 4).getInt32(0, true) !== 0) return null;
-    const bytes = lib.HEAPU8.slice(profile, profile + size);
-    // An ICC profile starts with its own length and carries `acsp` at byte 36.
-    const declared = new DataView(bytes.buffer).getUint32(0, false);
-    return declared === size && bytes[36] === 0x61 && bytes[37] === 0x63 && bytes[38] === 0x73 && bytes[39] === 0x70 ? bytes : null;
+    return validIccProfile(lib.HEAPU8.slice(profile, profile + size));
   } catch {
     return null;
   } finally {
