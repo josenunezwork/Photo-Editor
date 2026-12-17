@@ -290,6 +290,26 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
   });
 
+  it('follows a draft, a Keep and a Discard with next steps that send through the box', async () => {
+    const base = await creativeAssignmentCheckedViewFixtureV1();
+    const messages = [{ id: 'turn-1', role: 'user' as const, text: 'make it warmer', unkept: true, replyDrafted: true }];
+    const onInput = vi.fn(), onDraftChange = vi.fn();
+    const mounted = render(<AskExperience {...props({ view: base, messages, onInput, onDraftChange })} />);
+    // Beside "A bit more / less" one step fits; neither repeats a kind the draft already has.
+    expect(document.querySelector('[data-ask-next-words="draft"]')?.textContent).toBe('More Contrast');
+    mounted.rerender(<AskExperience {...props({ view: { ...base, publication: 'committed' }, messages, onInput, onDraftChange })} />);
+    expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
+    expect(document.querySelector('[data-ask-next-words="kept"]')?.textContent).toBe('NextMore ContrastMore VibrantVignette');
+    fireEvent.click(screen.getByRole('button', { name: 'More Vibrant' }));
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Make it more vibrant', context: base.inputContext }));
+    const discarded = { ...base, currentDraft: null, presentation: 'live-document' as const };
+    mounted.rerender(<AskExperience {...props({ view: discarded, messages: [{ ...messages[0], discarded: true }], onInput, onDraftChange })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'make it warmer', context: base.inputContext }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.editWords }));
+    expect(onDraftChange).toHaveBeenLastCalledWith({ text: 'make it warmer', context: base.inputContext });
+  });
+
   it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id immediately on focus and hover without duplicate previews', async starter => {
     const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
