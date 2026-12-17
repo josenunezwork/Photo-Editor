@@ -1,4 +1,3 @@
-import { Tooltip } from '@/ui/primitives';
 import { ImagePlus, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -7,6 +6,7 @@ import { askAreaToolChord, askComposerFocusKey, askKeyTitle } from '@/lib/shell/
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
+import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
@@ -110,36 +110,7 @@ function useObjectUrl(file: File | null): string | null {
   return url;
 }
 
-/** AskMark's four-point spark path, drawn at half size for the Send tip (about 6px at 16px). */
-const ASK_SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
-
-const ASK_LAUNCH_MS = 200;
-
-function stillMotion(): boolean {
-  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
-}
-
-/** The Send glyph: an arrow with a spark at its tip, 1.5px strokes on a 16-unit grid. */
-function SendGlyph({ glyphRef }: { readonly glyphRef: Ref<SVGSVGElement> }) {
-  return <svg ref={glyphRef} data-ask-send-glyph="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M7 14V5.5" />
-    <path d="M3.5 8.5 7 5l3.5 3.5" />
-    <path d={ASK_SPARK_PATH} transform="translate(12.5 3.5) scale(0.5) translate(-8 -8)" fill="currentColor" strokeWidth="1.5" />
-  </svg>;
-}
-
-/** The launch: the arrow travels up and fades, then comes back in place. Nothing moves under reduced motion. */
-export function launchAskSendGlyph(glyph: SVGSVGElement | null): boolean {
-  if (!glyph || typeof glyph.animate !== 'function' || stillMotion()) return false;
-  glyph.animate([
-    { transform: 'translateY(0)', opacity: 1 },
-    { transform: 'translateY(-8px)', opacity: 0, offset: 0.6 },
-    { transform: 'translateY(4px)', opacity: 0, offset: 0.61 },
-    { transform: 'translateY(0)', opacity: 1 },
-  ], { duration: ASK_LAUNCH_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
-  return true;
-}
+export { launchAskSendGlyph };
 
 /** A held send expires so a late recovery never sends words the person has moved on from. */
 export const ASK_HELD_SEND_MS = 5000;
@@ -173,6 +144,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const reading = useRef<{ sequence: number; at: number } | null>(null);
   const [readPending, setReadPending] = useState(false);
   const heldSend = useRef<{ text: string; at: number; afterRead: boolean } | null>(null);
+  // What the Send button shows of the hold above. It is read from the hold and never written back to it.
+  const [held, setHeld] = useState<AskSendHeld | null>(null);
+  const mirrorHeld = () => {
+    const hold = heldSend.current;
+    setHeld(shown => hold === null ? null : shown !== null && shown.sinceMs === hold.at && shown.forImage === hold.afterRead ? shown
+      : { sinceMs: hold.at, forMs: ASK_HELD_SEND_MS, forImage: hold.afterRead });
+  };
+  const [nudge, setNudge] = useState(0);
   const stopReading = () => { reading.current = null; setReadPending(false); };
   const previousAttachDocument = useRef(attachDocumentId);
   useEffect(() => {
@@ -329,13 +308,18 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const read = reading.current;
     if (read && Date.now() - read.at <= ASK_HELD_SEND_MS && text.trim().length > 0) {
       heldSend.current = { text, at: Date.now(), afterRead: true };
+      mirrorHeld();
       return;
     }
     if (!sendable) {
       heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now(), afterRead: false } : null;
+      mirrorHeld();
+      // Words that cannot go and are not held: the button says so with a nudge instead of doing nothing.
+      if (heldSend.current === null && text.trim().length > 0) setNudge(count => count + 1);
       return;
     }
     heldSend.current = null;
+    mirrorHeld();
     recalled.current = null;
     setSent(true);
     launchAskSendGlyph(glyphRef.current);
@@ -365,10 +349,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (!sendable) { if (held.afterRead) heldSend.current = holdSendWhileReloading ? { ...held, afterRead: false } : null; return; }
     submitRef.current(held.afterRead);
   }, [sendable, text, compositionActive, readPending, holdSendWhileReloading]);
+  // Every other place the hold is dropped or changed re-renders, so one look after each render keeps the ring true.
+  useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
-  const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-pro motion-reduce:transition-none disabled:cursor-not-allowed enabled:hover:-translate-y-px motion-reduce:enabled:hover:translate-y-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-    !sendable || compositionActive ? 'bg-transparent text-muted' : primary ? 'bg-ask-action text-on-ask-action hover:bg-ask-action-hover' : 'bg-active text-primary hover:bg-hover'}`;
   const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
@@ -467,17 +451,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       {text.length > 0 ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass}
         type="button" aria-label={ASK_COPY.clearUnsentWords} disabled={compositionActive}
         onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button></AskTip> : null}
-      <Tooltip content={sendReason ?? askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} side="top"><span
-        className="focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={sendReason ? 0 : -1}
-        role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
-      <button className={sendClass} data-testid="drive-ask-send"
-        type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
-        <SendGlyph glyphRef={glyphRef} />
-      </button>
-      </span></Tooltip>
+      <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} />
     </div>
     </div>
-    {estimate}
+    {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and
+        the line carries it instead, so an absent line takes no room. */}
+    <div data-ask-route-slide="true" className="-mt-2 grid min-w-0 grid-rows-[0fr] transition-[grid-template-rows] duration-[160ms] ease-pro motion-reduce:transition-none [@media(max-height:820px)]:-mt-1 [&:has([data-ask-route-slide-line]:not(:empty))]:grid-rows-[1fr]">
+      <div className="min-h-0 min-w-0 [overflow:clip] [overflow-clip-margin:4px]"><div data-ask-route-slide-line="true" className="min-w-0 [&:not(:empty)]:pt-2 [@media(max-height:820px)]:[&:not(:empty)]:pt-1">{estimate}</div></div>
+    </div>
     {disabledReason && !reasonId ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     {/* The new-line hint is spoken with the field until the first send; sighted people find it on the send tooltip. */}
     <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined} className="sr-only">{showHint ? ASK_COPY.shortcut : null}</p>
