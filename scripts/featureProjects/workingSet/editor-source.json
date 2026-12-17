@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a0584df788af70cfc7c83a007e027d5e4d9ad3f9",
-  "editorRevision": "a0584df788af70cfc7c83a007e027d5e4d9ad3f9",
+  "qualifiedBase": "db58d7d39230b9a33f65af74ccd7d7ddd823ef1e",
+  "editorRevision": "db58d7d39230b9a33f65af74ccd7d7ddd823ef1e",
   "files": [
     {
       "path": "index.html",
@@ -12936,8 +12936,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx",
-      "sha256": "ca637b09385e9e0847e861d6d7e293372e9bd08222b5df9d065dc50d30937798",
-      "bytes": 22325
+      "sha256": "d0ce49d58451160f6f44a499ad2f686feafb917dcbe1ab4cff550c0b061b2250",
+      "bytes": 25633
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFailedOptions.tsx",
