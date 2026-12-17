@@ -307,13 +307,14 @@ describe('Ask controlled continuity and admission', () => {
     expect(section.closest('[hidden]')).toBeNull();
   });
 
-  it('lets an active task own the conversation body without a second composer or Ask routes', () => {
+  it('keeps the one box while an active task is the turn in progress, without Ask routes beside it', () => {
     const input = props({ activeBody: 'activity', taskWorkspaceActive: true,
       slots: { project: <p>Project context</p>, workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section>, advanced: <p>Advanced Ask</p> } });
     const rendered = render(<AskExperience {...input} />);
 
     expect(screen.getByRole('region', { name: 'General Image workspace' })).toBeTruthy();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    // one-thread: the box stays; it is the only request field while the engine works.
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(screen.queryByText('Advanced Ask')).toBeNull();
     expect(screen.queryByText('Project context')).toBeNull();
