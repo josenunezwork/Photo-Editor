@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
-  "editorRevision": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
+  "qualifiedBase": "317d2e294e9d06ca24af596337a441bf1840cbd5",
+  "editorRevision": "317d2e294e9d06ca24af596337a441bf1840cbd5",
   "files": [
     {
       "path": "index.html",
@@ -12916,8 +12916,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx",
-      "sha256": "715f5969ecf8498b0a574f576637988f4f3c07b64cb1d8bf4058496f777ef12d",
-      "bytes": 10513
+      "sha256": "129ad36dd014f2122f30d16a1d42c9833db523428bdade6558d747c275aabbdd",
+      "bytes": 10634
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx",
