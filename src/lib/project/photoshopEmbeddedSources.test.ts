@@ -24,7 +24,8 @@ describe('PSD embedded source admission', () => {
     const proofs = new Map([['x', { id: 'x', offset: 1, length: 2 }]]);
     const valid = photoshopSourceRegistry([{ id: 'x', name: 'x', data: input.subarray(1) }], () => true, input, proofs);
     expect(valid.bind('x').originalSourceId).toBeTruthy();
-    const wrongBuffer = photoshopSourceRegistry([{ id: 'x', name: 'x', data: new Uint8Array([2, 3]) }], () => true, input, proofs);
+    // Same offset and length as the proof, in another buffer: only buffer identity can refuse it.
+    const wrongBuffer = photoshopSourceRegistry([{ id: 'x', name: 'x', data: new Uint8Array(new Uint8Array([0, 0, 2, 3]).buffer, 2, 2) }], () => true, input, proofs);
     expect(wrongBuffer.bind('x').loss).toBeTruthy();
   });
   it('rejects missing, ambiguous, external and over-limit records before reserving', () => {
