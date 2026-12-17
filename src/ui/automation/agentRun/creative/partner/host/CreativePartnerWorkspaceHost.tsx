@@ -44,6 +44,7 @@ import { ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/aut
 import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
+import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
@@ -189,6 +190,8 @@ type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: tru
  */
 type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsReply: boolean }>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
+/** What Bring back needs to stage a discarded device draft again: the requests that made it, its Strength and its turns. */
+type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[] }>>;
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
 type EngineHandOffSource = 'automatic' | 'person';
@@ -1246,10 +1249,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * request can be recorded after admission, a tick or more later, so the mark waits here for its own words.
    */
   const pickedInput = useRef<Readonly<{ text: string; meta: AskInputMeta }> | null>(null);
+  // One discarded draft waits in memory for Bring back until the next request, an edit to the photo, or End Ask.
+  const [requestSeq, setRequestSeq] = useState(0);
+  const discardedDraft = useAskDiscardedDraft<AskDiscardedDeviceDraft>({ active, requestKey: requestSeq, sourceKey: undoHistory.undoStack.at(-1) ?? null });
   const recordMessage = (text: string, requestId?: string) => {
     const picked = pickedInput.current && pickedInput.current.text.trim() === text.trim() ? pickedInput.current.meta : null;
     if (picked) pickedInput.current = null;
     setUndone(false);
+    setRequestSeq(seq => seq + 1);
     // An offer's follow-up steer rides on the picked turn it belongs to; it adds no row.
     if (picked?.then) return;
     setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
@@ -1587,6 +1594,33 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setMessages(current => settleAskMessages(current, 'keep'));
     return true;
   };
+  /**
+   * Bring back: the draft Discard just took off comes back as an unkept draft, staged on the device from the requests
+   * that made it (no History, no engine, nothing spent). Its turns read as a draft again. Returns the draft's id.
+   */
+  const bringBackDraft = (): string | null => {
+    const live = sessionRef.current, current = live?.client.getView();
+    if (!live || !current || current.currentDraft || current.execution !== 'idle' || checkingRef.current) return null;
+    const held = discardedDraft.bringBack();
+    if (!held?.payload) return null;
+    const { requests, strength, turns } = held.payload;
+    const restoredTurns = new Set(turns);
+    setMessages(messages => messages.map(message => restoredTurns.has(message.id) ? { ...message, discarded: undefined, unkept: true } : message));
+    conversation.strength = strength;
+    void preparePhotoRequests(requests, false).then(restored => {
+      if (!mounted.current || sessionRef.current !== live) return;
+      if (restored) {
+        conversation.pending = [...requests]; conversation.candidate = [...requests]; conversation.sequence = [...requests];
+        return;
+      }
+      conversation.strength = null;
+      setMessages(messages => messages.map(message => restoredTurns.has(message.id) && message.unkept ? { ...message, unkept: false, discarded: true } : message));
+      setFailure(ASK_HOST_WIRE_COPY.bringBackUnavailable);
+    });
+    return held.draftId;
+  };
+  // Hooks Ask draws once its props carry them: Bring back on the discarded row and pill.
+  const askHostHooks = { onBringBack: discardedDraft.discarded ? bringBackDraft : undefined };
   // Keep again rides beside Undo for the undone row and the kept pill; Ask draws it once its prop carries `onRedo`.
   const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); } };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
@@ -1851,6 +1885,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (result.code === 'accepted' && input.type !== 'submit' && input.type !== 'steer') conversation.generation++;
     if (result.code === 'accepted' && input.type === 'set-strength') conversation.strength = input.percent;
     if (input.type === 'dismiss-preview' && result.code === 'accepted') {
+      const discardedRequests = conversation.pending;
+      if (dismissingView?.currentDraft && discardedRequests.length > 0) {
+        discardedDraft.discard({ draftId: dismissingView.currentDraft.branchId, frame: null,
+          payload: { requests: discardedRequests, strength: conversation.strength, turns: messages.filter(message => message.unkept).map(message => message.id) } });
+      }
       releaseAskOwnMark();
       setUndone(false);
       retireUnmetClauses(dismissingView);
@@ -2643,7 +2682,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskProjectSave actions={actions} active={active} />
-      <AskExperience canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput}
+      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput}
         acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,

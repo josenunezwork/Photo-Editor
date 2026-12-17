@@ -239,3 +239,37 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     expect(history.undoStack).not.toContain(held.command);
   });
 });
+
+describe('a discarded draft can come back', () => {
+  const hooks = () => effects.props as AskExperienceProps & { onBringBack?: () => string | null };
+
+  it('Discard then Bring back restores the same draft id and writes nothing to History', async () => {
+    const { checked, stub } = await draftedTurn();
+    const draftId = checked.currentDraft!.branchId;
+    const { undoStack, redoStack } = useEditorStore.getState().history;
+    act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+    stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+    await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+    expect(effects.props!.messages.at(-1)).toMatchObject({ discarded: true });
+    stub.dispatch.mockClear();
+    let restored: string | null = null;
+    act(() => { restored = hooks().onBringBack!(); });
+    expect(restored).toBe(draftId);
+    expect(effects.props!.messages.at(-1)).toMatchObject({ unkept: true });
+    expect(effects.props!.messages.at(-1)!.discarded).toBeUndefined();
+    await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'warmer' })));
+    expect(useEditorStore.getState().history.undoStack).toEqual(undoStack);
+    expect(useEditorStore.getState().history.redoStack).toEqual(redoStack);
+    // The slot is spent: a second Bring back has nothing to restore.
+    await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+
+  it('a new request releases the discarded draft', async () => {
+    const { checked, stub } = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
+    stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
+    await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'cooler', context: checked.inputContext }); });
+    await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+});
