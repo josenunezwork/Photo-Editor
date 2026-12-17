@@ -12,7 +12,7 @@ import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle
 import { ASK_TURN_BUBBLE_STYLE, ASK_TURN_ROW_CLASS, AskTurnAgain } from './AskTurnActions';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
-import { AskEarlierDivider, AskTurnGlyph, AskTurnMark } from './AskTurnGlyph';
+import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
 import { askTurnFate } from './askTurnFate';
 import { AskChangeList, type AskChangeDoneRow } from './AskChangeList';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
@@ -437,6 +437,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // What the project chose before for photos held like this one: read only once Ask has replied in this thread.
   const askReplied = reply !== null || messages.some(message => message.role === 'assistant' || !!message.reply);
   const earlierLine = useAskProjectEarlierChoices(askReplied);
+  // A kept turn says Kept only while its Keep stands in History; one undone without its draft coming back does not.
+  const keepStanding = useAskKeepStanding();
   // E1-3: the conversation reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area
   // so the newest exchange sits directly above the composer.
   return <div ref={threadRef} data-ask-conversation="true" className="grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
@@ -447,7 +449,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {listed.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{listed.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
-      const fate = askTurnFate(message);
+      const fate = askTurnFate(message, keepStanding);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}

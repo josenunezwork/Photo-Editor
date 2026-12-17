@@ -2,7 +2,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
@@ -387,7 +387,20 @@ describe('the mark on each reply', () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
-  it('marks each earlier turn with its fate, and reads the kept one a step stronger', () => {
+  /** Puts one Ask Keep for these words in History's Undo (or Redo) stack, as a Keep and its Undo would. */
+  const keepInHistory = async (stack: 'undoStack' | 'redoStack', words: readonly string[]) => {
+    const { useEditorStore } = await import('@/state/editorStore');
+    const { rememberAskKeepReceipt } = await import('./host/askDocumentConversations');
+    const before = useEditorStore.getState().history;
+    const command = { label: 'Keep' } as unknown as (typeof before.undoStack)[number];
+    rememberAskKeepReceipt(command, { restorable: null, requests: words });
+    useEditorStore.setState({ history: { ...before, [stack]: [command] } });
+    return () => useEditorStore.setState({ history: before });
+  };
+
+  it('marks each earlier turn with its fate, and reads the kept one a step stronger', async () => {
+    const restore = await keepInHistory('undoStack', ['Make it warmer']);
+    onTestFinished(restore);
     render(<AskConversation view={view} messages={[
       { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
       { id: 'draft', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
@@ -412,10 +425,11 @@ describe('the mark on each reply', () => {
     const { useAgentWorkspaceStore } = await import('@/lib/shell/agentWorkspaceLayout');
     const { useEditorStore } = await import('@/state/editorStore');
     const editor = useEditorStore.getState();
-    const history = editor.history;
     const focusPanel = vi.spyOn(editor, 'focusPanel').mockImplementation(() => undefined);
     const requestPanelDockFocus = vi.spyOn(editor, 'requestPanelDockFocus').mockImplementation(() => undefined);
     useAgentWorkspaceStore.setState({ askDockExpanded: false });
+    const restore = await keepInHistory('undoStack', ['Make it warmer']);
+    const history = useEditorStore.getState().history;
     try {
       render(<AskConversation view={view} messages={[
         { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
@@ -426,7 +440,27 @@ describe('the mark on each reply', () => {
       expect(focusPanel).toHaveBeenCalledWith('history');
       expect(requestPanelDockFocus).toHaveBeenCalledWith('history');
       expect(useEditorStore.getState().history).toBe(history);
-    } finally { focusPanel.mockRestore(); requestPanelDockFocus.mockRestore(); useAgentWorkspaceStore.setState({ askDockExpanded: false }); }
+    } finally { focusPanel.mockRestore(); requestPanelDockFocus.mockRestore(); useAgentWorkspaceStore.setState({ askDockExpanded: false }); restore(); }
+  });
+
+  it('never marks a turn Kept once its Keep was undone and the draft did not come back', async () => {
+    const turns = [
+      { id: 'kept', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+      { id: 'latest', role: 'user' as const, text: 'Latest request' },
+    ];
+    // Undone plainly: the Keep waits in Redo, the turn's flags still read kept.
+    const restore = await keepInHistory('redoStack', ['Make it warmer']);
+    const shown = render(<AskConversation view={view} messages={turns} reply={null} />);
+    expect(document.querySelector<HTMLElement>('[data-ask-turn-fate]')!.dataset.askTurnFate).toBe('undone');
+    expect(screen.getByRole('img', { name: 'Kept, then undone' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show in History' })).toBeNull();
+    expect(screen.getByText('Warmer, +38 %').className).toContain('text-secondary');
+    shown.unmount();
+    restore();
+    // Redo cleared too: nothing can say the Keep stands, so the turn carries no Kept mark.
+    render(<AskConversation view={view} messages={turns} reply={null} />);
+    expect(document.querySelector<HTMLElement>('[data-ask-turn-fate]')!.dataset.askTurnFate).toBe('said');
+    expect(document.querySelector('[data-ask-turn-glyph="kept"]')).toBeNull();
   });
 
   it('draws the Earlier divider only once a new row joins a reopened thread, above that row', () => {

@@ -34,19 +34,29 @@ function strokeCentres(d: string): readonly (readonly [number, number])[] {
 }
 
 describe('askTurnFate', () => {
+  const standing = { standing: new Set(['Warmer please']), undone: new Set<string>() };
+  const turn = { text: 'Warmer please' };
   it('reads what became of a request from the flags the session sets', () => {
-    expect(askTurnFate({})).toBeNull();
-    expect(askTurnFate({ replyDrafted: true })).toBeNull();
-    expect(askTurnFate({ reply: 'Warmer', replyDrafted: true, unkept: true })).toBe('draft');
-    expect(askTurnFate({ reply: 'Warmer', replyDrafted: true, unkept: false })).toBe('kept');
-    expect(askTurnFate({ reply: 'Warmer', replyDrafted: true })).toBe('kept');
-    expect(askTurnFate({ reply: 'Warmer', replyDrafted: true, unkept: false, discarded: true })).toBe('discarded');
-    expect(askTurnFate({ discarded: true })).toBe('discarded');
-    expect(askTurnFate({ reply: 'Nothing to change.', replyDrafted: false })).toBe('said');
+    expect(askTurnFate(turn, standing)).toBeNull();
+    expect(askTurnFate({ ...turn, replyDrafted: true }, standing)).toBeNull();
+    expect(askTurnFate({ ...turn, reply: 'Warmer', replyDrafted: true, unkept: true }, standing)).toBe('draft');
+    expect(askTurnFate({ ...turn, reply: 'Warmer', replyDrafted: true, unkept: false }, standing)).toBe('kept');
+    expect(askTurnFate({ ...turn, reply: 'Warmer', replyDrafted: true }, standing)).toBe('kept');
+    expect(askTurnFate({ ...turn, reply: 'Warmer', replyDrafted: true, unkept: false, discarded: true }, standing)).toBe('discarded');
+    expect(askTurnFate({ ...turn, discarded: true }, standing)).toBe('discarded');
+    expect(askTurnFate({ ...turn, reply: 'Nothing to change.', replyDrafted: false }, standing)).toBe('said');
   });
 
   it('never claims a reply read back from storage (words only) as kept', () => {
-    expect(askTurnFate({ reply: 'Warmer' })).toBe('said');
+    expect(askTurnFate({ ...turn, reply: 'Warmer' }, standing)).toBe('said');
+  });
+
+  it('never says Kept for a Keep that was undone without its draft coming back', () => {
+    const kept = { ...turn, reply: 'Warmer', replyDrafted: true, unkept: false };
+    // The Keep waits in Redo: the turn says it was undone.
+    expect(askTurnFate(kept, { standing: new Set(), undone: new Set(['Warmer please']) })).toBe('undone');
+    // The Keep left History both ways (Redo cleared): whether it stands cannot be known, so no Kept mark.
+    expect(askTurnFate(kept, { standing: new Set(), undone: new Set() })).toBe('said');
   });
 });
 

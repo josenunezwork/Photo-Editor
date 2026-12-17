@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
-import type { AskTurnFate } from './askTurnFate';
+import type { AskKeepStanding, AskTurnFate } from './askTurnFate';
+import { askKeepReceipt } from './host/askDocumentConversations';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 
-export type AskTurnGlyphKind = AskTurnFate | 'undone';
+export type AskTurnGlyphKind = AskTurnFate;
 
 /** Local copy of the motion tokens this file uses, until the shared motion module lands. */
 const MO = { swap: 160, enter: 240, arrive: 320, tick: 220, tickDelay: 140 } as const;
@@ -100,6 +101,16 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
   </svg>;
 }
 
+/** The request words of the Ask Keeps in the photo's Undo and Redo stacks, read from History and never written. */
+export function useAskKeepStanding(): AskKeepStanding {
+  const undoStack = useEditorStore(state => state.history.undoStack);
+  const redoStack = useEditorStore(state => state.history.redoStack);
+  return useMemo(() => {
+    const words = (stack: readonly Parameters<typeof askKeepReceipt>[0][]) => new Set(stack.flatMap(command => askKeepReceipt(command)?.requests ?? []));
+    return { standing: words(undoStack), undone: words(redoStack) };
+  }, [undoStack, redoStack]);
+}
+
 /** Shows the History panel, as the rail's History button does. It changes nothing in History. */
 function showHistoryPanel(): void {
   useAgentWorkspaceStore.setState({ askDockExpanded: true });
@@ -110,7 +121,8 @@ function showHistoryPanel(): void {
 
 /**
  * The mark in an earlier turn's 16 px gutter. A kept turn's mark is the way to its History entry; the others only
- * say what happened. `Discarded` is written beside its mark and a plain reply needs no name, so those two are hidden.
+ * say what happened. `Discarded` is written beside its mark and a plain reply needs no name, so those two are hidden;
+ * a draft and an undone Keep carry their names.
  */
 export function AskTurnMark({ fate }: Readonly<{ fate: AskTurnFate }>) {
   if (fate === 'kept') {
@@ -122,7 +134,7 @@ export function AskTurnMark({ fate }: Readonly<{ fate: AskTurnFate }>) {
     </button>;
   }
   return <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center">
-    <AskTurnGlyph kind={fate} size={12} label={fate === 'draft' ? ASK_TURN_MARKS_COPY.draft : undefined} />
+    <AskTurnGlyph kind={fate} size={12} label={fate === 'draft' ? ASK_TURN_MARKS_COPY.draft : fate === 'undone' ? ASK_TURN_MARKS_COPY.undone : undefined} />
   </span>;
 }
 
