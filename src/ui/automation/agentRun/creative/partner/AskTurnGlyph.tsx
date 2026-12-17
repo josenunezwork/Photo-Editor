@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
-import type { AskKeepStanding, AskTurnFate } from './askTurnFate';
+import { readAskKeepStanding, type AskKeepSightings, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
 import { askKeepReceipt, askKeepReceiptsVersion, subscribeAskKeepReceipts } from './host/askDocumentConversations';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
@@ -107,16 +107,16 @@ export function useAskKeepStanding(): AskKeepStanding {
   const undoStack = useEditorStore(state => state.history.undoStack);
   const redoStack = useEditorStore(state => state.history.redoStack);
   const receipts = useSyncExternalStore(subscribeAskKeepReceipts, askKeepReceiptsVersion, askKeepReceiptsVersion);
-  return useMemo(() => {
-    const words = (stack: readonly Parameters<typeof askKeepReceipt>[0][]) => new Set(stack.flatMap(command => askKeepReceipt(command)?.turns ?? []));
-    return { standing: words(undoStack), undone: words(redoStack) };
-    // A Keep's receipt is written after its command enters History, so `receipts` re-reads the WeakMap when it lands.
+  // Where each turn's Keep was last seen, so a Keep whose Redo is cleared reads as gone (see `readAskKeepStanding`).
+  const sightings = useRef<AskKeepSightings>(new Map());
+  return useMemo(() => readAskKeepStanding(undoStack, redoStack, command => askKeepReceipt(command)?.turns, sightings.current),
+    // A Keep's receipt may be written after its command enters History, so `receipts` re-reads the WeakMap when it lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `receipts` re-runs the read; its value is not used.
-  }, [undoStack, redoStack, receipts]);
+    [undoStack, redoStack, receipts]);
 }
 
 /** Shows the History panel, as the rail's History button does. It changes nothing in History. */
-function showHistoryPanel(): void {
+export function showHistoryPanel(): void {
   useAgentWorkspaceStore.setState({ askDockExpanded: true });
   const editor = useEditorStore.getState();
   editor.focusPanel('history');
