@@ -123,7 +123,8 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
   const quiet = railLineQuietSeconds(line);
   return <span ref={host} data-general-image-rail-latest="true" aria-hidden="true" title={line.text}
     className={`col-start-2 col-end-4 line-clamp-2 break-words text-[11px] font-normal leading-4 text-secondary ${still ? '' : 'animate-fade-in'}`} style={still ? undefined : { animationDuration: `${String(LIVE_LINE_MO.swap)}ms` }}>
-    {line.text}{quiet !== null ? <span data-general-image-rail-quiet="true" className="numeric text-secondary"> · {askWorkingElapsed(quiet)}</span> : null}
+    {/* The seconds never wrap apart: the line breaks before the dot, so "13" and "s" stay together on one line. */}
+    {line.text}{quiet !== null ? <>{' '}<span data-general-image-rail-quiet="true" className="numeric whitespace-nowrap text-secondary">· {askWorkingElapsed(quiet)}</span></> : null}
   </span>;
 }
 

@@ -35,6 +35,20 @@ describe('askComposerRestLines', () => {
     expect(lines.slice(1).map(line => line.example)).toEqual(['A bit more', 'A bit less', 'grain']);
   });
 
+  it('never offers again a starter this thread already asked for, so a kept or discarded request is not suggested', () => {
+    const afterWarmer = askComposerRestLines({ continuation: true, area: false, draft: false, asked: ['make it warmer'] });
+    expect(afterWarmer.slice(1).map(line => line.example)).toEqual(['Increase contrast', 'golden hour', 'Make it brighter']);
+    const afterContrast = askComposerRestLines({ continuation: true, area: false, draft: false, asked: ['make it warmer', ' increase contrast '] });
+    expect(afterContrast.slice(1).map(line => line.example)).toEqual(['golden hour', 'Make it brighter', 'vignette']);
+    const draft = askComposerRestLines({ continuation: true, area: false, draft: true, asked: ['grain'] });
+    expect(draft.slice(1).map(line => line.example)).toEqual(['A bit more', 'A bit less', 'vignette']);
+    for (const area of [false, true]) {
+      const lines = askComposerRestLines({ continuation: true, area, draft: false, asked: ASK_STARTERS.slice(0, 3).map(item => item.text) });
+      expect(lines.length).toBe(4);
+      for (const line of lines.slice(1)) expect(ASK_STARTERS.slice(0, 3).map(item => item.text)).not.toContain(line.example);
+    }
+  });
+
   it('only ever offers words Ask serves on the device, shown with typographic quotes', () => {
     for (const continuation of [false, true]) for (const area of [false, true]) for (const draft of [false, true]) {
       for (const line of askComposerRestLines({ continuation, area, draft }).slice(1)) {

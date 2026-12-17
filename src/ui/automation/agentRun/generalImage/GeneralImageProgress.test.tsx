@@ -263,6 +263,9 @@ describe('GeneralImageProgress', () => {
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(latest()).toBe('Looking at your photo and your words · 10 s');
     expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('numeric');
+    // A narrow column breaks the line before the dot, never between the number and its unit.
+    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.className).toContain('whitespace-nowrap');
+    expect(rendered.container.querySelector('[data-general-image-rail-quiet]')?.textContent).toBe('· 10 s');
     const second = entry(2, 'inspect');
     rendered.rerender(<ProgressLine {...props} view={view({ journal: [first, second] })} />);
     act(() => { vi.advanceTimersByTime(0); });

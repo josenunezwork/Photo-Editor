@@ -477,7 +477,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}
     {recalledAt !== null && text.length > 0 ? <span data-ask-composer-recall-position="true" aria-hidden="true"
       className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_REST_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
-    {restMounted ? <AskComposerRest continuation={continuation} area={areaQuestion !== null} fieldRef={fieldRef}
+    {restMounted ? <AskComposerRest continuation={continuation} area={areaQuestion !== null} asked={requestHistory} fieldRef={fieldRef}
       restartKey={`${openDocumentId ?? ''}:${requestSessionId}:${requestCount}`} onExample={example => { restExample.current = example; }} /> : null}
     </div>
     <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">

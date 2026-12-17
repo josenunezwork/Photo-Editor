@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
-import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, type AskTurnGlyphKind } from './AskTurnGlyph';
+import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, useAskKeepStanding, type AskTurnGlyphKind } from './AskTurnGlyph';
+import { rememberAskKeepReceipt } from './host/askDocumentConversations';
 import { askTurnFate, askTurnKey } from './askTurnFate';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 
@@ -68,6 +69,27 @@ describe('askTurnFate', () => {
     expect(askTurnFate(second, keeps)).toBe('undone');
     // A reused id with other words (a cleared thread) is another turn.
     expect(askTurnFate({ ...first, text: 'Cooler please' }, keeps)).toBe('said');
+  });
+});
+
+describe('useAskKeepStanding', () => {
+  it('reads a Keep whose receipt is written after its command enters History, as a Keep does', () => {
+    const turn = { id: 'ask-message-1', text: 'More vivid' };
+    const before = useEditorStore.getState().history;
+    const command = { label: 'Keep' } as unknown as (typeof before.undoStack)[number];
+    const Probe = () => {
+      const fate = askTurnFate({ ...turn, reply: 'More vivid, +30 %', replyDrafted: true, unkept: false }, useAskKeepStanding());
+      return <span data-fate={fate ?? ''} />;
+    };
+    try {
+      const { container } = render(<Probe />);
+      act(() => { useEditorStore.setState({ history: { ...before, undoStack: [command] } }); });
+      expect(container.querySelector('span')!.getAttribute('data-fate')).toBe('said');
+      act(() => { rememberAskKeepReceipt(command, { restorable: null, requests: [turn.text], turns: [askTurnKey(turn)] }); });
+      expect(container.querySelector('span')!.getAttribute('data-fate')).toBe('kept');
+    } finally {
+      useEditorStore.setState({ history: before });
+    }
   });
 });
 

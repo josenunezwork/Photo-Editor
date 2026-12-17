@@ -40,6 +40,24 @@ describe('AskThreadScrollCues', () => {
     expect(document.querySelector('[data-ask-latest-dot]')).toBeNull();
   });
 
+  it('keeps a reader at the bottom there when the scroller shrinks under a taller composer, and leaves one who scrolled up', () => {
+    let resized: (() => void) | null = null;
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    const { scroller } = mount({ top: 600, height: 1000, client: 400 });
+    // A mark's chip grows the composer: the scroller is 60 px shorter and the newest row's controls fall below its edge.
+    metrics(scroller, { top: 600, height: 1000, client: 340 });
+    act(() => { resized!(); });
+    expect(scroller.scrollTop).toBe(660);
+    expect(pill()).toBeNull();
+    // Scrolled up to read: a resize leaves the place, and the pill offers the way back.
+    metrics(scroller, { top: 100, height: 1000, client: 340 });
+    act(() => { scroller.dispatchEvent(new Event('scroll')); });
+    metrics(scroller, { top: 100, height: 1000, client: 300 });
+    act(() => { resized!(); });
+    expect(scroller.scrollTop).toBe(100);
+    expect(pill()?.getAttribute('data-state')).toBe('open');
+  });
+
   it('shows no cue when inactive', () => {
     const { scroller } = mount({ top: 100, height: 1000, client: 400 }, false);
     expect(pill()).toBeNull();

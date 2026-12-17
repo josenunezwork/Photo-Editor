@@ -129,24 +129,27 @@ describe('the mark of the kind of stop sits beside the headline', () => {
     expect(renderStopped(makeView(overrides)).querySelector('[data-engine-state-mark]')?.getAttribute('data-engine-state-mark')).toBe(kind);
   });
 
-  it('draws the retry quiet while a usage limit has yet to lift, still pressable, and primary once it passes', () => {
+  it('holds the retry, drawn quiet, while a usage limit has yet to lift, and makes it primary once it passes', () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
     const region = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit', until: 1_000_000 + 60_000 } }));
     const retry = () => region.querySelector<HTMLButtonElement>('[data-general-image-failure-action="try-again"]')!;
     expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('quiet');
-    expect(retry().disabled).toBe(false);
+    // Never a ready Try Again beside "Back in 1 min": it waits for the time the sentence names.
+    expect(retry().disabled).toBe(true);
     // The wait is plain words with the clock, not a pill that looks pressable.
     const wait = region.querySelector('[data-engine-problem-wait]')!;
     expect(wait.tagName).toBe('SPAN');
     expect(wait.className).not.toMatch(/rounded-full|bg-panel|\bborder\b/u);
     act(() => { vi.advanceTimersByTime(60_001); });
     expect(retry().getAttribute('data-general-image-failure-action-look')).toBe('primary');
+    expect(retry().disabled).toBe(false);
     vi.useRealTimers();
     cleanup();
     // A limit with no known reset keeps the one primary way forward.
     const unknown = renderStopped(makeView({ terminalReason: 'provider-unavailable', engineProblem: { kind: 'usage-limit' } }));
     expect(unknown.querySelector('[data-general-image-failure-action="try-again"]')!.getAttribute('data-general-image-failure-action-look')).toBe('primary');
+    expect(unknown.querySelector<HTMLButtonElement>('[data-general-image-failure-action="try-again"]')!.disabled).toBe(false);
   });
 
   it('keeps the tone attribute, takes the warning colour only on the warning surface, and is never red', () => {
