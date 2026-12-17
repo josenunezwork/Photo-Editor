@@ -304,3 +304,18 @@ it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it
   fireEvent.blur(preview);
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
 });
+
+it('waits on six house-sheen frames, not grey pulses, before any sample exists', () => {
+  (mocks.proposal.authoring as { samples: string[] }).samples = [];
+  const { container } = renderPanel();
+  expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(6);
+  expect(container.querySelector('.animate-pulse, [class*="animate-pulse"]')).toBeNull();
+});
+
+it('speaks the preview words from the copy module', () => {
+  expect(PREVIEW_COPY.label).toBe('Preview of the look, before and after');
+  expect([0, 4, 50, 96, 100].map(PREVIEW_COPY.valueText)).toEqual(['After', 'After', 'Before 50% across', 'Before', 'Before']);
+  withPassedSample();
+  renderPanel();
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(PREVIEW_COPY.valueText(0));
+});
