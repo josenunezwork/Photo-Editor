@@ -40,7 +40,7 @@ const engineConnection = vi.hoisted(() => ({
   discover: vi.fn(async () => {}),
   connect: vi.fn(async () => {}),
 }));
-vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {},
   generalImageConnection: {
     get: () => engineConnection.state,
     probing: () => false,
