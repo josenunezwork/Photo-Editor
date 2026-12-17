@@ -54,6 +54,7 @@ import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSub
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
+import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
@@ -2438,6 +2439,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const keptGraph = keepingView.displayedFrame?.attempt.origin === 'local' ? keepingView.currentDraft?.graph : null;
     const requiresMarkedArea = conversation.draftLook?.look.requiresMarkedArea === true;
     const lookName = keepingView.brief?.originalText ?? '';
+    // The turns this Keep settles, by identity, so only they read Kept in the thread (never a turn with the same words).
+    const keptTurns = messages.filter(message => message.unkept).map(askTurnKey);
     const beforeKeep = useEditorStore.getState().document;
     setUndone(false);
     const stopsBefore = stopCount.current;
@@ -2472,7 +2475,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // History may have trimmed an earlier Keep while publishing this one.
         const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
         setEngineKeepState(null);
-        rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests });
+        rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests, turns: keptTurns });
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();
