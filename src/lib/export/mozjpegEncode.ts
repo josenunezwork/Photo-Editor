@@ -89,7 +89,9 @@ export function mozjpegOptionsFor(quality: number, mode: MozjpegMode = 'progress
     smoothing: 0,
     color_space: MOZJPEG_COLOR_SPACE_YCBCR,
     quant_table: 0,
-    trellis_multipass: true,
+    // `trellis_multipass` relies on progressive multi-scan passes; enabling it with `progressive: false`
+    // degrades baseline trellis by up to ~5 dB on sharp-edge backdrops for ~1 byte saved.
+    trellis_multipass: progressive,
     trellis_opt_zero: true,
     trellis_opt_table: true,
     trellis_loops: 1,

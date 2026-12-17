@@ -244,7 +244,7 @@ describe('lazy MozJPEG high-compression JPEG export', () => {
         expect(progBytes!.length, `${kind} q${q} progressive < baseline`).toBeLessThanOrEqual(baseBytes!.length);
         expect(progBytes!.length, `${kind} q${q} progressive < js`).toBeLessThan(jsBytes.length);
         // Annex K tables keep PSNR and SSIM within tight tolerance of jpeg-js at every quality step.
-        expect(psnr(image.data, baseDec), `${kind} q${q} base psnr`).toBeGreaterThanOrEqual(jsPsnr - 1.6);
+        expect(psnr(image.data, baseDec), `${kind} q${q} base psnr`).toBeGreaterThanOrEqual(jsPsnr - 1.0);
         expect(ssim(image.data, baseDec, size, size), `${kind} q${q} base ssim`).toBeGreaterThanOrEqual(jsSsim - 0.015);
         expect(psnr(image.data, progDec), `${kind} q${q} psnr`).toBeGreaterThanOrEqual(jsPsnr - 0.8);
         expect(ssim(image.data, progDec, size, size), `${kind} q${q} ssim`).toBeGreaterThanOrEqual(jsSsim - 0.015);
