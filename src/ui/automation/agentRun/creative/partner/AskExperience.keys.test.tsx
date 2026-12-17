@@ -256,8 +256,8 @@ describe('Ask review keys', () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onKeep = vi.fn();
     render(<AskExperience {...props(checked, { onKeep })} />);
-    const hold = within(bar()).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-    await waitFor(() => expect(hold.disabled).toBe(false));
+    const hold = within(bar()).getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBeNull());
     fireEvent.keyDown(chip(), { key: 'h' });
     expect(hold.getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(chip(), { key: 'k' });
@@ -278,7 +278,7 @@ describe('Ask review keys', () => {
     expect(keep.getAttribute('title')).toBeNull();
     expect(keep.getAttribute('aria-keyshortcuts')).toBe('K');
     expect(within(bar()).getByRole('button', { name: ASK_COPY.discard }).getAttribute('aria-keyshortcuts')).toBe('Escape');
-    expect(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore }).getAttribute('aria-keyshortcuts')).toBe('H');
+    expect(within(bar()).getByRole('button', { name: ASK_COPY.before }).getAttribute('aria-keyshortcuts')).toBe('H');
     const list = document.querySelector('[data-ask-keys="true"]')!;
     expect(within(list as HTMLElement).getByText(ASK_COPY.keys)).not.toBeNull();
     for (const hint of ASK_SHORTCUT_HINTS) expect(within(list as HTMLElement).getByText(hint.action)).not.toBeNull();

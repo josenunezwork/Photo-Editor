@@ -2507,7 +2507,8 @@ describe('CP02 displayed progressive preview, mounted on the real Ask surface', 
       expect(screen.getByText(ASK_COPY.checkingDraft)).not.toBeNull();
       const keeps = screen.getAllByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement[];
       expect(keeps).toHaveLength(2);
-      for (const keep of keeps) { expect(keep.disabled).toBe(true); fireEvent.click(keep); }
+      // The bar's Keep refuses with aria-disabled (it keeps focus); the panel's is natively disabled.
+      for (const keep of keeps) { expect(keep.disabled || keep.getAttribute('aria-disabled') === 'true').toBe(true); fireEvent.click(keep); }
       expect(live.session.keep).not.toHaveBeenCalled();
 
       publish(null);
