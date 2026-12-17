@@ -304,7 +304,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
     // BSD-3-Clause / IJG / zlib), unmodified from node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm.
     // 251,524 B raw / 58,953 B gzip, under the 64 kB precache ceiling; loaded only when high-compression JPEG
-    // export is explicitly chosen, never in boot bytes.
+    // export is explicitly chosen, never in boot bytes. Emitted in codec-ondemand/ (online-once), not background-warmed.
     feature: 'mozjpeg-encode',
     sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm',
     sha256: '24d4177f1c4963e2058b107189249651c61fdef125570e79b1dfb63c8bb49326',
@@ -314,8 +314,8 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
     // Lossy WebP fallback encoder (pf-webpavif): @jsquash/webp 1.5.0 (Apache-2.0 wrapper around libwebp, BSD-3-Clause),
     // the SIMD build unmodified from node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm. 345,584 B raw /
-    // 125,661 B gzip (-9), over the 64 kB precache ceiling, so it ships in heic-lazy/ and is fetched only when the
-    // canvas cannot write WebP (Safari). The AVIF encoder (3.49 MB) is Node-only and never emitted.
+    // 125,661 B gzip (-9), over the 64 kB precache ceiling, so it ships in the first-use codec-ondemand/ root (online-once:
+    // never precached or background-warmed) and is fetched only when the canvas cannot write WebP (Safari). The AVIF encoder (3.49 MB) is Node-only and never emitted.
     feature: 'webp-encode',
     sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm',
     sha256: '39c279269ec1163b987b6d69749458e3d5b03b9585f58b6ca5455b76b504a305',
@@ -673,6 +673,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'raw-wasm',
   'litert-wasm',
   'heic-lazy',
+  'codec-ondemand',
   'agent-lazy',
   'lut-lazy',
   'provenance-lazy',
@@ -899,6 +900,8 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'agent-provider-lazy/',
   // The HEIC decoder's loader and `libheif.wasm` (ADR 0011, 2026-12-15).
   'heic-lazy/',
+  // The Safari WebP and MozJPEG export encoders: fetched on the export that needs them, never warmed.
+  'codec-ondemand/',
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback, which no offline path needs.
   'menu-rare-lazy/',
   // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
@@ -1040,6 +1043,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'canvas-extension-lazy',
   'agent-provider-lazy',
   'heic-lazy',
+  'codec-ondemand',
   'menu-rare-lazy',
   // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
   // Reserved empty: no worker ships yet. Charged here rather than to the Agent

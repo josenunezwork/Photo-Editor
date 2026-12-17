@@ -139,7 +139,7 @@ describe('finding 2: MozJPEG is opt-in, not dragged into every bundle that reach
     expect(mozjpegEncodeCalls()).toBe(before);
   });
   it('the WASM ships in the on-demand root, not the install-precached assets root', () => {
-    expect(sharedLazyWasmFileName('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm')).toMatch(/^heic-lazy\//u);
+    expect(sharedLazyWasmFileName('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm')).toMatch(/^codec-ondemand\//u);
   });
   it('registering opts in', async () => {
     await import('./mozjpegRegister');

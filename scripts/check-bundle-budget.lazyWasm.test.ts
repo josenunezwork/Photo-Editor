@@ -71,7 +71,7 @@ const mainBuild = (): WasmReport => ({
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
     'assets/mozjpeg_enc-24d4177f.wasm': { ...mozjpegSize },
-    'heic-lazy/webp_enc_simd-39c27926.wasm': { ...webpSize },
+    'codec-ondemand/webp_enc_simd-39c27926.wasm': { ...webpSize },
   },
 });
 const budget = (lazyModules?: readonly LazyWasmModule[]): WasmBudget => ({
@@ -100,7 +100,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'heic-lazy/libheif-BfiPCEgt.wasm',
       'heic-lazy/icc_transform-12345678.wasm',
       'assets/mozjpeg_enc-24d4177f.wasm',
-      'heic-lazy/webp_enc_simd-39c27926.wasm',
+      'codec-ondemand/webp_enc_simd-39c27926.wasm',
     ]);
     expect(gate(report)).toEqual([]);
   });
@@ -377,7 +377,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(measureGzipBytes(bytes)).toBe(webpSize.gzipBytes);
     expect(bytes.byteLength).toBeLessThanOrEqual(WEBP.rawBudgetBytes);
     expect(measureGzipBytes(bytes)).toBeLessThanOrEqual(WEBP.gzipBudgetBytes);
-    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['./heic-lazy/webp_enc_simd-39c27926.wasm'] }))
+    expect(gate(mainBuild(), LAZY_WASM_MODULES, { ...quiet, precacheUrls: ['./codec-ondemand/webp_enc_simd-39c27926.wasm'] }))
       .toEqual([expect.stringContaining('in the install precache')]);
   });
 });
