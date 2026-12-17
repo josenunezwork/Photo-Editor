@@ -26,7 +26,7 @@ const PEEK_HOLD_MS = 0;
 const PILL_INSET_PX = 8;
 const PILL_WIDTH_PX = { before: 56, after: 48 } as const;
 const PILL_FADE_PX = 28;
-/** The grip is one 24 px circle that grows to 1.2x under the pointer and 1.3x while dragged (not at all under reduced motion). */
+/** The grip is one 28 px disc that grows to 1.2x under the pointer and 1.3x while dragged (not at all under reduced motion). */
 const GRIP_GROW = { idle: 1, hover: 1.2, drag: 1.3 } as const;
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
@@ -40,8 +40,7 @@ function GripGlyph() {
     <path d="M10.5 5 13.5 8l-3 3" />
   </svg>;
 }
-/** The resting handle carries a short stretch of the divider line above and below it. */
-const STUB_PX = 14;
+
 
 /** The photo without the result, as a picture of the whole photo. The caller owns `image` and may close it once replaced. */
 export interface ResultSplitCompareBefore {
@@ -224,7 +223,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   };
 
   const percent = Math.round(fraction * 100);
-  // Under reduced motion the grip never moves or grows; hover and drag show as a heavier, Ask-coloured ring instead.
+  // Under reduced motion the grip never moves or grows; hover and drag show as a tinted Ask disc instead.
   const still = reducedMotion();
   const engaged = dragging || hovering;
   const handleLeft = splitCompareHandleLeft(span, x);
@@ -239,32 +238,31 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
         imageRendering: viewport.zoom > 1 ? 'pixelated' : undefined, ...glide('clip-path') }} />
     {open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
       style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
-    {open ? <span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
+    <span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
       style={{ left: span.left + PILL_INSET_PX, top: span.top + 8,
-        opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{COPY.before}</span> : null}
-    {open ? <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
+        opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{COPY.before}</span>
+    <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
       style={{ right: area.width - (span.left + span.width) + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((span.left + span.width - PILL_INSET_PX - PILL_WIDTH_PX.after - x) / PILL_FADE_PX), ...glide('opacity') }}>
       <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: 'var(--ask)' }} />{COPY.after}
-    </span> : null}
+    </span>
     {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
-      className="pointer-events-none absolute w-0.5 rounded-full bg-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
-      style={{ left: handleLeft + SPLIT_COMPARE_HANDLE.width / 2 - 1, top: handleTop - STUB_PX, height: SPLIT_COMPARE_HANDLE.height + STUB_PX * 2 }} />}
+      className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+      style={{ left: handleLeft + SPLIT_COMPARE_HANDLE.width / 2 - 1, top: span.top, height: span.height }} />}
     <div role="slider" tabIndex={0} aria-label={COPY.handle} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
       aria-valuetext={percent <= 0 ? COPY.valueRest : percent >= 100 ? COPY.valueAll : COPY.value(percent)} title={COPY.handleTitle}
       data-result-split-compare-handle={dragging ? 'dragging' : 'idle'}
-      className="focus-ring pointer-events-auto absolute flex cursor-ew-resize touch-none select-none items-center justify-center rounded-full text-primary [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-['']"
+      className="group pointer-events-auto absolute flex outline-none cursor-ew-resize touch-none select-none items-center justify-center rounded-full text-primary [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-['']"
       style={{ left: handleLeft, top: handleTop,
         width: SPLIT_COMPARE_HANDLE.width, height: SPLIT_COMPARE_HANDLE.height, ...glide('left') }}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerLost} onLostPointerCapture={pointerLost}
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
       <span aria-hidden="true" data-result-split-compare-grip={dragging ? 'drag' : hovering ? 'hover' : 'idle'}
-        className="pointer-events-none flex size-6 items-center justify-center rounded-full floating-material shadow-lg shadow-black/30"
-        style={{ border: `${engaged ? '2px' : '1.5px'} solid ${engaged ? 'var(--ask)' : 'var(--border)'}`,
-          color: engaged ? 'var(--ask)' : undefined,
+        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-[0_2px_8px_rgba(0,0,0,0.35)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1"
+        style={{ background: engaged ? 'var(--ask-muted)' : 'var(--bg-panel-raised)',
           transform: still ? undefined : `scale(${String(GRIP_GROW[dragging ? 'drag' : hovering ? 'hover' : 'idle'])})`,
-          transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>
+          transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}, background-color ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>
         <GripGlyph />
       </span>
     </div>
