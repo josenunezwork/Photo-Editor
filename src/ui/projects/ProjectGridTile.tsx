@@ -7,6 +7,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { Checkbox } from '@/ui/primitives';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
+import { MOTION_EASE } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
@@ -132,7 +133,6 @@ function ProjectRunWaitingGlyph() {
 const FINISH_MS = 1400;
 const FLASH_MS = 320;
 const DRAW_MS = 220;
-const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 /** A check that draws itself once (stroke-dashoffset, 220ms) inside a success ring; still under reduced motion. */
 function ProjectRunDoneGlyph() {
@@ -140,7 +140,7 @@ function ProjectRunDoneGlyph() {
   useLayoutEffect(() => {
     const node = stroke.current;
     if (!node || stillRequested() || typeof node.animate !== 'function') return;
-    node.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: SETTLE_EASE, fill: 'backwards' });
+    node.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: MOTION_EASE.settle, fill: 'backwards' });
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
@@ -178,7 +178,7 @@ function ProjectTileFinishFlash({ square, thumbnailHeight }: { square: boolean; 
     node.animate([
       { boxShadow: '0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent)', opacity: 1 },
       { boxShadow: '0 0 0 6px color-mix(in srgb, var(--success) 0%, transparent)', opacity: 0 },
-    ], { duration: FLASH_MS, easing: SETTLE_EASE, fill: 'both' });
+    ], { duration: FLASH_MS, easing: MOTION_EASE.settle, fill: 'both' });
   }, []);
   return <span ref={ring} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 rounded-lg" data-project-run-flash=""
     style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined, opacity: 0 }} />;

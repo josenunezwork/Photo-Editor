@@ -4,15 +4,10 @@ import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { projectTileEnergyTints } from '@/ui/projects/projectTileEnergy';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 import { RUN_NOW_MAKING_LIMIT, useProjectRunNowPhotos } from './useProjectRunNowPhotos';
 
-/** Motion tokens this strip uses; a later lane swaps this const for the shared motion module. */
-const MO = { swap: 160, enter: 240, tick: 220 } as const;
-// WAAPI cannot read CSS variables, so the two curves are spelled out: --ease-ai-settle and --ease-out.
-const EASE_SETTLE = 'cubic-bezier(0.16, 1, 0.3, 1)';
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
 
 /** Eight slots in one fixed row: up to three being made on the left, the newest finished on the right. */
 export const RUN_NOW_SLOTS = 8;
@@ -63,7 +58,7 @@ function useSettleMotion(row: RefObject<HTMLDivElement | null>, ghosts: RefObjec
       const dx = previous.x - place.x;
       const dy = previous.y - place.y;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
-      place.node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: MO.enter, easing: EASE_SETTLE });
+      place.node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
     }
     const layer = ghosts.current;
     if (!layer) return;
@@ -75,7 +70,7 @@ function useSettleMotion(row: RefObject<HTMLDivElement | null>, ghosts: RefObjec
       ghost.setAttribute('inert', '');
       Object.assign(ghost.style, { position: 'absolute', left: `${previous.x}px`, top: `${previous.y}px`, margin: '0' });
       layer.appendChild(ghost);
-      ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MO.swap, easing: EASE_IN, fill: 'forwards' }).onfinish = () => ghost.remove();
+      ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.in, fill: 'forwards' }).onfinish = () => ghost.remove();
     }
   });
 }
@@ -86,7 +81,7 @@ function ReadyBadgeGlyph({ draw }: { readonly draw: boolean }) {
   useLayoutEffect(() => {
     const node = tick.current;
     if (!draw || !node || stillNow() || typeof node.animate !== 'function') return;
-    node.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MO.tick, easing: EASE_OUT, fill: 'backwards' });
+    node.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out, fill: 'backwards' });
   }, [draw]);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
     strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="text-success" data-project-run-now-glyph="ready">

@@ -7,7 +7,7 @@
  * `[role='menuitem']` a 150 ms transition at the same specificity as a single class, and it is emitted after this
  * file, so a bare `.mo-press` would lose its timing on those rows.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 
@@ -65,34 +65,46 @@ export function playMotion(el: Element, motion: MotionName, options: { delay?: n
   if (motionStill() || typeof el.animate !== 'function') return null;
   const { frames, ms, easing } = MOTIONS[motion];
   const steps = Math.min(Math.max(options.index ?? 0, 0), MOTION_STAGGER_STEPS);
-  const fill: FillMode = motion === 'dismiss' || motion === 'launch' ? 'forwards' : 'both';
+  // An exit holds its end (the node is on its way out); anything else fills only its delay, so the finished motion
+  // leaves no inline transform behind to block `.mo-press` or a class's own transform.
+  const fill: FillMode = motion === 'dismiss' || motion === 'launch' ? 'forwards' : 'backwards';
   return el.animate(frames, { duration: ms, easing, delay: (options.delay ?? 0) + steps * MOTION_MS.stagger, fill });
 }
 
 const GHOST_LIMIT_MS = 1000;
 
+/** Drops every `id` and `data-*` attribute in `root`'s copy, so no query or `:has()` rule finds the copy as the real node. */
+function stripHooks(root: Element): void {
+  for (const node of [root, ...root.querySelectorAll('*')]) {
+    for (const name of node.getAttributeNames()) if (name === 'id' || name.startsWith('data-')) node.removeAttribute(name);
+  }
+}
+
 /**
  * Leaves an inert copy of `el` where it stands and plays `dismiss` on the copy, so the caller can remove the real
- * node (and commit whatever it stood for) at once. The copy sits in `el`'s parent at the same box, absolutely
- * placed against `el`'s containing block, and is removed on finish, cancel or after one second. Returns the copy,
- * or null when there is nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out).
+ * node (and commit whatever it stood for) at once. The copy sits in `el`'s parent on `el`'s layout box (before any
+ * transform), absolutely placed against `el`'s containing block, and starts from `el`'s computed transform, so a
+ * node moved by a translate class is not shifted twice. It carries no `id` or `data-*` hook, is `inert` and
+ * `aria-hidden`, and is removed on finish, cancel or after one second. Returns the copy, or null when there is
+ * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out).
  */
 export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { motion: 'dismiss' }): HTMLElement | null {
   const parent = el.parentElement;
   const box = el.offsetParent;
   if (!parent || !(box instanceof HTMLElement) || motionStill() || typeof el.animate !== 'function') return null;
-  const at = el.getBoundingClientRect();
-  const frame = box.getBoundingClientRect();
+  const computed = window.getComputedStyle(el);
+  const transform = computed.transform && computed.transform !== 'none' ? computed.transform : 'none';
   const ghost = el.cloneNode(true) as HTMLElement;
-  for (const node of [ghost, ...ghost.querySelectorAll('[id]')]) node.removeAttribute('id');
+  stripHooks(ghost);
   Object.assign(ghost.style, {
     position: 'absolute',
-    left: `${at.left - frame.left - box.clientLeft + box.scrollLeft}px`,
-    top: `${at.top - frame.top - box.clientTop + box.scrollTop}px`,
-    width: `${at.width}px`,
-    height: `${at.height}px`,
+    left: `${el.offsetLeft}px`,
+    top: `${el.offsetTop}px`,
+    width: `${el.offsetWidth}px`,
+    height: `${el.offsetHeight}px`,
     margin: '0',
     pointerEvents: 'none',
+    transform,
   });
   ghost.setAttribute('inert', '');
   ghost.setAttribute('aria-hidden', 'true');
@@ -100,8 +112,12 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { m
   let timer = 0;
   const remove = () => { window.clearTimeout(timer); ghost.remove(); };
   timer = window.setTimeout(remove, GHOST_LIMIT_MS);
-  const animation = playMotion(ghost, options.motion);
-  if (!animation) { remove(); return null; }
+  const { ms, easing } = MOTIONS[options.motion];
+  const from = transform === 'none' ? '' : ` ${transform}`;
+  const animation = ghost.animate(
+    [{ opacity: 1, transform }, { opacity: 0, transform: `translateY(${MOTION_EXIT_DROP_PX}px)${from}` }],
+    { duration: ms, easing, fill: 'forwards' },
+  );
   animation.addEventListener('finish', remove);
   animation.addEventListener('cancel', remove);
   return ghost;
@@ -123,20 +139,43 @@ export function usePresence(shown: boolean, ms: number): { mounted: boolean; lea
   return { mounted: shown || held, leaving };
 }
 
+/** SMIL `dur` values for a loop: one beat of the loop tempo, or half a beat for a comet, sheen or arc crossing. */
+export const MOTION_LOOP_DUR = Object.freeze({ tempo: `${String(MOTION_MS.tempo)}ms`, half: `${String(MOTION_MS.tempo / 2)}ms` });
+
 let visibilityWatchers = 0;
 let stopVisibilityWatch: (() => void) | null = null;
+const loopAnimations = new Set<Animation>();
+/** Each SVG held, with how many callers hold it. */
+const loopSvgs = new Map<SVGSVGElement, number>();
+
+const tabHidden = (): boolean => document.visibilityState === 'hidden';
+
+function holdLoop(animation: Animation, hidden: boolean): void {
+  if (hidden) animation.pause?.();
+  else if (animation.playState === 'paused') animation.play?.();
+}
+
+function holdSvg(svg: SVGSVGElement, hidden: boolean): void {
+  if (hidden) svg.pauseAnimations();
+  else svg.unpauseAnimations();
+}
 
 /**
- * Pauses every `[data-mo-loop]` animation while the tab is hidden, by setting `data-mo-paused` on `<html>`.
- * Ref-counted: one listener however many callers; the last release removes it and the attribute. Returns the
- * release, which is safe to call twice.
+ * Pauses every loop while the tab is hidden: CSS `[data-mo-loop]` animations (through `data-mo-paused` on `<html>`),
+ * `playLoop` animations and SVGs given to `pauseSvgLoopsWhenHidden`. Ref-counted: one listener however many callers;
+ * the last release removes it and the attribute. Returns the release, which is safe to call twice.
  */
 export function watchMotionVisibility(): () => void {
   if (typeof document === 'undefined') return () => undefined;
   visibilityWatchers += 1;
   if (visibilityWatchers === 1) {
     const root = document.documentElement;
-    const sync = () => { root.toggleAttribute('data-mo-paused', document.visibilityState === 'hidden'); };
+    const sync = () => {
+      const hidden = tabHidden();
+      root.toggleAttribute('data-mo-paused', hidden);
+      for (const animation of loopAnimations) holdLoop(animation, hidden);
+      for (const svg of loopSvgs.keys()) holdSvg(svg, hidden);
+    };
     sync();
     document.addEventListener('visibilitychange', sync);
     stopVisibilityWatch = () => { document.removeEventListener('visibilitychange', sync); root.removeAttribute('data-mo-paused'); };
@@ -148,4 +187,53 @@ export function watchMotionVisibility(): () => void {
     visibilityWatchers -= 1;
     if (visibilityWatchers === 0) { stopVisibilityWatch?.(); stopVisibilityWatch = null; }
   };
+}
+
+/**
+ * Plays an endless loop on `el`, one beat of the loop tempo unless `duration` says otherwise, paused while the tab
+ * is hidden. Null under reduced motion or without Web Animations. The caller cancels it when the work it shows ends;
+ * cancelling also releases the hidden-tab watch.
+ */
+export function playLoop(el: Element, frames: Keyframe[], options: { duration?: number; easing?: string; delay?: number } = {}): Animation | null {
+  if (motionStill() || typeof el.animate !== 'function') return null;
+  const animation = el.animate(frames, { duration: options.duration ?? MOTION_MS.tempo, easing: options.easing ?? 'linear', delay: options.delay ?? 0, iterations: Infinity });
+  if (typeof document === 'undefined') return animation;
+  loopAnimations.add(animation);
+  const release = watchMotionVisibility();
+  holdLoop(animation, tabHidden());
+  animation.addEventListener?.('cancel', () => { loopAnimations.delete(animation); release(); });
+  return animation;
+}
+
+/**
+ * Pauses the SMIL loops in `svg` while the tab is hidden (SVG timelines ignore CSS play state). Returns the release,
+ * which unpauses the SVG once its last holder lets go and is safe to call twice. A no-op where SVG timelines are missing.
+ */
+export function pauseSvgLoopsWhenHidden(svg: SVGSVGElement | null | undefined): () => void {
+  if (!svg || typeof svg.pauseAnimations !== 'function' || typeof document === 'undefined') return () => undefined;
+  loopSvgs.set(svg, (loopSvgs.get(svg) ?? 0) + 1);
+  const release = watchMotionVisibility();
+  holdSvg(svg, tabHidden());
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const holders = (loopSvgs.get(svg) ?? 1) - 1;
+    if (holders > 0) loopSvgs.set(svg, holders);
+    else { loopSvgs.delete(svg); svg.unpauseAnimations(); }
+    release();
+  };
+}
+
+/**
+ * Holds the SMIL loops in the SVG at or around `ref` paused while the tab is hidden, for as long as `running` is
+ * true. Use it on every SVG that carries a `repeatCount="indefinite"` animation.
+ */
+export function useSvgLoopsPauseWhenHidden(ref: RefObject<Element | null>, running: boolean): void {
+  useEffect(() => {
+    if (!running) return undefined;
+    const node = ref.current;
+    const svg = node instanceof SVGSVGElement ? node : node instanceof SVGElement ? node.ownerSVGElement : node?.querySelector('svg');
+    return pauseSvgLoopsWhenHidden(svg);
+  }, [ref, running]);
 }

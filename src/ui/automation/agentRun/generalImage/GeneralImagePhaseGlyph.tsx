@@ -1,9 +1,10 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { MOTION_LOOP_DUR, MOTION_MS, playLoop, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
-/** The motion tokens this file uses, in ms; one loop period for every glyph and the spine light. */
-const MO = { swap: 160, handOff: 120, tempo: 2400 } as const;
-const LOOP = { dur: `${String(MO.tempo / 1000)}s`, repeatCount: 'indefinite' } as const;
+/** One loop period for every glyph and the spine light: the grammar's loop tempo. */
+const LOOP = { dur: MOTION_LOOP_DUR.tempo, repeatCount: 'indefinite' } as const;
+// SMIL keySplines take bare control points, so the grammar's curves are spelled out here.
 const EASE_OUT = '0.2 0 0 1';
 const EASE_SETTLE = '0.16 1 0.3 1';
 const LINEAR = '0 0 1 1';
@@ -89,12 +90,14 @@ export function GeneralImagePhaseGlyph({ step, status, paused, still }: Readonly
   const live = status === 'live';
   const moving = live && !paused && !still;
   const Glyph = GLYPHS[step];
+  const svg = useRef<SVGSVGElement>(null);
+  useSvgLoopsPauseWhenHidden(svg, moving);
   const style: CSSProperties = {
     color: live ? (paused ? 'var(--border-control)' : 'var(--ask)') : 'var(--text-secondary)',
     opacity: live ? 1 : 0.7,
-    transition: still ? 'none' : ['color', 'opacity'].map(property => `${property} ${String(MO.swap)}ms var(--ease-out) ${String(live ? MO.handOff : 0)}ms`).join(', '),
+    transition: still ? 'none' : ['color', 'opacity'].map(property => `${property} ${String(MOTION_MS.swap)}ms var(--ease-out) ${String(live ? MOTION_MS.exit : 0)}ms`).join(', '),
   };
-  return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"
+  return <svg ref={svg} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false" className="shrink-0" style={style}
     data-general-image-rail-glyph={step} data-general-image-rail-glyph-status={live ? (paused ? 'paused' : 'live') : 'todo'}>
     <Glyph moving={moving} />
@@ -113,10 +116,9 @@ export function GeneralImageRailHeartbeat() {
   const light = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const element = light.current;
-    if (!element || typeof element.animate !== 'function') return undefined;
-    const run = element.animate([{ transform: 'translateY(-100%)' }, { transform: `translateY(${String(HEARTBEAT_PX)}px)` }],
-      { duration: MO.tempo, iterations: Infinity, easing: 'linear' });
-    return () => { run.cancel(); };
+    if (!element) return undefined;
+    const run = playLoop(element, [{ transform: 'translateY(-100%)' }, { transform: `translateY(${String(HEARTBEAT_PX)}px)` }]);
+    return () => { run?.cancel(); };
   }, []);
   return <span ref={light} aria-hidden="true" data-general-image-rail-heartbeat="true" className="pointer-events-none absolute inset-0 flex items-end"
     style={{ transform: 'translateY(-100%)' }}>

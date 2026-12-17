@@ -1,18 +1,15 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
+import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
 
-/** Local motion tokens until the shared module lands: swap 160 ms, the settle curve. */
-const MO = { swap: 160 } as const;
-const SETTLE = 'cubic-bezier(0.16, 1, 0.3, 1)';
-
 /** A thumbnail's arrival: scale 0.92 -> 1 and opacity 0.6 -> 1 over the swap token; returns the animation so a caller can cancel it. */
 function playArrival(node: HTMLElement | null): Animation | null {
   if (!node || typeof node.animate !== 'function') return null;
-  return node.animate([{ transform: 'scale(0.92)', opacity: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: MO.swap, easing: SETTLE });
+  return node.animate([{ transform: 'scale(0.92)', opacity: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.settle });
 }
 
 /** Plays the arrival once on mount while `enabled`; reduced motion gets none. */
@@ -52,12 +49,14 @@ const THUMB_LIFT = 'transition-transform duration-150 hover:-translate-y-px moti
 
 function thumbBorder(selected: boolean): string { return selected ? 'border-ask' : 'border-border'; }
 
-/** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every 1.4s, and a small Ask spark at the centre. */
+/** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every half loop beat, and a small Ask spark at the centre. */
 function DraftingSlot() {
   const reduced = useReducedMotion();
+  const frame = useRef<SVGSVGElement>(null);
+  useSvgLoopsPauseWhenHidden(frame, !reduced);
   const sheen = `drafting-sheen-${useId().replace(/:/g, '')}`;
   return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised [--sheen:0.12] [[data-theme=light]_&]:[--sheen:0.55]">
-    <svg viewBox="0 0 44 36" className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
+    <svg ref={frame} viewBox="0 0 44 36" className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
       <defs>
         <linearGradient id={sheen} gradientTransform="rotate(20)">
           <stop offset="0" stopColor="#fff" style={{ stopOpacity: 0 }} />
@@ -66,7 +65,7 @@ function DraftingSlot() {
         </linearGradient>
       </defs>
       {reduced ? null : <rect x="-14" y="-6" width="14" height="48" fill={`url(#${sheen})`}>
-        <animateTransform attributeName="transform" type="translate" from="0 0" to="58 0" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
+        <animateTransform attributeName="transform" type="translate" from="0 0" to="58 0" dur={MOTION_LOOP_DUR.half} repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
       </rect>}
       <path d="M22 11 L23.8 16.2 L29 18 L23.8 19.8 L22 25 L20.2 19.8 L15 18 L20.2 16.2 Z" fill="var(--ask)" />
     </svg>
@@ -170,7 +169,7 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
 
 function ringFlash(node: HTMLElement): Animation | null {
   if (typeof node.animate !== 'function') return null;
-  return node.animate([{ boxShadow: '0 0 0 3px var(--ask)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 320, easing: SETTLE });
+  return node.animate([{ boxShadow: '0 0 0 3px var(--ask)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.settle });
 }
 
 function TryThumbnail({ candidate, number, label, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; label: string; selected: boolean; disabled: boolean; onSelect: () => void }>) {

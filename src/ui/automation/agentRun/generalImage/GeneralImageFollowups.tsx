@@ -4,6 +4,7 @@ import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { ASK_CHIP_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
@@ -96,7 +97,7 @@ function FollowupNotice({ text }: Readonly<{ text: string | null }>) {
     shown.current = text;
     const node = line.current;
     if (!node || still || typeof node.animate !== 'function') return;
-    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.exit, easing: MOTION_EASE.out });
   }, [text, still]);
   return text ? <p ref={line} role="status" className="text-[12px] leading-5 text-primary">{text}</p> : null;
 }
@@ -209,7 +210,7 @@ function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
         style={{ width: `${String(clamped)}%`, background: 'var(--ask-action)' }} /> : null}
       <span data-general-image-dose-detent="true" className="absolute right-0 top-1/2 h-2.5 w-[1.5px] -translate-y-1/2 rounded-full bg-current opacity-70" />
       <svg data-general-image-dose-thumb="true" data-dose-scale={scale} width="16" height="16" viewBox="0 0 16 16" overflow="visible" className="absolute top-1/2"
-        style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>
+        style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : `transform ${String(MOTION_MS.swap)}ms ${MOTION_EASE.out}` }}>
         <path d={SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
       </svg>
     </div>

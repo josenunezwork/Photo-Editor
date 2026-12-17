@@ -20,6 +20,7 @@ import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/ask
 import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskStopControl';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
 
 const TERMINAL_PHASES: readonly GeneralImageTaskView['phase'][] = ['published', 'stopped', 'expired', 'failed'];
 
@@ -61,7 +62,7 @@ function useTaskClock(now: () => number, ticking: boolean): number {
 
 const LIVE_LINE_HOLD_MS = 1_500;
 /** Motion tokens this line uses: swap (one sentence replaces another) and the entrance rise in px. */
-const LIVE_LINE_MO = { swap: 160, rise: 4 } as const;
+const LIVE_LINE_MO = { swap: MOTION_MS.swap, rise: 4 } as const;
 const wallClock = () => Date.now();
 
 /**
@@ -115,7 +116,7 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
     const element = host.current;
     if (still || !element || typeof element.animate !== 'function') return;
     // The literal curve is var(--ease-out); the Web Animations API cannot read a CSS variable.
-    const run = element.animate([{ transform: `translateY(${String(LIVE_LINE_MO.rise)}px)` }, { transform: 'none' }], { duration: LIVE_LINE_MO.swap, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    const run = element.animate([{ transform: `translateY(${String(LIVE_LINE_MO.rise)}px)` }, { transform: 'none' }], { duration: LIVE_LINE_MO.swap, easing: MOTION_EASE.out });
     return () => { run.cancel(); };
   }, [line.key, still]);
   const quiet = railLineQuietSeconds(line);
@@ -168,8 +169,8 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
   useEffect(() => {
     const path = tick.current;
     if (still || !drawn || !path || typeof path.animate !== 'function') return;
-    const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' }),
-      mark.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(0.2, 0, 0, 1)' })];
+    const runs = [path.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out, fill: 'backwards' }),
+      mark.current?.animate([{ transform: 'scale(1)' }, { transform: `scale(${String(MOTION_SCALE.confirm)})` }, { transform: 'scale(1)' }], { duration: MOTION_MS.arrive, easing: MOTION_EASE.out })];
     return () => { for (const run of runs) run?.cancel(); };
   }, [still, drawn]);
   return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">

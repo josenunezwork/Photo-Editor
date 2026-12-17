@@ -2,13 +2,10 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { MOTION_EASE, MOTION_MS, playLoop } from '@/ui/primitives/motion';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_ENGINE_STEP_WORDS } from './projectMethodsCopy';
 
-/** Local motion tokens (ms) until the shared motion module lands; a later lane swaps this const for it. */
-const MO = { swap: 160, tick: 220, arrive: 320, halfTempo: 1200 } as const;
-/** `var(--ease-out)` spelled out, because the Web Animations API does not resolve custom properties. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
 
 export type ProjectEngineActivity = 'preparing' | 'writing' | 'trial';
 export type ProjectEngineStepState = 'waiting' | 'active' | 'done' | 'failed';
@@ -71,7 +68,7 @@ function StepGlyph({ state, still, settled }: Readonly<{ state: Exclude<ProjectE
   // track's first commit (a child's effect runs before its parent's), so a mark that was already true appears whole.
   useEffect(() => {
     if (state !== 'done' || still || !settled.current) return;
-    tick.current?.animate?.([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], { duration: MO.tick, easing: EASE_OUT });
+    tick.current?.animate?.([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only by design: a later reduced-motion or state change must not replay the draw.
   }, []);
   return <svg aria-hidden="true" className={NODE_HUE[state]} data-project-engine-step-glyph={state} fill="none" focusable="false" height="12"
@@ -96,12 +93,14 @@ function CallPip({ index, pulse, still }: Readonly<{ index: number; pulse: boole
   const dot = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (still) return;
-    dot.current?.animate?.([{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MO.swap, easing: EASE_OUT });
+    dot.current?.animate?.([{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only by design: the pip arrives once.
   }, []);
   useEffect(() => {
     if (!pulse || still) return;
-    const loop = dot.current?.animate?.([{ opacity: 0.5 }, { opacity: 1 }, { opacity: 0.5 }], { duration: MO.halfTempo, iterations: Infinity, easing: 'ease-in-out' });
+    // A breath on half the loop tempo, eased out both ways like the grammar's SMIL breaths; paused in a hidden tab.
+    const node = dot.current;
+    const loop = node ? playLoop(node, [{ opacity: 0.5, easing: MOTION_EASE.out }, { opacity: 1, easing: MOTION_EASE.out }, { opacity: 0.5 }], { duration: MOTION_MS.tempo / 2 }) : null;
     return () => { loop?.cancel(); };
   }, [pulse, still]);
   return <span className="absolute top-[calc(50%-2px)] -ml-0.5 size-1 rounded-full bg-[var(--ask)]" data-project-engine-pip={pulse ? 'more' : 'call'}
@@ -116,7 +115,7 @@ function Segment({ state, still, pips = 0, over = false }: Readonly<{ state: Pro
         strokeLinecap="round" strokeWidth="1" x1="0" x2="100%" y1="0.5" y2="0.5" />
     </svg>
     <span className="absolute inset-x-0 top-[calc(50%-0.5px)] block h-px origin-left bg-[var(--ask)]" data-project-engine-fill={state === 'filled' ? 'full' : 'none'}
-      style={{ transform: `scaleX(${state === 'filled' ? '1' : '0'})`, transition: still ? 'none' : `transform ${String(MO.arrive)}ms var(--ease-ai-settle)` }} />
+      style={{ transform: `scaleX(${state === 'filled' ? '1' : '0'})`, transition: still ? 'none' : `transform ${String(MOTION_MS.arrive)}ms var(--ease-ai-settle)` }} />
     {Array.from({ length: pips }, (_, index) => <CallPip index={index} key={index} pulse={over && index === pips - 1} still={still} />)}
   </span>;
 }

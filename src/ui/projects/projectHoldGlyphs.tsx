@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ASK_RING_RADIUS, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 /**
  * Why a photo was held, as nine drawn families: several reasons share one drawing when they look alike on the photo.
@@ -8,10 +9,6 @@ import { ASK_RING_RADIUS, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 export const HOLD_GLYPH_FAMILIES = ['size', 'edge', 'several', 'person', 'text', 'logo', 'outline', 'light', 'changed'] as const;
 export type ProjectHoldGlyphFamily = typeof HOLD_GLYPH_FAMILIES[number];
 
-/** Local copy of the shared motion tokens this file uses, until the shared motion module lands. */
-const MO = { swap: 160 } as const;
-/** The value of `--ease-ai-settle`; the Web Animations API takes no CSS variable. */
-const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const SIZE = 12;
 /** The family's 12 px stroke (1.25 px on screen), in the 16-unit grid. */
 const STROKE = askGlyphStrokeWidth(SIZE);
@@ -84,7 +81,7 @@ export function ProjectHoldGlyph({ family, className = '', enter = false }: { fa
   useLayoutEffect(() => {
     const node = root.current;
     if (!enter || !node || stillRequested() || typeof node.animate !== 'function') return;
-    node.animate([{ opacity: 0, transform: 'scale(0.85)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MO.swap, easing: SETTLE_EASE });
+    node.animate([{ opacity: 0, transform: 'scale(0.85)' }, { opacity: 1, transform: 'scale(1)' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.settle });
   }, [enter]);
   return <svg ref={root} aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={SIZE} height={SIZE} className={`shrink-0 ${className}`.trimEnd()}
     fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" data-project-hold-glyph={family}>

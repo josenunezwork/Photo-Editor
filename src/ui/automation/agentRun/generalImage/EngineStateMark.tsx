@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { GeneralImageEngineProblemKind } from '@/lib/automation/generalImage/engineProblem';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-/** Local copy of the motion tokens this mark uses, until the shared motion module lands. */
-const MO = { enter: 240, arrive: 320, stagger: 40 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
 /** "Absent or not ready", the dash the engine signal already uses. */
 const ABSENT_DASH = '1.6 2.2';
 
@@ -130,19 +128,19 @@ export function EngineStateMark({ kind, absent = false, size = 20, className }: 
     const drawn = [...svg.querySelectorAll<SVGGeometryElement>('[data-draw]')];
     const restore = (path: SVGGeometryElement) => { path.removeAttribute('pathLength'); path.style.strokeDasharray = ''; };
     if (fadesWhole(svg.dataset.engineStateMark as EngineStateMarkKind, svg.dataset.engineStateMarkAbsent === 'true')) {
-      running.push(svg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.enter, easing: EASE_OUT }));
+      running.push(svg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.enter, easing: MOTION_EASE.out }));
     } else {
       drawn.forEach((path, index) => {
         path.setAttribute('pathLength', '1');
         path.style.strokeDasharray = '1';
         // The opacity step hides the round cap a zero-length dash would show while the path waits its turn.
         const draw = path.animate([{ strokeDashoffset: 1, opacity: 0 }, { strokeDashoffset: 0.96, opacity: 1, offset: 0.04 }, { strokeDashoffset: 0, opacity: 1 }],
-          { duration: MO.arrive, delay: index * MO.stagger, easing: EASE_OUT, fill: 'backwards' });
+          { duration: MOTION_MS.arrive, delay: index * MOTION_MS.stagger, easing: MOTION_EASE.out, fill: 'backwards' });
         draw.onfinish = () => { restore(path); };
         running.push(draw);
       });
       for (const filled of svg.querySelectorAll<SVGElement>('[data-fade]')) {
-        running.push(filled.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.enter, delay: drawn.length * MO.stagger, easing: EASE_OUT, fill: 'backwards' }));
+        running.push(filled.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.enter, delay: drawn.length * MOTION_MS.stagger, easing: MOTION_EASE.out, fill: 'backwards' }));
       }
     }
     return () => {

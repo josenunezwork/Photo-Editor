@@ -10,9 +10,10 @@ let challenge: string | null = null;
 let pairedAddress: string | null = null;
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
+const notify = () => { for (const listener of listeners) listener(); };
 const publish = (value: EngineConnection) => {
   current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect };
-  for (const listener of listeners) listener();
+  notify();
 };
 const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
@@ -63,6 +64,8 @@ async function probe(): Promise<void> {
 
 export const generalImageConnection = {
   get: () => current,
+  /** True while a check runs, whoever started it. Read-only: subscribers hear when one starts and when it settles. */
+  probing: () => pending !== null,
   transportFailed() {
     const lostPairing = current.phase === 'connected' || generalImageSessionSetup.get() !== null;
     publish({ phase: 'interrupted', worker: null, working: false, needsReconnect: lostPairing || undefined });
@@ -86,7 +89,10 @@ export const generalImageConnection = {
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   discover(): Promise<void> {
     if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return Promise.resolve();
-    if (!pending) pending = probe().finally(() => { pending = null; });
+    if (!pending) {
+      pending = probe().finally(() => { pending = null; notify(); });
+      notify();
+    }
     return pending;
   },
   /** Only an explicit connection action calls this; discovery never acquires a credential. */

@@ -3,13 +3,9 @@ import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { releaseLinkedRegion, setLinkedRegion, useLinkedRegion } from './generalImageRegionLink';
 
-// Motion tokens (swap, exit) and the two easings, as literals because the Web Animations API cannot read CSS variables;
-// a later lane swaps this for the shared motion module.
-const MO = { swap: 160, exit: 120 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
 const BRACKET_OFFSET = 2;
 const BRACKET_RISE = 4;
 const CASING = 'rgb(18 18 24 / .85)';
@@ -72,7 +68,7 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, doc
     if (linked !== null) { setShown(linked); return; }
     const group = groupRef.current;
     if (!group || typeof group.animate !== 'function') { setShown(null); return; }
-    const exit = group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MO.exit, easing: EASE_IN, fill: 'forwards' });
+    const exit = group.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.exit, easing: MOTION_EASE.in, fill: 'forwards' });
     exit.onfinish = () => { setShown(null); };
     return () => { exit.onfinish = null; exit.cancel(); };
   }, [linked]);
@@ -80,11 +76,11 @@ export function GeneralImageRegionSpotlight({ regions, sourceSize, listOpen, doc
   useLayoutEffect(() => {
     const group = groupRef.current;
     if (shown === null || shown !== linked || !group || typeof group.animate !== 'function') return;
-    const played = [group.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.swap, easing: EASE_OUT })];
+    const played = [group.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out })];
     if (!reducedMotion) {
       for (const corner of group.querySelectorAll<SVGGElement>('[data-general-image-region-bracket]')) {
         const dx = Number(corner.dataset.dx) * BRACKET_RISE, dy = Number(corner.dataset.dy) * BRACKET_RISE;
-        played.push(corner.animate([{ transform: `translate(${String(dx)}px, ${String(dy)}px)` }, { transform: 'none' }], { duration: MO.swap, easing: EASE_OUT }));
+        played.push(corner.animate([{ transform: `translate(${String(dx)}px, ${String(dy)}px)` }, { transform: 'none' }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out }));
       }
     }
     return () => { for (const animation of played) animation.cancel(); };
