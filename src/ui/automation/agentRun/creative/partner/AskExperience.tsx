@@ -34,6 +34,7 @@ import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
+import { AskNextWords } from './AskNextWords';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -1076,6 +1077,20 @@ export function AskExperience(props: AskExperienceProps) {
     // look, they act on the newest request instead, so they stay.
     : ASK_FOLLOW_UPS.filter(chip => chip.id !== 'undo' && !newLayerDraft
       && !(draftOnPhoto && view.strength && !view.strength.earlierLook && (chip.id === 'more' || chip.id === 'less')));
+  // Next steps after a result, Keep or Discard. The graph is held past Keep, which may clear the draft it came from.
+  const nextGraph = useRef<NonNullable<typeof view.currentDraft>['graph'] | null>(null);
+  if (view.currentDraft) nextGraph.current = view.currentDraft.graph;
+  // Try Again resends a discarded turn's words only where the failure retry would: never Keep, project or review words.
+  const discardedTurn = !setReviewOpen && !taskWorkspaceActive && latestMessage?.discarded === true && view.currentDraft === null && viewSettled
+    && latestWords.trim().length > 0 && !isAskKeepConfirmation(latestWords) && props.projectRequest?.matches(latestWords) !== true
+    && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
+  const nextMoment = unkeptDraft ? 'draft' as const : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
+  // After Keep with no context to send against, a step is written into the box instead of sent.
+  const nextWrites = nextMoment === 'kept' && view.inputContext === null;
+  const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
+    graph={nextGraph.current} discardedWords={latestWords} limit={nextMoment === 'draft' ? Math.max(1, 3 - followUpChips.length) : undefined}
+    disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : sendWords}
+    onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }} /> : null;
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
@@ -1084,7 +1099,8 @@ export function AskExperience(props: AskExperienceProps) {
         className={ASK_CHIP_CLASS} data-ask-follow-up={chip.id} disabled={!wordsSendable} aria-describedby={wordsUnsafeReasonId}
         onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
     </div> : null}
-  </> : null;
+    {nextWordsRow}
+  </> : nextWordsRow;
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
