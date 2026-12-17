@@ -395,7 +395,7 @@ it('uses consistent Title Case labels and a stable header badge width across pro
   expect(badge.querySelectorAll('animate')).toHaveLength(0);
   fireEvent.click(badge);
   await screen.findByText(COPY.absent);
-  expect(badge.textContent).toBe('Engine Off');
+  expect(badge.textContent).toBe(ENGINE_CONNECTION_STATES.absent.label);
   for (const { label } of Object.values(ENGINE_CONNECTION_STATES)) {
     expect(label).toMatch(/^[A-Z]/);
     expect(label).not.toMatch(/engine (off|ready|found|blocked|needs|working|interrupted|full|replay)/);
