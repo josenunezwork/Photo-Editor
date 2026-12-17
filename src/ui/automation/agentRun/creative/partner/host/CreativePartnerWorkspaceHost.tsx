@@ -2484,12 +2484,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (stopCount.current === stopsBefore) setFailure(ASK_REFUSAL_COPY[outcome.reason]);
     } else if (outcome.code === 'committed') {
       recordAskKeepCommand(outcome.historyCommand);
+      // The receipt is written in the tick the Keep returns, before anything else can render or unmount Ask: a reader
+      // never sees the Keep in History without the turns it settled, and Cmd+Z after closing Ask still restores it.
+      const keptRequests = conversation.pending;
+      const published = useEditorStore.getState();
+      const receiptStands = commandPublishedForDocument(published.document) === outcome.historyCommand
+        && published.history.undoStack.at(-1) === outcome.historyCommand && Boolean(published.document?.activeLayerId);
+      // History may have trimmed an earlier Keep while publishing this one.
+      const restorable = receiptStands && !askKeepInHistory(published.history.undoStack.slice(0, -1)) ? live.peekRestorableKeep?.() ?? null : null;
+      if (receiptStands) rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests, turns: keptTurns });
       rememberKeep(keepingView, beforeKeep);
       if (!mounted.current) return !batch;
       retireUnmetClauses(keepingView, true);
       rebindAskMarkedAreaAfterKeep(beforeKeep, useEditorStore.getState().document);
       releaseAskOwnMark();
-      const keptRequests = conversation.pending;
       conversation.draftLook = null;
       conversation.pending = [];
       conversation.strength = null;
@@ -2507,10 +2515,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             operations.length === keptGraph.operations.length && !keptGraph.protection, requiresMarkedArea);
           if (look) conversation.keptLooks.set(outcome.historyCommand, look);
         }
-        // History may have trimmed an earlier Keep while publishing this one.
-        const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
         setEngineKeepState(null);
-        rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests, turns: keptTurns });
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();

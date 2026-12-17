@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
+import { createRasterLayer } from '@/model/Layer';
+import { askKeepReceipt } from './askDocumentConversations';
 import type { AskExperienceProps } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -121,5 +124,65 @@ describe('a picked request is recorded as picked', () => {
     act(() => { effects.props!.onInput({ type: 'steer', text: 'Only the left side', context }, { via: 'picked', label: 'Light from the Left', then: true }); });
     expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'Only the left side' }));
     expect(effects.props!.messages).toHaveLength(1);
+  });
+});
+
+/** The canvas's Keep: one native History command, as the real canvas publishes it. */
+function commitKeepCommand() {
+  const state = useEditorStore.getState();
+  const before = state.document!;
+  const layer = createRasterLayer({ name: 'Ask edit', width: before.width, height: before.height });
+  const command = commandPublishedForWitness(state.commitDocumentChange('Ask edit', before, { ...before, layers: [...before.layers, layer], activeLayerId: layer.id }));
+  if (!command) throw new Error('Test Keep did not publish.');
+  return command;
+}
+
+async function draftedTurn() {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  let release: (() => void) | null = null;
+  const held = { hold: false, command: null as Command | null };
+  const stub = stubSession(checked, {
+    keep: vi.fn(async review => {
+      const historyCommand = commitKeepCommand();
+      held.command = historyCommand;
+      stub.setView({ ...checked, viewRevision: checked.viewRevision + 2, publication: 'committed', publicationReview: null, displayedFrame: null,
+        presentation: 'live-document', announcement: { id: 'kept', code: 'committed' } });
+      if (held.hold) await new Promise<void>(resolve => { release = resolve; });
+      return { code: 'committed' as const, reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+    }),
+  });
+  const view = await mount();
+  act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context: checked.inputContext }); });
+  act(() => { effects.props!.onReply?.('Warmer.', true); });
+  await waitFor(() => expect(effects.props!.messages.at(-1)?.unkept).toBe(true));
+  return { checked, stub, held, view, release: () => release?.() };
+}
+
+describe('a Keep\'s receipt is written in the tick the Keep returns', () => {
+  it('after Keep the receipt is present on the very next render', async () => {
+    const { checked, held } = await draftedTurn();
+    effects.renders.length = 0;
+    const seen: Array<{ settled: boolean; receipt: boolean }> = [];
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    for (const props of effects.renders) {
+      const turn = props.messages.at(-1)!;
+      seen.push({ settled: !turn.unkept, receipt: (askKeepReceipt(held.command)?.turns.length ?? 0) === 1 });
+    }
+    expect(seen.some(entry => entry.settled)).toBe(true);
+    // No render shows the turn settled while History holds a Keep without the receipt naming it.
+    expect(seen.filter(entry => entry.settled && !entry.receipt)).toEqual([]);
+    expect(askKeepReceipt(held.command)?.turns).toHaveLength(1);
+  });
+
+  it('writes the receipt even when Ask closes while the Keep is publishing, so Cmd+Z can still restore it', async () => {
+    const { checked, held, view, release } = await draftedTurn();
+    held.hold = true;
+    const keeping = effects.props!.onKeep(checked.publicationReview!);
+    await waitFor(() => expect(held.command).not.toBeNull());
+    view.unmount();
+    release();
+    await keeping;
+    expect(askKeepReceipt(held.command)).toMatchObject({ requests: ['warmer'] });
+    expect(askKeepReceipt(held.command)?.turns).toHaveLength(1);
   });
 });
