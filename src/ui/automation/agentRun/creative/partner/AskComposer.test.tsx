@@ -467,10 +467,10 @@ describe('AskComposer reference image attachment', () => {
 
     pick(png('northwind-badge.png'));
     await waitFor(() => expect(pill()).not.toBeNull());
-    // The attachment shows as a thumbnail named by its file; the pixel size is no longer printed.
+    // The attachment shows as a thumbnail named by its file, with its name and pixel size beside it.
     expect(pill()!.querySelector('[data-ask-reference-thumbnail]')!.getAttribute('title')).toBe('northwind-badge.png');
     expect(pill()!.textContent).toContain('northwind-badge.png');
-    expect(pill()!.textContent).not.toContain(dimensionText(640, 320));
+    expect(pill()!.textContent).toContain(dimensionText(640, 320, ''));
     expect(pills()).toBe(1);
     remove();
     expect(pill()).toBeNull();
