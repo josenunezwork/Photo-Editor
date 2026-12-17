@@ -11,6 +11,8 @@ import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
+import { AskEarlierDivider, AskTurnGlyph, AskTurnMark } from './AskTurnGlyph';
+import { askTurnFate } from './askTurnFate';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
@@ -119,9 +121,14 @@ export function AskReply({ line, kind = 'reply', detail = null, action = null, r
   /** False for a line already on screen when the thread opened: it is shown at once, not said again. */
   reveal?: boolean }>) {
   const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
+  const marked = kind === 'kept' || kind === 'undone';
   return line || action ? <div ref={rowRef} data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
+    {/* Keep and Undo arrive with their mark; it draws only when the line itself was said (`reveal`). The mark is a
+        sibling of the line (not a wrapper) because the scroll-into-view reads the line's parent as the row; its
+        negative margin plus the row gap leaves 6 px, and the line gives up those 20 px so the two never wrap apart. */}
+    {line && marked ? <AskTurnGlyph key={kind} kind={kind} size={14} drawn={reveal} className="-mr-1.5" /> : null}
     {line ? <p ref={lineRef} data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
-      className="min-w-0 max-w-full break-words text-[13px] leading-5 text-primary">{line}</p> : null}
+      className={`min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
     {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
   </div> : null;
@@ -359,7 +366,7 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
 }
 
 /** An earlier reply reads in two lines; one that runs longer becomes a button that shows all of it, so history never hides what Ask said. */
-function AskEarlierReply({ text }: Readonly<{ text: string }>) {
+function AskEarlierReply({ text, kept = false }: Readonly<{ text: string; /** A kept turn reads one step stronger than the rest. */ kept?: boolean }>) {
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
   const lineRef = useRef<HTMLElement | null>(null);
@@ -367,7 +374,7 @@ function AskEarlierReply({ text }: Readonly<{ text: string }>) {
     const line = lineRef.current;
     if (line && !open) setClipped(line.scrollHeight > line.clientHeight + 1);
   }, [text, open]);
-  const className = `justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 text-secondary ${open ? '' : 'line-clamp-2'}`;
+  const className = `justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 ${kept ? 'text-primary' : 'text-secondary'} ${open ? '' : 'line-clamp-2'}`;
   return clipped || open ? <button ref={node => { lineRef.current = node; }} type="button" aria-expanded={open} title={text}
     aria-description={open ? undefined : ASK_THREAD_COPY.showFullReply} onClick={() => setOpen(value => !value)} className={`focus-ring ${className}`}>{text}</button>
     : <p ref={node => { lineRef.current = node; }} title={text} className={className}>{text}</p>;
@@ -411,6 +418,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   for (const message of listed) if (message.role === 'user') latestRequestId = message.id;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
+  // A reopened thread marks where it left off: one divider above the first row added since, never above the first row.
+  const firstNewRow = mountedRows.current.size > 0 ? listed.findIndex(message => !mountedRows.current!.has(message.id)) : -1;
   // What the project chose before for photos held like this one: read only once Ask has replied in this thread.
   const askReplied = reply !== null || messages.some(message => message.role === 'assistant' || !!message.reply);
   const earlierLine = useAskProjectEarlierChoices(askReplied);
@@ -424,11 +433,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {listed.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{listed.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
+      const fate = askTurnFate(message);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
       data-ask-request={ordinal !== null ? 'true' : undefined}
       className={`${ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
+      {firstNewRow > 0 && listed[firstNewRow] === message ? <AskEarlierDivider /> : null}
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
       <p title={message.text} className={`${ordinal !== null ? ASK_REQUEST_BUBBLE_CLASS : ''} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
@@ -443,8 +454,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         })}</ul>
       </details> : null}
       {/* An earlier exchange's reply is Ask's words, so it sits under the bubble at the left, not inside it. */}
-      {message.discarded ? <p className="justify-self-stretch truncate px-1 text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <AskEarlierReply text={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} /> : null}
+      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-start gap-1 justify-self-stretch">
+          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 truncate px-1 text-[11px] leading-5 text-muted">{ASK_COPY.discarded}</p></div>
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
+          {fate ? <AskTurnMark fate={fate} /> : null}
+          <div className="grid min-w-0 flex-1"><AskEarlierReply kept={fate === 'kept'} text={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} /></div></div> : null}
     </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
