@@ -1132,7 +1132,7 @@ describe('Ask after a request (UX10)', () => {
     expect(document.activeElement).toBe(box);
   });
 
-  it('leaves More Options open while a person changes the view or involvement, or reads an option it holds', async () => {
+  it('closes More Options onto a picked view, and leaves it open while a person changes involvement or reads an option it holds', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onBodyChange = vi.fn();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
@@ -1141,7 +1141,9 @@ describe('Ask after a request (UX10)', () => {
     const options = openOptions();
     fireEvent.click(within(options).getByRole('radio', { name: ASK_COPY.context }));
     expect(onBodyChange).toHaveBeenCalledExactlyOnceWith('context');
-    expect(options.open).toBe(true);
+    // A picked view closes the menu so the body it changed is seen.
+    expect(options.open).toBe(false);
+    openOptions();
     const involvement = within(options).getByRole('combobox');
     const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
     proto.hasPointerCapture ??= () => false; proto.setPointerCapture ??= () => undefined;

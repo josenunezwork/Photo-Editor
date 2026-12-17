@@ -512,11 +512,11 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
     {reuse ? <ul className="grid gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
       <p className="min-w-0 flex-1 truncate text-secondary">{`“${message.text}”`}</p>
       {onReviewRequestReplacement
-      ? <button type="button" className={ASK_CONTROL_CLASS}
+      ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`}
         aria-label={askReviewRequestReplacementLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftReasonId}
         onClick={event => onReviewRequestReplacement(message.id, event.currentTarget)}>{ASK_COPY.reviewReplacement}</button>
-      : onUseRequestAsDraft ? <button type="button" className={ASK_CONTROL_CLASS}
+      : onUseRequestAsDraft ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`}
         aria-label={askUseRequestLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
         onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}</li>)}</ul> : null}
