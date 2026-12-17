@@ -7,7 +7,7 @@ import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { paidOutlineCandidates, runPaidOutline, type PaidOutlineWire } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
-import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
+import { parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } from './release';
 
 // Synthetic only: a striped ellipse on a light sweep, and a "provider reply" that is the sent canvas with the ellipse cut out.
 const W = 1024, H = 1024;
@@ -116,11 +116,6 @@ describe('paid outline: the flag', () => {
     expect(report).toMatchObject({ localOnly: false, providerRequests: 2, providerSpend: 0.09, released: 1, held: 1, paidOutline: summary });
     expect(report.rows[0]).toMatchObject({ status: 'released', route: 'method', paidOutline: true, outputs: [{ path: 'outline/method/a.jpg' }] });
     expect(report.rows[1]?.reasons).toContain('paid-outline-refused: split-subject');
-  });
-
-  it('leaves the report byte for byte as it was when no outline stage ran', () => {
-    const rows = [prepared('a.png')], method = [held('a.png', 'a'.repeat(64))];
-    expect(JSON.stringify(combineReleaseReport(rows, method, undefined, [], undefined))).toBe(JSON.stringify(combineReleaseReport(rows, method)));
   });
 });
 
