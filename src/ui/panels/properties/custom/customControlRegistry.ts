@@ -13,11 +13,13 @@ import type { RadiusGlyphVariant } from './RadiusGlyph';
 
 type ScalarSlider = SliderParamSpec;
 
-export type SingleControl = 'angle' | 'seed' | 'notch' | 'threshold' | 'fill';
+export type SingleControl = 'angle' | 'seed' | 'notch' | 'threshold' | 'bipolar';
 
 export type CustomControlItem =
   | { id: string; control: 'plain'; spec: ParamSpec }
   | { id: string; control: SingleControl; spec: ScalarSlider }
+  /** `tint`: a channel amount in its channel's colour. `percent`: a 0..1 amount read as 0..100%. */
+  | { id: string; control: 'fill'; spec: ScalarSlider; tint?: string; percent?: boolean }
   | { id: string; control: 'glyph'; spec: ScalarSlider; variant: RadiusGlyphVariant }
   /** The seven hue-shift ranges as a ring; the per-range rows stay below it. */
   | { id: string; control: 'hueRing'; spec: SliderParamSpec }
@@ -30,7 +32,7 @@ export type CustomControlItem =
 /** Every registry parameter this item reads, in plan order (Waves' Phase is read by the scope and keeps its own slider). */
 export function itemSpecs(item: CustomControlItem): ParamSpec[] {
   switch (item.control) {
-    case 'plain': case 'angle': case 'seed': case 'notch': case 'threshold': case 'fill': case 'glyph': case 'hueRing':
+    case 'plain': case 'angle': case 'seed': case 'notch': case 'threshold': case 'bipolar': case 'fill': case 'glyph': case 'hueRing':
       return [item.spec];
     case 'point': case 'sizePair': return [item.x, item.y];
     case 'whiteBalance': return [item.temperature, item.tint];
@@ -51,6 +53,30 @@ const SIZE_PAIR_BASES = ['stdDev', 'amount', 'size', 'radius', 'ratio'] as const
 const NOTCH_NAMES = new Set(['levels', 'segments']);
 const FILL_NAMES = new Set(['amount', 'intensity', 'strength']);
 const GLYPH_VARIANTS: Readonly<Record<string, RadiusGlyphVariant>> = { radius: 'radius', stdDev: 'radius', blur: 'blur', size: 'size' };
+
+/*
+ * Rules by meaning, for registry effects only (the inspector). Other callers pass method names that are not
+ * registry ops (the photo-action dialog), and their rows keep the shorter list above.
+ */
+/** More whole-number counts that read well as notches. */
+const MEANING_NOTCH_NAMES = new Set(['holdness', 'detail', 'lineSize']);
+/** Amounts that fill from the low end: how much of an effect, not which way. */
+const MEANING_FILL_NAMES = new Set([
+  'amount', 'intensity', 'strength', 'scale', 'edge', 'elevation', 'rgbOffset', 'rgbShift', 'depth', 'density', 'opacity', 'mix',
+  'coverage', 'overlap', 'roundness', 'midpoint', 'width', 'saturation', 'saturationDistance', 'valueDistance',
+]);
+/** One colour per colour channel, so a channel amount reads as its channel at a glance. */
+export const CHANNEL_TINTS: Readonly<Record<string, string>> = {
+  red: '#e5484d', caRed: '#e5484d', green: '#3dae6b', blue: '#4d7bfa', caBlue: '#4d7bfa',
+  cyan: '#14b8c8', magenta: '#d94bb8', yellow: '#d9b420', black: '#8a8f98', alpha: '#8a8f98',
+};
+const MEANING_GLYPH_VARIANTS: Readonly<Record<string, RadiusGlyphVariant>> = {
+  feather: 'blur', softness: 'blur', dotSize: 'size', blockSize: 'size', distance: 'size',
+};
+/** A 0..1 amount with a step of 0.01 or coarser is shown as a percentage. */
+function isUnitAmount(spec: ScalarSlider): boolean {
+  return spec.min >= 0 && spec.max <= 1 && spec.step >= 0.01 && !spec.suffix?.trim();
+}
 
 /** The most notches the stepper is built for; a longer or fractional range keeps the slider. */
 const MAX_NOTCHES = 32;
@@ -74,17 +100,24 @@ function sameRange(a: ScalarSlider, b: ScalarSlider): boolean {
   return a.min === b.min && a.max === b.max && a.step === b.step && a.suffix === b.suffix;
 }
 
-function singleControl(spec: ParamSpec): CustomControlItem | null {
+function singleControl(spec: ParamSpec, byMeaning: boolean): CustomControlItem | null {
   if (!isScalarSlider(spec)) return null;
   const id = spec.name;
   if (spec.name === 'seed') return { id, control: 'seed', spec };
-  if ((spec.kind === 'angle' || spec.name === 'angle') && spec.max - spec.min <= 360) return { id, control: 'angle', spec };
+  if ((spec.kind === 'angle' || spec.name === 'angle' || (byMeaning && spec.name === 'azimuth')) && spec.max - spec.min <= 360) return { id, control: 'angle', spec };
   if (spec.name === 'threshold' && spec.min === 0 && spec.max === 1) return { id, control: 'threshold', spec };
-  if (NOTCH_NAMES.has(spec.name) && Number.isInteger(spec.min) && Number.isInteger(spec.max) && Number.isInteger(spec.step)
+  if ((NOTCH_NAMES.has(spec.name) || (byMeaning && MEANING_NOTCH_NAMES.has(spec.name))) && Number.isInteger(spec.min) && Number.isInteger(spec.max) && Number.isInteger(spec.step)
     && (spec.max - spec.min) % spec.step === 0 && (spec.max - spec.min) / spec.step + 1 <= MAX_NOTCHES) return { id, control: 'notch', spec };
-  if (FILL_NAMES.has(spec.name) && spec.min === 0) return { id, control: 'fill', spec };
+  if (FILL_NAMES.has(spec.name) && spec.min === 0) return byMeaning ? { id, control: 'fill', spec, percent: isUnitAmount(spec) } : { id, control: 'fill', spec };
   const variant = Object.hasOwn(GLYPH_VARIANTS, spec.name) ? GLYPH_VARIANTS[spec.name] : undefined;
   if (variant) return { id, control: 'glyph', spec, variant };
+  if (!byMeaning) return null;
+  if (Object.hasOwn(CHANNEL_TINTS, spec.name)) return { id, control: 'fill', spec, tint: CHANNEL_TINTS[spec.name]!, percent: isUnitAmount(spec) };
+  const lengthVariant = Object.hasOwn(MEANING_GLYPH_VARIANTS, spec.name) ? MEANING_GLYPH_VARIANTS[spec.name] : undefined;
+  if (lengthVariant && spec.min >= 0) return { id, control: 'glyph', spec, variant: lengthVariant };
+  if (MEANING_FILL_NAMES.has(spec.name) && spec.min >= 0) return { id, control: 'fill', spec, percent: isUnitAmount(spec) };
+  // A range that crosses zero is a "less / more" setting: it grows from the middle.
+  if (spec.min < 0 && spec.max > 0) return { id, control: 'bipolar', spec };
   return null;
 }
 
@@ -96,9 +129,9 @@ export function isHueRangeSpec(spec: ParamSpec): spec is SliderParamSpec {
 
 /**
  * The render plan for one op's parameters, in registry order. A group sits where its first member was; its other
- * members are consumed. `opType` is accepted so a rule can be narrowed to an op later without changing callers.
+ * members are consumed. Registry ops also get the rules by meaning (channel colours, percentages, bipolar bars); other callers keep the name rules.
  */
-export function planCustomControls(_opType: string, params: readonly ParamSpec[]): CustomControlItem[] {
+export function planCustomControls(opType: string, params: readonly ParamSpec[]): CustomControlItem[] {
   const byName = new Map<string, ParamSpec>(params.map(spec => [spec.name, spec]));
   const slider = (name: string): ScalarSlider | undefined => {
     const spec = byName.get(name);
@@ -152,7 +185,7 @@ export function planCustomControls(_opType: string, params: readonly ParamSpec[]
     if (group) { plan.push(group); continue; }
     if (consumed.has(spec.name)) continue;
     if (isHueRangeSpec(spec)) plan.push({ id: spec.name + ':ring', control: 'hueRing', spec });
-    plan.push(singleControl(spec) ?? { id: spec.name, control: 'plain', spec });
+    plan.push(singleControl(spec, hasOp(opType)) ?? { id: spec.name, control: 'plain', spec });
   }
   return plan;
 }

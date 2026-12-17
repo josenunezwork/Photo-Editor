@@ -28,6 +28,7 @@ import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
 import { isSeedLocked, setSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import { AngleDial } from './custom/AngleDial';
 import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
+import { BipolarBar } from './custom/BipolarBar';
 import { FillBar } from './custom/FillBar';
 import { HistogramThresholdTrack } from './custom/HistogramThresholdTrack';
 import { HueRangeRing } from './custom/HueRangeRing';
@@ -319,6 +320,9 @@ function sameCustomProps(previous: CustomParamControlProps, next: CustomParamCon
 
 const CustomParamControl = memo(CustomParamControlView, sameCustomProps);
 
+/** 0.25 reads "25%". */
+const percentText = (value: number): string => Math.round(value * 100).toString() + '%';
+
 type Scalar = Extract<ParamSpec, { kind: 'slider' | 'angle' }>;
 
 function CustomParamControlView({ createGesture, createGroupGesture, histogram, item, node, setParam }: CustomParamControlProps) {
@@ -352,6 +356,12 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'fill': {
       const { spec } = item;
       return <FillBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+        format={item.percent ? percentText : undefined} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)}
+        tint={item.tint} value={num(spec)} />;
+    }
+    case 'bipolar': {
+      const { spec } = item;
+      return <BipolarBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
         max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
     }
     case 'glyph': {
