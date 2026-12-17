@@ -181,6 +181,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/smoothBackdropCutout.ts',
   'src/lib/marketplace/contrastSubjectCutout.ts',
   'src/lib/marketplace/busySceneCutout.ts',
+  'src/lib/marketplace/pointObjectParts.ts',
   'src/lib/marketplace/subject.ts',
   'src/lib/marketplace/qualification.ts',
   'src/lib/marketplace/cutoutDetails.ts',
