@@ -1,4 +1,12 @@
 {
   "schemaVersion": 1,
-  "allowances": []
+  "allowances": [
+    {
+      "baseCommit": "2797e096d6e6e3e3ad710840d13b0d8004d0a299",
+      "date": "2026-12-16",
+      "group": "precache",
+      "maxGrowthGzipBytes": 166000,
+      "reason": "Recovery, autosave, export, selection outline, wand, filters, brush and Text now install so they work offline on first use (draft-mb-offline.md)."
+    }
+  ]
 }
