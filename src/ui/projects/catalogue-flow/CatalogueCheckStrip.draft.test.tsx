@@ -101,3 +101,15 @@ describe('CatalogueCheckStrip: the draft frame holds its place', () => {
     expect(snapshot()).toEqual({ photo: 'p0', draft: null, label: COPY.originalLabel });
   });
 });
+
+describe('CatalogueCheckStrip: the pending draft frame', () => {
+  it('holds the sheen while the draft is read and drops it once the pixels arrive', async () => {
+    mount([entryFor(0)]);
+    const frame = () => document.querySelector('[data-catalogue-check-draft]')!;
+    expect(frame().getAttribute('data-catalogue-check-draft')).toBe('pending');
+    expect(frame().querySelector('[data-skeleton-sheen]')).toBeTruthy();
+    await settle(0);
+    expect(frame().getAttribute('data-catalogue-check-draft')).toBe('true');
+    expect(frame().querySelector('[data-skeleton-sheen]')).toBeNull();
+  });
+});
