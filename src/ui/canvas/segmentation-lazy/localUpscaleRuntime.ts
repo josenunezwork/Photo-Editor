@@ -1,8 +1,15 @@
 import modelUrl from '@/assets/models/fsrcnn-x4-160.tflite?url';
 import workerUrl from './upscale.worker?worker&url';
 import {
+  DEFAULT_ENHANCED_UPSCALE_MODEL,
+  createLiteRtEnhancedUpscaler,
   createLiteRtGeneralImageUpscaler,
+  loadPinnedUpscaleModelBytes,
+  validatePinnedUpscaleModelUrl,
   type LiteRtGeneralImageUpscaler,
+  type PinnedRemoteUpscaleModel,
+  type UpscaleFallbackReason,
+  type WebGpuUpscaleLiteRt,
 } from '@/lib/automation/generalImage/upscaleLiteRt';
 import {
   wrapRgbaUpscaler,
@@ -57,6 +64,7 @@ export class LocalUpscaleWorkerClient {
     private readonly createWorker: () => UpscaleWorkerLike,
     private readonly resolveWasmUrl: () => string,
     private readonly resolveModelUrl: () => string,
+    private readonly enhancedModel: PinnedRemoteUpscaleModel | null = DEFAULT_ENHANCED_UPSCALE_MODEL,
   ) {}
 
   private started(): UpscaleWorkerLike {
@@ -91,6 +99,10 @@ export class LocalUpscaleWorkerClient {
     signal.throwIfAborted();
     const wasmUrl = resolveSameOriginUrl(this.resolveWasmUrl());
     const resolvedModelUrl = resolveSameOriginUrl(this.resolveModelUrl());
+    const expectedOrigin = typeof location !== 'undefined' ? location.origin : new URL(wasmUrl).origin;
+    const enhancedModel = this.enhancedModel
+      ? { ...this.enhancedModel, url: validatePinnedUpscaleModelUrl(this.enhancedModel.url, expectedOrigin) }
+      : null;
     const id = ++this.nextId;
     const worker = this.started();
     // Copy the <=1 MP input before transfer so callers (e.g. retainLayerUpscale) keep their source buffer intact.
@@ -123,6 +135,7 @@ export class LocalUpscaleWorkerClient {
             id,
             wasmUrl,
             modelUrl: resolvedModelUrl,
+            ...(enhancedModel ? { enhancedModel } : {}),
             source: { width: source.width, height: source.height, data: transferredInput },
             target: { width: target.width, height: target.height },
           } satisfies UpscaleWorkerRequest,
@@ -164,23 +177,62 @@ export interface LocalUpscaleRuntimeOptions {
   readonly createWorker?: () => UpscaleWorkerLike;
   readonly wasmUrl?: () => string;
   readonly modelUrl?: () => string;
+  readonly enhancedModel?: PinnedRemoteUpscaleModel | null;
+  readonly fetch?: typeof fetch;
+  readonly caches?: Pick<CacheStorage, 'open'> | null;
+  readonly onFallback?: (reason: UpscaleFallbackReason) => void;
   readonly createDirect?: () => LiteRtGeneralImageUpscaler;
 }
 
 function createDirectDeviceUpscaler(
   getWasmUrl: () => string,
   getModelUrl: () => string,
+  enhancedModel: PinnedRemoteUpscaleModel | null,
+  options: Pick<LocalUpscaleRuntimeOptions, 'fetch' | 'caches' | 'onFallback'>,
 ): LiteRtGeneralImageUpscaler {
-  return createLiteRtGeneralImageUpscaler<import('@litertjs/core').Tensor>(async signal => {
+  const fetchFn = options.fetch ?? fetch;
+  const fallback = createLiteRtGeneralImageUpscaler<import('@litertjs/core').Tensor>(async signal => {
     const resolvedModelUrl = resolveSameOriginUrl(getModelUrl());
     const resolvedWasmUrl = resolveSameOriginUrl(getWasmUrl());
     const [module, response] = await Promise.all([
       import('@litertjs/core'),
-      fetch(resolvedModelUrl, { signal, credentials: 'same-origin', cache: 'force-cache', redirect: 'error' }),
+      fetchFn(resolvedModelUrl, { signal, credentials: 'same-origin', cache: 'force-cache', redirect: 'error' }),
     ]);
     if (!response.ok) throw new Error('The bundled upscale model is unavailable.');
     await loadWasmOnce(module as unknown as LiteRtModule, resolvedWasmUrl);
     return { module, bytes: new Uint8Array(await response.arrayBuffer()) };
+  });
+  if (!enhancedModel) return fallback;
+  return createLiteRtEnhancedUpscaler<import('@litertjs/core').Tensor>({
+    enhanced: {
+      model: enhancedModel,
+      ...(options.onFallback ? { onFallback: options.onFallback } : {}),
+      load: async signal => {
+        const resolvedWasmUrl = resolveSameOriginUrl(getWasmUrl());
+        const expectedOrigin = typeof location !== 'undefined' ? location.origin : new URL(resolvedWasmUrl).origin;
+        const validatedSpec: PinnedRemoteUpscaleModel = {
+          ...enhancedModel,
+          url: validatePinnedUpscaleModelUrl(enhancedModel.url, expectedOrigin),
+        };
+        const module = (await import('@litertjs/core')) as unknown as LiteRtModule
+          & WebGpuUpscaleLiteRt<import('@litertjs/core').Tensor>;
+        await loadWasmOnce(module, resolvedWasmUrl);
+        const hasWebGpu = typeof module.isWebGPUSupported === 'function' && module.isWebGPUSupported();
+        const gpuModule: WebGpuUpscaleLiteRt<import('@litertjs/core').Tensor> = {
+          Tensor: module.Tensor,
+          isWebGPUSupported: () => hasWebGpu,
+          loadAndCompile: (model, compileOptions) => module.loadAndCompile(model, compileOptions),
+        };
+        if (!hasWebGpu) return { module: gpuModule, bytes: null };
+        const bytes = await loadPinnedUpscaleModelBytes(validatedSpec, {
+          fetch: fetchFn,
+          ...(options.caches !== undefined ? { caches: options.caches } : {}),
+          signal,
+        });
+        return { module: gpuModule, bytes };
+      },
+    },
+    fallback,
   });
 }
 
@@ -191,15 +243,16 @@ export function createLocalUpscaleRuntime(options: LocalUpscaleRuntimeOptions = 
   const hasWorker = options.hasWorker ?? (() => typeof Worker !== 'undefined');
   const getWasmUrl = options.wasmUrl ?? (() => browserUrl('litert-wasm/'));
   const getModelUrl = options.modelUrl ?? (() => modelUrl);
+  const enhancedModel = options.enhancedModel !== undefined ? options.enhancedModel : DEFAULT_ENHANCED_UPSCALE_MODEL;
   const createWorker = options.createWorker ?? (() => createLiteRtWorker(workerUrl, { threads: true }) as unknown as UpscaleWorkerLike);
-  const createDirect = options.createDirect ?? (() => createDirectDeviceUpscaler(getWasmUrl, getModelUrl));
+  const createDirect = options.createDirect ?? (() => createDirectDeviceUpscaler(getWasmUrl, getModelUrl, enhancedModel, options));
 
   let workerClient = null as LocalUpscaleWorkerClient | null;
   let directUpscaler = null as LiteRtGeneralImageUpscaler | null;
 
   const upscaleRgba: GeneralImageRgbaUpscaler = (source, target, signal) => {
     if (hasWorker()) {
-      workerClient ??= new LocalUpscaleWorkerClient(createWorker, getWasmUrl, getModelUrl);
+      workerClient ??= new LocalUpscaleWorkerClient(createWorker, getWasmUrl, getModelUrl, enhancedModel);
       return workerClient.upscaleRgba(source, target, signal);
     }
     directUpscaler ??= createDirect();
