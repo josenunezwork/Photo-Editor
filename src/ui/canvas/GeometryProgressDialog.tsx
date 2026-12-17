@@ -1,4 +1,4 @@
-import { LoaderCircle } from 'lucide-react';
+import { Crop, FlipHorizontal2, Maximize2, RotateCw, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -9,6 +9,7 @@ import {
   DIALOG_SUBTITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import { contentAwareScaleCancelButtonText } from './contentAwareScaleCopy';
 import { geometryEditProgressTitle } from './geometryEditCopy';
@@ -34,6 +35,14 @@ function parseGeometryProgress(label: string): ParsedGeometryProgress {
   const operation = match[1].trim() || trimmed;
   const percent = Math.min(100, Math.max(0, Number(match[2])));
   return { operation, percent };
+}
+
+/** A still glyph for the operation; the bar alone shows that work is running. */
+function operationGlyph(operation: string): LucideIcon {
+  if (/flip/i.test(operation)) return FlipHorizontal2;
+  if (/rotat/i.test(operation)) return RotateCw;
+  if (/crop/i.test(operation)) return Crop;
+  return Maximize2;
 }
 
 function displayOperationText(operation: string): string {
@@ -91,8 +100,8 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
         }}
       >
         <div className="flex items-center gap-3 px-4 pt-3.5 pb-3">
-          <span className="shrink-0 [&_svg]:animate-spin [&_svg]:motion-reduce:animate-none">
-            <DialogIconTile icon={LoaderCircle} tone="tool" />
+          <span className="shrink-0" data-geometry-progress-glyph="true">
+            <DialogIconTile icon={operationGlyph(operation)} tone="tool" />
           </span>
           <div className="flex min-w-0 flex-1 flex-col">
             <h2 className={DIALOG_RICH_TITLE_CLASS}>{geometryEditProgressTitle}</h2>
@@ -119,16 +128,21 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
               aria-valuemax={100}
               aria-valuemin={0}
               aria-valuenow={percent ?? undefined}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-control-track"
+              className="relative h-1.5 w-full overflow-hidden rounded-full bg-control-track"
               role="progressbar"
             >
               {percent !== null ? (
                 <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                  className="relative h-full overflow-hidden rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                  data-geometry-progress-fill="true"
                   style={{ width: `${percent > 0 ? percent : 4}%` }}
-                />
+                >
+                  <SkeletonSheen />
+                </div>
               ) : (
-                <div className="h-full w-2/5 animate-pulse rounded-full bg-accent motion-reduce:animate-none" />
+                <div className="relative h-full w-full rounded-full bg-[color-mix(in_srgb,var(--accent)_40%,transparent)]" data-geometry-progress-waiting="true">
+                  <SkeletonSheen />
+                </div>
               )}
             </div>
           </div>
