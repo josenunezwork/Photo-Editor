@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ffbb3daa715e09e329002510ad3d2b99d3a77b0e",
-  "editorRevision": "ffbb3daa715e09e329002510ad3d2b99d3a77b0e",
+  "qualifiedBase": "15cbf0c6b2f08ee54657d5493e3f9396b578d7d2",
+  "editorRevision": "15cbf0c6b2f08ee54657d5493e3f9396b578d7d2",
   "files": [
     {
       "path": "index.html",
@@ -11901,8 +11901,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/AgentDiffViewer.tsx",
-      "sha256": "c9e9857198561f16b8a1f52995d73de161eeac4b004275e1b4c15e5fbb814a90",
-      "bytes": 16387
+      "sha256": "0411c1f60684ec106046b0cfed192c3925b234611748fbff46a388ae3b2e1fd5",
+      "bytes": 16434
     },
     {
       "path": "src/ui/automation/agentRun/AgentProjectBriefEditor.tsx",
@@ -13956,8 +13956,8 @@
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/BatchTargetSplitCompareDialog.tsx",
-      "sha256": "99cc07498311b58798228524cd0bff88b9251c38730de881252ec2c995fabcd5",
-      "bytes": 28958
+      "sha256": "a2ee0d1ffc46dbffe911810ad5fc6a9eeb09f3b77aba3cc536fa55c50329bfeb",
+      "bytes": 28960
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace.tsx",
@@ -14911,8 +14911,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
-      "sha256": "c24580626ce96078ab71cf60730cc5058b381e1658b47c314705bb47c8c032b9",
-      "bytes": 15399
+      "sha256": "ce9d43eb92d579c35caff8e1ab85edcfd212a830328038a5383fdcd8c4b8ae7b",
+      "bytes": 15401
     },
     {
       "path": "src/ui/canvas/overlay/StraightPaintPreview.tsx",
@@ -18105,6 +18105,11 @@
       "bytes": 1620
     },
     {
+      "path": "src/ui/primitives/compareSplit.tsx",
+      "sha256": "fc97b8717255f37ac1d74657555d8e4f04a6e6900f53252132ea025631955226",
+      "bytes": 10331
+    },
+    {
       "path": "src/ui/primitives/confirmDialogCopy.ts",
       "sha256": "47310fc5ad31e600c95a3bbc525ae32fd3ff5588d9a91385029384a3b220cb6a",
       "bytes": 252
@@ -18136,8 +18141,8 @@
     },
     {
       "path": "src/ui/primitives/energyEdge.tsx",
-      "sha256": "50ea462150b75472e4c8363f15228a73d29656df6e84523c6141ff64eaf7eb6b",
-      "bytes": 23523
+      "sha256": "27318f844b4a7caedb543d1973b5b2e56df86a7a54096dfe19aef7bc84ba34aa",
+      "bytes": 13017
     },
     {
       "path": "src/ui/primitives/index.ts",
@@ -20151,8 +20156,8 @@
     },
     {
       "path": "src/ui/projects/version-review-lazy/ProjectVersionReviewDialog.tsx",
-      "sha256": "ffa0d448bea4e2fce86eb62b8d3fa6b43d3c59d46cde82ae54b1af88dc9f0623",
-      "bytes": 22305
+      "sha256": "021564942fae86f37e57f479288ef3d536337b6cc7f16c9e767807dab1a19197",
+      "bytes": 22307
     },
     {
       "path": "src/ui/projects/version-review-lazy/originalVersionPreview.ts",
