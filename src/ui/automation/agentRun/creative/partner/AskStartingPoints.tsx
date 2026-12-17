@@ -94,6 +94,8 @@ export const ASK_STARTER_ENTER_STAGGER_MS = 40;
 export const ASK_STARTER_BADGE_MS = 180;
 /** One sheen crosses a placeholder tile every 1.4 s while its look is being made. */
 export const ASK_STARTER_SHEEN_SECONDS = 1.4;
+/** Each waiting tile's sheen starts this much later than the previous tile's. */
+export const ASK_STARTER_SHEEN_PHASE_S = 0.18;
 
 interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean;
   readonly enter: boolean; readonly id: string | null; readonly chosen: boolean }
@@ -147,22 +149,24 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
       {/* The look comes first and stacks above the plain photo it wipes over. */}
       {lookUrl ? <img ref={lookRef} src={lookUrl} alt="" decoding="async"
         className="absolute inset-0 z-[1] size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
-      {plainUrl ? <img src={plainUrl} alt="" decoding="async" data-ask-starter-plain="true" className="absolute inset-0 size-full object-cover" /> : null}
+      {plainUrl ? <img src={plainUrl} alt="" decoding="async" data-ask-starter-plain="true" className={`absolute inset-0 size-full object-cover ${placeholder ? 'brightness-90 saturate-[0.7]' : ''}`} /> : null}
       {/* Drawn from the attribute, so the tile's text stays its label alone. */}
       {lookUrl && previews ? <span data-ask-starter-caption={ASK_STARTING_POINTS_COPY.tilePreviewCaption}
         className="pointer-events-none absolute inset-x-0 top-0 z-[2] bg-gradient-to-b from-black/55 to-transparent px-1 pb-2 pt-0.5 text-center text-[10px] leading-3 truncate text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
       {/* The label rises over a soft scrim on hover; drawn from the attribute so the tile's text stays its label alone. */}
       {lookUrl ? <span data-ask-starter-scrim={label}
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-center text-[11px] font-medium leading-4 truncate text-white opacity-0 transition-[opacity,transform] duration-200 ease-pro after:content-[attr(data-ask-starter-scrim)] motion-safe:translate-y-1 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:group-hover:translate-y-0 motion-safe:group-focus-visible:translate-y-0 [@media(pointer:coarse)]:hidden" /> : null}
-      {placeholder ? <svg data-ask-starter-sheen="true" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] size-full" preserveAspectRatio="none" viewBox="0 0 100 100">
-        <defs><linearGradient id={`${sheenId}-g`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0.35" stopColor="var(--ask)" stopOpacity="0" />
-          <stop offset="0.5" stopColor="var(--ask)" stopOpacity="0.22" />
-          <stop offset="0.65" stopColor="var(--ask)" stopOpacity="0" />
+      {placeholder ? <svg data-ask-starter-sheen="true" aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[2] size-full opacity-[0.24] [:root[data-theme=light]_&]:opacity-100" preserveAspectRatio="none" viewBox="0 0 100 100">
+        <defs><linearGradient id={`${sheenId}-g`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="white" stopOpacity="0" />
+          <stop offset="0.5" stopColor="white" stopOpacity="0.5" />
+          <stop offset="1" stopColor="white" stopOpacity="0" />
         </linearGradient></defs>
-        {/* A diagonal band sweeping corner to corner; still, and centred, under reduced motion. */}
-        <rect x="-100" y="-100" width="300" height="300" fill={`url(#${sheenId}-g)`}>
-          {reduced ? null : <animateTransform attributeName="transform" type="translate" values="-60 -60;60 60" dur={`${ASK_STARTER_SHEEN_SECONDS}s`} repeatCount="indefinite" />}
+        {/* A soft glass band, 40% of the tile wide and slanted, sweeping left to right; each tile starts a little later than
+            the one before so the grid ripples. Still, and centred, under reduced motion. */}
+        <rect x={reduced ? 30 : -50} y="-10" width="40" height="120" fill={`url(#${sheenId}-g)`} transform="skewX(-20)">
+          {reduced ? null : <animate attributeName="x" values="-50;130" dur={`${ASK_STARTER_SHEEN_SECONDS}s`} begin={`-${((index * ASK_STARTER_SHEEN_PHASE_S) % ASK_STARTER_SHEEN_SECONDS).toFixed(2)}s`} repeatCount="indefinite" />}
         </rect>
       </svg> : null}
       {chosen ? <span ref={badgeRef} data-ask-starter-badge="true"
@@ -172,7 +176,8 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
         </svg>
       </span> : null}
     </span>
-    <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
+    <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label || !placeholder ? label
+      : <span data-ask-starter-skeleton="true" className="mt-1 block h-2 rounded-full bg-border" style={{ width: `${[68, 52, 60][index % 3]}%` }} />}</span>
   </>;
 }
 /** Subject-and-background and text starters: one wrapping row of 28 px chips (44 px under a coarse pointer). */
