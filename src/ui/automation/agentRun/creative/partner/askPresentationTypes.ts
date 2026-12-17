@@ -220,8 +220,16 @@ export interface AskExperienceProps {
    * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.
    */
   readonly acknowledged?: Readonly<{ id: string; text: string; line: string; onStop: () => void }> | null;
-  /** General Image owns the visible conversation body while its lazy task host is open. */
+  /**
+   * The image engine's task is open. It is the turn in progress of the same thread: the steps above it and the box
+   * below it stay, and the engine's panel (the `workspaceSwitch` slot) is drawn as the Now turn's last row.
+   */
   readonly taskWorkspaceActive?: boolean;
+  /**
+   * While the engine's run is live, the box's words go to its queue (the follow-up it applies at its next safe point)
+   * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
+   */
+  readonly onEngineFollowUp?: (text: string) => boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
