@@ -351,29 +351,6 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
-const GLYPH_SVG = { 'aria-hidden': true, className: 'h-4 w-4 shrink-0', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.5, viewBox: '0 0 16 16' } as const;
-const GLYPH_CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border border-border bg-input px-1.5 text-[11px] tabular-nums text-secondary';
-
-/** The crop glyph: the frame, and the product's box inside it, inset by the look's margin (3 to 6 on the 16 grid). */
-function CropGlyph({ margin }: { readonly margin: number }) {
-  const inset = 3 + (Math.min(0.4, Math.max(0, margin)) / 0.4) * 3;
-  return <svg {...GLYPH_SVG}><rect height="13" rx="2" width="13" x="1.5" y="1.5" />
-    <rect fill="currentColor" fillOpacity="0.25" height={16 - 2 * inset} rx="1" width={16 - 2 * inset} x={inset} y={inset} /></svg>;
-}
-
-/** The look's key adjustments as three small marks (background swatch, crop, shadow), beside the plain words. */
-export function LookGlyphs({ settings }: { readonly settings: HandBuiltMethodSettings }) {
-  const shadow = settings.shadow === 'add' || settings.shadow === 'remove' ? settings.shadow : null;
-  return <span aria-hidden="true" className="inline-flex items-center gap-1" data-catalogue-look-glyphs>
-    <span className={GLYPH_CHIP} data-catalogue-look-glyph="background"><span className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
-      style={{ backgroundColor: settings.background }} /></span>
-    <span className={GLYPH_CHIP} data-catalogue-look-glyph="crop"><CropGlyph margin={settings.margin} />{Math.round(settings.margin * 1000) / 10}%</span>
-    {shadow ? <span className={GLYPH_CHIP} data-catalogue-look-glyph={`shadow-${shadow}`}>
-      <svg {...GLYPH_SVG}><rect height="7" rx="1.5" width="8" x="4" y="2.5" /><ellipse cx="8" cy="13" fill="currentColor" fillOpacity="0.35" rx="5" ry="1.5" stroke="none" />
-        {shadow === 'remove' ? <path d="M2.5 13.5 13.5 2.5" /> : null}</svg></span> : null}
-  </span>;
-}
-
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
 const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
@@ -621,8 +598,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </div>
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
-      <LookGlyphs settings={shown} />
-      {/* The exact size and margin, for the person who needs the numbers. */}
+      {/* The exact size and margin, for the person who needs the numbers. Words only: an unlabelled swatch and a second
+          percentage chip used to sit here and read as unfinished controls. */}
       <span className="numeric text-[11px] text-secondary" data-catalogue-look-proposal-exact>{lookSummary(shown, ownSize)}</span>
     </div> : null}
   </section>;

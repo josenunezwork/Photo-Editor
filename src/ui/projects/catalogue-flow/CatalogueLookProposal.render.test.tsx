@@ -207,20 +207,16 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodComparison', async impo
 
 const renderPreview = () => render(<LookPreview pixels={{ before: fakePixels, after: fakePixels }} />);
 
-it('draws the look\'s background, crop and shadow as aria-hidden glyph chips in the Adjust row', () => {
+it('says the exact look in words in the Adjust row, with no unlabelled swatch or second percentage chip beside them', () => {
   setup({ settings: { ...settings, background: '#FFEEDD', margin: 0.125, shadow: 'add' } });
   renderPanel();
-  const glyphs = document.querySelector<HTMLElement>('[data-catalogue-look-glyphs]')!;
-  expect(glyphs.getAttribute('aria-hidden')).toBe('true');
-  expect(glyphs.querySelector<HTMLElement>('[data-catalogue-look-glyph="background"] span')!.style.backgroundColor).toBe('rgb(255, 238, 221)');
-  expect(glyphs.querySelector('[data-catalogue-look-glyph="crop"]')!.textContent).toBe('12.5%');
-  expect(glyphs.querySelector('[data-catalogue-look-glyph="shadow-add"] svg')).not.toBeNull();
-  // The words stay, for the screen reader.
+  const row = document.querySelector<HTMLElement>('[data-catalogue-look-adjust-row]')!;
+  expect(row.querySelector('[data-catalogue-look-glyphs], [data-catalogue-look-glyph]')).toBeNull();
+  expect(row.querySelector('[data-catalogue-look-chips]')).not.toBeNull();
+  expect(row.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.margin(12.5));
+  // The row's last element is the words; nothing follows or sits between them and the chips.
+  expect([...row.children].map(child => child.tagName)).toEqual(['DIV', 'SPAN']);
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
-  cleanup();
-  setup();
-  renderPanel();
-  expect(document.querySelector('[data-catalogue-look-glyph^="shadow"]')).toBeNull();
 });
 
 it('rests the preview on After with a Before tab, and keeps it out of the strip (the pairs are there)', () => {
