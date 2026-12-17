@@ -38,7 +38,7 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) if (zone[i]) mask.fill(255, i * 4, i * 4 + 4);
-  const compose = (withFollow: boolean) => composePaidCarrierResult({ source, frame: generated.slice(), mask, width: W, height: H,
+  const compose = (withFollow: boolean) => composePaidCarrierResult({ followShadows: true, source, frame: generated.slice(), mask, width: W, height: H,
     target: { source, mask, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true,
     patchKind: 'remove', prompt: 'Remove it.', softZone: { core, protectedPixels }, ...(withFollow ? { follow } : {}) });
   const count = (test: (x: number, y: number) => boolean) => followed ? followed.followed.reduce((n, v, i) => n + (v && test(i % W, Math.floor(i / W)) ? 1 : 0), 0) : 0;
