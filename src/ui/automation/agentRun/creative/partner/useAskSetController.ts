@@ -41,7 +41,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
-import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -77,6 +77,7 @@ import {
   type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
 } from './askSetToProjectLook';
 import { resolveAskScope, resolveLiveSetProjectId, type AskActiveScope } from './askSetProjectScope';
+import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
@@ -2465,7 +2466,11 @@ export function useAskSetController(options: {
       compiled: AskSetCompiledIntent,
       requestedScopeOverride?: AskSetResolvedScope,
       requestReply?: AskSetReplyHandler,
-      prepOptions?: { readonly preserveKept?: boolean },
+      prepOptions?: {
+        readonly preserveKept?: boolean;
+        /** Exactly these photos of this project (Ask's after-Keep repeat), whatever is selected or open. */
+        readonly only?: { readonly projectId: string; readonly refIds: readonly string[] };
+      },
     ) => {
       const actionReply = captureReply();
       const actionId = createId('ask-set');
@@ -2529,7 +2534,8 @@ export function useAskSetController(options: {
       const linkedProjectId = linkedLink?.projectId ?? null;
       const linkedProjectRefId = linkedLink?.refId ?? null;
       const referenceDocument = projectScopeId ? null : openDoc;
-      const activeProjectId = resolveLiveSetProjectId({
+      const only = prepOptions?.only ?? null;
+      const activeProjectId = only ? only.projectId : resolveLiveSetProjectId({
         hubOpen: editorState.hubOpen,
         hasOpenPhoto: openDoc !== null,
         explicitProjectScopeId: projectScopeId,
@@ -2543,7 +2549,7 @@ export function useAskSetController(options: {
       const workspace = useAgentWorkspaceStore.getState();
       const hubFocusRequest = project && workspace.hubAskProjectId === project.id ? workspace.focusRequest : null;
       const previousChoice = chosenScopeRef.current;
-      const selectedIds = project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
+      const selectedIds = only ? new Set(only.refIds) : project ? new Set(projectPhotoSelection(project.id)) : new Set<string>();
       const tabsState = useDocumentTabsStore.getState();
       const docTabs = tabsState.tabs.flatMap(tab => {
         const doc = tab.id === tabsState.activeTabId ? openDoc : tab.session?.document;
@@ -4838,6 +4844,34 @@ export function useAskSetController(options: {
   );
 
   /**
+   * Ask's after-Keep repeat (askProjectRepeatFix): the kept words drafted as a new set on exactly the plan's photos
+   * of its project. Nothing is kept until the person keeps. A device plan drafts on the device and returns to the
+   * project. An engine plan only queues its photos for the engine and stays in Ask: nothing is sent until the person
+   * accepts the set's own sharing choice and spend prompt (startEngine), which counts those photos and their total.
+   * Null when nothing started (busy, no such photos, or words the set cannot read).
+   */
+  const repeatKeptFix = useCallback(
+    async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
+      if (refuseWhileBusy()) return null;
+      const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
+      const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
+      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      if (!project || refIds.length === 0 || !read) return null;
+      // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
+      const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
+        ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
+        referenceLook: null, directAdjustmentWords: null, reusedOperations: undefined, reuseCurrentLook: false,
+      }) : read;
+      await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
+      const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
+      if (drafted.length === 0) return null;
+      if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
+      return { count: drafted.length, needsConsent: plan.needsConsent };
+    },
+    [refuseWhileBusy, runPreparation],
+  );
+
+  /**
    * Stop ends every change in progress, a typed message included, and keeps the set on screen. Nothing is left
    * half-done: a photo the stopped message had not redrafted yet (its draft lacks words the log now gives it) and a
    * photo the set run had not prepared yet both show their error with Retry, never a draft that differs from its
@@ -5088,6 +5122,7 @@ export function useAskSetController(options: {
     fixTileAtPoint,
     closeInspection: () => setInspection(null),
     changeScope,
+    repeatKeptFix,
     setFidelity,
     stop,
     close,
