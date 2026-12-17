@@ -427,7 +427,8 @@ function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void
     chips.filter(chip => !before.has(chip)).forEach((chip, index) => {
       // Let go of the end frame once it has played, so the chip's own press scale is not held at `none`.
       const reveal = playMotion(chip, 'reveal', { index });
-      reveal?.addEventListener('finish', () => { reveal.cancel(); });
+      // A stand-in `Element.animate` may hand back something that is not an Animation: then there is no end frame to let go.
+      if (typeof reveal?.addEventListener === 'function') reveal.addEventListener('finish', () => { reveal.cancel(); });
     });
   });
 }
