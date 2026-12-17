@@ -142,3 +142,23 @@ describe('compact photo filters', () => {
     expect(linked.container.querySelector('[data-project-source-filters]')).not.toBeNull();
   });
 });
+
+describe('the grid toolbar row', () => {
+  const bar = (stack: boolean) => <ProjectPhotoFilterBar active={false} cameraOptions={[]} dateError={null} expanded={false} onChange={() => undefined}
+    onClear={() => undefined} onExpandedChange={() => undefined} photosOnly query={{ ...EMPTY_PROJECT_PHOTO_QUERY }} resetVersion={0} shown={2}
+    sourceInventory={projectSourceInventory([])} stackGridControls={stack} titleInputRef={createRef<HTMLInputElement>()} total={2}>
+    <div data-right-group="true"><button type="button">Select Photos</button></div>
+  </ProjectPhotoFilterBar>;
+
+  it('lets its groups wrap in a narrow pane whatever the title row above decided, so no control runs off the edge', () => {
+    const { container, rerender } = render(bar(false));
+    const row = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
+    expect(row.classList.contains('flex-wrap')).toBe(true);
+    expect(row.classList.contains('flex-nowrap')).toBe(false);
+    // Not stacked: the page's groups are the row's own items, so each can drop to the next line by itself.
+    expect(container.querySelector('[data-right-group]')!.parentElement!.className).toBe('contents');
+    rerender(bar(true));
+    expect(row.classList.contains('flex-wrap')).toBe(true);
+    expect(container.querySelector('[data-right-group]')!.parentElement!.classList.contains('basis-full')).toBe(true);
+  });
+});
