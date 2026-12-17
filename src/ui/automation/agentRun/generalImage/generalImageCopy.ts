@@ -22,7 +22,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   directionReplacedNotice: 'Your new direction replaces the queued one and applies from the next draft.',
   directionAppliesNext: 'Applies from the next draft.',
   withYourDirection: 'With your direction',
-  pressEscAgainToDiscard: 'Press Esc again to discard',
   discardedPending: 'Discarded',
   undoDiscard: 'Undo',
   held: 'Paused. The time limit continues.',
