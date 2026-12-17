@@ -155,7 +155,7 @@ export function GeneralImageConnectionStatus({
   const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
-      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
+      <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5 outline-none"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
         {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
           : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
