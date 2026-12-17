@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity, localValueGesture } from './energyEdge';
+import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity } from './compareSplit';
+import { localValueGesture } from './energyEdge';
 
 afterEach(cleanup);
 
@@ -80,5 +82,24 @@ describe('compareSplit', () => {
     kept.preview(60);
     expect(kept.commit()).toBe(true);
     expect(value).toBe(60);
+  });
+
+  it('keeps the energy primitives importing this module, so the install-precached energy chunk carries it', () => {
+    // The bundle budget refuses a precached chunk reached only from lazy ones; every compare consumer is lazy.
+    expect(readFileSync('src/ui/primitives/energyEdge.tsx', 'utf8')).toContain("from './compareSplit'");
+  });
+
+  it('drops the grip growth live when reduced motion turns on', () => {
+    let reduce = false;
+    const listeners = new Set<() => void>();
+    const original = window.matchMedia;
+    window.matchMedia = (() => ({ get matches() { return reduce; }, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(<CompareGrip />);
+      const grip = () => container.querySelector('[data-compare-grip]') as HTMLElement;
+      expect(grip().className).toContain('group-hover:scale-[1.2]');
+      act(() => { reduce = true; listeners.forEach(l => l()); });
+      expect(grip().className).not.toContain('group-hover:scale-[1.2]');
+    } finally { window.matchMedia = original; }
   });
 });
