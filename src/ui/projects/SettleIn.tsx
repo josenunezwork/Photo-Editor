@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
-/** The shared motion tokens, local until the motion module lands: swap is 160 ms. */
-const MO = { swap: 160 } as const;
 const LAYER = 'absolute inset-0 flex items-center justify-center';
 
 /** One layer that fades 0 to 1 when it mounts. Reduced motion shows it at once. */
@@ -15,7 +14,7 @@ function FadeLayer({ children, still }: Readonly<{ children: ReactNode; still: b
   }, [still]);
   const shown = still || entered;
   return <div className={LAYER} data-settle-layer={shown ? 'in' : 'entering'}
-    style={{ opacity: shown ? 1 : 0, transition: still ? undefined : `opacity ${String(MO.swap)}ms var(--ease-ai-settle)` }}>{children}</div>;
+    style={{ opacity: shown ? 1 : 0, transition: still ? undefined : `opacity ${String(MOTION_MS.swap)}ms var(--ease-ai-settle)` }}>{children}</div>;
 }
 
 /**
@@ -35,7 +34,7 @@ export function SettleIn({ identity, children }: Readonly<{ identity: number; ch
   useEffect(() => { last.current = { identity, node: children }; });
   useEffect(() => {
     if (!leaving) return undefined;
-    const timer = setTimeout(() => { setLeaving(null); }, MO.swap + 40);
+    const timer = setTimeout(() => { setLeaving(null); }, MOTION_MS.swap + 40);
     return () => { clearTimeout(timer); };
   }, [leaving]);
   return <>
