@@ -1292,6 +1292,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/overlayStrokeFootprint.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/perceptualBracket.ts': ['worker-codec-core', 'agent-image-task'],
   'src/lib/automation/generalImage/perspectiveStraighten.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/perspectiveStraightenRequest.ts': ['agent-pixel-math', 'agent-image-task'],

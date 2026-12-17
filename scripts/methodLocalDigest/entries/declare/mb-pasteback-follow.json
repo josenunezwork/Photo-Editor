@@ -1,0 +1,6 @@
+{
+  "lane": "mb-pasteback-follow",
+  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts", "src/lib/automation/generalImage/paidMarkFootprint.ts", "src/lib/automation/generalImage/sources/layerSourceComposite.ts", "src/lib/automation/generalImage/sources/types.ts"],
+  "kind": "equivalent",
+  "reason": "Only a paid removal zone can carry the new shadow-follow allowance, and only the paid image request carries the new paste zone. A local method has neither, so it takes the same branches and gives the same pixels."
+}
