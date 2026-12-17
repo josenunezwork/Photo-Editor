@@ -6,6 +6,7 @@ import { lookChipView } from './catalogueLookChips';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
+import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
 
 const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
 vi.mock('./useCatalogueLookProposal', () => ({ useCatalogueLookProposal: () => mocks.proposal }));
@@ -127,6 +128,18 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you use it');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
+});
+
+it('caps the strip\'s height only while the panel is wide enough for one row, so a wrapped strip never clips Use This Look', () => {
+  strip();
+  render(panel({ onChangeWithAsk: vi.fn() }));
+  const stripRow = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-strip]')!;
+  const capped = stripRow.className.split(/\s+/).filter(name => name.includes('max-h-') || name.includes('overflow-y-'));
+  expect(LOOK_ONE_ROW_MIN_WIDTH).toBe(636);
+  // Both limits hang on the panel's own width, never on the window's (`lg:`), which stays wide when Ask opens beside the page.
+  expect(capped).toEqual([`[@container_(min-width:${LOOK_ONE_ROW_MIN_WIDTH}px)]:max-h-[var(--look-strip-max)]`,
+    `[@container_(min-width:${LOOK_ONE_ROW_MIN_WIDTH}px)]:overflow-y-auto`]);
+  expect(stripRow.closest('section')!.className).toContain('[container-type:inline-size]');
 });
 
 it('puts the look into words only once its framing has settled, so the line never rewrites itself', () => {

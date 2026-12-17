@@ -527,10 +527,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
   const adjustable = shown !== null && !nothingToShow;
-  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
-    {/* One row on a desktop window, never taller than the layout's limit; in a narrow window the column wraps under the pairs. */}
-    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 lg:max-h-[var(--look-strip-max)] lg:overflow-y-auto" data-catalogue-look-proposal-strip
+    {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
+        Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}
+    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 [@container_(min-width:636px)]:max-h-[var(--look-strip-max)] [@container_(min-width:636px)]:overflow-y-auto" data-catalogue-look-proposal-strip
       style={{ '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
       {sampleSlots.map(({ id, motion }) => {
