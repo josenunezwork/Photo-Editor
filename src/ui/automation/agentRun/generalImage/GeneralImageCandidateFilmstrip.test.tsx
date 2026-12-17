@@ -33,6 +33,17 @@ describe('candidate filmstrip', () => {
     expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
     expect(screen.getByRole('button', { name: COPY.option(2) }).querySelector('[data-general-image-selected-check]')).toBeTruthy();
   });
+  it('fills each thumbnail with the photo and keeps the number bottom right in both sizes', () => {
+    for (const compact of [false, true]) {
+      const { container, unmount } = render(<GeneralImageCandidateFilmstrip compact={compact} candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
+      const first = container.querySelector('button')!;
+      expect(first.querySelector('img')!.className).toContain('object-cover');
+      expect(first.querySelector('img')!.className).not.toContain('object-contain');
+      const number = [...first.querySelectorAll('span')].find(span => span.textContent === '1')!;
+      expect(number.className).toContain('bottom-0 right-0');
+      unmount();
+    }
+  });
   it('switches with arrows, number keys, focus and hover', () => {
     render(<Fixture />);
     const group = screen.getByRole('group', { name: COPY.filmstrip });
