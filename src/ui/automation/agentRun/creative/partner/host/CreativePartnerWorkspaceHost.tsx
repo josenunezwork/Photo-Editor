@@ -192,10 +192,10 @@ type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: tru
  * host routed it), so the held line is its whole reply and Ask shows no earlier draft as its answer.
  */
 type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsReply: boolean }>;
-/** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
 /** What Bring back needs to stage a discarded device draft again: the requests that made it, its Strength and its turns. */
 type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[] }>>;
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
+/** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
 type EngineHandOffSource = 'automatic' | 'person';
 const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };

@@ -111,6 +111,7 @@ async function mount(keepOpenPhoto = false) {
 }
 
 const draftedView = () => creativeAssignmentViewFixtureV1();
+const messages = () => effects.props?.messages ?? [];
 
 describe('a picked request is recorded as picked', () => {
   it('records a picked submit with via: picked and the chip label; a typed one carries no mark', async () => {
@@ -118,11 +119,11 @@ describe('a picked request is recorded as picked', () => {
     await mount();
     const context = stub.session.client.getView().inputContext;
     act(() => { effects.props!.onInput({ type: 'submit', text: 'Make the background white', context }, { via: 'picked', label: 'White Background' }); });
-    await waitFor(() => expect(effects.props!.messages.filter(message => message.role === 'user')).toHaveLength(1));
-    expect(effects.props!.messages.at(-1)).toMatchObject({ text: 'Make the background white', via: 'picked', label: 'White Background' });
+    await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(1));
+    expect(messages().at(-1)).toMatchObject({ text: 'Make the background white', via: 'picked', label: 'White Background' });
     act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context }); });
-    await waitFor(() => expect(effects.props!.messages.filter(message => message.role === 'user')).toHaveLength(2));
-    expect(effects.props!.messages.at(-1)!.via).toBeUndefined();
+    await waitFor(() => expect(messages().filter(message => message.role === 'user')).toHaveLength(2));
+    expect(messages().at(-1)!.via).toBeUndefined();
   });
 
   it('sends an offer\'s then-steer but records no row for it', async () => {
@@ -130,10 +131,10 @@ describe('a picked request is recorded as picked', () => {
     await mount();
     const context = stub.session.client.getView().inputContext;
     act(() => { effects.props!.onInput({ type: 'submit', text: 'Light from the left', context }, { via: 'picked', label: 'Light from the Left' }); });
-    await waitFor(() => expect(effects.props!.messages).toHaveLength(1));
-    act(() => { effects.props!.onInput({ type: 'steer', text: 'Only the left side', context }, { via: 'picked', label: 'Light from the Left', then: true }); });
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    act(() => { effects.props!.onInput({ type: 'steer', text: 'Only the left side', context: context! }, { via: 'picked', label: 'Light from the Left', then: true }); });
     expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'steer', text: 'Only the left side' }));
-    expect(effects.props!.messages).toHaveLength(1);
+    expect(messages()).toHaveLength(1);
   });
 });
 
@@ -164,7 +165,7 @@ async function draftedTurn(keepOpenPhoto = false) {
   const view = await mount(keepOpenPhoto);
   act(() => { effects.props!.onInput({ type: 'submit', text: 'warmer', context: checked.inputContext }); });
   act(() => { effects.props!.onReply?.('Warmer.', true); });
-  await waitFor(() => expect(effects.props!.messages.at(-1)?.unkept).toBe(true));
+  await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
   return { checked, stub, held, view, release: () => release?.() };
 }
 
@@ -175,8 +176,8 @@ describe('a Keep\'s receipt is written in the tick the Keep returns', () => {
     const seen: Array<{ settled: boolean; receipt: boolean }> = [];
     await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
     for (const props of effects.renders) {
-      const turn = props.messages.at(-1)!;
-      seen.push({ settled: !turn.unkept, receipt: (askKeepReceipt(held.command)?.turns.length ?? 0) === 1 });
+      const turn = (props.messages ?? []).at(-1)!;
+      seen.push({ settled: !turn.unkept, receipt: (askKeepReceipt(held.command)?.turns?.length ?? 0) === 1 });
     }
     expect(seen.some(entry => entry.settled)).toBe(true);
     // No render shows the turn settled while History holds a Keep without the receipt naming it.
@@ -221,7 +222,7 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     expect(history.undoStack.at(-1)).toBe(keep);
     expect(history.redoStack).toHaveLength(0);
     expect(document!.layers.length).toBe(layers);
-    await waitFor(() => expect(effects.props!.messages.at(-1)!.unkept).toBeFalsy());
+    await waitFor(() => expect(messages().at(-1)!.unkept).toBeFalsy());
     expect(binding()?.undone ?? false).toBe(false);
   });
 
@@ -260,13 +261,13 @@ describe('a discarded draft can come back', () => {
     act(() => { effects.props!.onInput({ type: 'dismiss-preview' }); });
     stub.setView({ ...checked, viewRevision: checked.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null });
     await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
-    expect(effects.props!.messages.at(-1)).toMatchObject({ discarded: true });
+    expect(messages().at(-1)).toMatchObject({ discarded: true });
     stub.dispatch.mockClear();
     let restored: string | null = null;
     act(() => { restored = hooks().onBringBack!(); });
     expect(restored).toBe(draftId);
-    expect(effects.props!.messages.at(-1)).toMatchObject({ unkept: true });
-    expect(effects.props!.messages.at(-1)!.discarded).toBeUndefined();
+    expect(messages().at(-1)).toMatchObject({ unkept: true });
+    expect(messages().at(-1)!.discarded).toBeUndefined();
     await waitFor(() => expect(stub.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'warmer' })));
     expect(useEditorStore.getState().history.undoStack).toEqual(undoStack);
     expect(useEditorStore.getState().history.redoStack).toEqual(redoStack);
@@ -316,8 +317,8 @@ describe('project Ask routes look words to the look on the page first', () => {
     act(() => { effects.props!.onInput({ type: 'submit', text: 'Light grey background', context: null }); });
     expect(revise).toHaveBeenCalledTimes(1);
     expect(revise).toHaveBeenCalledWith(expect.objectContaining({ kind: 'revise', settings: expect.objectContaining({ background: '#f2f2f2' }) }));
-    await waitFor(() => expect(effects.props!.messages).toHaveLength(1));
-    expect(effects.props!.messages[0]).toMatchObject({ role: 'user', text: 'Light grey background', reply: expect.stringContaining('Trying it on the 3 samples.') });
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()[0]).toMatchObject({ role: 'user', text: 'Light grey background', reply: expect.stringContaining('Trying it on the 3 samples.') });
     expect(stub.dispatch).not.toHaveBeenCalled();
   });
 
@@ -327,7 +328,7 @@ describe('project Ask routes look words to the look on the page first', () => {
     withdraw = provideAskProjectLook({ projectId: 'look-hand', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
     act(() => { effects.props!.onInput({ type: 'submit', text: 'remove the price sticker', context: null }); });
     expect(revise).not.toHaveBeenCalled();
-    expect(effects.props!.messages.some(message => message.reply?.includes('samples'))).toBe(false);
+    expect(messages().some(message => message.reply?.includes('samples'))).toBe(false);
   });
 });
 
