@@ -11,6 +11,8 @@ import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 
@@ -881,5 +883,60 @@ describe('AskComposer surface', () => {
       expect(cls).toContain('[@media(pointer:coarse)]:min-h-11');
       expect(cls.split(/\s+/)).not.toContain('min-h-11');
     }
+  });
+});
+
+describe('AskComposer alive controls', () => {
+  const realAnimate = (SVGElement.prototype as { animate?: unknown }).animate;
+  const realMatchMedia = window.matchMedia;
+  afterEach(() => {
+    (SVGElement.prototype as { animate?: unknown }).animate = realAnimate;
+    window.matchMedia = realMatchMedia;
+  });
+  const reduced = (on: boolean) => { window.matchMedia = ((query: string) => ({ matches: on && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; };
+
+  it('draws the Send glyph as a decorative spark-tipped arrow', () => {
+    render(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
+    const glyph = document.querySelector('[data-ask-send-glyph]')!;
+    expect(glyph.getAttribute('aria-hidden')).toBe('true');
+    expect(glyph.getAttribute('stroke-width')).toBe('1.5');
+    expect(glyph.querySelectorAll('path')).toHaveLength(3);
+    expect(screen.getByTestId('drive-ask-send').className).toContain('enabled:hover:-translate-y-px');
+    expect(screen.getByTestId('drive-ask-send').className).toContain('motion-reduce:enabled:hover:translate-y-0');
+  });
+
+  it('launches the arrow for 200ms on send, and holds still under reduced motion', () => {
+    const animate = vi.fn();
+    (SVGElement.prototype as { animate?: unknown }).animate = animate;
+    reduced(false);
+    const input = props({ text: 'warmer', canSubmit: true });
+    render(<AskComposer {...input} />);
+    fireEvent.click(screen.getByTestId('drive-ask-send'));
+    expect(input.onSubmit).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0]![1]).toMatchObject({ duration: 200 });
+    cleanup();
+    animate.mockClear();
+    reduced(true);
+    const still = props({ text: 'warmer', canSubmit: true });
+    render(<AskComposer {...still} />);
+    fireEvent.click(screen.getByTestId('drive-ask-send'));
+    expect(still.onSubmit).toHaveBeenCalledTimes(1);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('lights the surface focus ring in the Ask hue, and the energy edge only while a request runs', () => {
+    render(<AskComposer {...props()} />);
+    const surface = document.querySelector('[data-ask-composer-surface]')!;
+    expect(surface.className).toContain('shadow-[0_0_0_1.5px_var(--ask)');
+    expect(surface.querySelector('.energy-edge')).toBeNull();
+    cleanup();
+    render(<><EnergyMark view={energyView('working')} /><AskComposer {...props()} /></>);
+    const live = document.querySelector('[data-ask-composer-surface]')!;
+    const edge = live.querySelector('.energy-edge')!;
+    expect(live.getAttribute('data-ask-composer-energy')).toBe('working');
+    expect(edge.getAttribute('data-energy')).toBe('working');
+    expect(edge.getAttribute('data-energy-shape')).toBe('round');
+    expect(edge.getAttribute('data-energy-size')).toBe('small');
   });
 });
