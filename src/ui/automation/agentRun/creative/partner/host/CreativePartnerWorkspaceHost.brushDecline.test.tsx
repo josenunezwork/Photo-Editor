@@ -38,7 +38,7 @@ const status: GeneralImageWorkerStatus = {
 };
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
-  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: effects.discover } };
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: effects.discover } };
 });
 vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/client')>();

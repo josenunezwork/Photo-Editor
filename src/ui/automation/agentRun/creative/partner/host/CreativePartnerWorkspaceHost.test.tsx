@@ -64,7 +64,7 @@ import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from 
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
-vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {}, generalImageConnection: {
   get: () => engineConnection.state, subscribe: () => () => undefined, probing: () => false,
   discover: engineConnection.discover, connect: engineConnection.connect,
 } }));

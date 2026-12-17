@@ -13,6 +13,7 @@ import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorComm
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
@@ -21,6 +22,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async im
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: vi.fn(async () => {}) } };
 });
+// The engine's loopback check itself: what opening Ask may or may not start.
+const engineProbe = vi.hoisted(() => ({ check: vi.fn(async () => null) }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnectionProbe', () => ({ probeEngineConnection: engineProbe.check }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   const actions = { createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null, generalImage: { capture: vi.fn(async () => null) } };
   return { useCanvasActions: () => actions };
@@ -271,5 +275,30 @@ describe('a discarded draft can come back', () => {
     await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
     act(() => { effects.props!.onInput({ type: 'submit', text: 'cooler', context: checked.inputContext }); });
     await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+});
+
+// Order matters: the check runs at most once per page load, so the never-connected case goes first.
+describe('opening Ask checks the engine only on a browser that has connected before', () => {
+  afterEach(() => { localStorage.removeItem(ENGINE_SEEN_STORAGE_KEY); });
+
+  it('starts no probe without the seen flag', async () => {
+    stubSession(draftedView());
+    await mount();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(engineProbe.check).not.toHaveBeenCalled();
+  });
+
+  it('probes once when Ask opens with the seen flag, and not again on the next open', async () => {
+    localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1');
+    stubSession(draftedView());
+    const first = await mount();
+    await waitFor(() => expect(engineProbe.check).toHaveBeenCalled());
+    const calls = engineProbe.check.mock.calls.length;
+    first.unmount();
+    stubSession(draftedView());
+    await mount();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(engineProbe.check.mock.calls.length).toBe(calls);
   });
 });

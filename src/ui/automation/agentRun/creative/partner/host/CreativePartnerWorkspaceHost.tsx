@@ -46,7 +46,7 @@ import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
-import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
@@ -348,6 +348,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       useAgentWorkspaceStore.getState().retireHubProjectAsk();
     }
   }, [hubAskProjectId, hubAskTransientLeaseCount, projectScopeId]);
+  // Ask opening on a browser that has connected before checks the engine once per page load, so its chip states a fact.
+  useEffect(() => { if (props.active && generalImageTasksAvailable) void probeEngineOnAskOpen(); }, [props.active]);
   const stableDocIdRef = useRef('');
   const documentId = useEditorStore(state => {
     if (state.automationDocumentIsolationActive) return stableDocIdRef.current;
