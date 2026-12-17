@@ -678,9 +678,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
-  // High-compression JPEG: loaded on first use only, so it ships in the on-demand image-codecs root, not the install precache.
-  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },
-  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/mozjpegRegister.ts' },
+  // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
+  // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
+  { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },
+  { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegRegister.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
@@ -1908,6 +1909,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
+  if (chunkName === 'export-mozjpeg') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
   if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
     return 'image-codecs-lazy/[name]-[hash].js';
@@ -2391,8 +2393,9 @@ export default defineConfig(({ command }) => {
           if (id.includes('node_modules/libheif-js/')) return undefined;
           // @jsquash/jpeg's mozjpeg_enc glue is reached only through `mozjpegEncode.ts` when high-compression
           // JPEG export is chosen; keep it in that lazy dynamic chunk, never in the boot `vendor` chunk.
-          // It rides with the loader pinned to `image-codecs-lazy/`, so it is on-demand, never install-precached.
-          if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'image-codecs';
+          // It rides with its loader in the `export-mozjpeg` chunk (`heic-lazy/`, background tier), so it is fetched
+          // only on a mozjpeg encode and is never part of the install precache or the eagerly loaded image-codecs chunk.
+          if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'export-mozjpeg';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (

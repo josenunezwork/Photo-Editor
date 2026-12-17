@@ -2,7 +2,6 @@ import { preloadExportResizeWasm, resizeExportPixels } from './resize';
 import { encodeExportSample } from './previewEstimate';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './encoding';
-import './mozjpegRegister';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './encode';
 import { installSizePackWorker } from './pngSizePack/sizePack.worker';
@@ -21,6 +20,15 @@ async function decodeBlobPixels(blob: Blob): Promise<PixelBuffer> {
   } finally { bitmap.close(); }
 }
 
+/**
+ * High-compression JPEG is opt-in: the MozJPEG glue (a separate on-demand chunk, never install-precached) is fetched
+ * only when a request asks for it. `import()` is cached by the module system, so the glue and its pinned WASM load once.
+ */
+async function ensureMozjpegRegistered(options: EncoderRequest['options']): Promise<void> {
+  const mode = options.jpegCompression;
+  if (mode === 'mozjpeg' || mode === 'mozjpeg-baseline') await import('./mozjpegRegister');
+}
+
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<EncoderRequest>) => void) | null;
   postMessage: (response: EncoderResponse) => void;
@@ -28,6 +36,7 @@ const scope = globalThis as unknown as {
 scope.onmessage = ({ data: request }) => {
   void (async () => {
     try {
+      await ensureMozjpegRegistered(request.options);
       if (request.sample) {
         scope.postMessage({ id: request.id, ...await encodeExportSample(request.sample, request.options, encodePixelsToBlob) });
         return;
@@ -38,7 +47,7 @@ scope.onmessage = ({ data: request }) => {
       }
       const pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
-      // High-compression JPEG (`request.options.jpegCompression`) uses the encoder registered by mozjpegRegister.
+      // High-compression JPEG (`request.options.jpegCompression`) uses the encoder registered lazily by ensureMozjpegRegistered.
       const blob = await encodePixelsToBlob(pixels, request.options);
       scope.postMessage({ id: request.id, blob, thumbnailPending: !!request.previewMaxEdge });
       if (request.previewMaxEdge) {
