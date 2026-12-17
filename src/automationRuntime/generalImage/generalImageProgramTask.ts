@@ -1,4 +1,5 @@
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { paidMarkSourceScope, paidRemovalZone, type PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
@@ -805,9 +806,50 @@ function encodeSoftZonePixels(
 }
 
 /**
+ * The same zone as write labels on the stage grid (pasteZone.ts), for the worker's composition at any photo size; the
+ * picture above has no room beside a photo over a third of the request's pixel limit. Its core and protected parts are
+ * also read while a request is built, so it still travels where it fits.
+ */
+export function encodeCropPasteZone(
+  softZone: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }> | undefined, sent: Uint8Array,
+  crop: Readonly<{ width: number; height: number; roi: PixelRect }>, stage: Readonly<{ width: number; height: number }>,
+  worker: Pick<GeneralImageWorkerStatus, 'pasteZone'> | null | undefined,
+): GeneralImagePasteZone | typeof PASTE_ZONE_TOO_COMPLEX | null {
+  // A worker that does not announce the field refuses the whole request for it.
+  if (!softZone || !worker?.pasteZone) return null;
+  const labels = new Uint8Array(stage.width * stage.height), write = softZone.paste ?? sent;
+  for (let i = 0; i < write.length; i++) {
+    labels[(crop.roi.y + Math.floor(i / crop.width)) * stage.width + crop.roi.x + i % crop.width] = softZone.protect[i] ? PASTE_ZONE.protected
+      : (softZone.core[i] ? PASTE_ZONE.target : 0) | (write[i] ? PASTE_ZONE.write : softZone.follow?.[i] ? PASTE_ZONE.follow : 0);
+  }
+  return encodePasteZone(labels, stage.width, stage.height) ?? PASTE_ZONE_TOO_COMPLEX;
+}
+
+/**
+ * The write area once the reply is here: `write` plus the pixels of `follow` the worker really changed (a followed
+ * shadow). Undefined when it followed none, so every other reply keeps its own lock.
+ */
+export function followedWriteArea(
+  write: Uint8Array, follow: Uint8Array | undefined, crop: Readonly<{ width: number; roi: PixelRect }>,
+  before: Uint8Array, after: GeneralImagePixels,
+): Uint8Array | undefined {
+  const pixels = follow && decodeGeneralImagePixels(after);
+  if (!follow || !pixels || pixels.length !== before.length) return undefined;
+  let grown = false;
+  const area = write.map((value, i) => {
+    if (value || !follow[i]) return value;
+    const at = ((crop.roi.y + Math.floor(i / crop.width)) * after.width + crop.roi.x + i % crop.width) * 4;
+    if (pixels[at] === before[at] && pixels[at + 1] === before[at + 1] && pixels[at + 2] === before[at + 2]) return 0;
+    grown = true;
+    return 255;
+  });
+  return grown ? area : undefined;
+}
+
+/**
  * The mask a delivered reply is locked to. A removal may be written over another area than the mask it was sent with
  * (`paste`, on the `crop` grid); locking to the sent mask would drop the wider part again and keep a left-out part
- * open. Without the soft zone beside the request (`carried`) the worker wrote the sent mask, so only the overlap holds.
+ * open. Without that area beside the request (`carried`) the worker wrote the sent mask, so only the overlap holds.
  */
 export function pasteBackLockMask(
   mask: GeneralImageAsset, maskRgba: Uint8Array, paste: Uint8Array | undefined, crop: Readonly<{ width: number; roi: PixelRect }>, carried: boolean,
@@ -1503,7 +1545,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
-        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array }>;
+        softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array }>;
         graphicPrint?: true;
         nearMiss?: true;
       }>,
@@ -1621,6 +1663,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         && source.width * source.height * (framedInput ? 4 : 3) <= GENERAL_IMAGE_LIMITS.maxTotalPixels
         ? encodeSoftZonePixels(req.softZone, crop, stageSize) : null;
 
+      const pasteZone = cropOnly && (patchKind === 'remove' || patchKind === 'clean-plate') && !graphicReference && serviceMask
+        && !frame && !framedInput && !surgicalCheckpoint && stageSize.width === source.width && stageSize.height === source.height
+        ? encodeCropPasteZone(req.softZone, matte, crop, stageSize, status) : null;
+      const pasteZoneCarried = pasteZone !== null && pasteZone !== PASTE_ZONE_TOO_COMPLEX;
+
       if (graphicReference && !softZone) throw new SourceUnavailableError('source:generative', GRAPHIC_PRINT_NOT_SENT);
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
         {
@@ -1635,6 +1682,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(framedInput ? { framedInput } : {}),
           ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
           ...(softZone ? { softZone } : {}),
+          ...(pasteZone ? { pasteZone } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService: activeImageService,
@@ -1682,7 +1730,9 @@ export function createGeneralImageProgramTask<RequestToken>(
                 ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data)
                 : (surgicalCheckpoint ?? source);
               if (!stagePixels) throw new Error('Could not encode the framed image.');
-              const lock = pasteBackLockMask(serviceMask, maskRgba, req.softZone?.paste, crop, softZone !== null);
+              const followed = pasteZoneCarried
+                ? followedWriteArea(req.softZone?.paste ?? matte, req.softZone?.follow, crop, stageSource.data, service.pixels) : undefined;
+              const lock = pasteBackLockMask(serviceMask, maskRgba, followed ?? req.softZone?.paste, crop, softZone !== null || pasteZoneCarried);
               const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, lock.asset, {
                 ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
                 mutate: true,
@@ -3046,6 +3096,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       });
     } catch (error) {
       if (!current()) return;
+      // Set before any stop below, beside the cause it explains; a run's start clears both.
+      ports.set({ engineProblem: error instanceof ModelAdmissionError ? error.problem : null });
       const reason = error instanceof ModelAdmissionError ? error.reason
         // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
         : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';

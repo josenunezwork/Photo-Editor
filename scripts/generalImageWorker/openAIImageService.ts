@@ -13,6 +13,7 @@ import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/prot
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { pasteZoneFacts, sentPasteZone } from './pasteZonePlanes';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
@@ -298,9 +299,10 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       : { source: sourcePixels, mask: localMask, width, height };
     const compose = (candidate: Uint8Array) => {
       // Read only here, after the reply: the mask, crop, size and quote never depend on where the reply may be written.
-      const softZoneRgba = request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
+      const pasteZone = sentPasteZone(request.pasteZone, focus);
+      const softZoneRgba = !pasteZone && request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
       const paste = pasteBackArea({ mask: localMask, target, focus, width },
-        softZoneRgba && softZonePastePlane(focus ? cropGeminiFocusWindow(softZoneRgba, focus) : softZoneRgba));
+        pasteZone ? pasteZone.paste : softZoneRgba && softZonePastePlane(focus ? cropGeminiFocusWindow(softZoneRgba, focus) : softZoneRgba));
       const providerAlphaPixels = flattenProviderAlpha(candidate, uploadSource);
       if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
       const mapping = focus?.mapping ?? null;
@@ -319,6 +321,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           frame, source: sourcePixels, mask: paste.mask, width, height, target: paste.target, focus,
           fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
+          ...(pasteZone ? { follow: pasteZone.follow } : {}),
           checkpoint: () => signal.throwIfAborted(),
         });
         return { ...composed, providerAlphaPixels };
@@ -540,7 +543,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const composed = compose(decoded.data);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };
+        const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...pasteZoneFacts(request.pasteZone), ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };
         const result: GeneralImageServiceResult = {
           pixels,
           summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

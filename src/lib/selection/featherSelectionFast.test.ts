@@ -40,7 +40,6 @@ function edgeDistance(sel: ReturnType<typeof make>, x: number, y: number, r: num
 }
 
 describe('featherSelectionFast tolerance against the exact Gaussian', () => {
-  const stats: string[] = [];
   for (const [name, build] of Object.entries(shapes)) {
     for (const radius of [3, 10, 25, 50, 100]) {
       it(`${name} r${radius}`, () => {
@@ -62,7 +61,6 @@ describe('featherSelectionFast tolerance against the exact Gaussian', () => {
           }
         }
         const mean = sum / (W * H);
-        stats.push(`${name} r${radius}: interior ${maxInterior.toFixed(2)} edge ${maxEdge.toFixed(2)} mean ${mean.toFixed(3)}`);
         // Small radii use the exact path (below the cut-over sigma), so they must be identical.
         if (radius / 3.5 < FEATHER_FAST_MIN_SIGMA) {
           expect(Array.from(fast.data)).toEqual(Array.from(exact.data));
@@ -92,9 +90,6 @@ describe('featherSelectionFast tolerance against the exact Gaussian', () => {
       });
     }
   }
-  it('prints the measured grid', () => {
-    console.log(stats.join('\n'));
-  });
 });
 
 describe('featherSelectionFast contract', () => {

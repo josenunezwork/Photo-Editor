@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { OPEN_SETTINGS_EVENT, appHeaderName, setupAccountsHint, useOpenSettingsEvent } from './settingsEntry';
+import { OPEN_SETTINGS_EVENT, appHeaderName, useOpenSettingsEvent } from './settingsEntry';
 
 describe('settings entry', () => {
   it('the native Settings… item reaches the page through one window event', () => {
@@ -36,11 +36,6 @@ describe('settings entry', () => {
   it('the header says GIMPshop on desktop and keeps GIMPshop Web on the web', () => {
     expect(appHeaderName({ keys: {}, accounts: null } as unknown as PlatformHost)).toBe('GIMPshop');
     expect(appHeaderName({ keys: null, accounts: null } as unknown as PlatformHost)).toBe('GIMPshop Web');
-  });
-
-  it('the first-run hint is one plain line', () => {
-    expect(setupAccountsHint.text).toBe('Ask and Automate use an AI account.');
-    expect(setupAccountsHint.action).toBe('Set up…');
   });
 });
 

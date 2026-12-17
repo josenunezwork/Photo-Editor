@@ -61,16 +61,11 @@ describe('AUDIT invariant 2: a box that cannot be placed holds', () => {
     console.log('A2', plan.status, plan.status === 'ready' && plan.keep === 'layer-program' ? plan.layerProgram.pre.map(l => l.id) : null, JSON.stringify(plan.binding.preconditions));
     expect(plan.status).toBe('held');
   });
-  it('A3 a box of a role bound by two parts: hold check and program agree on the place', () => {
+  it('A3 a box of a role bound by two parts is held as ambiguous, never placed from one part', () => {
     const two = { subject: [[8, 8, 24, 24]] as const, product: [[80, 80, 120, 120]] as const };
     const plan = planRecordedReplayV1(compileRecordedV1(automationOf([box('b1', { role: 'subject' }, 0, 0, 1, 1)])), facts(128, two));
-    console.log('A3', plan.status, JSON.stringify(plan.binding.placements.map(p => p.box)), plan.status === 'ready' && plan.keep === 'layer-program' ? JSON.stringify(plan.layerProgram.pre[0]?.where) : null);
-    if (plan.status === 'ready' && plan.keep === 'layer-program') {
-      const where = plan.layerProgram.pre[0]!.where as { rect: { left: number; top: number; right: number; bottom: number } };
-      const placed = plan.binding.placements[0]!.box;
-      expect(Math.round(where.rect.left * 128 / 10000)).toBe(Math.round(placed.x));
-      expect(Math.round(where.rect.right * 128 / 10000)).toBe(Math.round(placed.x + placed.width));
-    }
+    expect(plan.status).toBe('held');
+    expect(plan.status === 'held' ? plan.holds : null).toEqual([{ stepId: 'b1', reason: 'part-ambiguous' }]);
   });
   it('A4 a box narrower than half a pixel on this photo: ready, ticked, and writes nothing', async () => {
     const before = productShot(64);

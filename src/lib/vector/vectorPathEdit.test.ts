@@ -114,8 +114,12 @@ describe('convertVectorAnchor', () => {
   it('wraps around a closed subpath to find both neighbours', () => {
     const first = { shapeIndex: 0, subpathIndex: 0, anchorIndex: 0 };
     const smooth = convertVectorAnchor(SQUARE, first);
-    expect(anchorAt(smooth, first)?.hIn).toBeDefined();
-    expect(anchorAt(smooth, first)?.hOut).toBeDefined();
+    const anchor = anchorAt(smooth, first);
+    // The neighbours of anchor 0 are (0, 100) before it and (100, 0) after it, so the tangent is (100, -100) / 3.
+    expect(anchor?.hIn?.x).toBeCloseTo(-100 / 3);
+    expect(anchor?.hIn?.y).toBeCloseTo(100 / 3);
+    expect(anchor?.hOut?.x).toBeCloseTo(100 / 3);
+    expect(anchor?.hOut?.y).toBeCloseTo(-100 / 3);
   });
 
   it('still converts an endpoint of an open subpath', () => {

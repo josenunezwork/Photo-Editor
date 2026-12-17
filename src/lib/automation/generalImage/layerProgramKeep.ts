@@ -23,7 +23,7 @@ import {
 } from './operationPlanRunner';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { canSnapRetainedMask } from './nativeMaskReplay';
-import type { PaidRemovalZone } from './paidMarkFootprint';
+import { removalZoneReach, type PaidRemovalZone } from './paidMarkFootprint';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
@@ -225,7 +225,8 @@ function projectZoneMask(zone: PaidRemovalZone, mask: Uint8Array, roi: PixelRect
 }
 
 /**
- * A paid soft-zone patch writes at native size only inside its zone and never on protect, whatever
+ * A paid soft-zone patch writes at native size only inside its zone (and where it followed a lifted shadow: the patch's
+ * own write limit holds only the pixels it changed) and never on protect, whatever
  * alpha the carrier blend produced; the core keeps full coverage (no native softening).
  */
 function paidZoneLimits(
@@ -238,7 +239,7 @@ function paidZoneLimits(
     preserveAlpha: true as const,
     preserveCoverage: true as const,
     nativeWriteLimit: (roi: PixelRect, raster: RgbaImage) => {
-      const allowed = projectZoneMask(zone, zone.zone, roi, raster);
+      const allowed = projectZoneMask(zone, removalZoneReach(zone), roi, raster);
       const blocked = projectZoneMask(zone, zone.protect, roi, raster);
       const prior = writeLimit?.(roi, raster);
       for (let i = 0; i < allowed.length; i++) {

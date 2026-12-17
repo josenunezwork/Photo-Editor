@@ -1,8 +1,8 @@
 // Drift check for the platform seam. Features are built once in `src/` against capabilities; only
 // `src/lib/platform/host/` and `desktop/` know which platform they run on. This walks the tracked
 // files of `src` and `desktop` (which may not exist yet) and fails on a platform test in feature
-// code, a `desktop/` import of anything in `src/` but the bridge contract, UI files in `desktop/`,
-// or a channel without both parsers. The check is name-based: a computed name such as
+// code, a `desktop/` import of anything in `src/` but the bridge contract, or UI files in
+// `desktop/`. (A channel without both parsers fails typecheck.) The check is name-based: a computed name such as
 // `window['gimpshop' + 'Desktop']` evades it, as it would any lint rule.
 
 import { execFileSync } from 'node:child_process';
@@ -100,13 +100,6 @@ describe('platform seam drift check', () => {
     const files = trackedFiles();
     expect(files.some(file => file.path === 'src/main.tsx')).toBe(true);
     expect(scanPlatformSeam(files)).toEqual([]);
-  });
-
-  it('every channel has a request and a response parser', () => {
-    for (const [channel, entry] of Object.entries(DESKTOP_CHANNELS)) {
-      expect(typeof entry.request, channel).toBe('function');
-      expect(typeof entry.response, channel).toBe('function');
-    }
   });
 
   it('every section has channels, every channel and event names a section, and the web host offers none of them', () => {

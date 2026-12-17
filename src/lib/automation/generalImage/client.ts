@@ -1,4 +1,5 @@
 import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, parseGeneralImageEngineProblemHeader } from './engineProblem';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
@@ -222,7 +223,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   };
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
-  function throwResponseError(path: string, status: number, value: unknown): never {
+  function throwResponseError(path: string, status: number, value: unknown, problemHeader: string | null = null): never {
     if (path === 'delivery-gate/status' || (path === 'delivery-gate/prepare' && status === 400)
       || path.startsWith(AUTHORING_RECEIPT_PATH) || path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)) {
       const refusal = readExactDataRecord(value, { required: ['code'] });
@@ -236,7 +237,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       if (Object.hasOwn(refusal, 'diagnostic') && (!diagnostic || refusal.reason !== 'invalid-proposal')) throw new GeneralImageWorkerHttpError(status, 'model-turn-refused');
       const receipt = parseGeneralImageModelReceipt(refusal.receipt);
       if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
-      throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null, diagnostic);
+      throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null, diagnostic, parseGeneralImageEngineProblemHeader(problemHeader) ?? null);
     }
     if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
     const failure = parseGeneralImageImageServiceFailure(value);
@@ -404,7 +405,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
         continue;
       }
-      throwResponseError(path, response.status, value);
+      throwResponseError(path, response.status, value, response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER));
     }
   }
   async function readBinaryResponseChecked(
@@ -487,7 +488,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
           await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
           continue;
         }
-        throwResponseError(path, response.status, value);
+        throwResponseError(path, response.status, value, response.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER));
       }
       const decoder = new TextDecoder('utf-8', { fatal: true });
       let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false; let dispatchSeen = false; let resultRasters: readonly string[] = [];

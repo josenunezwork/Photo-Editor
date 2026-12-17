@@ -409,7 +409,7 @@ export function createGeneralImageTaskController(
   let pinnedDuringRound = null as { taskId: string | null; revision: number; candidateId: string } | null;
   const set = (next: Partial<GeneralImageTaskView>) => {
     if (next.phase !== undefined && ['planning', 'experimenting', 'reviewing'].includes(next.phase)) {
-      next = { ...next, terminalReason: null, modelRefusalCause: null };
+      next = { ...next, terminalReason: null, modelRefusalCause: null, engineProblem: null };
     }
     const terminal =
       next.phase !== undefined
@@ -908,6 +908,7 @@ export function createGeneralImageTaskController(
         if (localCandidate && refusal.notice !== 'worker-changed') finishLocalUnchecked();
         else {
           if (refusal.notice) set({ notice: { kind: refusal.notice, text: refusal.noticeText ?? refusal.message } });
+          set({ engineProblem: checkedStatus.engineProblem ?? null });
           fail(runEpoch, 'provider-unavailable', refusal.message, refusal.phase);
         }
         return;
