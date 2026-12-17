@@ -119,6 +119,19 @@ describe('EngineStateMark', () => {
     }
   });
 
+  it('opens up at 12 px: a wider key head, two offline arcs, and a no-entry sign for a refusal at every size', () => {
+    const at = (kind: 'key' | 'offline' | 'refused', size: 12 | 16) => render(<EngineStateMark kind={kind} size={size} />).container.querySelector('svg')!;
+    expect(at('key', 12).querySelector('circle')!.getAttribute('r')).toBe('3');
+    expect(at('key', 16).querySelector('circle')!.getAttribute('r')).toBe('2.5');
+    expect(at('offline', 12).querySelectorAll('g path')).toHaveLength(2);
+    expect(at('offline', 16).querySelectorAll('g path')).toHaveLength(3);
+    // Ring and bar, not a turned-back arrow (which read as Redo).
+    for (const size of [12, 16] as const) {
+      expect(at('refused', size).querySelectorAll('circle')).toHaveLength(1);
+      expect(at('refused', size).querySelector('path')!.getAttribute('d')).toBe('M5.5 8H10.5');
+    }
+  });
+
   it('keeps a true 1.5 px stroke at 16 and 20, and takes the caller colour', () => {
     const at = (size: 16 | 20) => render(<EngineStateMark kind="sandbox" size={size} className="text-warn" />).container.querySelector('svg')!;
     expect(Number(at(20).getAttribute('stroke-width')) * 20 / 16).toBeCloseTo(1.5);
