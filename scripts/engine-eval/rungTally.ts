@@ -197,7 +197,8 @@ export function main(argv: readonly string[]): string {
   const result = tally(tasks);
   if (jsonOut) writeFileSync(refuseHeldOut(jsonOut), JSON.stringify({
     ...result,
-    tasks: tasks.map(task => ({ path: relative(homedir(), task.path), attempts: task.attempts, criticSecondsByAttempt: task.criticSecondsByAttempt })),
+    // A separate key: `tasks` is the count above, and the receipts list must not overwrite it.
+    taskReceipts: tasks.map(task => ({ path: relative(homedir(), task.path), attempts: task.attempts, criticSecondsByAttempt: task.criticSecondsByAttempt })),
   }, null, 2) + '\n');
   return formatTally(result);
 }

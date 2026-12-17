@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -58,6 +58,11 @@ describe('rungTally', () => {
     expect(row('cannot-meet')).toMatchObject({ other: 1 });
     expect(formatTally(result).split('\n')[0]).toBe('tasks 2, with a reviewed-then-superseded rung 2, critic s 41.5, on superseded rungs 23.5');
     expect(main(['--', '--root', root])).toBe(formatTally(result));
+    const jsonOut = join(root, 'tally.json');
+    main(['--root', root, '--json', jsonOut]);
+    const written = JSON.parse(readFileSync(jsonOut, 'utf8')) as { tasks: number; taskReceipts: unknown[] };
+    expect(written.tasks).toBe(2);
+    expect(written.taskReceipts).toHaveLength(2);
   });
 
   it('refuses held-out paths and never walks into them', () => {
