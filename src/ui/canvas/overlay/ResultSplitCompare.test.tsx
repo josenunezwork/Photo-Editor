@@ -52,14 +52,15 @@ describe('before and after divider on the photo', () => {
     expect(drawImage).not.toHaveBeenCalled();
   });
 
-  it('rests at the photo’s left edge showing only After, with no labels', () => {
+  it('rests at the photo’s left edge with the After pill at its corner and the Before pill faded out', () => {
     render(<ResultSplitCompare before={beforePicture()} />);
     expect(layer()!.dataset.resultSplitCompare).toBe('rest');
     expect(slider().getAttribute('aria-valuenow')).toBe('0');
     expect(slider().getAttribute('aria-valuetext')).toBe(COPY.valueRest);
     expect(slider().style.left).toBe('104px');
     expect(picture()!.style.clipPath).toBe('inset(0 600px 0 0)');
-    expect(workspace.querySelector('[data-result-split-compare-label]')).toBeNull();
+    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-label="after"]')!.style.opacity).toBe('1');
+    expect(workspace.querySelector<HTMLElement>('[data-result-split-compare-label="before"]')!.style.opacity).toBe('0');
     // Only the handle takes the pointer; the photo under the layer stays the tool's.
     expect(layer()!.className).toContain('pointer-events-none');
     expect(picture()!.className).toContain('pointer-events-none');
@@ -166,13 +167,15 @@ describe('before and after divider on the photo', () => {
 });
 
 describe('the divider at rest and its one-time peek', () => {
-  it('rests fully inside the photo with a short stretch of line through the handle', () => {
+  it('rests fully inside the photo with a full-height line through the handle', () => {
     render(<ResultSplitCompare before={beforePicture()} />);
     expect(slider().style.left).toBe('104px');
     const stub = workspace.querySelector<HTMLElement>('[data-result-split-compare-stub="true"]')!;
     expect(stub).not.toBeNull();
     // Centred on the 24 px handle, inside the photo's left edge at 100.
     expect(stub.style.left).toBe('115px');
+    expect(stub.style.top).toBe('50px');
+    expect(stub.style.height).toBe('400px');
   });
 
   it('sweeps to 40 % and back in 600 ms, showing Before and After, once', () => {
@@ -240,15 +243,16 @@ describe('the grip and the side pills', () => {
     expect(slider().getAttribute('aria-label')).toBe(COPY.handle);
   });
 
-  it('stays still under reduced motion: no transform, no transition, the state shows as a heavier Ask ring', () => {
+  it('stays still under reduced motion: no transform, no transition, the state shows as a tinted Ask disc', () => {
     stillMedia(true);
     render(<ResultSplitCompare before={beforePicture()} />);
-    const resting = grip().style.border;
+    const resting = grip().style.background;
     fireEvent.pointerEnter(slider());
     expect(grip().style.transform).toBe('');
     expect(grip().style.transition).toBe('');
-    expect(grip().style.border).not.toBe(resting);
-    expect(grip().style.border).toContain('var(--ask)');
+    expect(grip().style.background).not.toBe(resting);
+    expect(grip().style.background).toContain('var(--ask-muted)');
+    expect(grip().style.border).toBe('');
   });
 
   it('keeps each pill at its photo corner and fades it as the divider comes near', () => {
