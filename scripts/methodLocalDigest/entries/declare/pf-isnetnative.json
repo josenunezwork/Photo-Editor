@@ -1,9 +1,0 @@
-{
-  "lane": "pf-isnetnative",
-  "files": [
-    "scripts/marketplaceBatch/liteRtNode.ts",
-    "scripts/marketplaceBatch/localObjectModel.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The macOS native PyTorch MPS IS-Net path is gated behind GIMPSHOP_OBJECT_MODEL_NATIVE, which defaults off everywhere. With the switch unset or off, openLocalModelRunner and openLocalObjectModel execute the exact same LiteRT WASM runtime, preprocessing, model weights and output decoding as before, so saved Looks produce byte-identical outputs, masks, holds and digests. Turning the switch on is opt-in only and falls back to LiteRT WASM on any missing dependency or error; saved-Look methodDigest and catalogDigest remain unchanged, while ±1 alpha rounding differences under MPS can change maskDigest/outputPixelDigest, which is why the switch stays off by default."
-}

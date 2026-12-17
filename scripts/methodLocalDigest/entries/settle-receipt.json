@@ -1,15 +1,15 @@
 {
-  "base": "964490a8e4741198ce5c7672ac1b9cabc026b5dd14fe4449e5d51b24562b9b2e",
-  "accepted": "8f129fedfc2de2821e851e288f085ca160ba3a4dd571b02e26239fee57af9233",
+  "base": "8f129fedfc2de2821e851e288f085ca160ba3a4dd571b02e26239fee57af9233",
+  "accepted": "3729e9d0002a3e1d52f77027e3215c81a04a81735eca29e136336acef3a55519",
   "declarations": [
     {
-      "lane": "mb-wasmthreads",
+      "lane": "pf-isnetnative",
       "files": [
-        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts",
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "scripts/marketplaceBatch/liteRtNode.ts",
+        "scripts/marketplaceBatch/localObjectModel.ts"
       ],
       "kind": "equivalent",
-      "reason": "The same model files run through the same package version and the same one-thread LiteRT build as before. This build does not isolate the page, so no thread pool exists and compileForCpu compiles every model exactly as before, with loadAndCompile(bytes, { accelerator: 'wasm' }) and no thread options. Only the loader moved to createLiteRtWorker.ts, which in a model worker now fetches the runtime's own .wasm before starting it and hands LiteRT those bytes instead of letting it fetch the same file. Thresholds, pre-processing, post-processing and the weekly GPU check are unchanged. Threads come only with the later step that isolates the page."
+      "reason": "The macOS native PyTorch MPS IS-Net path is gated behind GIMPSHOP_OBJECT_MODEL_NATIVE, which defaults off everywhere. With the switch unset or off, openLocalModelRunner and openLocalObjectModel execute the exact same LiteRT WASM runtime, preprocessing, model weights and output decoding as before, so saved Looks produce byte-identical outputs, masks, holds and digests. Turning the switch on is opt-in only and falls back to LiteRT WASM on any missing dependency or error; saved-Look methodDigest and catalogDigest remain unchanged, while ±1 alpha rounding differences under MPS can change maskDigest/outputPixelDigest, which is why the switch stays off by default."
     }
   ],
   "legacyIdentity": []
