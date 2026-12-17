@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "074fe7009e8358f37e3b435aaeda08b2db980c4a",
-  "editorRevision": "074fe7009e8358f37e3b435aaeda08b2db980c4a",
+  "qualifiedBase": "e9557b8316fe25b13c806daf3e60092a25cd5964",
+  "editorRevision": "e9557b8316fe25b13c806daf3e60092a25cd5964",
   "files": [
     {
       "path": "index.html",
@@ -10581,8 +10581,8 @@
     },
     {
       "path": "src/lib/segmentation/modelStart.ts",
-      "sha256": "c6a8171af3b3d2ba0af274981f72b315c1ebed3d10739750d8feb2221f7ba1c2",
-      "bytes": 3367
+      "sha256": "ef32365e265a373571119e2e261609fadb4023e5282ae4bfa07644597622e65f",
+      "bytes": 4134
     },
     {
       "path": "src/lib/segmentation/modelStartCopy.ts",
@@ -14721,7 +14721,7 @@
     },
     {
       "path": "src/ui/canvas/hooks/useSubjectSelectionCommand.ts",
-      "sha256": "dfefed80ec02ae27a9a3cf61c08eb5dd1e17019378c17a549ef15974672acf9b",
+      "sha256": "aa4468517be5c9a3bfee89059263a3cdbea3a6a5ca19581a2f3da6fc0149215e",
       "bytes": 7273
     },
     {
