@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENGINE_FAIL_FAST_COPY } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
-import { ASK_COPY } from './askCopy';
-import { AskEnginePausedLine } from './AskEnginePausedLine';
+import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
+import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 
 afterEach(cleanup);
 
@@ -18,7 +17,8 @@ describe('AskEnginePausedLine', () => {
     expect(mark().querySelector('[data-energy-mark="drained"]')).not.toBeNull();
     expect(mark().querySelector('[data-ask-available-mark]')).toBeNull();
     expect(mark().className).not.toContain('text-success');
-    expect(document.querySelector('[data-ask-engine-paused] p')?.textContent).toBe(ENGINE_FAIL_FAST_COPY.paused);
+    expect(document.querySelector('[data-engine-failure-sentence]')?.textContent).toBe(ENGINE_FAILURE_COPY.paused);
+    expect(document.querySelector('[data-engine-failure-reassurance]')?.textContent).toBe(ENGINE_FAILURE_COPY.unchanged);
   });
 
   it('swaps to the ring and tick in the success colour when the engine is available again', () => {
@@ -30,9 +30,35 @@ describe('AskEnginePausedLine', () => {
     expect(mark().querySelector('[data-ask-available-mark] path')?.getAttribute('d')).toBe('M5.2 8.3l2 2 3.6-4');
     expect(mark().querySelector('[data-energy-mark]')).toBeNull();
     expect(mark().querySelector('[data-ask-available-mark]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(document.querySelector('[data-ask-engine-paused] p')?.textContent).toBe(ENGINE_FAIL_FAST_COPY.available);
-    fireEvent.click(view.getByRole('button', { name: ASK_COPY.openInEngine }));
+    expect(document.querySelector('[data-engine-failure-sentence]')?.textContent).toBe(ENGINE_FAILURE_COPY.back);
+    expect(view.queryByRole('button', { name: 'Open in the Engine' })).toBeNull();
+    // The held request goes only on a click, never because the pause lifted.
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole('button', { name: 'Send Again' }));
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the engine door from the paused card, with Engine… its one primary', () => {
+    const onOpen = vi.fn();
+    const onOpenEngineDoor = vi.fn();
+    const view = render(<AskEnginePausedLine paused={held(false, onOpen)} onOpenEngineDoor={onOpenEngineDoor} />);
+    expect(document.querySelectorAll('[data-engine-failure-primary]')).toHaveLength(1);
+    fireEvent.click(view.getByRole('button', { name: 'Engine…' }));
+    expect(onOpenEngineDoor).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('without a door, Engine… opens the held request for review as before', () => {
+    const onOpen = vi.fn();
+    const view = render(<AskEnginePausedLine paused={held(false, onOpen)} />);
+    fireEvent.click(view.getByRole('button', { name: 'Engine…' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('records the card\'s own words as the held reply', () => {
+    expect(askEngineHeldReply({ ...held(false), ownsReply: true })).toBe(ENGINE_FAILURE_COPY.paused);
+    expect(askEngineHeldReply({ ...held(true), ownsReply: true })).toBe(ENGINE_FAILURE_COPY.back);
+    expect(askEngineHeldReply(held(false))).toBeNull();
   });
 
   it('plays the confirm only when the pause lifts on screen', () => {
