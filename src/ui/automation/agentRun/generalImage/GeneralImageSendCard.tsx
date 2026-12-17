@@ -1,6 +1,7 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { ChevronRight, ShieldCheck } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -634,8 +635,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside this disclosure. */}
         <details data-general-image-shared="true" className="group min-w-0 flex-1">
           <summary className="focus-ring ask-focus-ring inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
-            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
-            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <ChevronRight aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
+            <AskGlyph name="engine" size={14} className="shrink-0" />
             {COPY.whatLeavesDevice}
           </summary>
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">

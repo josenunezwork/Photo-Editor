@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { useId, type ReactNode } from 'react';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -63,8 +64,8 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     {/* One primary action, read last; it carries the accent only when it is the one way forward. Finishing by hand
         stays beside it as quiet text, and the support disclosure waits at the far end of the same row. */}
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
-      {help ? <button type="button" data-general-image-failure-action={help.action} className={onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
-        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}>{help.actionLabel}</button> : null}
+      {help ? <button type="button" data-general-image-failure-action={help.action} className={`${onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
+        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
       {view.terminalReason === 'provider-unavailable' && view.engineProblem ? <EngineProblemFixRow problem={view.engineProblem} blocking={false} /> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
@@ -73,7 +74,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
       {/* The diagnostic is a support file, never a next step, so it always waits behind a closed disclosure. */}
       <details data-general-image-diagnostic-disclosure="true" className="group ml-auto">
         <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 text-[12px] leading-4 text-secondary hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight aria-hidden="true" size={12} className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.supportDetails}
+          <ChevronRight aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.supportDetails}
         </summary>
         <div className="pt-1">{diagnostic}</div>
       </details>

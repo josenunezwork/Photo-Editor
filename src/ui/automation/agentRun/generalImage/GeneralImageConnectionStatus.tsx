@@ -141,7 +141,7 @@ export function GeneralImageConnectionStatus({
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
   // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
   const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
-    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button></Tooltip> : null;
+    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
   // Three looks for thirteen states, drawn as a small signal glyph: ready (success hue, never Ask's orange, which reads as
   // an error at this size), needs action (warning hue) and checking (muted, lighting in turn). Hovering the dot reads the status sentence.
   const tone = engineConnectionTone(phase, unavailable);

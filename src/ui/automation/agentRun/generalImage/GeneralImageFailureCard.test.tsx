@@ -116,7 +116,7 @@ describe('the mark of the kind of stop sits beside the headline', () => {
     expect(region.getAttribute('data-general-image-failure-help')).toBe(help.action);
     const action = region.querySelector(`[data-general-image-failure-action="${help.action}"]`)!;
     expect(action.textContent).toBe(help.actionLabel);
-    expect(action.querySelector('svg')).toBeNull();
+    expect(action.querySelector('[data-engine-state-mark]')).toBeNull();
   });
 
   it.each([
@@ -172,4 +172,13 @@ it('never offers Download Diagnostic as a next step: it waits in a closed disclo
   const download = within(disclosure).getByRole('button', { name: COPY.download });
   fireEvent.click(download);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+it.each([['try-again', 'retry'], ['try-on-device', 'onDevice'], ['new-request', 'spark']] as const)('leads the %s action with its %s glyph and keeps the label as the accessible name', (action, glyph) => {
+  const help = { action, actionLabel: `Label ${action}`, sentence: 'It stopped.' } as unknown as NonNullable<ReturnType<typeof generalImageFailureHelp>>;
+  render(<GeneralImageFailureCard view={view} sentence="It stopped." help={help} disabled={false}
+    retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null} onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} />);
+  const button = screen.getByRole('button', { name: help.actionLabel });
+  expect(button.hasAttribute('data-general-image-failure-action')).toBe(true);
+  expect(button.querySelector(`[data-ask-glyph="${glyph}"]`)).not.toBeNull();
 });
