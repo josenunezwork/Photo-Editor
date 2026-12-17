@@ -31,6 +31,16 @@ it('shows retried only as a legend item, not a segment', () => {
   const { container } = render(<ProjectMethodRunningSplit {...props} retried={2} />);
   expect(container.querySelectorAll('[data-project-method-running-segment]')).toHaveLength(3);
   expect(container.querySelector('[data-project-method-running-legend]')!.textContent).toContain('Retried (2)');
+  // No swatch: retried is not a share of the bar.
+  expect(container.querySelector('[data-project-method-running-retried] span')).toBeNull();
+  // Ready is the success hue on the bar and in the legend, as on the strip tiles.
+  expect(container.querySelector('[data-project-method-running-segment="ready"]')!.className).toContain('bg-success');
+  expect(container.querySelector('[data-project-method-running-legend] li span')!.className).toContain('bg-success');
+});
+
+it('keeps the count column a fixed width so the reason bars line up', () => {
+  const { container } = render(<ProjectMethodRunningReasons holdReasons={[{ key: 'a', title: 'A', count: 20 }, { key: 'b', title: 'B', count: 5 }]} />);
+  for (const row of container.querySelectorAll('[data-project-method-running-reason]')) expect(row.className).toContain('grid-cols-[minmax(0,1fr)_96px_3ch]');
 });
 
 it('caps and keeps the order of reason rows, scaling bars to the largest', () => {
