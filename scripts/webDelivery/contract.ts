@@ -11,14 +11,27 @@ const POLICY_V2 = {
   ...POLICY, version: 'web-delivery-v2', reference: 'stored-srgb-straight-rgba',
   exactRoi: 'rgba-including-hidden-rgb', dimensions: 'native', sampling: '4:4:4', byteCheck: 'actual-bytes-lte-row-cap',
 } as const;
+/**
+ * v3 changes only the entropy coding: the same quantised data written with per-image optimised Huffman tables (mode bit
+ * 8 of the Rust encoder; never bit 9, progressive, which breaks the one-interleaved-baseline-scan rule). Every
+ * quality, floor and check is v2's, so v3 results are comparable with v2 ones and decode to the same pixels.
+ */
+const POLICY_V3 = { ...POLICY_V2, version: 'web-delivery-v3', codec: 'jpeg-encoder-wasm@0.7.1-optimized-huffman' } as const;
+export type PolicyVersion = 'web-delivery-v2' | 'web-delivery-v3';
+/** True when the policy asks for optimised Huffman tables; v1 and v2 keep the standard tables they were proved with. */
+export const optimizesHuffman = (policy: Policy): boolean => policy.version === 'web-delivery-v3';
 export function profileMode(value: unknown): ProfileMode {
   need(value === 'first-passing' || value === 'all', 'unknown-profile-mode'); return value;
 }
-export function policyFor(profiles: ProfileMode) { return { ...POLICY_V2, profiles: profileMode(profiles) }; }
+/** The policy a new prepare writes: v3 unless an older version is named (v2 stays reproducible). */
+export function policyFor(profiles: ProfileMode, version: PolicyVersion = 'web-delivery-v3'): (typeof POLICY_V2 | typeof POLICY_V3) & { profiles: ProfileMode } {
+  return { ...(version === 'web-delivery-v2' ? POLICY_V2 : POLICY_V3), profiles: profileMode(profiles) };
+}
 export type Policy = typeof POLICY | ReturnType<typeof policyFor>;
 /** Exact policy dispatch retains the exhaustive v1 proof ABI and refuses unknown or weakened rules. */
 export function parsePolicy(value: unknown): Policy {
-  for (const policy of [POLICY, policyFor('first-passing'), policyFor('all')]) if (json(value) === json(policy)) return policy;
+  for (const policy of [POLICY, policyFor('first-passing', 'web-delivery-v2'), policyFor('all', 'web-delivery-v2'),
+    policyFor('first-passing'), policyFor('all')]) if (json(value) === json(policy)) return policy;
   throw new Error('unsupported-quality-or-profile-policy');
 }
 export const profilesFor = (policy: Policy): ProfileMode => policy.version === 'web-delivery-v1' ? 'all' : policy.profiles;

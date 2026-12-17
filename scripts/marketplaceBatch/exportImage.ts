@@ -31,11 +31,16 @@ export function jpegEncoderFor(env: NodeJS.ProcessEnv = process.env, loader: () 
   return jpegEncoderSetting(env) === 'wasm' ? loader() : null;
 }
 
+/**
+ * `options.optimizeHuffman` (web-delivery-v3 only) writes per-image Huffman tables: the same quantised coefficients, so
+ * the decoded pixels are identical and the file is smaller; still one interleaved baseline scan. It has no effect on
+ * the jpeg-js fallback, which has fixed tables, and defaults off so every other caller's bytes are unchanged.
+ */
 export function encodeOutput(rgba: Uint8Array, width: number, height: number, format: 'png' | 'jpeg', quality: number,
-  wasm: JpegWasmEncoder | null = jpegEncoderFor()): ExportedImage {
+  wasm: JpegWasmEncoder | null = jpegEncoderFor(), options: { readonly optimizeHuffman?: boolean } = {}): ExportedImage {
   if (format === 'png') return { format, bytes: encodeRgba8Png({ width, height, data: rgba }), encoder: { name: 'encodeRgba8Png' } };
   if (wasm && Number.isInteger(quality) && quality >= 1 && quality <= 100) {
-    const bytes = wasm.encodeRgba8(rgba, width, height, jpegWasmMode(quality));
+    const bytes = wasm.encodeRgba8(rgba, width, height, jpegWasmMode(quality, { optimizeHuffman: options.optimizeHuffman === true }));
     if (bytes) return { format, bytes, encoder: { name: JPEG_WASM_ENCODER_NAME, quality, subsampling: JPEG_SUBSAMPLING } };
   }
   const encoded = jpeg.encode({ width, height, data: rgba }, quality);
