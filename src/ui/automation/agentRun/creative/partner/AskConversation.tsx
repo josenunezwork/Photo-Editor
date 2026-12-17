@@ -9,6 +9,7 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { ASK_TURN_BUBBLE_STYLE, ASK_TURN_ROW_CLASS, AskTurnAgain } from './AskTurnActions';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
@@ -193,6 +194,10 @@ export interface AskConversationProps {
   readonly outcome?: Readonly<{ line: string; action: ReactNode }> | null;
   /** A sent request not yet in `messages`: listed last, as the latest request, and nothing else reads it. */
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
+  /** More Options' Use as Draft path; when present, each request bubble offers "Ask this again" on hover. */
+  readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
+  readonly requestDraftDisabledReason?: string | null;
+  readonly requestDraftReasonId?: string;
 }
 
 const ASK_WORKING_ENERGY = energyView('working');
@@ -373,7 +378,7 @@ function AskEarlierReply({ text }: Readonly<{ text: string }>) {
     : <p ref={node => { lineRef.current = node; }} title={text} className={className}>{text}</p>;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, requestDraftDisabledReason = null, requestDraftReasonId }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // Only a change to `kept` while mounted plays it; reopening Ask on an old receipt does not.
   const wasKept = useRef(replyKind === 'kept');
@@ -430,7 +435,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       data-ask-request={ordinal !== null ? 'true' : undefined}
       className={`${ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
-      <p title={message.text} className={`${ordinal !== null ? ASK_REQUEST_BUBBLE_CLASS : ''} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
+      {ordinal !== null ? <div data-ask-turn-row="true" className={ASK_TURN_ROW_CLASS}>
+        <p data-ask-turn-bubble="true" title={message.text} style={ASK_TURN_BUBBLE_STYLE} className={`${ASK_REQUEST_BUBBLE_CLASS} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
+        {/* Not on the request still running, nor on one only acknowledged: neither has words Ask has finished with. */}
+        {onUseRequestAsDraft && message.id !== acknowledged?.id && !(working && message.id === latestRequestId)
+          ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={onUseRequestAsDraft} disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
+      </div>
+      : <p title={message.text} className={` ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>}
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
       {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
         <summary className="focus-ring cursor-pointer">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
