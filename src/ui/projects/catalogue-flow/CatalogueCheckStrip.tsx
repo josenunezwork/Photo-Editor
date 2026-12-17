@@ -7,6 +7,7 @@ import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground }
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
@@ -268,7 +269,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
     <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
       data-catalogue-check-action={kind} title={note} onClick={event => { stamp(event.currentTarget); run(kind); }}>
-      <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{kind === 'original' ? <CheckGlyph /> : kind === 'left-out' ? <FlagGlyph /> : null}{label}
+      <kbd aria-hidden="true" className={KBD}>{keyLabel(kind)}</kbd>{kind === 'original' ? <CheckGlyph /> : kind === 'left-out' ? <FlagGlyph /> : <AskMark size={16} tone="current" className="text-ask" />}{label}
     </button>
   </li>;
   let body: ReactNode;
