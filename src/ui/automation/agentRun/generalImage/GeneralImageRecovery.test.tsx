@@ -46,6 +46,8 @@ describe('General Image recovery evidence presentation', () => {
     expect(screen.queryByText(COPY.taskSummary)).toBeNull();
     // Other unmet items stay; only the repeated sentence goes.
     expect(screen.getByText('Match the lighting')).toBeTruthy();
+    const row = screen.getByText('Match the lighting').closest('li')!;
+    expect(row.querySelector('[data-ask-status-glyph="open"]')).not.toBeNull();
     const paragraphs = [...rendered.container.querySelectorAll('section > p')].map(node => node.textContent);
     expect(paragraphs.slice(0, 2)).toEqual([busy, COPY.guidance.modelRefusal['provider-rate-limited']]);
   });
