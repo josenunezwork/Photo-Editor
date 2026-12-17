@@ -426,28 +426,36 @@ export function lightBackgroundSubjectMask(sample: LightBackgroundSample, refere
   return { width: w, height: h, alpha };
 }
 
-/** What a look on a light backdrop may use: the product alone, or the whole photo when the product is not held whole. */
-export type LightBackgroundProductDecisionV1 =
-  | Readonly<{ code: 'product'; mask: LightBackgroundMask }>
-  | Readonly<{ code: 'whole-photo'; reason: 'backdrop-inside-product' | 'product-in-pieces' }>;
+/** What a look on a light backdrop may use: the flood by tone, plus the product faces it missed when they are certain. */
+export type LightBackgroundProductDecisionV1 = Readonly<{
+  /** The flood by tone, exactly, with any faces it missed added. */
+  mask: LightBackgroundMask;
+  /** Faces of the product the flood left to the backdrop were added, each ended by edges all round. */
+  added: boolean;
+  /**
+   * The mask holds the product whole: nothing left to the backdrop within the product looks unlike the backdrop, and
+   * no face was found that could not be trusted. A look said with a crop or turn keeps to the product only then.
+   */
+  whole: boolean;
+}>;
 
 /** An outline gap narrower than twice this share of the short side is closed; wider openings are backdrop. */
 const PRODUCT_GAP_DIVISOR = 150;
-/** Pixels taken as backdrop inside the product that do not look like it, as a share of the product. */
-const UNSURE_BACKDROP_SHARE = 0.02;
-/** How far, in levels, backdrop inside the product may sit on average from the backdrop beside it on its rows. */
-const UNSURE_BACKDROP_LEVELS = 1.5;
-/**
- * A piece of the product at least this share of the largest, closer to it than a tenth of their joint size, means the
- * product came apart.
- */
-const PRODUCT_PIECE_SHARE = 0.02;
-const PRODUCT_PIECE_GAP = 0.1;
-/** Around a hole, out to a quarter of its smaller side, at least this share is product. */
-const HOLE_RING_SHARE = 0.35;
-const HOLE_RING_DEPTH = 0.25;
 /** The least share of the change across eight pixels that an edge makes between two of them. */
 const EDGE_CONCENTRATION = 0.2;
+/** A face may meet the backdrop with no edge between them along at most this share of its rim. */
+const FACE_OPEN_RIM = 0.03;
+/** A patch enclosed by a face, in the backdrop's tone, joins the face up to this share of it; larger is a hole. */
+const FACE_HIGHLIGHT_SHARE = 0.1;
+/**
+ * A face's middle tone differs from the backdrop by at least this many levels, and by four more than the backdrop's
+ * own spread; fainter patches walled by drawn lines are backdrop as often as product, so they stay as the flood had them.
+ */
+const FACE_LEAST_TONE = 5;
+/** Pixels left to the backdrop within the product that do not look like it, as a share of the product. */
+const WHOLE_UNSURE_SHARE = 0.02;
+/** How far, in levels, those pixels may sit on average from the backdrop beside the product on their rows. */
+const WHOLE_OFFSET_LEVELS = 1.5;
 
 function percentile(histogram: Uint32Array, total: number, share: number): number {
   const target = total * share;
@@ -506,26 +514,22 @@ function concentrated(sharp: number, spread: number): boolean {
   return Math.abs(sharp) >= EDGE_CONCENTRATION * Math.abs(spread);
 }
 
-function mergeCachedAlpha(alpha: Uint8Array, w: number, h: number, cached: LightBackgroundMask): void {
+/** The stored subject mask read at one pixel of the sample. */
+function cachedReader(cached: LightBackgroundMask | null, w: number, h: number): ((p: number) => number) | null {
+  if (!cached || cached.width === 0 || cached.height === 0 || cached.alpha.length !== cached.width * cached.height) return null;
   const cw = cached.width, ch = cached.height, source = cached.alpha;
-  if (cw === 0 || ch === 0 || source.length !== cw * ch) return;
-  const xs = new Int32Array(w);
-  for (let x = 0; x < w; x++) xs[x] = Math.min(cw - 1, Math.floor((x + 0.5) * cw / w));
-  for (let y = 0, p = 0; y < h; y++) {
-    const row = Math.min(ch - 1, Math.floor((y + 0.5) * ch / h)) * cw;
-    for (let x = 0; x < w; x++, p++) {
-      const value = source[row + xs[x]!]!;
-      if (value > alpha[p]!) alpha[p] = value;
-    }
-  }
+  return (p: number) => {
+    const x = p % w, y = (p - x) / w;
+    return source[Math.min(ch - 1, Math.floor((y + 0.5) * ch / h)) * cw + Math.min(cw - 1, Math.floor((x + 0.5) * cw / w))]!;
+  };
 }
 
 /**
- * The trust test. Inside the product's bounds (between its first and last pixel on the row and on the column), pixels
- * left to the backdrop must look like the backdrop, and the product must not have come apart into pieces there.
+ * Within the product's extent (between its first and last pixel on the row and on the column), pixels left to the
+ * backdrop look like it: few differ from its tone, and on average they sit within a level and a half of the backdrop
+ * beside the product on the same rows.
  */
-function productHeldWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgroundSample['data'], w: number, h: number, unlike: number):'product' | 'backdrop-inside-product' | 'product-in-pieces' {
-  const n = w * h;
+function productLooksWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgroundSample['data'], w: number, h: number, unlike: number): boolean {
   const rowFirst = new Int32Array(h).fill(w), rowLast = new Int32Array(h).fill(-1);
   const colFirst = new Int32Array(w).fill(h), colLast = new Int32Array(w).fill(-1);
   let area = 0;
@@ -539,9 +543,7 @@ function productHeldWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgr
       colLast[x] = y;
     }
   }
-  if (area === 0) return 'product';
-  // Per pixel against the backdrop's tone, and on average against the backdrop beside it on the same rows, which
-  // finds a face that grain hides pixel by pixel and lets a sweep darken the backdrop from top to bottom.
+  if (area === 0) return false;
   let unsure = 0, inside = 0, offset = 0;
   for (let y = 0, p = 0; y < h; y++) {
     let outsideSum = 0, outsideCount = 0, insideSum = 0, insideCount = 0;
@@ -555,57 +557,14 @@ function productHeldWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgr
     }
     if (insideCount > 0 && outsideCount > 0) { offset += insideSum - insideCount * outsideSum / outsideCount; inside += insideCount; }
   }
-  if (unsure > area * UNSURE_BACKDROP_SHARE) return 'backdrop-inside-product';
-  if (inside > area * UNSURE_BACKDROP_SHARE && Math.abs(offset / inside) > UNSURE_BACKDROP_LEVELS) return 'backdrop-inside-product';
-
-  // Eight-connected pieces, each with its bounds.
-  const label = new Int32Array(n).fill(-1);
-  const stack = new Int32Array(n);
-  const boxes: number[][] = [];
-  for (let start = 0; start < n; start++) {
-    if (alpha[start]! < 128 || label[start] !== -1) continue;
-    const id = boxes.length;
-    const box = [w, h, -1, -1, 0];
-    let top = 0;
-    stack[top++] = start;
-    label[start] = id;
-    while (top > 0) {
-      const p = stack[--top]!;
-      const x = p % w, y = (p - x) / w;
-      box[4]!++;
-      if (x < box[0]!) box[0] = x;
-      if (y < box[1]!) box[1] = y;
-      if (x > box[2]!) box[2] = x;
-      if (y > box[3]!) box[3] = y;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= w) continue;
-          const q = yy * w + xx;
-          if (alpha[q]! >= 128 && label[q] === -1) { label[q] = id; stack[top++] = q; }
-        }
-      }
-    }
-    boxes.push(box);
-  }
-  let main = boxes[0]!;
-  for (const box of boxes) if (box[4]! > main[4]!) main = box;
-  for (const box of boxes) {
-    if (box === main || box[4]! < main[4]! * PRODUCT_PIECE_SHARE) continue;
-    // Pieces closer than a tenth of their joint size are one product come apart, not two products.
-    const apart = Math.max(Math.max(box[0]!, main[0]!) - Math.min(box[2]!, main[2]!), Math.max(box[1]!, main[1]!) - Math.min(box[3]!, main[3]!));
-    const joint = Math.max(Math.max(box[2]!, main[2]!) - Math.min(box[0]!, main[0]!), Math.max(box[3]!, main[3]!) - Math.min(box[1]!, main[1]!));
-    if (apart <= PRODUCT_PIECE_GAP * joint) return 'product-in-pieces';
-  }
-  return 'product';
+  if (unsure > area * WHOLE_UNSURE_SHARE) return false;
+  return !(inside > area * WHOLE_UNSURE_SHARE && Math.abs(offset / inside) > WHOLE_OFFSET_LEVELS);
 }
 
 /**
- * A shadow or a sweep fades into the backdrop; a white face taken for backdrop is walled by the product's edges. Each
- * patch of backdrop that does not look like the backdrop, away from the photo's edge, must meet the backdrop smoothly
- * along most of its rim.
+ * A shadow or a sweep fades into the backdrop; a white face the flood took for backdrop is walled by the product's
+ * edges. A patch of backdrop that does not look like the backdrop, away from the photo's edge and at least `least`
+ * pixels, meeting edges along more of its rim than smooth backdrop, means the product is not held whole.
  */
 function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8Array, w: number, h: number, unlike: number, least: number): boolean {
   const n = w * h;
@@ -634,12 +593,10 @@ function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8
 
 /**
  * The one product mask for a look on a light backdrop, for a look asked alone and for one said with a crop or turn,
- * in the draft and at Keep. Flooding by tone alone takes the near-white faces of a white product for backdrop, so
- * the backdrop here stops at faint edges and at grain a flat backdrop lacks, outline gaps narrower than the
- * product's own lines stay closed, and an enclosed patch that matches the backdrop is a hole through the product.
- * When the flood by tone already holds every part found here, as for a coloured product, its mask is used unchanged.
- * Where parts left to the backdrop inside the product do not look like it, or the product comes apart, a stored
- * subject mask may settle it; otherwise the look goes on the whole photo, never on part of the product.
+ * in the draft and at Keep. It is the flood by tone, exactly as before, plus the faces of a white product the flood
+ * took for backdrop, where they are certain: a face differs from the backdrop, is ended by edges all round, and
+ * touches the product the flood found. Backdrop-toned white that reaches the backdrop, such as the gaps in lettering,
+ * stays backdrop, and so does a hole through the product. A stored subject mask can only veto a face.
  */
 export function lightBackgroundProductMaskV1(sample: LightBackgroundSample, reference: LightBackgroundReference, cached?: LightBackgroundMask | null): LightBackgroundProductDecisionV1 {
   // The same pixels, backdrop and stored subject mask always give the same answer; a preview asks again on each change.
@@ -647,13 +604,12 @@ export function lightBackgroundProductMaskV1(sample: LightBackgroundSample, refe
   const stored = productDecisions.get(sample.data);
   const decision = stored && stored.key === key && stored.cached === (cached?.alpha ?? null) ? stored.decision : decideProductMask(sample, reference, cached ?? null);
   if (decision !== stored?.decision) productDecisions.set(sample.data, { key, cached: cached?.alpha ?? null, decision });
-  return decision.code === 'product' ? { code: 'product', mask: { ...decision.mask, alpha: decision.mask.alpha.slice() } } : decision;
+  return { ...decision, mask: { ...decision.mask, alpha: decision.mask.alpha.slice() } };
 }
 
-/** The decision as a coverage mask for previews that always draw through one: the whole photo is full coverage. */
+/** The decision's mask alone, for previews. */
 export function lightBackgroundLookMaskV1(sample: LightBackgroundSample, reference: LightBackgroundReference, cached?: LightBackgroundMask | null): LightBackgroundMask {
-  const decided = lightBackgroundProductMaskV1(sample, reference, cached);
-  return decided.code === 'product' ? decided.mask : { width: sample.width, height: sample.height, alpha: new Uint8Array(sample.width * sample.height).fill(255) };
+  return lightBackgroundProductMaskV1(sample, reference, cached).mask;
 }
 
 const productDecisions = new WeakMap<object, { key: string; cached: Uint8Array | null; decision: LightBackgroundProductDecisionV1 }>();
@@ -662,8 +618,9 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const { width: w, height: h, data } = sample;
   const n = w * h;
   const byTone = lightBackgroundSubjectMask(sample, reference, null);
-  const asToday = (): LightBackgroundProductDecisionV1 => ({ code: 'product', mask: cached ? lightBackgroundSubjectMask(sample, reference, cached) : byTone });
-  if (w < 8 || h < 8 || data.length !== n * 4) return asToday();
+  const flood = cached ? lightBackgroundSubjectMask(sample, reference, cached) : byTone;
+  const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false, whole: false };
+  if (w < 24 || h < 24 || data.length !== n * 4) return asFlood;
   const refR = reference.rgb[0], refG = reference.rgb[1], refB = reference.rgb[2];
 
   // Tone: the largest channel distance from the backdrop.
@@ -675,6 +632,11 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     near[p] = backdropPixelClass(data, i, refR, refG, refB) === 0 ? 0 : 1;
     light[p] = (r + g + b) / 3;
   }
+  // Only what the flood left to the backdrop can be added; with none of it there is nothing to find.
+  let floodBackdrop = 0;
+  for (let p = 0; p < n; p++) if (byTone.alpha[p]! < 128) floodBackdrop++;
+  if (floodBackdrop === 0 || floodBackdrop === n) return asFlood;
+
   // A three by three blur quiets the grain so that a faint edge outlasts it, in any direction.
   for (let pass = 0; pass < 2; pass++) {
     const out = new Float32Array(n);
@@ -780,7 +742,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
       border++;
     }
   }
-  if (border === 0) return asToday();
+  if (border === 0) return asFlood;
   // Read at the 80th percentile so a product cut by the photo's edge does not count as backdrop.
   const stepLimit = Math.max(2, percentile(stepHistogram, border, 0.8) / 4 * 2 + 1);
   const sameTone = Math.max(1, Math.ceil(percentile(toneHistogram, border, 0.8) * 1.5));
@@ -818,7 +780,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const seed = (p: number) => { if (!core[p] && room[p]! >= gap && tone[p]! <= sameTone + 4) { core[p] = 1; queue[tail++] = p; } };
   for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
   for (let y = 1; y < h - 1; y++) { seed(y * w); seed(y * w + w - 1); }
-  if (tail === 0) return asToday();
+  if (tail === 0) return asFlood;
   while (head < tail) {
     const p = queue[head++]!;
     const x = p % w;
@@ -828,120 +790,236 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     if (p >= w) visit(p - w);
     if (p + w < n) visit(p + w);
   }
-  // Square brushes the core's width fill the backdrop up to the product without reaching through a gap.
+  // Square brushes the core's width fill the backdrop up to the product without reaching through a gap; from there
+  // the backdrop also takes every pixel in its own tone it reaches, however narrow the way, so the white between
+  // letters and along an outline stays backdrop.
   const notCore = new Uint8Array(n);
   for (let p = 0; p < n; p++) notCore[p] = core[p] ? 0 : 1;
   const fromCore = chessboardDistance(notCore, w, h, gap);
   const backdrop = new Uint8Array(n);
-  for (let p = 0; p < n; p++) backdrop[p] = fromCore[p]! < gap ? 1 : 0;
-
-  // An enclosed patch in the backdrop's own tone, wide enough not to be a highlight, is a hole through the product.
-  const seen = new Uint8Array(n);
-  const members = new Int32Array(n);
-  for (let start = 0; start < n; start++) {
-    if (!free[start] || backdrop[start] || seen[start]) continue;
-    let count = 0, same = 0, deepest = 0;
-    head = 0; tail = 0;
-    queue[tail++] = start; seen[start] = 1;
-    while (head < tail) {
-      const p = queue[head++]!;
-      members[count++] = p;
-      if (tone[p]! <= sameTone + 1) same++;
-      if (room[p]! > deepest) deepest = room[p]!;
-      const x = p % w;
-      const visit = (q: number) => { if (free[q] && !backdrop[q] && !seen[q]) { seen[q] = 1; queue[tail++] = q; } };
-      if (x > 0) visit(p - 1);
-      if (x + 1 < w) visit(p + 1);
-      if (p >= w) visit(p - w);
-      if (p + w < n) visit(p + w);
-    }
-    if (deepest < 3 * gap || same < count * 0.95) continue;
-    // A handle or a frame rings its hole with a band of product; an outline drawn round a white face is a thin line.
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (let k = 0; k < count; k++) {
-      const p = members[k]!, x = p % w, y = (p - x) / w;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
-    const band = Math.max(deepest, Math.round(Math.min(x1 - x0, y1 - y0) * HOLE_RING_DEPTH));
-    const ax = Math.max(0, x0 - band), bx = Math.min(w - 1, x1 + band), ay = Math.max(0, y0 - band), by = Math.min(h - 1, y1 + band);
-    for (let k = 0; k < count; k++) seen[members[k]!] = 2;
-    let around = 0, product = 0;
-    for (let y = ay; y <= by; y++) {
-      for (let x = ax, p = y * w + ax; x <= bx; x++, p++) {
-        if (seen[p] === 2) continue;
-        around++;
-        if (!backdrop[p]) product++;
+  head = 0; tail = 0;
+  for (let p = 0; p < n; p++) if (fromCore[p]! < gap && byTone.alpha[p]! < 128) { backdrop[p] = 1; queue[tail++] = p; }
+  const sameAsBackdrop = sameTone + 1;
+  while (head < tail) {
+    const p = queue[head++]!;
+    const x = p % w, y = (p - x) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        if (xx < 0 || xx >= w) continue;
+        const q = yy * w + xx;
+        if (!backdrop[q] && byTone.alpha[q]! < 128 && tone[q]! <= sameAsBackdrop) { backdrop[q] = 1; queue[tail++] = q; }
       }
     }
-    for (let k = 0; k < count; k++) seen[members[k]!] = 1;
-    if (product < around * HOLE_RING_SHARE) continue;
-    for (let k = 0; k < count; k++) backdrop[members[k]!] = 1;
   }
 
-  // Next to the backdrop the product fades by its difference from the backdrop beside it, so the backdrop stays as it is.
-  const alpha = new Uint8Array(n);
-  const notBackdrop = new Uint8Array(n);
-  for (let p = 0; p < n; p++) { notBackdrop[p] = backdrop[p] ? 0 : 1; alpha[p] = backdrop[p] ? 0 : 255; }
-  const fromBackdrop = chessboardDistance(notBackdrop, w, h, 2);
+  // A face: what the flood left to the backdrop and the backdrop here does not reach, away from edges, unlike the
+  // backdrop in tone.
+  const face = new Uint8Array(n);
+  // A face also takes the pixels the flood holds in part, so a certain face ends up held evenly, not mottled.
+  for (let p = 0; p < n; p++) face[p] = byTone.alpha[p]! < 255 && !backdrop[p] && free[p] && tone[p]! > sameAsBackdrop ? 1 : 0;
+  const faceDepth = chessboardDistance(face, w, h, gap);
+  const readCached = cachedReader(cached, w, h);
+
+  // Each product as this backdrop leaves it: what the backdrop here does not reach, eight-connected. A product's faces
+  // are added only when the flood holds some of that product and every face of it is certain.
+  const blob = new Int32Array(n).fill(-1);
+  const blobHasFlood: boolean[] = [], blobUnsure: boolean[] = [];
+  const queue8 = (start: number, take: (q: number) => boolean, each: (p: number) => void) => {
+    head = 0; tail = 0;
+    queue[tail++] = start;
+    while (head < tail) {
+      const p = queue[head++]!;
+      each(p);
+      const x = p % w, y = (p - x) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const q = yy * w + xx;
+          if (take(q)) queue[tail++] = q;
+        }
+      }
+    }
+  };
+  for (let start = 0; start < n; start++) {
+    if (backdrop[start] || blob[start] !== -1) continue;
+    const id = blobHasFlood.length;
+    let hasFlood = false;
+    blob[start] = id;
+    queue8(start, q => {
+      if (backdrop[q] || blob[q] !== -1) return false;
+      blob[q] = id;
+      return true;
+    }, p => { if (byTone.alpha[p] === 255) hasFlood = true; });
+    blobHasFlood.push(hasFlood);
+    blobUnsure.push(false);
+  }
+
+  const label = new Int32Array(n).fill(-1);
+  const closed: boolean[] = [], faceBlob: number[] = [];
+  const least = 4 * gap * gap;
+  const members = new Int32Array(n);
+  const faceTone = Math.max(FACE_LEAST_TONE, sameTone + 4);
+  const tones = new Uint32Array(256);
+  const openAt = new Int32Array(n);
+  for (let start = 0; start < n; start++) {
+    if (!face[start] || label[start] !== -1) continue;
+    const id = closed.length;
+    let count = 0, deepest = 0, open = 0, rim = 0, cachedSum = 0, left = 0;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    tones.fill(0);
+    label[start] = id;
+    queue8(start, q => {
+      if (face[q]) {
+        if (label[q] !== -1) return false;
+        label[q] = id;
+        return true;
+      }
+      return false;
+    }, p => {
+      members[count++] = p;
+      tones[tone[p]!]!++;
+      if (byTone.alpha[p] === 0) left++;
+      if (faceDepth[p]! > deepest) deepest = faceDepth[p]!;
+      if (readCached) cachedSum += readCached(p);
+      const px = p % w, py = (p - px) / w;
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (py < y0) y0 = py;
+      if (py > y1) y1 = py;
+      for (const q of [p - 1, p + 1, p - w, p + w]) {
+        if (q < 0 || q >= n || Math.abs((q % w) - px) > 1 || face[q]) continue;
+        rim++;
+        // Beside the backdrop with no edge between them, where the face ends is a guess.
+        if (backdrop[q] && free[q]) openAt[open++] = p;
+      }
+    });
+    let inside = 0;
+    for (let k = 0; k < open; k++) {
+      const px = openAt[k]! % w, py = (openAt[k]! - px) / w;
+      if (px > x0 + gap && px < x1 - gap && py > y0 + gap && py < y1 - gap) inside++;
+    }
+    const isFace = count >= least && deepest >= gap && percentile(tones, count, 0.5) >= faceTone;
+    // Open along a little of its outer rim at most, and never inside itself.
+    const ok = isFace && open <= rim * FACE_OPEN_RIM && inside <= 4 * gap && (!readCached || cachedSum >= 128 * count);
+    // A face the flood left mostly out, not certain, leaves that product unsure; one it already holds in part, such as
+    // a soft shadow, stays as the flood had it.
+    if (isFace && !ok && left * 2 >= count) blobUnsure[blob[start]!] = true;
+    closed.push(ok);
+    faceBlob.push(blob[start]!);
+  }
+  const trusted = closed.map((ok, id) => ok && blobHasFlood[faceBlob[id]!]! && !blobUnsure[faceBlob[id]!]);
+  const unlike = sameTone + 3;
+  // Whole: no face left unsure, no walled patch unlike the backdrop, and either almost nothing within the product
+  // left out, or what is left looks like the backdrop.
+  const looksWhole = (mask: Uint8Array) => {
+    if (blobUnsure.some(Boolean)) return false;
+    const left = new Uint8Array(n);
+    let area = 0, missed = 0;
+    for (let p = 0; p < n; p++) {
+      left[p] = backdrop[p] && mask[p]! < 128 ? 1 : 0;
+      if (mask[p]! >= 128) area++;
+      else if (!backdrop[p] && free[p]) missed++;
+    }
+    if (walledBackdropPatch(left, free, tone, w, h, unlike, least)) return false;
+    return missed <= area * WHOLE_UNSURE_SHARE || productLooksWhole(mask, tone, data, w, h, unlike);
+  };
+
+  // The trusted faces, with what they enclose when it is small beside them (a highlight, a seam). A patch that runs
+  // into a face with no edge between them but cannot join it, such as glare that reaches the backdrop, leaves where
+  // the face ends unknown, and that product keeps the flood's mask.
+  const added = new Uint8Array(n);
+  const seen = new Uint8Array(n);
+  const enclosed = new Uint8Array(n);
+  for (;;) {
+    if (!trusted.some(Boolean)) return { mask: flood, added: false, whole: looksWhole(flood.alpha) };
+    added.fill(0);
+    seen.fill(0);
+    let addedArea = 0;
+    for (let p = 0; p < n; p++) if (face[p] && trusted[label[p]!]) { added[p] = 255; addedArea++; }
+    for (let p = 0; p < n; p++) enclosed[p] = byTone.alpha[p]! < 255 && !backdrop[p] && !(face[p] && trusted[label[p]!]) ? 1 : 0;
+    const enclosedDepth = chessboardDistance(enclosed, w, h, 2 * gap + 1);
+    let doubted = false;
+    for (let start = 0; start < n; start++) {
+      if (seen[start] || !enclosed[start]) continue;
+      let count = 0, inner = 0, same = 0, deepest = 0, touching = 0, soft = 0, reachesBackdrop = false;
+      head = 0; tail = 0;
+      queue[tail++] = start; seen[start] = 1;
+      while (head < tail) {
+        const p = queue[head++]!;
+        members[count++] = p;
+        // Its inner part, clear of the edge pixels around it, tells a hole from a highlight.
+        if (enclosedDepth[p]! >= 3) { inner++; if (tone[p]! <= sameAsBackdrop) same++; }
+        if (enclosedDepth[p]! > deepest) deepest = enclosedDepth[p]!;
+        const x = p % w;
+        const visit = (q: number) => {
+          if (backdrop[q]) { reachesBackdrop = true; return; }
+          if (face[q] && trusted[label[q]!]) { touching++; if (free[p]) soft++; return; }
+          if (byTone.alpha[q] === 255 || seen[q]) return;
+          seen[q] = 1; queue[tail++] = q;
+        };
+        if (x > 0) visit(p - 1);
+        if (x + 1 < w) visit(p + 1);
+        if (p >= w) visit(p - w);
+        if (p + w < n) visit(p + w);
+      }
+      if (touching === 0) continue;
+      // A wide patch in the backdrop's own tone ringed by edges is a hole through the product, such as a handle's, and
+      // stays as the flood had it; one that runs into the face with no edge is glare on the face.
+      if (deepest > 2 * gap && same >= inner * 0.9 && soft < touching * 0.5) continue;
+      if (!reachesBackdrop && count <= addedArea * FACE_HIGHLIGHT_SHARE) {
+        for (let k = 0; k < count; k++) added[members[k]!] = 255;
+        continue;
+      }
+      if (soft >= 4 * gap) { blobUnsure[blob[members[0]!]!] = true; doubted = true; }
+    }
+    if (!doubted) break;
+    for (let id = 0; id < trusted.length; id++) if (trusted[id] && blobUnsure[faceBlob[id]!]) trusted[id] = false;
+  }
+
+  // Their rim of edge pixels fades between the backdrop and the face.
+  const outsideAdded = new Uint8Array(n);
+  for (let p = 0; p < n; p++) outsideAdded[p] = added[p] ? 0 : 1;
+  const fromAdded = chessboardDistance(outsideAdded, w, h, 3);
   for (let y = 0, p = 0; y < h; y++) {
     for (let x = 0; x < w; x++, p++) {
-      if (fromBackdrop[p] !== 1) continue;
-      // The backdrop beside the pixel and the product further in, each averaged over five by five pixels.
+      if (added[p] || fromAdded[p]! > 2 || byTone.alpha[p] === 255 || (free[p] && (backdrop[p] || tone[p]! <= sameAsBackdrop))) continue;
+      // The backdrop (or a hole) and the face beside the pixel, each averaged over seven by seven pixels.
       const back = [0, 0, 0], inner = [0, 0, 0];
       let backCount = 0, innerCount = 0;
-      for (let yy = Math.max(0, y - 2); yy <= Math.min(h - 1, y + 2); yy++) {
-        for (let xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++) {
-          const q = yy * w + xx, into = backdrop[q] ? back : fromBackdrop[q]! >= 2 ? inner : null;
+      for (let yy = Math.max(0, y - 3); yy <= Math.min(h - 1, y + 3); yy++) {
+        for (let xx = Math.max(0, x - 3); xx <= Math.min(w - 1, x + 3); xx++) {
+          const q = yy * w + xx;
+          const into = added[q] ? (face[q] ? inner : null)
+            : free[q] && byTone.alpha[q]! < 128 && (backdrop[q] || tone[q]! <= sameAsBackdrop) ? back : null;
           if (!into) continue;
           for (let c = 0; c < 3; c++) into[c]! += data[q * 4 + c]!;
           if (into === back) backCount++; else innerCount++;
         }
       }
+      if (!innerCount) continue;
       const i = p * 4;
-      let far = 0, apart = 0;
-      for (let c = 0; c < 3; c++) {
-        const b = backCount ? back[c]! / backCount : data[i + c]!;
-        far = Math.max(far, Math.abs(data[i + c]! - b));
-        if (innerCount) apart = Math.max(apart, Math.abs(inner[c]! / innerCount - b));
+      let t = 1;
+      if (backCount) {
+        let far = 0, apart = 0;
+        for (let c = 0; c < 3; c++) {
+          const b = back[c]! / backCount;
+          far = Math.max(far, Math.abs(data[i + c]! - b));
+          apart = Math.max(apart, Math.abs(inner[c]! / innerCount - b));
+        }
+        t = apart > sameAsBackdrop ? Math.max(0, Math.min(1, (far / apart - 0.2) / 0.6)) : 0;
       }
-      // How far the pixel lies from the backdrop toward the product; where the two are alike the pixel stays product,
-      // and with no product beside it the difference from the backdrop alone decides.
-      const t = innerCount && apart > sameTone ? Math.max(0, Math.min(1, (far / apart - 0.2) / 0.6))
-        : innerCount ? 1 : Math.max(0, Math.min(1, (far - sameTone) / 6));
-      alpha[p] = Math.round(255 * t * t * (3 - 2 * t));
+      added[p] = Math.round(255 * t * t * (3 - 2 * t));
     }
   }
-
-  const unlike = sameTone + 3;
-  const least = 4 * gap * gap;
-  const judge = (mask: Uint8Array): 'product' | 'backdrop-inside-product' | 'product-in-pieces' => {
-    const left = new Uint8Array(n);
-    for (let p = 0; p < n; p++) left[p] = backdrop[p] && mask[p]! < 128 ? 1 : 0;
-    return walledBackdropPatch(left, free, tone, w, h, unlike, least) ? 'backdrop-inside-product' : productHeldWhole(mask, tone, data, w, h, unlike);
-  };
-  const walled = walledBackdropPatch(backdrop, free, tone, w, h, unlike, least);
-  if (!walled) {
-    // The tone flood is kept unchanged when it left to the backdrop no part found here that looks unlike the backdrop.
-    let found = 0, missed = 0;
-    for (let p = 0; p < n; p++) {
-      if (alpha[p]! < 128) continue;
-      found++;
-      if (byTone.alpha[p]! < 128 && tone[p]! > unlike) missed++;
-    }
-    if (missed <= found * 0.01) return asToday();
-  }
-
-  const verdict = walled ? 'backdrop-inside-product' : productHeldWhole(alpha, tone, data, w, h, unlike);
-  if (verdict === 'product') {
-    if (cached) mergeCachedAlpha(alpha, w, h, cached);
-    return { code: 'product', mask: { width: w, height: h, alpha } };
-  }
-  if (cached && cached.width > 0 && cached.height > 0) {
-    const settled = alpha.slice();
-    mergeCachedAlpha(settled, w, h, cached);
-    if (judge(settled) === 'product') return { code: 'product', mask: { width: w, height: h, alpha: settled } };
-  }
-  return { code: 'whole-photo', reason: verdict };
+  const alpha = flood.alpha.slice();
+  for (let p = 0; p < n; p++) if (added[p]! > alpha[p]!) alpha[p] = added[p]!;
+  return { mask: { width: w, height: h, alpha }, added: true, whole: looksWhole(alpha) };
 }
 
 /** A loose lettering stroke can cover the same flat studio tone as the border. Protect the glyphs and their tinted edges. */

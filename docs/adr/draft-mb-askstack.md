@@ -1,4 +1,4 @@
-# ADR — Draft — A look asked for on an open crop or turn joins it, keeps to its area through the frame, and holds a white product whole
+# ADR — Draft — A look asked for on an open crop or turn joins it, keeps to its area through the frame, and adds the white faces the flood missed
 
 ## Status
 
@@ -47,35 +47,38 @@ A photo with a see-through background is drawn in place, so its turned backgroun
 new frame. A turn there with a vignette, grain or pixel pattern stays refused, and Ask says why: turn it and Keep, then
 ask for the look.
 
-### A white product is held whole, or the look goes on the whole photo
+### The flood's mask, plus the white faces it missed when they are certain
 
-On a light backdrop the product mask was grown inward from the photo's edge through every pixel near the backdrop's
-tone. A white product's faces are near that tone, so the mask took most of a white cabinet, a round product inside a
-thin light-grey rim or the lit side of a shaded sphere for backdrop. A look then changed only some faces, with hard
-steps between them. This happened for a look asked alone, and now also for one said with a crop.
+On a light backdrop the product mask is the flood grown inward from the photo's edge through every pixel near the
+backdrop's tone. A white product's faces are near that tone, so the flood can take some faces of a white cabinet for
+backdrop, and a look then changes some faces and not others. An earlier version of this lane replaced the flood with
+its own mask and sent anything unsure to the whole photo. On real shop photos that made the white backdrop grey or
+cream on many photos where the flood was fine, and greyed white beside lettering. So the rule now is: never worse than
+the flood, by construction.
 
-One function, `lightBackgroundProductMaskV1`, decides the mask for both, and the draft and Keep use the same mask.
-It also serves the audition and the starter thumbnails.
-- **Where the backdrop stops:** it grows only through pixels that are near the backdrop's tone and not on an edge.
-  An edge is a step that stays sharp after a slight blur. Shading and soft shadows change gradually and are not
-  edges, so the backdrop flows through them.
-- **Gaps in an outline:** the backdrop cannot pass through a gap narrower than about a seventy-fifth of the photo's
-  short side.
-- **Enclosed regions:** a region the product encloses belongs to the product. The exception is an enclosed patch that
-  matches the backdrop and is ringed by a thick band of product: that is a hole, such as a handle's, and stays backdrop.
-- **The rim:** pixels next to the backdrop fade by how much they differ from it, so the backdrop keeps its value.
-- **Coloured products:** when the old flood already holds every part that differs from the backdrop, as with a coloured
-  product, its mask is used unchanged.
+One function, `lightBackgroundProductMaskV1`, gives the mask for a look asked alone and for one said with a crop or
+turn, for the draft, Keep, the audition and the starter thumbnails. It returns the flood's mask exactly, with faces
+added only where they are certain:
+- **A face** is a region the flood left entirely to the backdrop (coverage 0, so the flood's own soft edge is never
+  touched), away from edges, which a backdrop that stops at edges and cannot pass narrow gaps does not reach. Its
+  middle tone differs from the backdrop by at least five levels and four more than the backdrop's own spread.
+- **Backdrop stays backdrop:** from the edge-bounded backdrop, every pixel in the backdrop's own tone that it reaches,
+  however narrow the way, stays backdrop. The white between letters, the gaps between pieces and the white along an
+  outline are never added.
+- **A face is certain** when it meets edges all round: at most 3% of its rim meets the backdrop with no edge between
+  them, and none of that is inside the face. A small enclosed patch (a highlight, a seam) joins it; a wide patch in the
+  backdrop's tone ringed by edges is a hole and stays as the flood had it.
+- **Per product, all or nothing:** a product (what the edge-bounded backdrop leaves, eight-connected) gets its faces
+  only if the flood holds some of it and every face of it is certain. A face that is not, or a patch that runs into a
+  face with no edge but cannot join it (glare reaching the backdrop), leaves that product exactly as the flood had it.
+- **The rim** of an added face fades by its place between the backdrop and the face beside it, so the backdrop keeps
+  its value.
+- **A stored subject mask** can only keep a face out where it disagrees; it never adds one, and nothing is downloaded.
 
-A trust test catches what stays unsure. The look goes on the whole photo, as one message with a crop did before,
-never on part of the product, when any of these holds:
-- backdrop left inside the product's bounds differs from the backdrop, per pixel or on average against the backdrop
-  beside it on the same rows;
-- a patch of backdrop that differs from the backdrop is walled in by the product;
-- the product breaks into pieces closer than a tenth of their joint size.
-
-A subject mask that is already stored may settle a product found unsure; none is downloaded or started. A brief that
-keeps the backdrop white keeps the mask it always had.
+A look asked alone always uses this mask. A look said with a crop or turn keeps to the product only when the mask
+holds it whole: no face left unsure, no walled patch unlike the backdrop, and at most 2% of the product left out while
+unlike the backdrop (or what is left out looks like the backdrop on average). Otherwise it goes on the whole photo, as
+one message with a crop did before. A brief that keeps the backdrop white keeps the flood, as before.
 
 ## Limits
 
@@ -84,11 +87,12 @@ mask is refused, as before; a crop and a look said in one message on a light pho
 same requests said one after the other already did. An area the person marked, a product shadow or centring with a
 turn, and noise reduction with a crop stay refused.
 
-On a backdrop that is not clipped to white, with sensor grain and a slope, the mask can still miss a white face that
-sits within a level of the backdrop beside it. In that case the face is no different from the backdrop in the pixels.
-A product cut by the photo's edge whose tone is that close to the backdrop is not found at all, as before. Crop
-placement, look statistics and the recorded role atlas still read the old flood. The decision takes about a quarter
-of a second at 1500 pixels, once per request; previews reuse it.
+A white product the flood holds none of fully (a faint rim it floods through, or nothing darker than its soft ramp)
+stays as the flood had it, and so does a product with any face that is not certain: on the reviewer's 181 shop photos
+156 stay identical to before for a look asked alone, and 25 gain the faces they missed. A hole the flood cannot reach stays held, as before. On a
+backdrop with grain and a slope that is not clipped to white, faces within a level or two of the backdrop are not
+found. Crop placement, look statistics and the recorded role atlas still read the flood. The decision takes about a
+quarter of a second at 1500 pixels, once per request; previews reuse it.
 
 ## Evidence
 
@@ -101,8 +105,13 @@ draws one) with the kept photo and reports a different framing, a white backgrou
 moves; the masked photo's earlier look is black and white, strong enough to show a move. Its known sequences hold the
 reproductions.
 
-`lightBackgroundProduct.test.ts` and the white cabinet cases in the canvas host tests fail with the old flood. They
-cover a panelled cabinet and a round product in a thin rim held whole, a handle's hole kept as backdrop, a coloured
-product with and without a shadow given exactly the old mask, and a fading face or a product in two pieces sent to the
-whole photo. The same cabinet is held whole for a look alone and with a crop. The checker's `cabinet` photo, a white
-cabinet on white, fails a kept look that changes between 3% and 95% of the product.
+`lightBackgroundProduct.test.ts` and the white cabinet cases in the canvas host tests fail with the flood alone.
+They cover a panelled cabinet held whole and a handle's hole left as the flood had it. Rows of caption lettering beside
+a product, a faint patch walled in by drawn lines, a coloured product with and without a shadow, a fading face, a
+product in a rim the flood floods through and a stored mask that disagrees all keep exactly the flood's mask. A crop on
+the fading face puts the look on the whole photo. The checker's `cabinet` photo, a white cabinet on white, fails a kept
+look that changes between 3% and 95% of the product.
+
+On the reviewer's 181 shop photos (`darken it` and `make it warmer`, each asked alone, in the app), the result is the
+same as before or better by eye at full size, with a third of the photos held back from tuning and the corners of the
+white backdrop unchanged on every one.

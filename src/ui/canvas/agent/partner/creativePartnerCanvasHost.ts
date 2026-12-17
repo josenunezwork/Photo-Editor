@@ -8,7 +8,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -123,12 +123,6 @@ async function yieldForLargePhotoPaint(pixels: number, signal?: AbortSignal): Pr
 
 /** The darkest channel of a light backdrop Ask treats as white. */
 const WHITE_BACKDROP_MIN_CHANNEL = 245;
-
-/** The audition previews the look where the draft will put it: on the product, or over the whole photo. */
-function productMaskOrNull(...args: Parameters<typeof lightBackgroundProductMaskV1>): LightBackgroundMask | null {
-  const decided = lightBackgroundProductMaskV1(...args);
-  return decided.code === 'product' ? decided.mask : null;
-}
 
 /**
  * One settled progressive display: the actual full-resolution displayed pixels are
@@ -1557,10 +1551,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const reference = analyseLightBackground(sample.sample);
             if (reference) {
               const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
-              // A product the mask cannot hold whole takes the look on the whole photo, never on part of the product. A brief
-              // that keeps the backdrop white keeps the flood by tone, which never touches the backdrop.
+              // A look asked alone keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or
+              // turn, the look keeps to the product only where the mask holds it whole, and otherwise lies on the whole
+              // photo, as before. A brief that keeps the backdrop white keeps the flood by tone.
               const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, subjectBackground?.peekWorking());
-              const working = decided ? decided.code === 'product' ? decided.mask : null : lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking());
+              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking())
+                : framing && !decided.whole ? null : decided.mask;
               const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
               if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
@@ -2485,7 +2481,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? productMaskOrNull(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, subjectBackground?.peekWorking()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }
