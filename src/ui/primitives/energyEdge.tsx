@@ -176,14 +176,52 @@ export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', 
   </span>;
 }
 
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+const subscribeReducedMotion = (listener: () => void) => {
+  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
+  query?.addEventListener?.('change', listener);
+  return () => { query?.removeEventListener?.('change', listener); };
+};
+const prefersStill = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
+
+/** One four-point spark on a 16-unit grid, centred on the origin. */
+const SPARK = 'M0 -3.4C0.35 -1.1 1.1 -0.35 3.4 0C1.1 0.35 0.35 1.1 0 3.4C-0.35 1.1 -1.1 0.35 -3.4 0C-1.1 -0.35 -0.35 -1.1 0 -3.4Z';
+const MARK_RING = 6.25;
+const ARC_PATH_LENGTH = 100;
+
 /**
- * The 14px mark beside a line of words: travelling while work runs, a still grey ring when paused or drained.
- * With a measured fraction it is a still ring that fills clockwise instead. `ask` as on `EnergyEdge`.
+ * The 14px mark beside a line of words: Ask's spark at the centre, breathing, with a short comet orbiting it
+ * while work runs. Paused or drained it is a still grey ring around a still grey spark. With a measured fraction
+ * the ring fills clockwise around a still spark. Under reduced motion nothing moves and the state shows by shape
+ * and colour alone. `ask` as on `EnergyEdge`.
  */
 export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
   const lit = energyIsLit(view);
   useEnergyPresence(lit && ask);
+  const still = useSyncExternalStore(subscribeReducedMotion, prefersStill, () => false);
   const known = lit && view.progress !== null;
+  const moving = lit && !known && !still;
+  const hue = lit ? 'var(--ask)' : 'var(--border-control)';
+  const fill = Math.min(1, Math.max(0, view.progress ?? 0)) * ARC_PATH_LENGTH;
+  const stroke = { fill: 'none', strokeWidth: 1.5, strokeLinecap: 'round', pathLength: ARC_PATH_LENGTH, cx: 8, cy: 8, r: MARK_RING } as const;
   return <span aria-hidden="true" data-energy-mark={view.state} data-energy={lit ? view.state : 'drained'} className="energy-mark"
-    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(view.progress) } as CSSProperties : undefined} />;
+    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(view.progress) } as CSSProperties : undefined}>
+    <svg viewBox="0 0 16 16" width="14" height="14" focusable="false" data-energy-mark-svg="true">
+      <circle {...stroke} data-energy-mark-track="true" style={{ stroke: known ? 'var(--border-control)' : lit ? 'color-mix(in srgb, var(--ask) 22%, transparent)' : 'var(--border-control)' }} />
+      {known && <circle {...stroke} data-energy-mark-fill="true" transform="rotate(-90 8 8)" strokeDasharray={`${String(fill)} ${String(ARC_PATH_LENGTH)}`}
+        style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray 240ms var(--ease-ai-settle)' }} />}
+      {moving && <g data-energy-mark-comet="true">
+        <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
+        <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
+        <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1.2s" repeatCount="indefinite" />
+      </g>}
+      <g transform="translate(8 8)">
+        <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>
+          <path d={SPARK} style={{ fill: hue }} />
+          {moving && <animateTransform attributeName="transform" type="scale" values="1;0.85;1" keyTimes="0;0.5;1" calcMode="spline"
+            keySplines="0.2 0 0 1;0.2 0 0 1" dur="1.6s" repeatCount="indefinite" />}
+        </g>
+      </g>
+    </svg>
+  </span>;
 }
