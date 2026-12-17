@@ -229,16 +229,18 @@ export function GeneralImageLayerProgramPanel({
   );
 
   const banner = verdictBanner(verdict, checking, hasDraft);
+  // Once the draft's verdict is in, every row says Done, so the heading moves to the past tense with them.
+  const title = banner.state === 'drafting' || banner.state === 'checking' || banner.state === 'pending' ? COPY.planTitle : COPY.planTitleDone;
 
   return (
     <section
       data-general-image-layer-program-panel="true"
       data-general-image-verdict-state={banner.state}
-      aria-label={COPY.planTitle}
+      aria-label={title}
       className="grid gap-2 rounded border border-border bg-panel-raised p-2.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-[12px] font-medium text-primary">{COPY.planTitle}</h4>
+        <h4 className="text-[12px] font-medium text-primary">{title}</h4>
         {banner.label ? (
           <span
             data-general-image-verdict-badge={banner.state}

@@ -31,8 +31,15 @@ describe('GeneralImageLayerProgramPanel', () => {
     const verdict: Verdict = { state: 'clean', doubts: [] };
     render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
 
-    expect(screen.getByText(COPY.planTitle)).toBeTruthy();
+    // The verdict is in, so the heading is in the past tense like its Done rows.
+    expect(screen.getByRole('heading', { name: COPY.planTitleDone })).toBeTruthy();
+    expect(screen.queryByText(COPY.planTitle)).toBeNull();
     expect(screen.getByText(COPY.verdictClean)).toBeTruthy();
+    cleanup();
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking />);
+    expect(screen.getByRole('heading', { name: COPY.planTitle })).toBeTruthy();
+    cleanup();
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
     expect(screen.getByText('Remove the corner badge cleanly.')).toBeTruthy();
     expect(screen.getByText('Center the locker in a square frame.')).toBeTruthy();
     expect(screen.queryByText(COPY.doubtsHeading)).toBeNull();
