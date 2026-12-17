@@ -175,17 +175,20 @@ describe('the divider at rest and its one-time peek', () => {
     expect(stub.style.left).toBe('115px');
   });
 
-  it('opens to 35 % showing Before and After, then rests again, once', () => {
+  it('sweeps to 40 % and back in 600 ms, showing Before and After, once', () => {
     vi.useFakeTimers();
     try {
       const onPeek = vi.fn();
       const view = render(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} />);
       expect(onPeek).toHaveBeenCalledOnce();
       act(() => { vi.advanceTimersByTime(300); });
-      expect(slider().getAttribute('aria-valuenow')).toBe('35');
+      expect(slider().getAttribute('aria-valuenow')).toBe('40');
       expect(workspace.querySelector('[data-result-split-compare-label="before"]')).not.toBeNull();
       expect(workspace.querySelector('[data-result-split-compare-label="after"]')).not.toBeNull();
-      act(() => { vi.advanceTimersByTime(420 + 700); });
+      // 300 ms out, no hold, 300 ms back: the sweep is 600 ms.
+      act(() => { vi.advanceTimersByTime(299); });
+      expect(slider().getAttribute('aria-valuenow')).toBe('40');
+      act(() => { vi.advanceTimersByTime(1 + 300); });
       expect(slider().getAttribute('aria-valuenow')).toBe('0');
       act(() => { vi.advanceTimersByTime(2000); });
       view.rerender(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} paused />);
@@ -201,10 +204,66 @@ describe('the divider at rest and its one-time peek', () => {
     try {
       render(<ResultSplitCompare before={beforePicture()} peek />);
       act(() => { vi.advanceTimersByTime(300); });
-      expect(slider().getAttribute('aria-valuenow')).toBe('35');
+      expect(slider().getAttribute('aria-valuenow')).toBe('40');
       fireEvent.keyDown(slider(), { key: 'Home' });
       act(() => { vi.advanceTimersByTime(3000); });
       expect(slider().getAttribute('aria-valuenow')).toBe('0');
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('the grip and the side pills', () => {
+  const grip = () => workspace.querySelector<HTMLElement>('[data-result-split-compare-grip]')!;
+  const stillMedia = (reduce: boolean) => vi.spyOn(globalThis, 'matchMedia').mockImplementation(
+    query => ({ matches: reduce && query.includes('reduce'), media: query } as unknown as MediaQueryList));
+
+  it('draws a round grip with a three-stroke glyph on the 16-unit grid', () => {
+    render(<ResultSplitCompare before={beforePicture()} />);
+    const glyph = grip().querySelector('svg')!;
+    expect(glyph.getAttribute('viewBox')).toBe('0 0 16 16');
+    expect(glyph.getAttribute('stroke-width')).toBe('1.5');
+    expect(glyph.querySelectorAll('path')).toHaveLength(3);
+    expect(glyph.getAttribute('aria-hidden')).toBe('true');
+    expect(grip().className).toContain('rounded-full');
+  });
+
+  it('grows on hover and while dragged, and keeps the slider role and its name', () => {
+    stillMedia(false);
+    render(<ResultSplitCompare before={beforePicture()} />);
+    expect(grip().style.transform).toBe('scale(1)');
+    fireEvent.pointerEnter(slider());
+    expect(grip().dataset.resultSplitCompareGrip).toBe('hover');
+    expect(grip().style.transform).toBe('scale(1.2)');
+    pointer('pointerdown', 130);
+    expect(grip().dataset.resultSplitCompareGrip).toBe('drag');
+    expect(grip().style.transform).toBe('scale(1.3)');
+    expect(slider().getAttribute('aria-label')).toBe(COPY.handle);
+  });
+
+  it('stays still under reduced motion: no transform, no transition, the state shows as a heavier Ask ring', () => {
+    stillMedia(true);
+    render(<ResultSplitCompare before={beforePicture()} />);
+    const resting = grip().style.border;
+    fireEvent.pointerEnter(slider());
+    expect(grip().style.transform).toBe('');
+    expect(grip().style.transition).toBe('');
+    expect(grip().style.border).not.toBe(resting);
+    expect(grip().style.border).toContain('var(--ask)');
+  });
+
+  it('keeps each pill at its photo corner and fades it as the divider comes near', () => {
+    render(<ResultSplitCompare before={beforePicture()} />);
+    const pill = (side: string) => workspace.querySelector<HTMLElement>(`[data-result-split-compare-label="${side}"]`);
+    // The photo spans 100..700. Open to 50 %: both pills fully shown at their own corners.
+    pointer('pointerdown', 130); pointer('pointerup', 130);
+    expect(pill('before')!.style.left).toBe('108px');
+    expect(pill('before')!.style.opacity).toBe('1');
+    expect(pill('after')!.style.opacity).toBe('1');
+    // Drag the divider to just past the Before pill: it is fading, the After pill is not.
+    pointer('pointerdown', 400, 3); pointer('pointermove', 200, 3);
+    const fading = Number(pill('before')!.style.opacity);
+    expect(fading).toBeGreaterThan(0);
+    expect(fading).toBeLessThan(1);
+    expect(pill('after')!.style.opacity).toBe('1');
   });
 });

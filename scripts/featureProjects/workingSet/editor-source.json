@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
-  "editorRevision": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
+  "qualifiedBase": "284a92794c0497e7b0392065ba2e3058585ecc1c",
+  "editorRevision": "284a92794c0497e7b0392065ba2e3058585ecc1c",
   "files": [
     {
       "path": "index.html",
@@ -11936,13 +11936,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "31a8e7b55c51d8ce5623118804d1c93f1041d85f0cb198ad48ca6e8bc25e42cd",
-      "bytes": 30750
+      "sha256": "a0aaa440ad3ec93c97ad46803070a05649e49f6979d1356ea9ea03f03ecf269c",
+      "bytes": 31311
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "a662a38e80a9ed72382eb7b619c3e3259e9932b993144d1ae784ff308e153bb6",
-      "bytes": 31503
+      "sha256": "d674700399fa84260279cb3a2e8b381c3b533690cb10adea03c27cdd35b02eb9",
+      "bytes": 36631
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -12916,8 +12916,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx",
-      "sha256": "715f5969ecf8498b0a574f576637988f4f3c07b64cb1d8bf4058496f777ef12d",
-      "bytes": 10513
+      "sha256": "129ad36dd014f2122f30d16a1d42c9833db523428bdade6558d747c275aabbdd",
+      "bytes": 10634
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx",
@@ -14886,8 +14886,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/ResultSplitCompare.tsx",
-      "sha256": "7978b2472f8c4a14bf7527b0c1c8a57a82a623adc77d3152e13d36969f9f66ff",
-      "bytes": 13688
+      "sha256": "aed0bf6fe67b21c487406eb4fe564eaa2a9f526d7b6f7a478959a675792d80b8",
+      "bytes": 15845
     },
     {
       "path": "src/ui/canvas/overlay/StraightPaintPreview.tsx",

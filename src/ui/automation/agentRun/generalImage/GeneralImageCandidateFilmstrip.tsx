@@ -22,7 +22,7 @@ function useReducedMotion(): boolean {
 /** Selected is shape as well as colour: a 2px Ask ring (the border) and this small check in the corner. */
 function SelectedCheck() {
   return <svg aria-hidden="true" data-general-image-selected-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
-    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" />
+    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
     <path d="M4.5 8.4l2.3 2.3 4.7-4.9" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
 }
@@ -34,17 +34,17 @@ function thumbBorder(selected: boolean): string { return selected ? 'border-ask'
 /** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every 1.4s, and a small Ask spark at the centre. */
 function DraftingSlot() {
   const reduced = useReducedMotion();
-  return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised">
+  return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised [--sheen:0.12] [[data-theme=light]_&]:[--sheen:0.55]">
     <svg viewBox="0 0 44 36" className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
       <defs>
         <linearGradient id="drafting-sheen" gradientTransform="rotate(20)">
-          <stop offset="0" stopColor="var(--ask)" stopOpacity="0" />
-          <stop offset="0.5" stopColor="var(--ask)" stopOpacity="0.22" />
-          <stop offset="1" stopColor="var(--ask)" stopOpacity="0" />
+          <stop offset="0" stopColor="#fff" style={{ stopOpacity: 0 }} />
+          <stop offset="0.5" stopColor="#fff" style={{ stopOpacity: 'var(--sheen)' }} />
+          <stop offset="1" stopColor="#fff" style={{ stopOpacity: 0 }} />
         </linearGradient>
       </defs>
-      {reduced ? null : <rect x="-24" y="-6" width="24" height="48" fill="url(#drafting-sheen)">
-        <animateTransform attributeName="transform" type="translate" from="0 0" to="68 0" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
+      {reduced ? null : <rect x="-14" y="-6" width="14" height="48" fill="url(#drafting-sheen)">
+        <animateTransform attributeName="transform" type="translate" from="0 0" to="58 0" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
       </rect>}
       <path d="M22 11 L23.8 16.2 L29 18 L23.8 19.8 L22 25 L20.2 19.8 L15 18 L20.2 16.2 Z" fill="var(--ask)" />
     </svg>
