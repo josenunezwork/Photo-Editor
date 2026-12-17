@@ -12,9 +12,12 @@ import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
+import { FillBar } from './properties/custom/FillBar';
+import { RadiusGlyph } from './properties/custom/RadiusGlyph';
+import type { EffectGesture } from './properties/useEffectDraftGesture';
 
-const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+/** A held key repeats many presses; the bar commits each one, so the burst is joined into one History entry. */
+const KEY_BURST_MS = 350;
 
 /**
  * A typed value outside [0, max] is held to the bound, and the line under the field says so, naming the number typed.
@@ -44,23 +47,49 @@ function MaskNumber({
   // The preview exists only while a gesture is open (a drag, or a key held down); every way a gesture ends clears it,
   // so the control otherwise shows the stored value, whatever changed it. Same shape as EffectDraftSlider.
   const [preview, setPreview] = useState<number | null>(null);
-  const gesture = useRef<{ pending: number | null; keys: Set<string>; pointer: number | null }>({ pending: null, keys: new Set(), pointer: null });
+  const gesture = useRef<{ pending: number | null; timer: ReturnType<typeof setTimeout> | null }>({ pending: null, timer: null });
   const latest = useRef({ value, onCommit });
   latest.current = { value, onCommit };
   /** Closes the gesture: one commit of the last previewed value, or none when it is unchanged or cancelled. */
   const finish = (cancel = false) => {
     const state = gesture.current;
     const pending = state.pending;
-    state.pending = null; state.pointer = null; state.keys.clear();
+    if (state.timer !== null) clearTimeout(state.timer);
+    state.pending = null; state.timer = null;
     setPreview(null);
-    if (!cancel && pending !== null && pending !== latest.current.value) latest.current.onCommit(pending);
+    if (!cancel && pending !== null && pending !== latest.current.value) { latest.current.onCommit(pending); return true; }
+    return false;
   };
   const resetToDefault = () => {
     finish(true);
     setNotice(null);
     if (defaultValue !== latest.current.value) latest.current.onCommit(defaultValue);
   };
-  useEffect(() => () => { gesture.current.pending = null; }, []);
+  /**
+   * One drag or key press of the glyph or bar is one gesture: it previews locally and writes one History entry when it
+   * ends, none when unchanged; a cancel drops the preview. The bar commits per key press, so it joins a burst.
+   */
+  const createGesture = (): EffectGesture<number> => ({
+    preview: (next) => {
+      if (gesture.current.timer !== null) { clearTimeout(gesture.current.timer); gesture.current.timer = null; }
+      setNotice(null); gesture.current.pending = next; setPreview(next);
+      return true;
+    },
+    commit: () => {
+      if (kind !== 'density') return finish();
+      if (gesture.current.timer !== null) clearTimeout(gesture.current.timer);
+      gesture.current.timer = setTimeout(() => { finish(); }, KEY_BURST_MS);
+      return true;
+    },
+    cancel: () => { finish(true); return true; },
+  });
+  // Leaving with a burst still open writes it rather than dropping the last key press.
+  useEffect(() => () => {
+    const state = gesture.current;
+    if (state.timer !== null) { clearTimeout(state.timer); state.timer = null; }
+    if (state.pending !== null && state.pending !== latest.current.value) latest.current.onCommit(state.pending);
+    state.pending = null;
+  }, []);
   const name = label.split(' (')[0]!;
   const shown = preview ?? value;
   const sliderValue = Number.isFinite(shown) ? Math.min(max, Math.max(0, shown)) : 0;
@@ -94,47 +123,37 @@ function MaskNumber({
           />
         </div>
       </div>
-      <div
-        onKeyDownCapture={(event) => {
-          if (event.key === 'Escape' && gesture.current.pending !== null) {
-            event.preventDefault(); event.stopPropagation();
-            finish(true);
-          } else if (SLIDER_STEP_KEYS.has(event.key) && !event.nativeEvent.isComposing) {
-            gesture.current.keys.add(event.key);
-          }
-        }}
-        onKeyUpCapture={(event) => {
-          if (!SLIDER_STEP_KEYS.has(event.key) || gesture.current.pointer !== null) return;
-          gesture.current.keys.delete(event.key);
-          if (gesture.current.keys.size === 0) finish();
-        }}
-        onBlurCapture={() => finish()}
-        onPointerDownCapture={(event) => {
-          if (event.button !== 0 || gesture.current.pointer !== null) return;
-          if (gesture.current.keys.size > 0) finish();
-          gesture.current.pointer = event.pointerId;
-        }}
-        // Radix skips its commit when a drag ends where it started, so the release closes the gesture itself.
-        onPointerUpCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(); }}
-        onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
-        onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) finish(true); }}
-      >
-        <Slider
-          deferKeyboardCommit
-          fineDrag
-          label={label}
-          max={max}
-          min={0}
-          onChange={(next) => { setNotice(null); gesture.current.pending = next; setPreview(next); }}
-          onCommit={() => {
-            // Radix commits on every keydown, repeats included: hold it until the last key is released.
-            if (gesture.current.pointer !== null || gesture.current.keys.size === 0) finish();
-          }}
-          onThumbDoubleClick={resetToDefault}
-          step={1}
-          value={sliderValue}
-          valueText={`${sliderValue} ${unit}`}
-        />
+      <div className="flex items-center" onBlurCapture={(event) => { if (kind === 'density' && !event.currentTarget.contains(event.relatedTarget as Node | null)) finish(); }}>
+        {kind === 'density' ? (
+          // The header above already names and shows the value, so the bar is the fill alone.
+          <FillBar
+            className="[&_[role=slider]>span]:hidden"
+            createGesture={createGesture}
+            defaultValue={defaultValue}
+            label={label}
+            max={max}
+            min={0}
+            step={1}
+            suffix={' ' + unit}
+            value={sliderValue}
+          />
+        ) : (
+          // The glyph is the control; its own label and field are hidden because the header above has both.
+          <div className="w-full [&_[data-radius-glyph]>div>div:last-child]:hidden">
+            <RadiusGlyph
+              createGesture={createGesture}
+              defaultValue={defaultValue}
+              label={label}
+              max={max}
+              min={0}
+              onSet={(next) => { setNotice(null); onCommit(next); }}
+              step={1}
+              suffix={unit}
+              value={sliderValue}
+              variant="blur"
+            />
+          </div>
+        )}
       </div>
       <ClampNotice text={notice} />
     </div>
