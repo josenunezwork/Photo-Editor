@@ -60,7 +60,7 @@ export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = 
           { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
       }
     }}
-    className={`group/askagain focus-ring absolute right-full top-1.5 mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-secondary opacity-0 transition-opacity duration-[120ms] ease-[var(--ease-out)] hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover/askturn:opacity-100 group-focus-within/askturn:opacity-100 disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent [@media(hover:none)]:opacity-100`}>
+    className={`group/askagain focus-ring absolute right-full top-1.5 mr-1 inline-flex h-6 w-6 items-center justify-center rounded text-secondary opacity-0 transition-opacity duration-[120ms] ease-[var(--ease-out)] hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover/askturn:opacity-100 group-focus-within/askturn:opacity-100 disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent [@media(hover:none)]:opacity-100`}>
     <AskAgainGlyph still={still} />
   </button>;
 }
