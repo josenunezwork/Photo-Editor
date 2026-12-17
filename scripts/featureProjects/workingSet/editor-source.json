@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4a84963aa0ff52acf33fa99070d30bd01a140460",
-  "editorRevision": "4a84963aa0ff52acf33fa99070d30bd01a140460",
+  "qualifiedBase": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
+  "editorRevision": "22eb4f05487f8c95c4954cc1e9478dce030d72fb",
   "files": [
     {
       "path": "index.html",
@@ -11661,8 +11661,8 @@
     },
     {
       "path": "src/theme/energy.css",
-      "sha256": "1d92dc748d31ceb56211b7aec19b1465f6677e054a1d64721bc098e33bd725eb",
-      "bytes": 14588
+      "sha256": "e7c1d587945e7c1372d346ab9e42eb17e15c665163e054abd4dd991b5e9bd897",
+      "bytes": 13973
     },
     {
       "path": "src/theme/proseAdmission.ts",
@@ -11936,8 +11936,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "666f1001ece56de5b1b675134f352fe373d5465c521f991f2d8d1cebf0bfab4b",
-      "bytes": 28768
+      "sha256": "31a8e7b55c51d8ce5623118804d1c93f1041d85f0cb198ad48ca6e8bc25e42cd",
+      "bytes": 30750
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -12036,13 +12036,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
-      "sha256": "d0d818604158f5df11fa7d16a7f66142e3311dd7332a6a9a676935b19f2a866a",
-      "bytes": 18750
+      "sha256": "e70112a8ec7e1a480eb7956ce528acfafbfed803456690c1b0ac63ce032fe8b8",
+      "bytes": 23520
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStrength.tsx",
-      "sha256": "57b2657332fe6f13a71a8a2458fc29791f6908922adf5dae241d397fab6e5c7f",
-      "bytes": 9229
+      "sha256": "4f9003ea9f4f72e4efec10fe6fb5bfe770cd49354cd9bf47b2d013c7eab2bd96",
+      "bytes": 16232
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskTip.tsx",
@@ -16416,8 +16416,8 @@
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
-      "sha256": "85647c8e55b197df8db8daf8ce8eb6f63e9400fc90b01ee3f50cb34ce378d519",
-      "bytes": 1666
+      "sha256": "4601d029e8ffcc42d92f482c02df4efcb25c4abfd3d800be0e13d2f2c549bce6",
+      "bytes": 2846
     },
     {
       "path": "src/ui/layout/AskWorkspaceLoadBoundary.tsx",
@@ -17946,8 +17946,8 @@
     },
     {
       "path": "src/ui/primitives/AskMark.tsx",
-      "sha256": "3319d70c8bbf24c9c76e4c382599e7715860315b86f58f4ad9f33899435b0753",
-      "bytes": 1110
+      "sha256": "5e87df9200e86c967f5e32aa8cf702db38e59a56a9c498c951a7205be921cd67",
+      "bytes": 5871
     },
     {
       "path": "src/ui/primitives/Checkbox.tsx",
@@ -18096,8 +18096,8 @@
     },
     {
       "path": "src/ui/primitives/energyEdge.tsx",
-      "sha256": "41438a4642334f7401ddfe721cf0fab550e016196d5415330e0c3bca0f0638f4",
-      "bytes": 10148
+      "sha256": "46f70e773365d731e392685d84935a0c0709e8777fd9c3fa18c2fe124244215b",
+      "bytes": 12885
     },
     {
       "path": "src/ui/primitives/index.ts",
