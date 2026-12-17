@@ -396,6 +396,7 @@ describe('GeneralImageLayerProgramPanel custom steering controls', () => {
     expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-param', layerId: 'l-blur', paramName: 'stdDev', value: Number(radius.getAttribute('aria-valuemax')) });
     const opacity = screen.getByRole('slider', { name: 'Strength' });
     expect(opacity.closest('[data-fill-bar]')).not.toBeNull();
+    expect(opacity.getAttribute('aria-valuetext')).toBe('80%');
     fireEvent.keyDown(opacity, { key: 'Home' });
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'adjust-opacity', layerId: 'l-blur', opacity: 0 });
   });

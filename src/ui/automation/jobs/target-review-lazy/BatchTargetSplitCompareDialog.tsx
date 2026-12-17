@@ -5,7 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
-import { Slider } from '@/ui/primitives/Slider';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/energyEdge';
 import {
   AlertCircle,
   AlertTriangle,
@@ -463,31 +463,21 @@ export function BatchTargetSplitCompareDialog({
                   </div>
                   <div
                     aria-hidden="true"
-                    className="absolute inset-y-0 z-10 w-6 -translate-x-1/2 cursor-ew-resize"
+                    className="group absolute inset-y-0 z-10 w-8 -translate-x-1/2 cursor-ew-resize"
                     data-batch-compare-split-divider="true"
                     onPointerDown={viewport.handleSplitPointerDown}
                     style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
                   >
-                    <div className="mx-auto h-full w-0.5 bg-primary shadow-sm" />
-                    <div className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-panel-raised text-[11px] text-primary shadow-md">
-                      ↔
-                    </div>
+                    <CompareDividerArt />
                   </div>
-                  <span className="pointer-events-none absolute left-3 top-3 z-10 rounded bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm">
-                    {COPY.before}
-                  </span>
-                  <span className="pointer-events-none absolute right-3 top-3 z-10 rounded bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm">
-                    {COPY.after}
-                  </span>
+                  <ComparePills after={COPY.after} before={COPY.before} percent={viewport.splitPercent} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-2">
                   <div className="flex min-w-[200px] flex-1 items-center gap-3">
                     <span className="text-[11px] font-medium text-secondary">{COPY.before}</span>
                     <div className="min-w-0 flex-1">
-                      <Slider
+                      <CompareSplitSlider
                         label={COPY.splitSliderLabel}
-                        max={100}
-                        min={0}
                         onChange={(next) => viewport.setSplitPercent(clampPercent(next))}
                         value={Math.round(viewport.splitPercent)}
                         valueText={COPY.splitValueText(viewport.splitPercent)}

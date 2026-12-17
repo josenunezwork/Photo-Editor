@@ -124,7 +124,7 @@ function useStillMotion(): boolean {
 
 /**
  * The Ask dose track for a follow-up's strength (0 to 100): a fine neutral line with a notch at 100 % ("as made"),
- * a muted Ask fill that grows from that notch back to the thumb, and the Ask spark as the thumb. One role="slider";
+ * an Ask fill from 0 to the thumb, and the Ask spark as the thumb. One role="slider";
  * it changes on every step or drag move and releases (sends) on key release or pointer up, as the kit slider did.
  */
 function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
@@ -170,8 +170,8 @@ function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
     onKeyDown={keyDown} onKeyUp={keyUp} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
     <div ref={track} aria-hidden="true" className="pointer-events-none absolute inset-x-2 inset-y-0 text-secondary">
       <span data-general-image-dose-track="true" className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-[var(--control-track)]" />
-      {clamped < DOSE_MAX ? <span data-general-image-dose-fill="less" className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full"
-        style={{ left: `${String(clamped)}%`, width: `${String(DOSE_MAX - clamped)}%`, background: 'var(--ask-action)', opacity: 0.45 }} /> : null}
+      {clamped > 0 ? <span data-general-image-dose-fill="made" className="absolute left-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full"
+        style={{ width: `${String(clamped)}%`, background: 'var(--ask-action)' }} /> : null}
       <span data-general-image-dose-detent="true" className="absolute right-0 top-1/2 h-2.5 w-[1.5px] -translate-y-1/2 rounded-full bg-current opacity-70" />
       <svg data-general-image-dose-thumb="true" data-dose-scale={scale} width="16" height="16" viewBox="0 0 16 16" overflow="visible" className="absolute top-1/2"
         style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>

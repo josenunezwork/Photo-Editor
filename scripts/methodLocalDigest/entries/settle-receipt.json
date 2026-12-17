@@ -1,6 +1,6 @@
 {
-  "base": "8aa55439ca937b14de5d3d3491fbda5933acee9ce00491459f0b180669fead1d",
-  "accepted": "ea96e78feec7a22e8a6552093625899159b7fc8523d9dd07c6e1887a7ddd429b",
+  "base": "4ebc4861e55e51f25fadf5915d64d9ed2f1ddb83930e671ec5d0b69067f84e60",
+  "accepted": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
   "declarations": [
     {
       "lane": "pf-pngdec",

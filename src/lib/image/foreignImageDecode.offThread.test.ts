@@ -128,6 +128,8 @@ describe('opening a HEIC on the page', () => {
     const file = heic(name);
     const png = await standInPng(name);
     const reply = await decodeForeignImageForOpen({ foreign: 'surface', file });
+    // Decoded before the timers are faked: decodePngPixels yields one setTimeout(0) macrotask.
+    const pngPixels = await decodePngPixels(png);
     const posted: unknown[] = [];
     const terminated = vi.fn();
     class DecodeWorker {
@@ -158,7 +160,7 @@ describe('opening a HEIC on the page', () => {
         sourceProvenance: { original: { name, byteSize: file.size } },
       });
       if (name === 'heic.heic') {
-        expect(opened.pixels).toEqual(await decodePngPixels(png));
+        expect(opened.pixels).toEqual(pngPixels);
         expect(opened.bitmap).toBeInstanceOf(FakeImageData);
       } else {
         const raw = await decodeHeic(await bytesOf(file));
