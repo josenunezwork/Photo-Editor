@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
+import { RUN_NOW_DONE_SLOTS, RUN_NOW_SLOTS } from './ProjectMethodRunningNow';
 import { nextRunPace, ProjectMethodRunningView, RunFinishNoticeOptIn, runningHoldReasons, runPaceText, type ProjectMethodRunningSummary } from './ProjectMethodRunningView';
 
 afterEach(() => {
@@ -48,7 +49,7 @@ it('mounts a bounded strip and the top live reasons for a 300-photo run, never 3
     { groupKey: 'many', title: 'More than one product', rows: Array(4) },
   ]);
   const { container } = render(<ProjectMethodRunningView recent={recent} summary={summary({ holdReasons })} />);
-  expect(container.querySelectorAll('[data-project-method-running-recent] li')).toHaveLength(6);
+  expect(container.querySelectorAll('[data-project-method-running-recent] li')).toHaveLength(RUN_NOW_DONE_SLOTS);
   expect(container.querySelectorAll('[data-project-method-result]')).toHaveLength(0);
   expect(screen.getByText(COPY.ready(19))).toBeTruthy();
   expect(screen.getByText(COPY.needsCheck(36))).toBeTruthy();
@@ -88,16 +89,16 @@ it('leads with the count at page-title size, the pace beside it, and a thin full
   expect(container.querySelector('[data-project-method-running]')!.className).toContain('max-w-[560px]');
 });
 
-it('keeps six photo slots under the bar from the first result, so the block never grows as photos land', () => {
+it('keeps eight photo slots under the bar from the first result, so the block never grows as photos land', () => {
   const recent = [{ id: 'r0', title: 'Photo 0', thumbnail: null }, { id: 'r1', title: 'Photo 1', thumbnail: null }];
   const { container, rerender } = render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
   const strip = screen.getByRole('list', { name: COPY.recentHeading });
-  expect(strip.previousElementSibling?.getAttribute('role')).toBe('progressbar');
-  expect(strip.children).toHaveLength(6);
-  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(6);
+  expect(container.querySelector('[data-project-run-now]')!.previousElementSibling?.getAttribute('role')).toBe('progressbar');
+  expect(strip.children).toHaveLength(RUN_NOW_DONE_SLOTS);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(RUN_NOW_SLOTS);
   rerender(<ProjectMethodRunningView recent={recent} summary={summary()} />);
-  expect(strip.children).toHaveLength(6);
-  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(4);
+  expect(strip.children).toHaveLength(RUN_NOW_DONE_SLOTS);
+  expect(container.querySelectorAll('[data-project-method-running-slot]')).toHaveLength(RUN_NOW_SLOTS - 2);
   expect(within(strip).getAllByRole('listitem')).toHaveLength(2);
 });
 
