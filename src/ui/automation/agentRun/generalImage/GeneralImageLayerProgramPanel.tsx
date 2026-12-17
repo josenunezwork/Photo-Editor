@@ -4,7 +4,8 @@ import { Select } from '@/ui/primitives/Select';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 import { RadiusGlyph, type RadiusGlyphVariant } from '@/ui/panels/properties/custom/RadiusGlyph';
 import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
+import { AskStatusGlyph, type AskStatusState } from '@/ui/primitives/askStatusGlyphs';
+import { PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   listSteerableControls,
@@ -59,26 +60,26 @@ function steerGesture(send: (value: number) => void, restore: number): EffectGes
 function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
   // Before the first draft exists there is nothing to check yet; the canvas pill and stage line say what is running.
   if (checking && !verdict && !hasDraft) {
-    return { label: COPY.verdictDrafting, tone: 'text-secondary', Icon: Clock3, state: 'drafting' };
+    return { label: COPY.verdictDrafting, tone: 'text-secondary', glyph: 'pending' as AskStatusState, orbit: true, state: 'drafting' };
   }
   if (checking && !verdict) {
-    return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'checking' };
+    return { label: COPY.verdictChecking, tone: 'text-secondary', glyph: 'pending' as AskStatusState, orbit: true, state: 'checking' };
   }
   const unchecked = hasDraft
-    ? { label: `${COPY.intentDone} · ${FAILURE_COPY.notChecked.toLowerCase()}`, tone: 'text-secondary', Icon: Clock3, state: 'unchecked' }
-    : { label: null, tone: 'text-muted', Icon: Clock3, state: 'pending' };
+    ? { label: `${COPY.intentDone} · ${FAILURE_COPY.notChecked.toLowerCase()}`, tone: 'text-secondary', glyph: 'review' as AskStatusState, state: 'unchecked' }
+    : { label: null, tone: 'text-muted', glyph: 'open' as AskStatusState, state: 'pending' };
   switch (verdict?.state) {
     case 'clean':
       // Check measured productConcerns before reviewIncomplete so an incomplete review never hides a product warning.
       if (verdict.productConcerns?.length) {
-        return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' };
+        return { label: COPY.verdictLook, tone: 'text-warn', glyph: 'look' as AskStatusState, state: 'clean' };
       }
       if (verdict.reviewIncomplete === true) return unchecked;
-      return { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
+      return { label: COPY.verdictClean, tone: 'text-success', glyph: 'met' as AskStatusState, state: 'clean' };
     case 'look':
-      return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'look' };
+      return { label: COPY.verdictLook, tone: 'text-warn', glyph: 'look' as AskStatusState, state: 'look' };
     case 'partial':
-      return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', Icon: AlertCircle, state: 'partial' };
+      return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', glyph: 'cannot' as AskStatusState, state: 'partial' };
     default:
       // Never claim "Checking…" once nothing is running; an unchecked draft reads "Done · not checked", and with no draft drop the badge.
       return unchecked;
@@ -96,24 +97,24 @@ function intentRowStatus(
   if (layerDoubts.length > 0) {
     const hasGating = layerDoubts.some(d => d.gating);
     if (verdict?.state === 'partial' && hasGating) {
-      return { label: COPY.intentCannotMeet, tone: 'text-danger', Icon: AlertCircle, key: 'cannot-meet' };
+      return { label: COPY.intentCannotMeet, tone: 'text-danger', glyph: 'cannot' as AskStatusState, key: 'cannot-meet' };
     }
-    return { label: COPY.intentNeedsLook, tone: 'text-warn', Icon: AlertTriangle, key: 'look' };
+    return { label: COPY.intentNeedsLook, tone: 'text-warn', glyph: 'look' as AskStatusState, key: 'look' };
   }
   // A review that ended without a verdict on any step (failed, held, timed out) never reads as done.
   if (verdict) {
     return verdict.reviewIncomplete === true || verdict.state === 'partial'
-      ? { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' }
-      : { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
+      ? { label: FAILURE_COPY.notChecked, tone: 'text-muted', glyph: 'review' as AskStatusState, key: 'unchecked' }
+      : { label: COPY.intentDone, tone: 'text-success', glyph: 'met' as AskStatusState, key: 'done' };
   }
   if (hasDraft) {
     // The draft is made; only its review is still out. While it runs the step is done with a quiet line.
     return checking
-      ? { label: `${COPY.intentDone} · ${FAILURE_COPY.checkingResult}`, tone: 'text-success', Icon: CheckCircle2, key: 'done-checking' }
-      : { label: FAILURE_COPY.notChecked, tone: 'text-muted', Icon: Clock3, key: 'unchecked' };
+      ? { label: `${COPY.intentDone} · ${FAILURE_COPY.checkingResult}`, tone: 'text-success', glyph: 'met' as AskStatusState, key: 'done-checking' }
+      : { label: FAILURE_COPY.notChecked, tone: 'text-muted', glyph: 'review' as AskStatusState, key: 'unchecked' };
   }
-  if (checking) return { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
-  return { label: COPY.intentPending, tone: 'text-muted', Icon: Clock3, key: 'pending' };
+  if (checking) return { label: COPY.intentDrafting, tone: 'text-secondary', glyph: 'pending' as AskStatusState, orbit: true, key: 'drafting' };
+  return { label: COPY.intentPending, tone: 'text-muted', glyph: 'open' as AskStatusState, key: 'pending' };
 }
 
 /**
@@ -205,7 +206,7 @@ export function GeneralImageLayerProgramPanel({
             onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
             className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
           >
-            <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+            <PointGlyph size={12} />
             <span>{COPY.doubtLocationCue(index + 1)}</span>
           </button>
         ) : null}
@@ -228,7 +229,6 @@ export function GeneralImageLayerProgramPanel({
   );
 
   const banner = verdictBanner(verdict, checking, hasDraft);
-  const BannerIcon = banner.Icon;
 
   return (
     <section
@@ -244,7 +244,7 @@ export function GeneralImageLayerProgramPanel({
             data-general-image-verdict-badge={banner.state}
             className={`inline-flex items-center gap-1 text-[11px] font-medium ${banner.tone}`}
           >
-            <BannerIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <AskStatusGlyph state={banner.glyph} {...('orbit' in banner ? { motion: 'orbit' as const } : {})} className="shrink-0" />
             <span>{banner.label}</span>
           </span>
         ) : null}
@@ -254,7 +254,6 @@ export function GeneralImageLayerProgramPanel({
         <ul className="grid gap-1.5">
           {program.intent.map(item => {
             const status = intentRowStatus(item.layerId, verdict, doubtsByLayer, checking, hasDraft);
-            const StatusIcon = status.Icon;
             return (
               <li
                 key={item.id}
@@ -262,7 +261,7 @@ export function GeneralImageLayerProgramPanel({
                 data-general-image-intent-status={status.key}
                 className="grid grid-cols-[auto_1fr] items-start gap-x-2"
               >
-                <StatusIcon aria-hidden="true" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${status.tone}`} />
+                <AskStatusGlyph state={status.glyph} {...('orbit' in status ? { motion: 'orbit' as const } : {})} className={`mt-0.5 shrink-0 ${status.tone}`} />
                 <div className="min-w-0">
                   <span className="break-words text-[12px] leading-4 text-primary">{item.say}</span>
                   <span className="ml-1.5 text-[11px] text-secondary">{status.label}</span>

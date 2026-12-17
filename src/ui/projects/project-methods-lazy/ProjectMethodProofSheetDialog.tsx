@@ -18,6 +18,7 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { RadioGroup } from '@/ui/primitives/RadioGroup';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { ASK_TICK_PATH } from '@/ui/primitives/askStatusGlyphs';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -122,7 +123,7 @@ function ProofGlyph({ bucket }: Readonly<{ bucket: ProofBucket }>) {
           <path d="M5.5 4h5.5l-1.5 2.25L11 8.5H5.5" />
         </g>
       ) : (
-        <path d="M4.75 8.4 7.1 10.75 11.4 5.5" fill="none" stroke={BUCKET_TONE[bucket]} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+        <path d={ASK_TICK_PATH} fill="none" stroke={BUCKET_TONE[bucket]} strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
       )}
     </svg>
   );
