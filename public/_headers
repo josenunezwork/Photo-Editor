@@ -107,6 +107,9 @@
 /heic-lazy/*
   Cross-Origin-Embedder-Policy: require-corp
 
+/codec-ondemand/*
+  Cross-Origin-Embedder-Policy: require-corp
+
 /history-recorder-lazy/*
   Cross-Origin-Embedder-Policy: require-corp
 

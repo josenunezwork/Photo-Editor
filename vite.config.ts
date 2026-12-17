@@ -355,6 +355,7 @@ function hostedArtifactPostBuild() {
         projectMethod: emittedFiles(resolve(dist, 'project-method-lazy')),
         agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
         heicDecoder: emittedFiles(resolve(dist, HEIC_DECODER_ROOT)),
+        exportEncoders: emittedFiles(resolve(dist, EXPORT_ENCODER_ROOT)),
         // Everything Vite's SEPARATE worker build emits (see the `worker`
         // block at the bottom of this file). Enumerated for the reason the AX
         // comment above gives, and with the most at stake of any root here: a
@@ -679,9 +680,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
   // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
-  // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
+  // requested. It lives in the first-use `codec-ondemand/` root beside its WASM: never install-precached and never background-warmed.
   { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },
   { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegRegister.ts' },
+  // Lossy WebP fallback (libwebp WASM): its own chunk, reached only by the export worker's dynamic import after the
+  // canvas declines WebP (Safari). It lives in the first-use `codec-ondemand/` root beside its WASM: never install-precached, never background-warmed.
+  { chunk: 'export-webp-avif', match: 'exact', path: 'src/lib/export/webpAvifEncode.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportOptions.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/pngWriter.ts' },
   { chunk: 'export-webp-lossless', match: 'exact', path: 'src/lib/export/webpLossless.ts' },
@@ -1909,7 +1913,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
-  if (chunkName === 'export-mozjpeg') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
+  if (chunkName === 'export-mozjpeg' || chunkName === 'export-webp-avif') return `${EXPORT_ENCODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
   if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
     return 'image-codecs-lazy/[name]-[hash].js';
@@ -2003,6 +2007,13 @@ const LIBHEIF_BINARY_SOURCE = resolve(import.meta.dirname, 'node_modules/libheif
 const LIBHEIF_LOADER_SOURCE = resolve(import.meta.dirname, 'src/lib/image/libheifWasm.ts');
 /** First-use root of the HEIC decoder: its loader file and `libheif.wasm`, neither of them install-precached (ADR 0011). */
 const HEIC_DECODER_ROOT = 'heic-lazy';
+/**
+ * First-use root of the export encoders that only some exports reach: the Safari-only libwebp fallback and the
+ * high-compression MozJPEG encoder, each a loader chunk plus its WASM. `scripts/offline-plan.ts` files it under
+ * `online-once`, so the service worker neither install-precaches nor background-warms it: a browser fetches these
+ * bytes only on the export that needs them, and keeps them after. It is not `heic-lazy/`, which is background-warmed.
+ */
+const EXPORT_ENCODER_ROOT = 'codec-ondemand';
 
 /**
  * The HEIC decoder loader's page-build file, named from the bytes that go into it rather than Rollup's output hash
@@ -2020,10 +2031,15 @@ export function libheifPageChunkFileName(): string {
   return libheifPageChunkFile;
 }
 
-/** `libheif.wasm` and `icc_transform.wasm` sit in the on-demand `heic-lazy/` root (never install-precached); every other page asset keeps Vite's default. */
+/**
+ * `libheif.wasm` and `icc_transform.wasm` sit in the `heic-lazy/` root (never install-precached, background-warmed);
+ * the MozJPEG and libwebp encoder binaries sit in the first-use-only `codec-ondemand/` root; every other page asset
+ * keeps Vite's default.
+ */
 export function pageAssetFileName(asset: { readonly names: readonly string[] }): string {
-  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm') || asset.names.includes('mozjpeg_enc.wasm');
-  return `${heicLazy ? HEIC_DECODER_ROOT : 'assets'}/[name]-[hash][extname]`;
+  const heicLazy = asset.names.includes('libheif.wasm') || asset.names.includes('icc_transform.wasm');
+  const exportEncoder = asset.names.includes('mozjpeg_enc.wasm') || asset.names.includes('webp_enc_simd.wasm');
+  return `${heicLazy ? HEIC_DECODER_ROOT : exportEncoder ? EXPORT_ENCODER_ROOT : 'assets'}/[name]-[hash][extname]`;
 }
 
 /**
@@ -2078,7 +2094,7 @@ export function libheifFromPageChunk(): Plugin {
 
 export interface SharedLazyWasmSpec {
   readonly sourcePath: string;
-  readonly outputRoot: 'assets' | typeof HEIC_DECODER_ROOT;
+  readonly outputRoot: 'assets' | typeof HEIC_DECODER_ROOT | typeof EXPORT_ENCODER_ROOT;
 }
 
 /**
@@ -2094,7 +2110,8 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/heal-wasm/heal.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
-  { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },
+  { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: EXPORT_ENCODER_ROOT },
+  { sourcePath: 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.wasm', outputRoot: EXPORT_ENCODER_ROOT },
 ];
 
 export interface SharedLazyWasmBuildState {
@@ -2127,6 +2144,7 @@ function findSharedLazyWasmSpec(id: string, specifier: string, rootDir: string):
 }
 
 const MOZJPEG_GLUE_RELATIVE_PATH = 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js';
+const WEBP_ENC_GLUE_RELATIVE_PATH = 'node_modules/@jsquash/webp/codec/enc/webp_enc_simd.js';
 /**
  * Emscripten/jSquash's CJS/CF-Worker fallback writes to `import.meta.url`, which Rollup turns into an invalid
  * assignment target when bundling an IIFE worker. Our loader passes `instantiateWasm` and never uses it.
@@ -2143,7 +2161,7 @@ function isSharedLazyWasmSource(id: string, rootDir: string): boolean {
   if (isSrcModule(id, rootDir)) return true;
   const cleanRoot = rootDir.replace(/\\/g, '/').replace(/\/$/, '');
   const cleanId = id.split('?', 1)[0]!.replace(/\\/g, '/');
-  return cleanId === `${cleanRoot}/${MOZJPEG_GLUE_RELATIVE_PATH}`;
+  return cleanId === `${cleanRoot}/${MOZJPEG_GLUE_RELATIVE_PATH}` || cleanId === `${cleanRoot}/${WEBP_ENC_GLUE_RELATIVE_PATH}`;
 }
 
 /**
@@ -2393,10 +2411,14 @@ export default defineConfig(({ command }) => {
           if (id.includes('node_modules/libheif-js/')) return undefined;
           // @jsquash/jpeg's mozjpeg_enc glue is reached only through `mozjpegEncode.ts` when high-compression
           // JPEG export is chosen; keep it in that lazy dynamic chunk, never in the boot `vendor` chunk.
-          // It rides with its loader in the `export-mozjpeg` chunk (`heic-lazy/`, background tier), so it is fetched
+          // It rides with its loader in the `export-mozjpeg` chunk (`codec-ondemand/`, online-once tier), so it is fetched
           // only on a mozjpeg encode and is never part of the install precache or the eagerly loaded image-codecs chunk.
           if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'export-mozjpeg';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
+          // @jsquash/webp's encoder glue rides with webpAvifEncode.ts in `export-webp-avif` (same `codec-ondemand/` root as MozJPEG).
+          // @jsquash/avif is Node-only (CLI) and never reachable from src/, so the web build never emits it.
+          if (id.includes('node_modules/@jsquash/webp/codec/enc/webp_enc_simd.js')) return 'export-webp-avif';
+          if (id.includes('node_modules/@jsquash/webp/') || id.includes('node_modules/@jsquash/avif/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')
