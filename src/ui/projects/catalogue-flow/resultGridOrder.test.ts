@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { resultGridOrder, resultNeedsYou } from './resultGridOrder';
+import { resultBeforeKey, resultGridOrder, resultGridShown, resultNeedsYou } from './resultGridOrder';
 
 const run = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const ordinal = (id: string) => { const at = run.indexOf(id); return at < 0 ? undefined : at; };
@@ -45,5 +45,25 @@ describe('resultGridOrder', () => {
     expect(resultNeedsYou('needs-check')).toBe(true);
     expect(resultNeedsYou('held')).toBe(true);
     for (const state of ['ready', 'kept', 'fixed', 'none', undefined] as const) expect(resultNeedsYou(state)).toBe(false);
+  });
+});
+
+describe('resultGridShown and the B key', () => {
+  it('shows results only when some photo is ready or needs the person', () => {
+    expect(resultGridShown(order(['a', 'b'], { a: 'kept', b: 'none' }))).toBe(false);
+    expect(resultGridShown(order(['a'], { a: 'ready' }))).toBe(true);
+    expect(resultGridShown(order(['a'], { a: 'needs-check' }))).toBe(true);
+  });
+
+  it('holds Before on a bare B outside text fields only', () => {
+    const key = (patch: Partial<Parameters<typeof resultBeforeKey>[0]>) => resultBeforeKey({ key: 'b', metaKey: false, ctrlKey: false, altKey: false, target: { tagName: 'BUTTON' }, ...patch });
+    expect(key({})).toBe(true);
+    expect(key({ key: 'B' })).toBe(true);
+    expect(key({ key: 'v' })).toBe(false);
+    expect(key({ metaKey: true })).toBe(false);
+    expect(key({ ctrlKey: true })).toBe(false);
+    expect(key({ target: { tagName: 'INPUT' } })).toBe(false);
+    expect(key({ target: { tagName: 'TEXTAREA' } })).toBe(false);
+    expect(key({ target: { tagName: 'DIV', isContentEditable: true } })).toBe(false);
   });
 });

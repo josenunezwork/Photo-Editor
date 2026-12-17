@@ -71,3 +71,21 @@ export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOr
   const dividerIndex = firstSmall > 0 ? pinned.length + firstSmall : null;
   return { pinned, ready, rest, order: [...pinned, ...ready, ...rest], dividerIndex };
 }
+
+/** True when a finished run's results are on the grid: some photo is ready or waits on the person. */
+export function resultGridShown(order: Pick<ResultGridOrder<unknown>, 'pinned' | 'ready'>): boolean {
+  return order.pinned.length > 0 || order.ready.length > 0;
+}
+
+/**
+ * True for the key that holds the grid's Before: a bare B (no modifier, so Cmd+B and the like keep their meaning)
+ * outside a text field, where B is a letter.
+ */
+export function resultBeforeKey(event: { readonly key: string; readonly metaKey: boolean; readonly ctrlKey: boolean;
+  readonly altKey: boolean; readonly target: unknown }): boolean {
+  if (event.key !== 'b' && event.key !== 'B') return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+  const tag = target?.tagName?.toUpperCase();
+  return !(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true);
+}
