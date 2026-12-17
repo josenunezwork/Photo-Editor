@@ -454,6 +454,8 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/overlay/resultSplitCompareCopy.ts',
   'src/ui/canvas/overlay/resultSplitGeometry.ts',
   'src/ui/primitives/RadioGroup.tsx',
+  'src/ui/primitives/askGlyphs.tsx',
+  'src/ui/primitives/askStatusGlyphs.tsx',
 ] as const);
 
 /**

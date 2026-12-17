@@ -859,6 +859,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     modes: ['agentic'] as const,
     path,
   })),
+  // The compare art and its reduced-motion hook ride with the precached motion primitives. Their readers (Ask's leaf,
+  // Jobs target review, version review) share no first-use chunk, and once the energy edge stopped importing them
+  // they were an install-precached chunk that no precached code reached.
+  { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/motion.ts' },
+  { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' },
   // The approved-mask authority graph, evicted from boot when `CanvasView`
   // stopped importing it eagerly. It stays install-precached in `assets/` —
   // this is a boot-parse eviction, not an on-demand network family, and the
@@ -1102,7 +1107,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
+    'LookRequestField.tsx', 'catalogueLookPreviewCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
+  // The catalogue check strip and the method live stage are its only readers.
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
