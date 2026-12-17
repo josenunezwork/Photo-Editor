@@ -78,6 +78,7 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompar
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
+import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
@@ -2412,6 +2413,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
                 onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} />
+              {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
               {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
                 busy={!!view.transitionPending || loadingAsset || pairing}
