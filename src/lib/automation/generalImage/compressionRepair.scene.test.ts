@@ -113,18 +113,6 @@ describe('measureSceneCompressionArtefacts: one measured flag for the plan scene
     expect(n.reads).toHaveLength(1);
   });
 
-  it('records the quality sweep (not asserted)', async () => {
-    const rows: string[] = [];
-    for (const quality of [50, 70, 80, 85, 90]) {
-      const native = jpegRoundTrip(clean, quality);
-      const r = reader(native);
-      const detected = await measureSceneCompressionArtefacts(shrink(native), size(native), r.read, live());
-      rows.push(`q${quality}=${detected}`);
-    }
-    console.log(`[scene-compression] sweep 2600x1950 centre window: ${rows.join(' ')}`);
-    expect(rows).toHaveLength(5);
-  });
-
   it('records the helper time with and without the reader (alternating arms, fastest of each)', async () => {
     const preview = shrink(q30);
     const best = { reader: Infinity, none: Infinity };

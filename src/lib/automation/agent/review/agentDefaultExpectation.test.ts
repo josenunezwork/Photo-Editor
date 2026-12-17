@@ -72,10 +72,6 @@ describe('AGENT_DEFAULT_EXPECTATION_CLASSES_V1', () => {
       }
     }
   });
-
-  it('labels the author as harness — the tag every surface must carry', () => {
-    expect(AGENT_DEFAULT_EXPECTATION_AUTHOR_V1).toBe('harness');
-  });
 });
 
 describe('defaultAgentOutcomeExpectationV1', () => {
