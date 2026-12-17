@@ -186,3 +186,56 @@ describe('a Keep\'s receipt is written in the tick the Keep returns', () => {
     expect(askKeepReceipt(held.command)?.turns).toHaveLength(1);
   });
 });
+
+describe('Undo of a Keep has its Redo twin, Keep again', () => {
+  type Binding = { available: boolean; undone?: boolean; onUndo: () => void; onRedo?: () => void };
+  const binding = () => effects.props!.keptUndo as Binding | null | undefined;
+
+  async function kept() {
+    const turn = await draftedTurn();
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect(binding()?.available).toBe(true));
+    return turn;
+  }
+
+  it('Undo then Redo restores the same History step', async () => {
+    const { held } = await kept();
+    const keep = held.command!;
+    const layers = useEditorStore.getState().document!.layers.length;
+    act(() => binding()!.onUndo());
+    expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
+    expect(useEditorStore.getState().document!.layers.length).toBe(layers - 1);
+    await waitFor(() => expect(binding()?.onRedo).toBeTypeOf('function'));
+    act(() => binding()!.onRedo!());
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack.at(-1)).toBe(keep);
+    expect(history.redoStack).toHaveLength(0);
+    expect(document!.layers.length).toBe(layers);
+    await waitFor(() => expect(effects.props!.messages.at(-1)!.unkept).toBeFalsy());
+    expect(binding()?.undone ?? false).toBe(false);
+  });
+
+  it('Undo refuses unless the Keep is the top command', async () => {
+    const { held } = await kept();
+    // The Undo the person can still press: a stale row or pill whose Keep has since been covered by a later edit.
+    const undo = binding()!.onUndo;
+    const later = commitKeepCommand();
+    const layers = useEditorStore.getState().document!.layers.length;
+    act(() => undo());
+    const { history, document } = useEditorStore.getState();
+    expect(history.undoStack.slice(-2)).toEqual([held.command, later]);
+    expect(document!.layers.length).toBe(layers);
+  });
+
+  it('Keep again refuses once anything else has replaced Redo', async () => {
+    const { held } = await kept();
+    act(() => binding()!.onUndo());
+    await waitFor(() => expect(binding()?.onRedo).toBeTypeOf('function'));
+    const redo = binding()!.onRedo!;
+    const other = commitKeepCommand();
+    act(() => redo());
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack.at(-1)).toBe(other);
+    expect(history.undoStack).not.toContain(held.command);
+  });
+});

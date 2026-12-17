@@ -125,6 +125,8 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
+import type { Command } from '@/state/history';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
@@ -187,6 +189,7 @@ type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: tru
  */
 type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsReply: boolean }>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
+type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
 type EngineHandOffSource = 'automatic' | 'person';
 const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };
@@ -1501,6 +1504,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
         || !isAskKeepCommand(undoneKeep)) return;
       settledUndoCursor.current = undoHistory;
+      if (undoneKeep) redoableKeep.current = { command: undoneKeep, documentId: currentDocumentRevision.id };
       conversation.generation++;
       conversation.pending = [];
       conversation.candidate = [];
@@ -1518,6 +1522,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
+  /** The Keep an Undo (Ask's own, Cmd+Z or the History panel) moved to Redo: what Keep again puts back. */
+  const redoableKeep = useRef<Readonly<{ command: Command; documentId: string }> | null>(null);
   const undoKeep = (
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
@@ -1532,6 +1538,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     };
     let outcome: ReturnType<typeof keptUndo.undoOutcome> | null = null;
     setEngineKeepState(null);
+    // The offer stands only while its command is the top of History, so the top is the Keep this Undo may move to Redo.
+    const before = useEditorStore.getState(), keepCommand = before.history.undoStack.at(-1) ?? null, keepDocumentId = before.document?.id ?? null;
+    const rememberRedoable = (settled: GeneralImageKeptUndoSettledFor) => {
+      if (settled.code === 'undone' && keepCommand && keepDocumentId && useEditorStore.getState().history.redoStack.at(-1) === keepCommand) {
+        redoableKeep.current = { command: keepCommand, documentId: keepDocumentId };
+      }
+      return settled;
+    };
     try { outcome = keptUndo.undoOutcome(); } catch { /* reported below */ }
     if (submitted) {
       consumeSubmittedKeepUndoWords(submitted.input, submitted.generation);
@@ -1541,11 +1555,40 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const followUpText = submitted?.followUpText ?? null;
     if (outcome.code === 'hydrating') {
       setFailure(null);
-      void outcome.settled.then(settled => settleUndoneKeep(live, settled, fromButton, Boolean(submitted), followUpText), replayFailed);
+      void outcome.settled.then(settled => settleUndoneKeep(live, rememberRedoable(settled), fromButton, Boolean(submitted), followUpText), replayFailed);
       return;
     }
-    settleUndoneKeep(live, outcome, fromButton, Boolean(submitted), followUpText);
+    settleUndoneKeep(live, rememberRedoable(outcome), fromButton, Boolean(submitted), followUpText);
   };
+  /**
+   * Undo's twin, "Keep again": the editor's own Redo of the one command that Keep added, refused unless that command is
+   * the top of Redo for this photo (the mirror of Undo refusing unless the Keep is the top command). Any draft the Undo
+   * brought back is taken off first, so the photo carries the Keep once. It writes nothing new to History.
+   */
+  const redoKeep = (): boolean => {
+    const target = redoableKeep.current, live = sessionRef.current, state = useEditorStore.getState();
+    const refuse = () => { redoableKeep.current = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
+    if (!target || state.document?.id !== target.documentId || state.history.redoStack.at(-1) !== target.command
+      || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine) return refuse();
+    if (live?.client.getView().currentDraft) live.client.dispatch({ type: 'dismiss-preview' });
+    state.redo();
+    const after = useEditorStore.getState();
+    if (after.history.undoStack.at(-1) !== target.command || !after.document?.activeLayerId) return refuse();
+    redoableKeep.current = null;
+    settledUndoCursor.current = after.history;
+    admittedDocument.current = after.document;
+    conversation.generation++;
+    conversation.pending = []; conversation.candidate = []; conversation.sequence = [];
+    conversation.strength = null; conversation.draftLook = null; conversation.interrupted = null;
+    setFailure(null);
+    setUndone(false);
+    const receipt = askKeepReceipt(target.command);
+    keptUndo.admitCommand(target.command, after.document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined);
+    setMessages(current => settleAskMessages(current, 'keep'));
+    return true;
+  };
+  // Keep again rides beside Undo for the undone row and the kept pill; Ask draws it once its prop carries `onRedo`.
+  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); } };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
     const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
@@ -2634,7 +2677,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={askKeptUndoAvailable || undone ? { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={askKeptUndoAvailable || undone ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         hideEditorPanels={hubOpen && projectScopeId !== null}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
