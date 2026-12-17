@@ -28,7 +28,7 @@ export function EngineCopyCommand({ command, label, onOutcome, hideCommand = fal
   };
   const Icon = outcome === 'copied' ? Check : Copy;
   return <div className="grid min-w-0 gap-1">
-    {hideCommand ? null : <code className="block max-w-full overflow-x-auto whitespace-pre pb-0.5 text-primary">{command}</code>}
+    {hideCommand ? null : <code title={command} className="block max-w-full overflow-x-auto whitespace-pre pb-0.5 text-primary [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">{command}</code>}
     <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} inline-flex w-fit items-center gap-1.5`} onClick={async () => {
       // Only the clipboard write is guarded: a caller's `onOutcome` that throws must not turn a real copy into a failure.
       let copied = true;
