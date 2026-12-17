@@ -79,7 +79,8 @@ import {
   useAgentWorkspaceStore,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
-import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
+import { registerEditorEntryWarmup, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { mayStoreInBackground } from '@/lib/platform/offlineWarm';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
@@ -133,8 +134,11 @@ const AutomationRoot = retryableSurface(async () => ({
 }), 'Automation', 'inline');
 
 // All five lazy seats share the EditorChrome barrel. Hub actions that open the
-// editor can start that import while preparing the document, leaving Hub-only
-// visits free of the chrome's fetch and evaluation.
+// editor start that import on hover, focus or press while preparing the
+// document, and once the Hub has painted one idle callback starts it too
+// (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
+// chunk. Save-Data, 2G and background tabs skip the idle run and keep the old
+// fetch-on-intent behaviour.
 //
 // Offline cost depends on the build. The offline/static build registers the
 // service worker, which precaches every chunk at install, so the boundary is
@@ -174,6 +178,49 @@ const warmEditorChromeSurfaces = (): void => {
     PanelDock.preload(),
   ]);
 };
+
+/** Idle callbacks may wait this long before the browser runs them anyway. */
+const IDLE_EDITOR_WARMUP_TIMEOUT_MS = 3000;
+
+// Same network rule as the offline worker's background download (ADR 0287): nothing under data saver or on 2G.
+function editorWarmupShouldSkip(): boolean {
+  const connection = (navigator as Navigator & { connection?: Parameters<typeof mayStoreInBackground>[0] }).connection;
+  return !mayStoreInBackground(connection) || document.visibilityState === 'hidden';
+}
+
+/**
+ * After the Hub's first painted frame, one idle callback runs the registered
+ * editor-entry warm-ups. Returns a canceller; `onSettled` fires once the run
+ * happened or was skipped (Save-Data, 2G, hidden page).
+ */
+function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
+  let frame = null as number | null;
+  let idle = null as number | null;
+  let timer = null as number | null;
+  const run = () => {
+    idle = null;
+    timer = null;
+    onSettled();
+    if (!editorWarmupShouldSkip()) warmEditorEntry();
+  };
+  if (editorWarmupShouldSkip()) {
+    onSettled();
+    return () => undefined;
+  }
+  frame = window.requestAnimationFrame(() => {
+    frame = null;
+    if (typeof window.requestIdleCallback === 'function') {
+      idle = window.requestIdleCallback(run, { timeout: IDLE_EDITOR_WARMUP_TIMEOUT_MS });
+    } else {
+      timer = window.setTimeout(run, 1000);
+    }
+  });
+  return () => {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    if (idle !== null) window.cancelIdleCallback(idle);
+    if (timer !== null) window.clearTimeout(timer);
+  };
+}
 
 // The dedicated Agent workspace. It replaces the right column while it is open
 // and hands the column straight back on close, so it never rewrites the
@@ -832,6 +879,18 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
+  const idleEditorWarmupSettledRef = useRef(false);
+  useEffect(() => {
+    if (idleEditorWarmupSettledRef.current) return;
+    // Entering the editor mounts the chrome itself; the idle run is only for the Hub.
+    if (!hubOpen) {
+      idleEditorWarmupSettledRef.current = true;
+      return;
+    }
+    return scheduleIdleEditorEntryWarmup(() => {
+      idleEditorWarmupSettledRef.current = true;
+    });
+  }, [hubOpen]);
 
   // UX10 F2 — the engine's printed `#engine=` link lands in Ask, as the Start screen's Open Ask does.
   useEffect(() => {
