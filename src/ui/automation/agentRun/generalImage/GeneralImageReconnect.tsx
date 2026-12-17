@@ -77,17 +77,20 @@ export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconne
   // Reconnect press keeps the warning: it is not ready for this window yet.
   const tone: EngineConnectionTone = reconnecting ? 'checking'
     : phase === 'connected' && generalImageConnection.get().needsReconnect !== true ? 'ready' : 'action';
+  const restartCommand = <div data-general-image-reconnect-restart="true" className="text-[11px] leading-4 text-secondary"><EngineCopyCommand command={ENGINE_CONNECTION_COPY.command} label={ENGINE_CONNECTION_COPY.copyRestart} onOutcome={copied} /></div>;
   return <div className="grid gap-1" data-general-image-reconnect>
     <p role="status" className="flex items-start gap-1.5 text-[12px] leading-5 text-primary">
       <span className="inline-flex h-5 w-4 shrink-0 items-center justify-center"><EngineSignal tone={tone} live={tone === 'ready'} /></span>
       {reconnecting ? COPY.engineReconnecting : status}
     </p>
     {hostMismatch ? <p data-engine-host-mismatch="true" className="text-[11px] leading-4 text-secondary">{hostMismatch.sentence} <a className="focus-ring text-primary underline" href={hostMismatch.href}>{hostMismatch.linkText}</a>.</p> : null}
+    {/* A refused address is fixed by the restart command, so the command and its Copy come before Reconnect. */}
+    {blocked && !appEngine ? restartCommand : null}
     <button type="button" className={`${ASK_CONTROL_CLASS} w-fit gap-1.5 aria-disabled:opacity-60`} aria-disabled={reconnecting || disabled || undefined}
       data-general-image-reconnect-busy={reconnecting ? 'true' : undefined}
       onClick={() => { if (!reconnecting && !disabled) onReconnect(); }}>{reconnecting ? <BusyMark size={14} /> : null}{COPY.engineReconnect}</button>
     {appEngine ? <p className="break-words text-[11px] leading-4 text-secondary">{COPY.engineStartDesktop}</p>
-      : blocked ? <div className="text-[11px] leading-4 text-secondary"><EngineCopyCommand command={ENGINE_CONNECTION_COPY.command} label={ENGINE_CONNECTION_COPY.copyRestart} onOutcome={copied} /></div>
+      : blocked ? null
         : <div className="grid gap-1 text-[11px] leading-4 text-secondary">
           <p className="break-words">
             {full ? COPY.engineRestart.full : COPY.engineRestart.before}<code className="whitespace-nowrap rounded bg-panel-raised px-1 font-mono text-primary">{COPY.engineStart.command}</code>{COPY.engineRestart.after}
