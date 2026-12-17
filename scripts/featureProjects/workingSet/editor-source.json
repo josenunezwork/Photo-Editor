@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8deb86aad69212c643fd6bad8aeb9eeda2dc0d24",
-  "editorRevision": "8deb86aad69212c643fd6bad8aeb9eeda2dc0d24",
+  "qualifiedBase": "0306887cdc49c679504760c3a963ccad5ac23d68",
+  "editorRevision": "0306887cdc49c679504760c3a963ccad5ac23d68",
   "files": [
     {
       "path": "index.html",
@@ -411,8 +411,8 @@
     },
     {
       "path": "scripts/campaignEditions/core/installation.mjs",
-      "sha256": "9ef3073e34a548a3bec7b6c0c2f0d842ce7f318ebd7bcde6e2e7a5b16af6ede7",
-      "bytes": 14958
+      "sha256": "255d1be96dc4585e3a567cf2425c6796064bb7d15ee3d696165329ae2121fd83",
+      "bytes": 14968
     },
     {
       "path": "scripts/campaignEditions/core/io.ts",
@@ -9181,8 +9181,8 @@
     },
     {
       "path": "src/lib/image/pngDecoder.ts",
-      "sha256": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
-      "bytes": 21958
+      "sha256": "9f0655709bc81e6929585f4339d23179b1203404858fa90f41487bca40c92a60",
+      "bytes": 23669
     },
     {
       "path": "src/lib/image/rawImageDecode.ts",
