@@ -6,7 +6,17 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_AREA_LIVE_COPY } from './askAreaLiveCopy';
 import { ASK_AREA_POINT_CURSOR_CLASS, AskAreaCursor } from './AskAreaCursor';
+import {
+  ASK_LIVE_HOVER_REST_MS,
+  beginAskLivePointerPress,
+  combineAskAreaMasks,
+  finishAskLivePointerPress,
+  moveAskLivePointerPress,
+  type AskLiveClickCombine,
+  type AskLivePointerPress,
+} from './askAreaPointer';
 import { useAskAreaBrushScreenRadius } from './askAreaBrushSize';
 import {
   markEdgeDistance,
@@ -39,6 +49,7 @@ import {
   getAskAreaRawState,
   refuseAskAreaPointConfirm,
   resolveActiveAskArea,
+  resolveAskAreaMode,
   setAskAreaFinding,
   setAskAreaSurfaceFocused,
   setAskAreaToolMode,
@@ -498,6 +509,22 @@ export interface AskAreaCanvasOverlayProps {
 }
 
 const FINDING_ENERGY = energyView('reading');
+const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
+const LIVE_ESC_OWNED_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="combobox"]';
+/** Faint hover outline opacity in live mode before a click commits the mark. */
+const HOVER_OUTLINE_OPACITY = 0.45;
+
+function isLiveCanvasTarget(target: EventTarget | null): boolean {
+  return !(target instanceof Element && target.closest(LIVE_UI_EXCLUDE_SELECTOR) !== null);
+}
+
+function isLiveEscapeTargetEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(target.type)) return true;
+  if (target instanceof HTMLElement && (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null)) return true;
+  return target.closest(LIVE_ESC_OWNED_SELECTOR) !== null;
+}
 
 /**
  * Portals Ask's soft `--ask` feathered wash and pointer marking gestures (`Point at Object` and
@@ -513,9 +540,12 @@ export function AskAreaCanvasOverlay({
 }: AskAreaCanvasOverlayProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
+  const activeTool = useEditorStore((s) => s.activeTool);
   const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();
   const area = useActiveAskArea(openDocument);
+  const effectiveMode = resolveAskAreaMode(area.toolMode, { askOpen: active, activeTool, suppressed });
+  const liveMode = effectiveMode === 'live' && !draftPresent;
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
@@ -524,14 +554,20 @@ export function AskAreaCanvasOverlay({
   const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
   /** The quick pick's answer for the pick in flight, shown dashed until the object finder's mask replaces it. */
   const [quickPick, setQuickPick] = useState<{ readonly pick: AbortController; readonly mask: Float32Array } | null>(null);
+  /** Faint quick-pick outline shown after resting the pointer 120 ms on the photo in live mode. */
+  const [hoverMask, setHoverMask] = useState<Float32Array | null>(null);
   /** A Point mark that just landed: its outline traces itself on from the side that was clicked. */
   const [trace, setTrace] = useState<{ readonly mask: Float32Array; readonly from: AskAreaPoint } | null>(null);
   const download = useAskAreaSelectorDownload();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const quickCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const shimmerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fillCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const objectCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
+  const hoverAbortRef = useRef<AbortController | null>(null);
+  const livePressRef = useRef<AskLivePointerPress | null>(null);
   const strokeRef = useRef<{
     pointerId: number;
     points: AskAreaPoint[];
@@ -554,6 +590,11 @@ export function AskAreaCanvasOverlay({
 
   useEffect(() => {
     return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      hoverAbortRef.current?.abort();
       pickAbortRef.current?.abort();
       setAskAreaFinding(false);
     };
@@ -597,8 +638,33 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
+  // In live mode, Escape clears the active mark or cancels an in-flight click pick (outside text fields and menus).
+  useEffect(() => {
+    if (!liveMode || (!area.hasArea && !area.finding)) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || event.metaKey || event.ctrlKey || event.altKey || isLiveEscapeTargetEditable(event.target)) return;
+      event.preventDefault();
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      hoverAbortRef.current?.abort();
+      hoverAbortRef.current = null;
+      setHoverMask(null);
+      pickAbortRef.current?.abort();
+      pickAbortRef.current = null;
+      setFindingAt(null);
+      setQuickPick(null);
+      setAskAreaFinding(false);
+      clearAskMarkedArea(useEditorStore.getState().document);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [area.finding, area.hasArea, liveMode]);
+
   // Entering Point or Brush starts the object finder on its way (chunk and model, once per session; askAreaSegmentation.ts)
-  // and, once it is on this device, encodes the photo ahead of the first mark.
+  // and, once it is on this device, encodes the photo ahead of the first mark. Hover in live mode never prefetches it.
   const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
     && typeof navigator !== 'undefined' && 'gpu' in navigator
     ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
@@ -618,24 +684,34 @@ export function AskAreaCanvasOverlay({
     return () => abort.abort();
   }, [warmKey]);
 
-  // The quick pick's worker loads its subject model (bundled, about a second, once per session) and starts this
-  // photo's subject matte when Point or Brush is on, or hovered in the composer; never on a photo merely shown, so
-  // photo open is not slowed by a second model load. The dashed outline of the first click then waits only for its
-  // colour regions. Picks with a supplied cutout skip both.
+  // The quick pick's worker warms this photo's subject matte on the first pointer entry to the canvas while Ask is
+  // open (never on photo open alone, and never downloading the object finder before a click), or when Brush/Point is armed.
   const quickPhotoKey = openDocument && sampleMergedPixels && !computeCutout
     ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
   const quickPhotoDocument = openDocument?.id ?? null;
   const marking = area.toolMode !== 'idle';
+  const [canvasEnteredKey, setCanvasEnteredKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active || suppressed || !host || !quickPhotoKey) return undefined;
+    const onEnter = () => setCanvasEnteredKey(quickPhotoKey);
+    host.addEventListener('pointerenter', onEnter);
+    host.addEventListener('pointermove', onEnter, { once: true });
+    return () => {
+      host.removeEventListener('pointerenter', onEnter);
+      host.removeEventListener('pointermove', onEnter);
+    };
+  }, [active, host, quickPhotoKey, suppressed]);
+  const warmMatte = marking || (active && !suppressed && canvasEnteredKey === quickPhotoKey);
   useEffect(() => {
     if (!quickPhotoKey || !quickPhotoDocument) return undefined;
     const photo = { sampleKey: quickPhotoKey, documentId: quickPhotoDocument, read: () => sampleRef.current?.(ASK_AREA_PICK_SAMPLE_EDGE) ?? null };
-    if (marking) warmAskAreaQuickPick(photo);
+    if (warmMatte) warmAskAreaQuickPick(photo);
     return provideAskAreaQuickPickPhoto(() => photo);
-  }, [marking, quickPhotoDocument, quickPhotoKey]);
+  }, [quickPhotoDocument, quickPhotoKey, warmMatte]);
 
   const interactive = area.toolMode !== 'idle';
   const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const panPassing = useAskAreaPanPassThrough(interactive, surfaceRef);
+  const panPassing = useAskAreaPanPassThrough(interactive || liveMode, surfaceRef);
   // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
   // adjustment), the photo has changed under the same mark.
   const markKey = area.source === 'selection' ? openDocument?.selection ?? null : area.featheredMask;
@@ -697,8 +773,9 @@ export function AskAreaCanvasOverlay({
     [documentHeight, documentWidth, fullMask],
   );
   const displayedMask = selectionWash ?? fullWash;
+  const shownHoverMask = liveMode && area.liveHoverOutlines && !area.finding ? hoverMask : null;
   const visible = active && !suppressed && host !== null && openDocument !== null && !underDraft
-    && (interactive || displayedMask !== null);
+    && (interactive || displayedMask !== null || shownHoverMask !== null || findingAt !== null);
 
   // A Brush stroke may point at an object (askAreaBrushObject.ts). Resolved as soon as the stroke ends, so the
   // object's outline is on the photo before the person types; the stroke's own outline eases out as it eases in.
@@ -739,7 +816,7 @@ export function AskAreaCanvasOverlay({
 
   // Which raster edges a vector edge has replaced (set below, read by the paints): a clipped-away canvas is not
   // repainted on zoom. Read through a ref so the vector edge arriving does not repaint the wash.
-  const rasterEdgeReplaced = useRef({ edge: false, quick: false, object: false });
+  const rasterEdgeReplaced = useRef({ edge: false, quick: false, object: false, hover: false });
   useEffect(() => {
     if (!visible || !openDocument || !displayedMask) return;
     if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
@@ -765,6 +842,14 @@ export function AskAreaCanvasOverlay({
       { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom });
   }, [openDocument, quickMask, visible, zoom]);
 
+  useEffect(() => {
+    if (!visible || !openDocument || !shownHoverMask || !hoverCanvasRef.current || rasterEdgeReplaced.current.hover) return;
+    if (shownHoverMask.length !== openDocument.width * openDocument.height) return;
+    paintAskMark([{ element: hoverCanvasRef.current, layer: { fill: false, contour: true } }],
+      { data: shownHoverMask, width: openDocument.width, height: openDocument.height },
+      { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom });
+  }, [openDocument, shownHoverMask, visible, zoom]);
+
   // Each edge becomes a vector hairline (AskAreaVectorEdge.tsx) once its rings are traced, after the raster edge is
   // on screen. The raster edges stay underneath, clipped away: they are the first frame, and the fallback when
   // tracing finds no ring. A Brush stroke being drawn keeps the raster edge (a trace per pointer sample is waste).
@@ -780,13 +865,19 @@ export function AskAreaCanvasOverlay({
     [documentHeight, documentWidth, objectMask],
   );
   const objectRings = useAskAreaContourRings(objectWash, documentWidth, documentHeight);
+  const hoverWash = useMemo<AskAreaWashMask | null>(
+    () => (shownHoverMask ? { data: shownHoverMask, width: documentWidth, height: documentHeight } : null),
+    [documentHeight, documentWidth, shownHoverMask],
+  );
+  const hoverRings = useAskAreaContourRings(hoverWash, documentWidth, documentHeight);
   const vectorEdge = edgeMask !== null && edgeRings !== null && edgeRings.length > 0;
   const vectorQuick = quickWash !== null && quickRings !== null && quickRings.length > 0;
   const vectorObject = objectWash !== null && objectRings !== null && objectRings.length > 0;
+  const vectorHover = hoverWash !== null && hoverRings !== null && hoverRings.length > 0;
   // Layout effect, so the paints (passive effects) of the same commit already see it.
   useLayoutEffect(() => {
-    rasterEdgeReplaced.current = { edge: vectorEdge, quick: vectorQuick, object: vectorObject };
-  }, [vectorEdge, vectorObject, vectorQuick]);
+    rasterEdgeReplaced.current = { edge: vectorEdge, quick: vectorQuick, object: vectorObject, hover: vectorHover };
+  }, [vectorEdge, vectorHover, vectorObject, vectorQuick]);
   const strokeEdgeOpacity = !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY;
 
   // A Point mark that just landed traces its outline on, then light runs round it once; at once under reduced motion.
@@ -810,24 +901,12 @@ export function AskAreaCanvasOverlay({
     return traceMarkOutline(contour, shimmerCanvasRef.current, centre, startDeg);
   }, [trace, traceMask, vectorEdge]);
 
-  if (!visible || !host || !openDocument) return null;
-
-  const frame = {
-    left: viewport.panX,
-    top: viewport.panY,
-    width: openDocument.width * viewport.zoom,
-    height: openDocument.height * viewport.zoom,
-  };
-  const screenRadiusPx = brushScreenRadiusPx;
-  const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
-  const downloadArcRadius = brushRadiusDocPx + 7 / Math.max(0.05, viewport.zoom);
-  const downloadPercent = download ? Math.max(1, Math.floor((100 * download.loaded) / Math.max(1, download.total))) : 0;
-
   const clientToDocument = (event: Readonly<{ clientX: number; clientY: number }>, clamp = true): AskAreaPoint => {
+    if (!host || !openDocument) return { x: 0, y: 0 };
     const rect = host.getBoundingClientRect();
-    const zoom = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
-    const x = (event.clientX - rect.left - viewport.panX) / zoom;
-    const y = (event.clientY - rect.top - viewport.panY) / zoom;
+    const scale = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
+    const x = (event.clientX - rect.left - viewport.panX) / scale;
+    const y = (event.clientY - rect.top - viewport.panY) / scale;
     if (!clamp) return { x, y };
     return {
       x: Math.min(openDocument.width - 0.001, Math.max(0, x)),
@@ -846,10 +925,16 @@ export function AskAreaCanvasOverlay({
   };
 
   /**
-   * A Point mark at `pt`, from a click or from the keyboard box's centre. `boxFallback` (keyboard only) is the box the
-   * person placed: it is the mark whenever no object is found there, where a click would use a rough disc or nothing.
+   * A Point mark at `pt`, from a click (live or armed Point) or from the keyboard box's centre. `boxFallback`
+   * (keyboard only) is the box the person placed: it is the mark whenever no object is found there.
    */
-  const markPointAt = (pt: AskAreaPoint, grounding: boolean, boxFallback: Float32Array | null = null) => {
+  const markPointAt = (
+    pt: AskAreaPoint,
+    grounding: boolean,
+    boxFallback: Float32Array | null = null,
+    combine: AskLiveClickCombine = 'replace',
+  ) => {
+    if (!openDocument) return;
     const binding = {
       documentId: openDocument.id,
       revision: openDocument.revision,
@@ -868,6 +953,7 @@ export function AskAreaCanvasOverlay({
       return;
     }
     // A one-click subject confirmation (subject or background replacement) never applies the rough disc.
+    const startedInToolMode = getAskAreaRawState().toolMode;
     const pendingConfirm = getAskAreaRawState().pendingRequest;
     const confirmingSubject = pendingConfirm?.mode === 'point';
     const excludePeople = confirmingSubject && readSubjectCorrectionV1(pendingConfirm.text)?.excludesPerson === true;
@@ -879,12 +965,17 @@ export function AskAreaCanvasOverlay({
         refuseAskAreaPointConfirm(ASK_AREA_COPY.subjectNotSeparated);
         return;
       } else {
-        applyMark(binding, rasterizeRoughBrushStroke(
+        const disc = rasterizeRoughBrushStroke(
           [pt],
           Math.max(8, Math.round(Math.min(docSize.width, docSize.height) * 0.08)),
           docSize.width,
           docSize.height,
-        ));
+        );
+        const liveDoc = useEditorStore.getState().document;
+        const existing = combine === 'replace' || !liveDoc ? null : resolveActiveAskArea(liveDoc).featheredMask;
+        const combined = combineAskAreaMasks(existing, disc, combine);
+        if (combined) applyMark(binding, combined);
+        else clearAskMarkedArea(liveDoc);
       }
       composerRef?.current?.focus({ preventScroll: true });
     };
@@ -931,7 +1022,7 @@ export function AskAreaCanvasOverlay({
     })
       .then((mask) => {
         const live = getAskAreaRawState();
-        if (abort.signal.aborted || live.toolMode === 'idle' || live.pendingRequest !== pendingConfirm) return;
+        if (abort.signal.aborted || (startedInToolMode !== 'idle' && live.toolMode === 'idle') || live.pendingRequest !== pendingConfirm) return;
         if (noPixels) {
           withoutPixels();
           return;
@@ -943,12 +1034,18 @@ export function AskAreaCanvasOverlay({
           && liveDoc.id === binding.documentId
           && liveDoc.revision === binding.revision
         ) {
-          noteAskAreaPointPick(mask);
-          setTrace({ mask, from: pt });
-          applyMark(binding, mask);
-          // The finder refused the click as background and the quick pick marked it anyway: say so before Send. A
-          // model that could not start is said too: the mark came from this thread's fallback.
-          if (warning === 'background' || warning === 'needs-connection') setAskAreaPickWarning(warning, mask, binding.documentId);
+          const existing = combine === 'replace' ? null : resolveActiveAskArea(liveDoc).featheredMask;
+          const combined = combineAskAreaMasks(existing, mask, combine);
+          if (combined) {
+            noteAskAreaPointPick(combined);
+            setTrace({ mask: combined, from: pt });
+            applyMark(binding, combined);
+            // The finder refused the click as background and the quick pick marked it anyway: say so before Send. A
+            // model that could not start is said too: the mark came from this thread's fallback.
+            if (warning === 'background' || warning === 'needs-connection') setAskAreaPickWarning(warning, combined, binding.documentId);
+          } else {
+            clearAskMarkedArea(liveDoc);
+          }
         } else if (boxFallback) {
           applyMark(binding, boxFallback);
         } else if (refused) {
@@ -973,6 +1070,191 @@ export function AskAreaCanvasOverlay({
         }
       });
   };
+
+  // Live-photo hover outlines and click-vs-drag marking on #canvas-workspace while Ask is open on Move.
+  const liveRef = useRef({
+    activeTool,
+    computeCutout,
+    liveHoverOutlines: area.liveHoverOutlines,
+    openDocument,
+    panPassing,
+    clientToDocument,
+    markPointAt,
+  });
+  liveRef.current = {
+    activeTool,
+    computeCutout,
+    liveHoverOutlines: area.liveHoverOutlines,
+    openDocument,
+    panPassing,
+    clientToDocument,
+    markPointAt,
+  };
+  const liveDocId = openDocument?.id ?? null;
+  const liveDocRevision = openDocument?.revision ?? -1;
+  useEffect(() => {
+    const clearHover = () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      hoverAbortRef.current?.abort();
+      hoverAbortRef.current = null;
+      setHoverMask(null);
+    };
+    if (!liveMode || !host || !liveDocId) {
+      livePressRef.current = null;
+      clearHover();
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      clearHover();
+      const cur = liveRef.current;
+      const doc = cur.openDocument;
+      if (!doc || cur.panPassing || !isLiveCanvasTarget(event.target)) {
+        livePressRef.current = null;
+        return;
+      }
+      const pt = cur.clientToDocument(event, false);
+      livePressRef.current = beginAskLivePointerPress(
+        { askOpen: true, activeTool: cur.activeTool, blocked: false },
+        {
+          clientX: event.clientX,
+          clientY: event.clientY,
+          docX: pt.x,
+          docY: pt.y,
+          docWidth: doc.width,
+          docHeight: doc.height,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          button: event.button,
+        },
+      );
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (livePressRef.current) {
+        livePressRef.current = moveAskLivePointerPress(livePressRef.current, { clientX: event.clientX, clientY: event.clientY });
+        return;
+      }
+      const cur = liveRef.current;
+      const doc = cur.openDocument;
+      if (
+        !doc
+        || event.buttons !== 0
+        || cur.panPassing
+        || !cur.liveHoverOutlines
+        || getAskAreaRawState().finding
+        || !sampleRef.current
+        || !isLiveCanvasTarget(event.target)
+      ) {
+        clearHover();
+        return;
+      }
+      const pt = cur.clientToDocument(event, false);
+      if (pt.x < 0 || pt.y < 0 || pt.x >= doc.width || pt.y >= doc.height) {
+        clearHover();
+        return;
+      }
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+      hoverAbortRef.current?.abort();
+      hoverAbortRef.current = null;
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        const latest = liveRef.current;
+        const currentDoc = latest.openDocument;
+        const sample = sampleRef.current;
+        if (
+          !currentDoc
+          || currentDoc.id !== doc.id
+          || currentDoc.revision !== doc.revision
+          || !sample
+          || !latest.liveHoverOutlines
+          || latest.panPassing
+          || getAskAreaRawState().finding
+          || getAskAreaRawState().toolMode !== 'idle'
+        ) {
+          return;
+        }
+        const abort = new AbortController();
+        hoverAbortRef.current = abort;
+        // Quick pick only: hover never touches `selector` or `prefetchAskAreaSelector`.
+        void pickObjectAtPoint({
+          sample: () => sample(ASK_AREA_PICK_SAMPLE_EDGE),
+          sampleKey: askAreaPickSampleKey({ documentId: currentDoc.id, revision: currentDoc.revision }),
+          docWidth: currentDoc.width,
+          docHeight: currentDoc.height,
+          docX: pt.x,
+          docY: pt.y,
+          documentId: currentDoc.id,
+          signal: abort.signal,
+          ...(latest.computeCutout ? { computeCutout: latest.computeCutout } : {}),
+          onFallbackRefused: () => undefined,
+        }).then((mask) => {
+          if (abort.signal.aborted || hoverAbortRef.current !== abort) return;
+          setHoverMask(mask);
+        }).catch(() => undefined);
+      }, ASK_LIVE_HOVER_REST_MS);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const press = livePressRef.current;
+      livePressRef.current = null;
+      if (!press) return;
+      const cur = liveRef.current;
+      const doc = cur.openDocument;
+      if (!doc) return;
+      const outcome = finishAskLivePointerPress(
+        { askOpen: true, activeTool: cur.activeTool, blocked: cur.panPassing },
+        press,
+        { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, altKey: event.altKey },
+      );
+      if (!outcome) return;
+      if (outcome.kind === 'clear') {
+        pickAbortRef.current?.abort();
+        pickAbortRef.current = null;
+        setFindingAt(null);
+        setQuickPick(null);
+        setAskAreaFinding(false);
+        if (resolveActiveAskArea(doc).hasArea) clearAskMarkedArea(doc);
+        return;
+      }
+      if (outcome.combine === 'remove' && !resolveActiveAskArea(doc).hasArea) return;
+      cur.markPointAt(outcome.point, false, null, outcome.combine);
+    };
+    const onPointerCancel = () => {
+      livePressRef.current = null;
+      clearHover();
+    };
+    const onPointerLeave = () => {
+      clearHover();
+    };
+    host.addEventListener('pointerdown', onPointerDown);
+    host.addEventListener('pointermove', onPointerMove);
+    host.addEventListener('pointerup', onPointerUp);
+    host.addEventListener('pointercancel', onPointerCancel);
+    host.addEventListener('pointerleave', onPointerLeave);
+    return () => {
+      livePressRef.current = null;
+      clearHover();
+      host.removeEventListener('pointerdown', onPointerDown);
+      host.removeEventListener('pointermove', onPointerMove);
+      host.removeEventListener('pointerup', onPointerUp);
+      host.removeEventListener('pointercancel', onPointerCancel);
+      host.removeEventListener('pointerleave', onPointerLeave);
+    };
+  }, [host, liveDocId, liveDocRevision, liveMode]);
+
+  if (!visible || !host || !openDocument) return null;
+
+  const frame = {
+    left: viewport.panX,
+    top: viewport.panY,
+    width: openDocument.width * viewport.zoom,
+    height: openDocument.height * viewport.zoom,
+  };
+  const screenRadiusPx = brushScreenRadiusPx;
+  const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
+  const downloadArcRadius = brushRadiusDocPx + 7 / Math.max(0.05, viewport.zoom);
+  const downloadPercent = download ? Math.max(1, Math.floor((100 * download.loaded) / Math.max(1, download.total))) : 0;
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!interactive || area.finding || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1134,7 +1416,7 @@ export function AskAreaCanvasOverlay({
   return createPortal(
     <section
       aria-label={ASK_AREA_COPY.canvasOverlayRegion}
-      data-ask-area-overlay={area.toolMode}
+      data-ask-area-overlay={liveMode ? 'live' : area.toolMode}
       // `askAreaLink` sets `data-ask-area-linked` here while the composer chip or the photo tag is hovered or focused.
       ref={bindAskAreaLinkSection}
       className="pointer-events-none absolute inset-0 z-[7] overflow-hidden [&_[data-ask-area-wash]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] [&_[data-ask-area-vector-edge]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] motion-reduce:[&_[data-ask-area-wash]]:[transition:none] motion-reduce:[&_[data-ask-area-vector-edge]]:[transition:none] [&[data-ask-area-linked]_[data-ask-area-wash]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))] [&[data-ask-area-linked]_[data-ask-area-vector-edge]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))]"
@@ -1202,6 +1484,15 @@ export function AskAreaCanvasOverlay({
             className="pointer-events-none absolute inset-0 h-full w-full select-none animate-fade-in motion-reduce:animate-none"
           />
         ) : null}
+        {shownHoverMask ? (
+          <canvas
+            ref={hoverCanvasRef}
+            aria-hidden="true"
+            data-ask-area-hover="true"
+            style={{ opacity: HOVER_OUTLINE_OPACITY, ...(vectorHover ? RASTER_EDGE_CLIPPED : {}) }}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none animate-fade-in motion-reduce:animate-none"
+          />
+        ) : null}
         {displayedMask && objectMask ? (
           <canvas
             ref={objectCanvasRef}
@@ -1226,6 +1517,10 @@ export function AskAreaCanvasOverlay({
         ) : null}
         {vectorQuick && quickWash ? (
           <AskAreaVectorEdge mask={quickWash} docWidth={documentWidth} docHeight={documentHeight} variant="dashed" traceFrom={null}
+            className="animate-fade-in motion-reduce:animate-none" />
+        ) : null}
+        {vectorHover && hoverWash ? (
+          <AskAreaVectorEdge mask={hoverWash} docWidth={documentWidth} docHeight={documentHeight} variant="quiet" traceFrom={null}
             className="animate-fade-in motion-reduce:animate-none" />
         ) : null}
         {interactive && keyboardRect ? (
@@ -1271,7 +1566,8 @@ export function AskAreaCanvasOverlay({
             width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
         {interactive && area.toolMode === 'point' && cursorDoc && !passesToCanvas ? (
-          <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom} />
+          <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom}
+            tag={area.pendingRequest?.mode === 'point' && area.pendingRequest.pointTarget !== 'area' ? ASK_AREA_LIVE_COPY.cursorTagKeepProduct : null} />
         ) : null}
         {area.toolMode === 'brush' && cursorDoc && !passesToCanvas ? (
           <AskAreaCursor mode="brush" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={erasing}

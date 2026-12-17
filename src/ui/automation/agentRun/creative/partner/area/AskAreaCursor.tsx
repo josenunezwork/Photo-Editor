@@ -98,6 +98,8 @@ export interface AskAreaCursorProps {
   readonly pressed?: boolean;
   /** Screen pixels per document pixel. The root must fill the photo's frame, which is the document at this zoom. */
   readonly zoom: number;
+  /** Optional plain sentence shown beside the Point reticle (e.g. "Click the product you want to keep."). */
+  readonly tag?: string | null;
 }
 
 /**
@@ -105,7 +107,7 @@ export interface AskAreaCursorProps {
  * with a + or - sign for Brush (a drag adds to the area, or takes away). The ring is in document units so it is the
  * stroke's real width; everything else is in screen pixels and keeps its size at any zoom.
  */
-export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom }: AskAreaCursorProps) {
+export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom, tag }: AskAreaCursorProps) {
   const reduced = usePrefersReducedMotion();
   const watched = usePointerPressed(pressed === undefined);
   const down = pressed ?? watched;
@@ -129,7 +131,7 @@ export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom }:
   const here = `translate(${String(at.x * scale)} ${String(at.y * scale)})`;
 
   if (mode === 'point') {
-    return (
+    const reticle = (
       <svg aria-hidden="true" focusable="false" data-ask-area-cursor="point" data-ask-area-cursor-pressed={down ? 'true' : undefined}
         className={POINT_ROOT_CLASS}>
         <g transform={here}>
@@ -149,6 +151,20 @@ export function AskAreaCursor({ mode, at, radiusDocPx, erasing, pressed, zoom }:
           </g>
         </g>
       </svg>
+    );
+    if (!tag) return reticle;
+    return (
+      <>
+        {reticle}
+        <span
+          aria-hidden="true"
+          data-ask-area-cursor-tag="true"
+          className="pointer-events-none absolute left-0 top-0 hidden whitespace-nowrap rounded border border-border bg-[color-mix(in_srgb,var(--bg-panel-raised)_92%,transparent)] px-2 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-md [@media(pointer:fine)]:block"
+          style={{ transform: `translate(${String(at.x * scale + 18)}px, ${String(at.y * scale + 14)}px)` }}
+        >
+          {tag}
+        </span>
+      </>
     );
   }
 
