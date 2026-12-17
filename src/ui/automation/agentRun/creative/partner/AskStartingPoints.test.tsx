@@ -445,14 +445,19 @@ describe('living previews', () => {
   it('shimmers the placeholders with a looping sheen, and holds them still under reduced motion', () => {
     const pending = withAskStarterPlainUrl({}, 'data:plain');
     const mounted = render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} looks={pending} />);
-    expect(document.querySelectorAll('[data-ask-starter-sheen] animateTransform')).toHaveLength(6);
-    expect(document.querySelector('[data-ask-starter-sheen] animateTransform')!.getAttribute('repeatCount')).toBe('indefinite');
+    const sweeps = [...document.querySelectorAll('[data-ask-starter-sheen] animate')];
+    expect(sweeps).toHaveLength(6);
+    expect(sweeps[0]!.getAttribute('repeatCount')).toBe('indefinite');
+    // Each tile starts later than the last, so the grid ripples.
+    expect(new Set(sweeps.map(sweep => sweep.getAttribute('begin'))).size).toBe(6);
+    expect(document.querySelectorAll('[data-ask-starter-skeleton]')).toHaveLength(6);
+    expect(document.querySelector('[data-ask-starter-placeholder] img')!.className).toContain('saturate-[0.7]');
     mounted.unmount();
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
     try {
       render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} looks={pending} />);
       expect(document.querySelectorAll('[data-ask-starter-sheen]')).toHaveLength(6);
-      expect(document.querySelector('animateTransform')).toBeNull();
+      expect(document.querySelector('[data-ask-starter-sheen] animate')).toBeNull();
     } finally { vi.unstubAllGlobals(); }
   });
 
