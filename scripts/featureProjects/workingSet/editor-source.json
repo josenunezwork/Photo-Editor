@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1abb10c60f7273e86841922571a41ed76b4d3a07",
-  "editorRevision": "1abb10c60f7273e86841922571a41ed76b4d3a07",
+  "qualifiedBase": "eb336bbf3d13d836b8113a45596a81f734dff3b4",
+  "editorRevision": "eb336bbf3d13d836b8113a45596a81f734dff3b4",
   "files": [
     {
       "path": "index.html",
@@ -6780,6 +6780,11 @@
       "bytes": 36851
     },
     {
+      "path": "src/lib/automation/generalImage/sources/miganSource.ts",
+      "sha256": "171372005d6770e36c8dda94c7a1e5bf0c4a330291cd6e70677bac515f19fd2f",
+      "bytes": 12494
+    },
+    {
       "path": "src/lib/automation/generalImage/sources/missedSiblingHotspots.ts",
       "sha256": "328f75af9ec841e2ab727fbd06bf4acb287318014068c152350603e441eb62b0",
       "bytes": 6839
@@ -11018,6 +11023,11 @@
       "path": "src/lib/shell/lastAppliedEffect.ts",
       "sha256": "aaa70b2a4b2baa09d02d77c2ce55daeed27826d8eb707cf350b027cdcdc644c6",
       "bytes": 14656
+    },
+    {
+      "path": "src/lib/shell/localInpaintPreference.ts",
+      "sha256": "22bd52b87ed1311c9b3f7076ca8a72ee7354cd8b30cc3820c1d26a87826b5c7d",
+      "bytes": 1875
     },
     {
       "path": "src/lib/shell/lookPhotoAdaptation.ts",
@@ -15368,6 +15378,16 @@
       "path": "src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts",
       "sha256": "d4cae2af4e3f7b191e56932fb02c6370e968708422626c78d03e96fd36435216",
       "bytes": 11598
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/migan.worker.ts",
+      "sha256": "f408db050f787112e5c3764c2ca42fd5b0541cb022215330d9767464ae8a50a7",
+      "bytes": 3728
+    },
+    {
+      "path": "src/ui/canvas/segmentation-lazy/miganRuntime.ts",
+      "sha256": "99ae440e2379ef3560f09a8a2a55689ea153025356489ca8a52abc81ed3fcf4f",
+      "bytes": 26290
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
