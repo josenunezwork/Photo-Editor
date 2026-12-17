@@ -187,6 +187,13 @@ async function finalizePngExport(
   return finalizeRasterExport(new Blob([bytes as BlobPart], { type }), 'png', metadata, resolution, omitColorProfile);
 }
 
+type MozjpegEncoderFn = (
+  data: Uint8Array | Uint8ClampedArray, width: number, height: number, quality: number, mode: 'progressive' | 'baseline',
+) => Promise<Uint8Array | null>;
+let mozjpegEncoder = null as MozjpegEncoderFn | null;
+/** Called once by `mozjpegRegister.ts`; passing null restores the standard-encoder-only path. */
+export function setMozjpegEncoder(encoder: MozjpegEncoderFn | null): void { mozjpegEncoder = encoder; }
+
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
   const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
@@ -280,7 +287,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 
   const raster = { ...pixels, data: sourceData };
   let encoded: Blob;
-  if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
+  const useMozjpeg = options.format === 'jpeg'
+    && (options.jpegCompression === 'mozjpeg' || options.jpegCompression === 'mozjpeg-baseline');
+  let mozjpegBytes = null as Uint8Array | null;
+  if (useMozjpeg && quality !== undefined) {
+    // The encoder is registered by the one caller that ships it (see mozjpegRegister.ts), never imported here:
+    // a dynamic import in this file would inline the glue into every IIFE worker that reaches encoding.ts.
+    // No registration, a load failure, a digest mismatch or a trap return null, so the standard encoders below stay the fallback.
+    const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
+    mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
+  }
+  if (mozjpegBytes) {
+    encoded = new Blob([mozjpegBytes as BlobPart], { type: mimeType });
+  } else if (options.format === 'jpeg' && quality !== undefined && quality >= 0.90) {
     // Browser JPEG quality does not control chroma sampling. The full-chroma
     // writer preserves colored detail at high quality; lower settings favor size.
     // The pinned WASM encoder (the CLI's, same mode) writes it about 2x faster; jpeg-js
