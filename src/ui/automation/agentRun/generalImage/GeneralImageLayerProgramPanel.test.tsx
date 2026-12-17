@@ -377,3 +377,27 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(screen.queryByText('Done · not checked')).toBeNull();
   });
 });
+
+describe('GeneralImageLayerProgramPanel custom steering controls', () => {
+  const program: LayerProgram = {
+    ...sampleProgram,
+    pre: [{ id: 'l-blur', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'unsharp-mask', params: { stdDev: 3, scale: 0.5 }, opacity: 0.8 } }],
+  };
+  it('draws opacity as a fill bar and a radius as the radius glyph, each keeping role, name and steer', () => {
+    const onSteer = vi.fn();
+    const { container } = render(<GeneralImageLayerProgramPanel program={program} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
+    expect(container.querySelector('[data-fill-bar]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-radix-collection-item]')).toHaveLength(0);
+    const glyph = container.querySelector('[data-radius-glyph]');
+    expect(glyph).not.toBeNull();
+    const radius = glyph!.querySelector('[role="slider"]') as HTMLElement;
+    expect(radius.getAttribute('aria-label')).toBe('Radius');
+    fireEvent.keyDown(radius, { key: 'End' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-param', layerId: 'l-blur', paramName: 'stdDev', value: Number(radius.getAttribute('aria-valuemax')) });
+    const opacity = screen.getByRole('slider', { name: 'Strength' });
+    expect(opacity.closest('[data-fill-bar]')).not.toBeNull();
+    expect(opacity.getAttribute('aria-valuetext')).toBe('80%');
+    fireEvent.keyDown(opacity, { key: 'Home' });
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'adjust-opacity', layerId: 'l-blur', opacity: 0 });
+  });
+});

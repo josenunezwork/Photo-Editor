@@ -209,3 +209,14 @@ it('drops an undo status that only repeats the selected adjustment\'s name', () 
     undoLabel="Exposure" message="" /></TooltipProvider>);
   expect(screen.queryByRole('status')).toBeNull();
 });
+
+it('lets a long effect name wrap instead of truncating it', () => {
+  render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'color-temperature', enabled: true, opacity: 1, params: {} } as unknown as AdjustmentNode}
+    index={0} total={3} filtering={false} hidden={false} known={true} onAction={vi.fn()} onBack={vi.fn()}
+    onReveal={vi.fn()} undoLabel={null} message="" /></TooltipProvider>);
+  const title = document.querySelector('[data-effect-title]')!;
+  expect(title.textContent).toContain('Color Temperature');
+  const name = title.children[0] as HTMLElement;
+  expect(name.className).not.toContain('truncate');
+  expect(name.className).toContain('break-words');
+});

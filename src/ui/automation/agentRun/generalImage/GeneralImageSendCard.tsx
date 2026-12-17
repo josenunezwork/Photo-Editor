@@ -20,6 +20,10 @@ import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalIma
 import { engineProblemSentence } from './engineProblemCopy';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
@@ -686,7 +690,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       <div className="grid gap-1">
         <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>
           {flatSend ? <>
-            <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />
+            <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>
             <span>{sending ? COPY.sending : COPY.connecting}</span>
           </> : COPY.sendWithPhoto}
         </button>
