@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunFormatting';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -7,7 +7,6 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
   EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
@@ -25,6 +24,97 @@ const labels = { fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY
 const messageLabels: Record<TextFormatField, string> = {
   fontFamily: COPY.font, color: COPY.color, fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.widthShort, letterSpacing: COPY.tracking,
 };
+
+const SCRUB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+const GLYPH_TILE = 'pointer-events-none relative grid h-8 w-10 shrink-0 place-items-center overflow-hidden rounded bg-elevated text-primary shadow-[inset_0_0_0_1px_var(--hairline)]';
+const GLYPH_EASE = 'transition-[font-size,font-weight,transform] duration-150 ease-pro motion-reduce:transition-none';
+
+const snapScrub = (value: number, min: number, max: number, step: number): number => {
+  const next = min + Math.round((value - min) / step) * step;
+  return Number(Math.min(max, Math.max(min, next)).toFixed(6));
+};
+
+/** A 16-unit-grid picture of what the number does: size and weight and width act on an "Aa", tracking spreads three letters. */
+function TextFormatGlyph({ field, value }: { readonly field: TextFormatNumber; readonly value: number }) {
+  const { min, max } = TEXT_FORMAT_NUMBERS[field];
+  if (field === 'letterSpacing') {
+    // Letters never touch at 0 (7 units apart for a 4-unit letter); negatives squeeze toward overlap, positives open up.
+    const spread = value < 0 ? 7 + value * 0.2 : 7 + value * 0.07;
+    return <span aria-hidden="true" className={GLYPH_TILE} data-glyph={field}>
+      <svg className="h-4 w-8" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 32 16">
+        {[-1, 0, 1].map(slot => <path className={'motion-reduce:transition-none transition-transform duration-150 ease-pro'}
+          d="M-2 12 L0 4 L2 12 M-1 9.5 H1" key={slot} style={{ transform: `translate(${16 + slot * spread}px, 0)` }} />)}
+      </svg>
+    </span>;
+  }
+  // Size runs on a log curve so 6 to 400 px reads evenly; the glyph itself stays inside its 32-unit tile.
+  const sizeT = Math.log(value / min) / Math.log(max / min);
+  const style = field === 'fontSize' ? { fontSize: `${(8 + sizeT * 18).toFixed(1)}px` }
+    : field === 'fontWeight' ? { fontSize: '22px', fontWeight: Math.round(Math.min(900, Math.max(100, value)) / 100) * 100 }
+      : { fontSize: '22px', transform: `scaleX(${Math.min(1.5, Math.max(0.5, value / 100)).toFixed(2)})` };
+  return <span aria-hidden="true" className={GLYPH_TILE} data-glyph={field}>
+    <span className={'font-sans leading-none ' + GLYPH_EASE} style={style}>Aa</span>
+  </span>;
+}
+
+/**
+ * The text-format number scrub: a glyph that shows the effect, and a bar you press anywhere on or drag. It is still a
+ * slider to assistive technology (same name, bounds, steps), and the number field beside it still takes an exact entry.
+ */
+function TextFormatScrub({ field, label, value, disabled, onChange }: {
+  readonly field: TextFormatNumber;
+  readonly label: string;
+  readonly value: number;
+  readonly disabled: boolean;
+  readonly onChange: (value: number) => void;
+}) {
+  const { min, max, step } = TEXT_FORMAT_NUMBERS[field];
+  const dragging = useRef(null as number | null);
+  // Size is perceptual: a log scale puts the common 12 to 72 px range across most of the bar. Typed values stay exact.
+  const logScale = field === 'fontSize';
+  const toFraction = (v: number) => logScale ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
+  const fromFraction = (t: number) => logScale ? min * Math.pow(max / min, t) : min + t * (max - min);
+  const fraction = toFraction(value);
+  const origin = min < 0 && max > 0 ? -min / (max - min) : 0;
+  const from = Math.min(origin, fraction);
+  const to = Math.max(origin, fraction);
+  const at = (event: PointerEvent<HTMLDivElement>): number => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const t = box.width > 0 ? (event.clientX - box.left) / box.width : 0;
+    return snapScrub(fromFraction(Math.min(1, Math.max(0, t))), min, max, step);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || !SCRUB_KEYS.has(event.key) || event.metaKey || event.ctrlKey) return;
+    event.preventDefault();
+    const unit = step * (event.shiftKey ? 10 : 1);
+    const next = event.key === 'Home' ? min : event.key === 'End' ? max
+      : event.key === 'PageUp' ? value + step * 10 : event.key === 'PageDown' ? value - step * 10
+        : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - unit : value + unit;
+    onChange(snapScrub(next, min, max, step));
+  };
+  return <div className={'flex items-center gap-2 ' + (disabled ? 'opacity-40' : '')} data-text-scrub={field}>
+    <TextFormatGlyph field={field} value={value} />
+    <div aria-disabled={disabled || undefined} aria-label={`${label} slider`} aria-valuemax={max} aria-valuemin={min} aria-valuenow={value}
+      className="focus-ring relative h-8 min-w-0 flex-1 touch-none select-none overflow-hidden rounded bg-control-track [@media(pointer:fine)]:cursor-ew-resize aria-disabled:cursor-not-allowed"
+      onKeyDown={onKeyDown}
+      onPointerCancel={() => { dragging.current = null; }}
+      onPointerDown={event => {
+        if (disabled || event.button !== 0) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        dragging.current = event.pointerId;
+        onChange(at(event));
+      }}
+      onPointerMove={event => { if (dragging.current === event.pointerId) onChange(at(event)); }}
+      onPointerUp={event => { if (dragging.current === event.pointerId) { dragging.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId); } }}
+      role="slider" tabIndex={disabled ? -1 : 0}>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25 transition-[left,width] duration-150 ease-pro motion-reduce:transition-none"
+        data-scrub-fill={field} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
+      {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-strong opacity-60" style={{ left: `${origin * 100}%` }} /> : null}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent transition-[left] duration-150 ease-pro motion-reduce:transition-none"
+        style={{ left: `${fraction * 100}%` }} />
+    </div>
+  </div>;
+}
 
 function invalidMessage(field: TextFormatField): string {
   const detail = field === 'color' ? COPY.colorInvalid : field === 'fontFamily' ? COPY.fontInvalid
@@ -70,17 +160,8 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
         <Select className="whitespace-nowrap bg-elevated" disabled={disabled || draft.defaults} describedBy={field === 'fontStretch' ? `${id}-${field}-help` : undefined} label={COPY.action(labels[field])}
           onChange={next => setDraft(previous => ({ ...previous, [field]: next === 'unchanged' ? null : String(initial) }))}
           options={SET_OPTIONS} value={value === null ? 'unchanged' : 'set'} />
-        <Slider
-          ariaLabel={`${labels[field]} slider`}
-          disabled={disabled || draft.defaults || value === null}
-          label={labels[field]}
-          max={bounds.max}
-          min={bounds.min}
-          onChange={next => setDraft(previous => ({ ...previous, [field]: String(next) }))}
-          origin={bounds.min < 0 && bounds.max > 0 ? 0 : undefined}
-          step={bounds.step}
-          value={sliderValue}
-        />
+        <TextFormatScrub disabled={disabled || draft.defaults || value === null} field={field} label={labels[field]}
+          onChange={next => setDraft(previous => ({ ...previous, [field]: String(next) }))} value={sliderValue} />
         <input {...invalidProps(field, `${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`)}
           className={FIELD_CLASS + ' text-right tabular-nums'}
           disabled={value === null} id={`${id}-${field}`} max={bounds.max} min={bounds.min}

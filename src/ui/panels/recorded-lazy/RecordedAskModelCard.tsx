@@ -42,6 +42,7 @@ import {
 } from './recordedSheetModel';
 import { ASK_SEND_BUTTON_CLASS_V1, AskCardHeaderV1, AskWhatIsSentV1, NoRecipientV1, AskRecipientBadgeV1, AskSentNoteV1, useSettlingAskAiV1, useStopWaitingFocusV1 } from './RecordedSteerAskCard';
 import { useRecordedAskSourcesV1 } from './useRecordedAskSources';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
 
@@ -276,7 +277,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             </div>
             {busy ? <button className={SMALL_BUTTON} onClick={() => { focus.stopPressed(); abort.current?.abort(); }} ref={focus.stopRef} type="button">{RECORDED_ASK_SEND_COPY.cancel}</button> : null}
             <button className={ASK_SEND_BUTTON_CLASS_V1} disabled={busy || !source || !prompt || (withPicture && picture === null)} onClick={send} ref={focus.sendRef} type="button">
-              <Send aria-hidden="true" className={'h-3 w-3' + (busy ? ' motion-safe:animate-pulse' : '')} />
+              {busy ? <AskMark live={{ working: true }} size={14} tone="current" /> : <Send aria-hidden="true" className="h-3 w-3" />}
               {busy ? askWaitingCopyV1(waited) : RECORDED_ASK_SEND_COPY.send}
             </button>
           </div>

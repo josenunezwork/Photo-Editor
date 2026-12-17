@@ -113,7 +113,7 @@ function Request({
     onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
 }
 
-/** The shared Slider is a Radix thumb: step it with the arrow keys from its current value to the target. */
+/** The method glyph is a role=slider: step it with the arrow keys from its current value to the target. */
 function keySliderTo(thumb: HTMLElement, target: number, step: number) {
   const steps = Math.round((target - Number(thumb.getAttribute('aria-valuenow'))) / step);
   for (let index = 0; index < Math.abs(steps); index += 1) fireEvent.keyDown(thumb, { key: steps > 0 ? 'ArrowRight' : 'ArrowLeft' });
@@ -260,7 +260,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
 
   await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
-  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }).getAttribute('data-disabled')).not.toBeNull();
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }).getAttribute('aria-disabled')).toBe('true');
   expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
 
 
@@ -308,7 +308,7 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(adjustToggle);
   expect(adjustToggle.getAttribute('aria-expanded')).toBe('true');
-  // The shared Slider is a Radix thumb: three 0.05 keyboard steps take 1.25 to 1.4.
+  // The glyph slider: three 0.05 keyboard steps take 1.25 to 1.4.
   const enlargement = noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) });
   for (let step = 0; step < 3; step += 1) fireEvent.keyDown(enlargement, { key: 'ArrowRight' });
   expect(latest.maxEnlargement).toBe(1.4);

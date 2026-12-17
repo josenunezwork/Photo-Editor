@@ -12,6 +12,7 @@ import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/ma
 import { Dialog, Select, Slider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
 const KEEP_REASON_ID = 'match-color-keep-reason';
 /** Radix items cannot carry an empty value, so the unchosen state is a disabled sentinel option. */
@@ -213,10 +214,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
                   aria-hidden="true"
                   className={
                     'flex h-7 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
-                    (hasSwatches ? '' : ' animate-pulse bg-control-fill-hover')
+                    (hasSwatches ? '' : ' relative bg-control-fill-hover')
                   }
                   data-match-swatch-group="target"
                 >
+                  {hasSwatches ? null : <SkeletonSheen index={0} />}
                   {activeLoaded?.targetSwatches.map((hex, index) => (
                     <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
                   ))}
@@ -229,10 +231,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close }: Props
                   aria-hidden="true"
                   className={
                     'flex h-7 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]' +
-                    (hasSwatches ? '' : ' animate-pulse bg-control-fill-hover')
+                    (hasSwatches ? '' : ' relative bg-control-fill-hover')
                   }
                   data-match-swatch-group="reference"
                 >
+                  {hasSwatches ? null : <SkeletonSheen index={1} />}
                   {activeLoaded?.referenceSwatches.map((hex, index) => (
                     <span className="flex-1" data-swatch-color={hex} key={`${hex}-${index.toString()}`} style={{ backgroundColor: hex }} />
                   ))}
