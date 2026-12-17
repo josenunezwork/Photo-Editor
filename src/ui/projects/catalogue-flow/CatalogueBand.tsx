@@ -145,7 +145,7 @@ function useBatchTrack(batch: CatalogueBatch | null): { shown: CatalogueBatch | 
     const timer = window.setTimeout(() => { setSweep(null); }, SWEEP_MS + SETTLE_MS);
     return () => { window.clearTimeout(timer); };
     // `key` stands for the batch's values: the object is rebuilt on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key string carries the batch's values
   }, [key, still]);
   return { shown: batch ?? sweep, sweeping: !batch && sweep !== null };
 }
@@ -241,9 +241,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly batch?: CatalogueBatch | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
-  const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
   const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
-  const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps -- batchKey stands for the override's values
   const track = useBatchTrack(batch);
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
