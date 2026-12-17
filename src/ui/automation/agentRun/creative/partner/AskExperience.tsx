@@ -1433,7 +1433,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
         {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
           label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
-          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} /></Suspense> : null}
+          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
         {!setReviewOpen && view.sourceStatus === 'changed' && onReconcileSource ? <button type="button" className={ASK_CONTROL_CLASS}
