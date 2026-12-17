@@ -11,6 +11,7 @@ function gestureSpy() {
 }
 
 beforeEach(() => {
+  Element.prototype.getBoundingClientRect = () => ({ width: 201, height: 32, top: 0, left: 0, right: 201, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -40,10 +41,20 @@ describe('BipolarBar', () => {
     expect(setup({ min: -90, max: 90, step: 1, value: 10, suffix: '°' }).bar.getAttribute('aria-valuetext')).toBe('+10°');
   });
 
-  it('marks zero where the range puts it, not always in the middle', () => {
+  it('draws the zero tick and the value marker as one crisp line each, on whole pixels', () => {
     setup({ min: -0.25, max: 0.75, step: 0.01, value: 0 });
-    expect(document.querySelector<HTMLElement>('[data-zero-notch]')!.style.left).toBe('25%');
+    expect(document.querySelector<HTMLElement>('[data-centre-tick]')!.style.left).toBe('50px');
+    expect(document.querySelectorAll('[data-marker]')).toHaveLength(1);
+    const marker = document.querySelector<HTMLElement>('[data-marker]')!;
+    expect(marker.style.left).toBe('49px');
+    expect(marker.className).toContain('w-0.5');
+    expect(document.querySelector('[data-zero-notch]')).toBeNull();
     expect(document.querySelector('[data-bipolar-bar="Brightness"]')).not.toBeNull();
+  });
+
+  it('gives the track a hairline edge so the range shows on a light panel', () => {
+    setup();
+    expect(screen.getByRole('slider', { name: 'Brightness' }).className).toContain('border-border');
   });
 
   it('colours the minus side quietly and the plus side with the accent', () => {

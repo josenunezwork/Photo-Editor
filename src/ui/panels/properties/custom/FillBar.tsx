@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -29,6 +29,8 @@ export interface FillBarProps {
   tint?: string;
   /** Colour of the part that fills below zero on a range that straddles it. Default: `tint`. */
   negativeTint?: string;
+  /** Draw the marker and the zero tick on whole pixels, as crisp lines (bipolar bars). */
+  snapMarks?: boolean;
 }
 
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
@@ -61,12 +63,18 @@ function snapTo(value: number, min: number, max: number, grid: number): number {
  * relative to where it started (no jump), click without dragging to type, double-click to reset. A range that straddles
  * zero fills from zero. Shift snaps to ten steps, Alt moves ten times finer.
  */
-export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint }: FillBarProps) {
+export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className, tint: tintColour, negativeTint, snapMarks = false }: FillBarProps) {
   const reduced = useReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const shimmerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; x: number; raw: number; handle: EffectGesture<number> | null; retire?: () => void } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [barWidth, setBarWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!snapMarks) return;
+    const width = Math.round(barRef.current?.getBoundingClientRect().width ?? 0);
+    if (width !== barWidth) setBarWidth(width);
+  });
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const discard = useRef(false);
@@ -216,7 +224,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         aria-valuenow={value}
         aria-valuetext={formatted}
         className={clsx(
-          'relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating bg-inset px-2 text-[11px]',
+          'relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating border border-border bg-inset px-2 text-[11px]',
           reduced ? '' : 'transition-shadow duration-150 ease-pro',
           disabled ? 'cursor-not-allowed text-muted' : 'cursor-ew-resize hover:shadow-[0_0_10px_var(--accent-surface-strong)] focus-visible:shadow-[0_0_0_2px_var(--accent)] focus-visible:outline-none',
           dragging ? 'shadow-[0_0_0_2px_var(--accent)]' : '',
@@ -238,12 +246,19 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
           <div ref={shimmerRef} className="absolute inset-0 opacity-0" data-shimmer=""
             style={{ background: 'linear-gradient(100deg, transparent 20%, var(--accent-surface-strong) 50%, transparent 80%)' }} />
         </div>
-        {position > 0 ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 -left-full w-full', motion)}
-          data-marker="" style={{ transform: 'translateX(' + position * 100 + '%)' }}>
-          <div className={clsx('absolute inset-y-0 right-0 w-0.5', tintColour ? '' : 'bg-accent')}
-            style={tintColour ? { background: tintColour } : undefined} />
-        </div> : null}
-        {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-25" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
+        {snapMarks && barWidth > 0 ? <>
+          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-30" data-centre-tick=""
+            style={{ left: Math.round(originFraction * barWidth) + 'px' }} /> : null}
+          <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 w-0.5', motion === '' ? '' : 'transition-[left] duration-150 ease-pro')} data-marker=""
+            style={{ background: tintColour ?? 'var(--accent)', left: Math.min(barWidth - 2, Math.max(0, Math.round(position * barWidth) - 1)) + 'px' }} />
+        </> : <>
+          {position > 0 ? <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 -left-full w-full', motion)}
+            data-marker="" style={{ transform: 'translateX(' + position * 100 + '%)' }}>
+            <div className={clsx('absolute inset-y-0 right-0 w-0.5', tintColour ? '' : 'bg-accent')}
+              style={tintColour ? { background: tintColour } : undefined} />
+          </div> : null}
+          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-25" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
+        </>}
         <span className="pointer-events-none relative z-10 truncate text-primary">{label}</span>
         <span aria-hidden="true" className={clsx('numeric pointer-events-none relative z-10 tabular-nums text-primary', editing ? 'invisible' : '')}>{formatted}</span>
       </div>
