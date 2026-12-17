@@ -13,6 +13,8 @@ export interface ProjectAskFixNote {
   readonly kind: string;
   /** The photo's saved head when the note was written (`projectAskFixHeadKey`); null when it had none. */
   readonly head: string | null;
+  /** The run whose Review card sent the photo, so Ask's Back to Review returns to that run. */
+  readonly jobId?: string;
 }
 
 const notes = new Map<string, ProjectAskFixNote>();
