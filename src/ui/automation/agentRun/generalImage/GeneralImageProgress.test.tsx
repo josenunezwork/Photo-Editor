@@ -164,6 +164,66 @@ describe('GeneralImageProgress', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps only Stop beside the rail: Pause is a quiet button under it and the running sentence may wrap to two lines', () => {
+    resetGeneralImageStepTracks();
+    const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn() };
+    const rendered = render(<ProgressLine {...props} view={view({ phase: 'experimenting', activeRequest: { kind: 'experiment', startedAt: Date.now() } })} />);
+    const controls = rendered.container.querySelector('[data-general-image-run-controls]')!;
+    expect([...controls.querySelectorAll('button')].map(button => button.textContent)).toEqual([RESULT_COPY.stop]);
+    const pause = screen.getByRole('button', { name: COPY.pauseAfterDraft });
+    const row = rendered.container.querySelector('[data-general-image-pause-row]')!;
+    expect(row.contains(pause)).toBe(true);
+    // On the step words' left edge (16 px glyph + 8 px gap), and without a border.
+    expect(row.className).toContain('pl-6');
+    expect(pause.className.split(' ')).not.toContain('border');
+    const sentence = rendered.container.querySelector('[data-general-image-rail-latest]')!;
+    expect(sentence.className).toContain('line-clamp-2');
+    expect(sentence.className).not.toContain('truncate');
+    rendered.rerender(<ProgressLine {...props} view={view({ phase: 'experimenting', holdRequested: true, activeRequest: { kind: 'experiment', startedAt: Date.now() } })} />);
+    expect(row.textContent).toContain(COPY.pausing);
+    expect(within(row as HTMLElement).getByRole('button', { name: COPY.cancelPause })).toBeTruthy();
+  });
+
+  it('draws a tick only for a step that finishes on screen, never again for one that was finished when the rail mounted', () => {
+    resetGeneralImageStepTracks();
+    vi.useFakeTimers();
+    vi.setSystemTime(15_000);
+    const animate = vi.fn((_frames: readonly Record<string, unknown>[]) => ({ cancel: vi.fn() }));
+    const ticks = () => animate.mock.calls.filter(([frames]) => 'strokeDashoffset' in frames[0]!).length;
+    const svgPrototype = SVGElement.prototype as unknown as { animate?: unknown };
+    svgPrototype.animate = animate;
+    try {
+      const props = { worker: null, allowanceMicros: null, onPaceChange: vi.fn(), now: () => Date.now() };
+      const live = (kind: 'capture' | 'planner' | 'experiment', at: number) => view({ phase: kind === 'experiment' ? 'experimenting' : 'planning', requirements: [{ id: 'r', text: 'Remove the cable', status: 'open', step: null, basis: 'model' }], activeRequest: { kind, startedAt: at } });
+      const first = render(<ProgressLine {...props} view={live('capture', 14_000)} />);
+      act(() => { vi.setSystemTime(20_000); });
+      first.rerender(<ProgressLine {...props} view={live('planner', 20_000)} />);
+      // Reading finished in front of the person: its tick draws, once.
+      expect(ticks()).toBe(1);
+      first.unmount();
+      animate.mockClear();
+      // The panel reopens mid-run with Reading already done: the mark is simply there, on this render and the next.
+      const reopened = render(<ProgressLine {...props} view={live('planner', 20_000)} />);
+      expect(reopened.container.querySelector('[data-general-image-rail-mark="done"]')).toBeTruthy();
+      reopened.rerender(<ProgressLine {...props} view={live('planner', 20_000)} />);
+      act(() => { vi.advanceTimersByTime(2_000); });
+      expect(ticks()).toBe(0);
+      act(() => { vi.setSystemTime(32_000); });
+      reopened.rerender(<ProgressLine {...props} view={live('experiment', 32_000)} />);
+      expect(ticks()).toBe(1);
+    } finally { delete svgPrototype.animate; }
+  });
+
+  it('tints only the last-two-minutes line, with the family\u2019s timed-out mark, and leaves the rail on the panel surface', () => {
+    const rendered = render(<ProgressLine view={view({ deadlineAt: 31_000 })} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 1_000} />);
+    const section = rendered.container.querySelector('[data-general-image-progress="true"]')!;
+    expect(section.className).not.toMatch(/warn/u);
+    const line = rendered.container.querySelector('[data-general-image-deadline-warning]')!;
+    expect(line.className).toContain('bg-warn-surface');
+    expect(line.querySelector('[data-engine-state-mark="timed-out"]')?.getAttribute('width')).toBe('14');
+    expect(line.querySelector('.lucide')).toBeNull();
+  });
+
   it('gives a fresh draft its sentence even when the critic starts right after it', () => {
     resetGeneralImageStepTracks();
     vi.useFakeTimers();
