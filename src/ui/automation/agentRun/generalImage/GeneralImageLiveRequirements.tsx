@@ -27,7 +27,7 @@ function rowState(requirement: GeneralImageRequirement, active: ReadonlySet<stri
  * status glyphs can replace it later. The in-hand ring orbits only while it is mounted and motion is allowed; under
  * reduced motion no animate node exists and the dashes alone say "in progress".
  */
-function RequirementMark({ state, still, tick }: Readonly<{ state: GeneralImageLiveRequirementState; still: boolean; tick: RefObject<SVGPathElement | null> }>) {
+function RequirementMark({ state, still, tick }: Readonly<{ state: GeneralImageLiveRequirementState; still: boolean; tick: RefObject<SVGPathElement> }>) {
   const tone = state === 'done' ? 'text-success' : state === 'active' ? 'text-ask' : state === 'declined' ? 'text-muted' : 'text-secondary';
   return <svg viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false" className={`shrink-0 ${tone}`} data-general-image-requirement-mark={state}>
