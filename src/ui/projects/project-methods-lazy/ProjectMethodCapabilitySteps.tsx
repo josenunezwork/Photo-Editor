@@ -73,27 +73,18 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/**
- * 1.5px join in the gap above a step, centred on the glyph column and running card edge to card edge, with a
- * chevron node in the middle. Dashed and muted where it passes a switched-off step.
- */
+/** 1px join with a small chevron, drawn in the gap above a step. It bridges over a switched-off step. */
 function StepConnector({ bridged }: { readonly bridged: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute -top-4 left-[18px] flex h-4 w-3 -translate-x-1/2 flex-col items-center text-secondary"
+      className="pointer-events-none absolute left-[18px] -top-[10px] flex h-[10px] w-3 -translate-x-1/2 flex-col items-center text-muted"
       data-project-method-step-connector={bridged ? 'bridged' : 'direct'}
-      style={{ opacity: bridged ? 0.55 : 1 }}
+      style={{ opacity: bridged ? 0.7 : 1 }}
     >
-      <span
-        className="block w-0 flex-1"
-        style={{ borderLeft: `1.5px ${bridged ? 'dashed' : 'solid'} currentColor` }}
-      />
-      <svg
-        className="absolute top-1/2 -translate-y-1/2 rounded-full bg-panel"
-        fill="none" height="10" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 10 10" width="10"
-      >
-        <path d="M2.5 3.5L5 6.5l2.5-3" />
+      <span className="block w-px flex-1 bg-current" />
+      <svg fill="none" height="4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.25" viewBox="0 0 8 4" width="8">
+        <path d="M1 0.5l3 3 3-3" />
       </svg>
     </span>
   );
@@ -176,7 +167,7 @@ export function ProjectMethodCapabilitySteps({
         <div className="grid gap-1.5">
           <p className="font-medium text-primary">{COPY.stepsHeading}</p>
           {editableSteps ? <p id={versionEffectId}>{TEACH_COPY.changeStepVersionEffect}</p> : null}
-          <ul className="grid gap-4">
+          <ul className="grid gap-3">
             {capabilities.map((binding, index) => {
               const enabled = isMethodCapabilityBindingEnabled(binding);
               const savedProof = capabilityProofs?.[binding.capabilityId]?.proof;
@@ -213,7 +204,7 @@ export function ProjectMethodCapabilitySteps({
                       <span className="font-medium text-secondary">{COPY.stepKindLabel[binding.outputKind]}</span>
                       <span aria-hidden="true" className="text-muted">·</span>
                       <span className={enabled ? 'font-medium text-primary' : 'text-secondary'}>{binding.name}</span>
-                      {!enabled && !(editableSteps && onToggleCapability) ? (
+                      {!enabled ? (
                         <span
                           className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] font-medium text-secondary"
                           data-project-method-step-off="true"
