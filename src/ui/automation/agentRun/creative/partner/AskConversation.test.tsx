@@ -343,3 +343,110 @@ describe('the spoken reveal', () => {
     expect(screen.getByText('Making your draft…')).not.toBeNull();
   });
 });
+
+describe('the mark on each reply', () => {
+  const view = creativeAssignmentViewFixtureV1();
+  const request = [{ id: 'm1', role: 'user' as const, text: 'Make it warmer', requestOrdinal: 1 }];
+  type Animated = { animate?: unknown };
+  const spy = () => {
+    const animate = vi.fn(function animate(this: Element) { return { cancel: () => undefined, onfinish: null } as unknown as Animation; });
+    (Element.prototype as Animated).animate = animate;
+    return animate;
+  };
+  const drawn = (animate: ReturnType<typeof spy>) => animate.mock.contexts.filter(context => (context as Element).closest('[data-ask-turn-glyph]'));
+  afterEach(() => { vi.unstubAllGlobals(); delete (Element.prototype as Animated).animate; });
+
+  it('puts the kept mark before "Kept." and the undone mark before "Undone.", and none before a plain reply', () => {
+    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38 %." />);
+    expect(document.querySelector('[data-ask-turn-glyph]')).toBeNull();
+    for (const kind of ['kept', 'undone'] as const) {
+      shown.rerender(<AskConversation view={view} messages={request} reply={kind === 'kept' ? 'Kept.' : ASK_COPY.replyUndone} replyKind={kind} />);
+      const line = document.querySelector<HTMLElement>('[data-ask-reply="true"]')!;
+      const marks = document.querySelectorAll('[data-ask-thread-row="reply"] [data-ask-turn-glyph]');
+      expect([...marks].map(mark => mark.getAttribute('data-ask-turn-glyph'))).toEqual([kind]);
+      expect(marks[0]!.nextElementSibling).toBe(line);
+      expect(marks[0]!.getAttribute('aria-hidden')).toBe('true');
+      // The row the panel scrolls into view is still the line's own parent.
+      expect(line.parentElement!.getAttribute('data-ask-thread-row')).toBe('reply');
+      expect(line.getAttribute('data-ask-kept-receipt')).toBe(kind === 'kept' ? 'true' : null);
+      expect(line.childNodes).toHaveLength(1);
+    }
+  });
+
+  it('draws the mark for a Keep seen from here, and leaves a receipt already on screen still', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    const animate = spy();
+    const shown = render(<AskConversation view={view} messages={request} reply="Warmer, +38 %." />);
+    shown.rerender(<AskConversation view={view} messages={request} reply="Kept." replyKind="kept" />);
+    expect(document.querySelector('[data-ask-turn-glyph="kept"]')!.getAttribute('data-drawn')).toBe('true');
+    expect(drawn(animate).length).toBeGreaterThan(0);
+    shown.unmount();
+    animate.mockClear();
+    render(<AskConversation view={view} messages={request} reply="Kept." replyKind="kept" />);
+    expect(document.querySelector('[data-ask-turn-glyph="kept"]')!.getAttribute('data-drawn')).toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('marks each earlier turn with its fate, and reads the kept one a step stronger', () => {
+    render(<AskConversation view={view} messages={[
+      { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+      { id: 'draft', role: 'user', text: 'Blur it', reply: 'Blurred, 7.2 px', replyDrafted: true, unkept: true },
+      { id: 'gone', role: 'user', text: 'Crop it', reply: 'Cropped', replyDrafted: true, unkept: false, discarded: true },
+      { id: 'hint', role: 'user', text: 'Make it nicer', reply: 'Nothing to change', replyDrafted: false },
+      { id: 'saved', role: 'user', text: 'From last week', reply: 'Brighter' },
+      { id: 'latest', role: 'user', text: 'Latest request' },
+    ]} reply={null} />);
+    const fates = [...document.querySelectorAll<HTMLElement>('[data-ask-turn-fate]')];
+    expect(fates.map(row => row.dataset.askTurnFate)).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
+    expect(fates.map(row => row.querySelector('[data-ask-turn-glyph]')!.getAttribute('data-ask-turn-glyph'))).toEqual(['kept', 'draft', 'discarded', 'said', 'said']);
+    expect(screen.getByText('Warmer, +38 %').className).toContain('text-primary');
+    for (const text of ['Blurred, 7.2 px', 'Nothing to change.', 'Brighter.']) expect(screen.getByText(text).className).toContain('text-secondary');
+    // Nothing is said by colour alone: the draft mark is named, and Discarded is still written out.
+    expect(within(fates[1]!).getByRole('img', { name: 'Draft, not kept' })).toBeTruthy();
+    expect(within(fates[2]!).getByText(ASK_COPY.discarded)).toBeTruthy();
+    expect(within(fates[3]!).queryByRole('img')).toBeNull();
+    expect(document.querySelectorAll('[data-ask-turn-glyph][data-drawn]')).toHaveLength(0);
+  });
+
+  it('opens History from a kept turn\'s mark without touching History', async () => {
+    const { useAgentWorkspaceStore } = await import('@/lib/shell/agentWorkspaceLayout');
+    const { useEditorStore } = await import('@/state/editorStore');
+    const editor = useEditorStore.getState();
+    const history = editor.history;
+    const focusPanel = vi.spyOn(editor, 'focusPanel').mockImplementation(() => undefined);
+    const requestPanelDockFocus = vi.spyOn(editor, 'requestPanelDockFocus').mockImplementation(() => undefined);
+    useAgentWorkspaceStore.setState({ askDockExpanded: false });
+    try {
+      render(<AskConversation view={view} messages={[
+        { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
+        { id: 'latest', role: 'user', text: 'Latest request' },
+      ]} reply={null} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show in History' }));
+      expect(useAgentWorkspaceStore.getState().askDockExpanded).toBe(true);
+      expect(focusPanel).toHaveBeenCalledWith('history');
+      expect(requestPanelDockFocus).toHaveBeenCalledWith('history');
+      expect(useEditorStore.getState().history).toBe(history);
+    } finally { focusPanel.mockRestore(); requestPanelDockFocus.mockRestore(); useAgentWorkspaceStore.setState({ askDockExpanded: false }); }
+  });
+
+  it('draws the Earlier divider only once a new row joins a reopened thread, above that row', () => {
+    const saved = [{ id: 'old', role: 'user' as const, text: 'Make it warmer', reply: 'Warmer' }];
+    const shown = render(<AskConversation view={view} messages={saved} reply="Warmer." />);
+    expect(screen.queryByRole('separator')).toBeNull();
+    shown.rerender(<AskConversation view={view} messages={[...saved, { id: 'new', role: 'user', text: 'Blur it' }, { id: 'newer', role: 'user', text: 'More' }]} reply={null} />);
+    const dividers = screen.getAllByRole('separator', { name: 'Earlier' });
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]!.closest('[data-ask-row-id]')!.getAttribute('data-ask-row-id')).toBe('new');
+    expect(dividers[0]!.compareDocumentPosition(screen.getByText('Blur it')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('draws no divider in a thread that began empty, or one whose rows were all replaced', () => {
+    const fresh = render(<AskConversation view={view} messages={[]} />);
+    fresh.rerender(<AskConversation view={view} messages={request} reply={null} />);
+    expect(screen.queryByRole('separator')).toBeNull();
+    fresh.unmount();
+    const swapped = render(<AskConversation view={view} messages={request} reply={null} />);
+    swapped.rerender(<AskConversation view={view} messages={[{ id: 'other-photo', role: 'user', text: 'Crop it' }]} reply={null} />);
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+});
