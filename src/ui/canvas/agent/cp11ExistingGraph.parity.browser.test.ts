@@ -267,10 +267,10 @@ async function runFixture(page: Page, scenario: Scenario) {
             tint: recipe && recipe !== 'basic' ? 0.03 : 0 }, enabled: true, opacity: 1 },
           ...(recipe && recipe !== 'basic' ? [
             { id: 'oracle-vibrance', type: 'vibrance' as const, params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
-            { id: 'oracle-clarity', type: 'clarity' as const, params: { amount: 0.11, radius: 2 * documentScale }, enabled: true, opacity: 1 },
+            { id: 'oracle-clarity', type: 'clarity' as const, params: { amount: 0.11, radius: 2 * documentScale, edgeSafe: 1 }, enabled: true, opacity: 1 },
             ...(recipe === 'gaussian' ? [{ id: 'oracle-soften', type: 'gaussian-blur' as const,
               params: { stdDevX: 1.25 * documentScale, stdDevY: 1.25 * documentScale }, enabled: true, opacity: 1 }]
-              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 }]),
+              : [{ id: 'oracle-detail', type: 'sharpen' as const, params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03, edgeSafe: 1 }, enabled: true, opacity: 1 }]),
           ] : []),
         ];
         if (input.tier !== 'S3') model.layers[0].effects.push(...effects);

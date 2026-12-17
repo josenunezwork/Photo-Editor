@@ -1,4 +1,5 @@
-import { hasOp } from '@/engine/ops/registry';
+import { hasOp, usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut } from '@/engine/ops/curveMath';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { hexToRgba } from '@/lib/color/color';
@@ -195,11 +196,162 @@ function wideGaussianLine(
   }
 }
 
+/**
+ * Sharpen and Clarity nodes with `edgeSafe: 1`, matching `edgeSafeDetailFragmentShader`: Oklab lightness only, kept within
+ * a margin of the 3x3 neighbours' lightness range (transparent neighbours left out, edge pixels repeated). `blurred`
+ * holds, per ROI pixel, the blurred linear RGB (Sharpen) or the guided filter's blurred coefficients a, b (Clarity).
+ */
+function applyEdgeSafeDetailRoi(
+  source: Raster,
+  out: Raster['data'],
+  roi: PixelRect,
+  alpha: Uint8Array | null,
+  opacity: number,
+  blurred: Float32Array,
+  plane: LightnessPlane,
+  amount: number,
+  threshold: number,
+  clarity: boolean,
+): Raster {
+  const W = source.width;
+  const H = source.height;
+  const data = source.data;
+  // Lightness of the ROI plus a one-pixel ring (clamped to the raster); NaN marks a transparent pixel.
+  const lw = roi.width + 2;
+  const lightness = new Float32Array(lw * (roi.height + 2));
+  for (let ly = 0; ly < roi.height + 2; ly += 1) {
+    const sy = Math.min(H - 1, Math.max(0, roi.y + ly - 1));
+    for (let lx = 0; lx < lw; lx += 1) {
+      const sx = Math.min(W - 1, Math.max(0, roi.x + lx - 1));
+      lightness[ly * lw + lx] = data[(sy * W + sx) * 4 + 3] === 0 ? Number.NaN
+        : plane.values[(sy - plane.rect.y) * plane.rect.width + sx - plane.rect.x]!;
+    }
+  }
+  const pixel = new Float64Array(3);
+  for (let ry = 0; ry < roi.height; ry += 1) {
+    const matteRow = ry * roi.width;
+    const docRow = (roi.y + ry) * W + roi.x;
+    for (let rx = 0; rx < roi.width; rx += 1) {
+      const mByte = alpha === null ? 255 : alpha[matteRow + rx]!;
+      if (mByte === 0) continue;
+      const w = (mByte / 255) * opacity;
+      const dst = (docRow + rx) * 4;
+      if (out[dst + 3] === 0) continue;
+      const oR = SRGB8_TO_LINEAR[data[dst]!]!;
+      const oG = SRGB8_TO_LINEAR[data[dst + 1]!]!;
+      const oB = SRGB8_TO_LINEAR[data[dst + 2]!]!;
+      const centre = lightness[(ry + 1) * lw + rx + 1]!;
+      let lMin = centre;
+      let lMax = centre;
+      for (let dy = 0; dy < 3; dy += 1) {
+        for (let dx = 0; dx < 3; dx += 1) {
+          const l = lightness[(ry + dy) * lw + rx + dx]!;
+          if (l < lMin) lMin = l;
+          if (l > lMax) lMax = l;
+        }
+      }
+      const bOff = (matteRow + rx) * 3;
+      const baseL = clarity ? blurred[bOff]! * centre + blurred[bOff + 1]!
+        : linearLightness(blurred[bOff]!, blurred[bOff + 1]!, blurred[bOff + 2]!);
+      edgeSafeDetailLinear(oR, oG, oB, baseL, lMin, lMax, amount, threshold, clarity, pixel);
+      out[dst] = linearToSrgb8Fast(oR + (Math.min(1, Math.max(0, pixel[0]!)) - oR) * w);
+      out[dst + 1] = linearToSrgb8Fast(oG + (Math.min(1, Math.max(0, pixel[1]!)) - oG) * w);
+      out[dst + 2] = linearToSrgb8Fast(oB + (Math.min(1, Math.max(0, pixel[2]!)) - oB) * w);
+    }
+  }
+  return { width: W, height: H, data: out };
+}
+
+/** Clarity's guided-filter blurs switch to the block grid above this sigma, as the GPU switches to its pyramid. */
+const GUIDE_WIDE_ABOVE = 8;
+
+/**
+ * Clarity's guided filter of lightness over `roi`, matching `applyGuidedCoefficients` in the WebGL executor: blurred
+ * (L, L²) over the ROI padded by one blur reach, per-window a and b there, then their blur over the ROI. Returns a, b
+ * (and a zero third plane) per ROI pixel.
+ */
+function guidedCoefficientsRoi(source: Raster, roi: PixelRect, sigma: number, plane: LightnessPlane): Float32Array {
+  const reach = gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE);
+  const mid = padPixelRect(roi, source, reach, reach);
+  const moments = gaussianBlurPlanes(source, mid, sigma, sigma, (y, x, width, r, g, b) => {
+    const row = (y - plane.rect.y) * plane.rect.width + x - plane.rect.x;
+    for (let i = 0; i < width; i += 1) {
+      const l = plane.values[row + i]!;
+      r[i] = l;
+      g[i] = l * l;
+      b[i] = 0;
+    }
+  }, GUIDE_WIDE_ABOVE);
+  const coefficients = new Float32Array(moments.length);
+  for (let i = 0; i < moments.length; i += 3) {
+    const mean = moments[i]!;
+    const variance = Math.max(0, moments[i + 1]! - mean * mean);
+    const a = variance / (variance + CLARITY_EPS);
+    coefficients[i] = a;
+    coefficients[i + 1] = mean - a * mean;
+  }
+  return gaussianBlurPlanes(source, roi, sigma, sigma, (y, x, width, r, g, b) => {
+    const row = ((y - mid.y) * mid.width + (x - mid.x)) * 3;
+    for (let i = 0; i < width; i += 1) {
+      r[i] = coefficients[row + i * 3]!;
+      g[i] = coefficients[row + i * 3 + 1]!;
+      b[i] = 0;
+    }
+  }, GUIDE_WIDE_ABOVE);
+}
+
+/** Oklab lightness of every pixel in `rect` (transparent ones too: the CPU blurs do not weight by alpha). */
+interface LightnessPlane { readonly rect: PixelRect; readonly values: Float32Array }
+
+function lightnessPlane(source: Raster, rect: PixelRect): LightnessPlane {
+  const values = new Float32Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y += 1) {
+    const docRow = (rect.y + y) * source.width + rect.x;
+    for (let x = 0; x < rect.width; x += 1) {
+      const p = (docRow + x) * 4;
+      values[y * rect.width + x] = linearLightness(SRGB8_TO_LINEAR[source.data[p]!]!, SRGB8_TO_LINEAR[source.data[p + 1]!]!, SRGB8_TO_LINEAR[source.data[p + 2]!]!);
+    }
+  }
+  return { rect, values };
+}
+
+/** Fills `r`, `g`, `b` with `width` samples of document row `y` starting at column `x`. */
+type BlurRowReader = (y: number, x: number, width: number, r: Float32Array, g: Float32Array, b: Float32Array) => void;
+
+/** How far a `gaussianBlurPlanes` blur at `sigma` reads past its output rectangle. */
+function gaussianBlurReach(sigma: number, wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX): number {
+  return sigma > wideAbove ? wideGaussianSupport(sigma) : gaussianSupport(sigma);
+}
+
+/** Linear-light Gaussian blur of the raster's colour over `roi` (three planes, interleaved). */
 function gaussianBlurRoi(
   source: Raster,
   roi: PixelRect,
   stdDevX: number,
   stdDevY: number,
+): Float32Array {
+  return gaussianBlurPlanes(source, roi, stdDevX, stdDevY, (y, x, width, r, g, b) => {
+    const docRow = y * source.width + x;
+    for (let i = 0; i < width; i += 1) {
+      const p = (docRow + i) * 4;
+      r[i] = SRGB8_TO_LINEAR[source.data[p]!]!;
+      g[i] = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+      b[i] = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+    }
+  });
+}
+
+/**
+ * Gaussian blur of three planes over `roi` of a `size` surface; `readRow` supplies the samples. Only the surface edge
+ * extends samples. Sigmas above `wideAbove` run the block-grid blur (within 1/255 of the exact kernel).
+ */
+function gaussianBlurPlanes(
+  size: { readonly width: number; readonly height: number },
+  roi: PixelRect,
+  stdDevX: number,
+  stdDevY: number,
+  readRow: BlurRowReader,
+  wideAbove = DIRECT_GAUSSIAN_SIGMA_MAX,
 ): Float32Array {
   const makeKernel = (sigma: number): Float32Array => {
     const clamped = Math.max(0, Math.min(24, sigma));
@@ -218,15 +370,15 @@ function gaussianBlurRoi(
   };
 
   // Sigmas at or below the cap keep the direct kernel; wider ones run `wideGaussianLine` per line of the axis.
-  const wideX = stdDevX > DIRECT_GAUSSIAN_SIGMA_MAX;
-  const wideY = stdDevY > DIRECT_GAUSSIAN_SIGMA_MAX;
+  const wideX = stdDevX > wideAbove;
+  const wideY = stdDevY > wideAbove;
   const kx = makeKernel(wideX ? 0 : stdDevX);
   const ky = makeKernel(wideY ? 0 : stdDevY);
   const radX = wideX ? wideGaussianSupport(stdDevX) : (kx.length - 1) >> 1;
   const radY = wideY ? wideGaussianSupport(stdDevY) : (ky.length - 1) >> 1;
   const { width: w, height: h } = roi;
   // The write rectangle can split a continuous surface. Only the document edge extends samples.
-  const { x: readX, y: readY, width: readWidth, height: readHeight } = padPixelRect(roi, source, radX, radY);
+  const { x: readX, y: readY, width: readWidth, height: readHeight } = padPixelRect(roi, size, radX, radY);
   const offsetX = roi.x - readX;
   const offsetY = roi.y - readY;
   const srcR = new Float32Array(readWidth);
@@ -238,13 +390,7 @@ function gaussianBlurRoi(
   const axisX = wideX ? wideGaussianAxis(readX, readWidth, stdDevX) : null;
 
   for (let y = 0; y < readHeight; y += 1) {
-    const docRow = (readY + y) * source.width + readX;
-    for (let x = 0; x < readWidth; x += 1) {
-      const p = (docRow + x) * 4;
-      srcR[x] = SRGB8_TO_LINEAR[source.data[p]!]!;
-      srcG[x] = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
-      srcB[x] = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
-    }
+    readRow(readY + y, readX, readWidth, srcR, srcG, srcB);
 
     // The vertical pass uses the extra rows but only needs the original output columns.
     const row = y * w;
@@ -1070,10 +1216,23 @@ export function applyAdjustmentNodeToRaster(
     const stdDevY = node.type === 'gaussian-blur' ? numParam(node, 'stdDevY', 1.5) : stdDevX;
     // Sigmas past 24 px on this raster's grid, after scaling, run the block-grid blur.
     const gridScale = Number.isFinite(spatialScale) && spatialScale > 0 ? spatialScale : 1;
-    const blurred = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
     const scale = numParam(node, 'scale', node.type === 'sharpen' ? 0.6 : 0.5);
     const clarityAmount = numParam(node, 'amount', 0.3);
     const threshold = numParam(node, 'threshold', 0);
+    if (usesEdgeSafeDetail(node.type, node.params)) {
+      if (node.type === 'clarity') {
+        const sigma = clarityGuideSigma(numParam(node, 'radius', 40)) * gridScale;
+        // One lightness plane covers both guided blurs (two reaches) and the 3x3 ring.
+        const reach = Math.max(1, 2 * gaussianBlurReach(sigma, GUIDE_WIDE_ABOVE));
+        const plane = lightnessPlane(source, padPixelRect(roi, source, reach, reach));
+        const guided = guidedCoefficientsRoi(source, roi, sigma, plane);
+        return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, guided, plane, clarityAmount, 0, true);
+      }
+      const blurredForSharpen = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
+      const plane = lightnessPlane(source, padPixelRect(roi, source, 1, 1));
+      return applyEdgeSafeDetailRoi(source, out, roi, alpha, opacity, blurredForSharpen, plane, scale, threshold, false);
+    }
+    const blurred = gaussianBlurRoi(source, roi, stdDevX * gridScale, stdDevY * gridScale);
 
     for (let ry = 0; ry < roi.height; ry += 1) {
       const matteRow = ry * roi.width;

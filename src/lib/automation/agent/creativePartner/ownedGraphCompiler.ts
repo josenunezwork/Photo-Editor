@@ -4,6 +4,7 @@ import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
 import { floorShadowOfRegionV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentProgramLayerV1 } from './assignmentProgram';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isCanonicalAgentDocumentAfter } from '@/lib/automation/agent/execution/agentCanonicalDocumentAfter';
@@ -142,6 +143,9 @@ function mappedStage(
     if (localAttempt && !regional && zeroTone) node.enabled = false;
     scaleCreativeAssignmentNodeV1(node, documentUnitInstanceIds === undefined || documentUnitInstanceIds.includes(operation.instanceId) ? documentScale : 1);
     if (subjectSafeBlur && operation.kind === 'gaussian-blur') node.params = { ...node.params, subjectSafeMask: true };
+    // Ask's live edits get the op's newer rules (Sharpen and Clarity: edge-safe). Only this live path adds them:
+    // the shared mapper also rebuilds saved methods and Looks, which keep the rule they were made with.
+    node.params = withNewOpVersionedParams(node.type, node.params);
     if (subjectBackground && operation.kind === 'color-fill') {
       node.params = {
         ...node.params,

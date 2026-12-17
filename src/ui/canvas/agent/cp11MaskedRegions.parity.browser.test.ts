@@ -205,7 +205,7 @@ async function qualify(page: Page, fallback: boolean) {
       const globalEffects = (changed: boolean): Effect[] => [
         { id: 'oracle-exposure', type: 'exposure', params: { exposure: changed ? -0.2 : 0.8, blackLevel: 0 }, enabled: true, opacity: 1 },
         { id: 'oracle-temperature', type: 'color-temperature', params: { temperature: changed ? -0.04 : 0.18, tint: 0.03 }, enabled: true, opacity: 1 },
-        { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03 }, enabled: true, opacity: 1 },
+        { id: 'oracle-sharpen', type: 'sharpen', params: { stdDev: 0.75 * documentScale, scale: 0.6, threshold: 0.03, edgeSafe: 1 }, enabled: true, opacity: 1 },
       ];
       const localEffects = (regionId: string): Effect[] => {
         const local = localValues[regionId]!;
@@ -259,7 +259,9 @@ async function qualify(page: Page, fallback: boolean) {
       for (let index = 0; index < globalRaw.data.length; index++) if (index % 4 !== 3) {
         globalMinimum = Math.min(globalMinimum, globalRaw.data[index]); globalMaximum = Math.max(globalMaximum, globalRaw.data[index]);
       }
-      if (!fallback) assert(globalMinimum < 0 && globalMaximum > 1, 'Global fixture must exercise negative and HDR native channels');
+      // Temperature clamps exposure's HDR input, so this fixture's out-of-range channels came only from the old per-channel
+      // sharpening. Ask's sharpening is now edge-safe (docs/adr/draft-mb-sharpen.md) and stays inside the displayable range.
+      if (!fallback) assert(globalMinimum >= 0 && globalMaximum <= 1, `Edge-safe global stage left the native range (${globalMinimum}, ${globalMaximum})`);
       const a = await adopt('a', 1, initial.result.frame), b = await adopt('b', 1, initial.result.frame), c = await adopt('c', 1, initial.result.frame);
       let fractionalTripleOverlap = 0;
       const aa = approved.get(a.acceptanceId)!, bb = approved.get(b.acceptanceId)!, cc = approved.get(c.acceptanceId)!;
