@@ -13,7 +13,7 @@
  */
 // Both declarations are placeholders: the build replaces their values in the emitted worker.
 const CACHE_VERSION = 'gimpshop-dev';
-const BUILD_FILES = { install: {}, onDemand: {}, page: [], background: [] };
+const BUILD_FILES = { install: {}, onDemand: {}, page: [] };
 
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `gimpshop-shell:${encodeURIComponent(SCOPE)}:`;
@@ -94,67 +94,10 @@ async function keptByOtherBuild(url) {
   return undefined;
 }
 
-/** The `integrity` value of some bytes, as the build lists it. */
-async function integrityOfBytes(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return `sha256-${btoa(String.fromCharCode(...digest))}`;
-}
-
-/**
- * People's work comes first: optional files (stored in the background, or copied over on an update) take only room that
- * is clearly spare. `navigator.storage.estimate()` can report gigabytes free with megabytes left, so the proof is a
- * write of this size that the browser accepts and is then deleted. A refusal is remembered in this build's cache for a
- * day, so a nearly full device is not tested at every visit; the next version tests again.
- */
-const SPARE_ROOM_BYTES = 40 * 1024 * 1024;
-const ROOM_REFUSED = `${SCOPE}.room-refused`;
-const ROOM_TEST_CACHE = `gimpshop-room-test:${encodeURIComponent(SCOPE)}`;
-
-async function hasSpareRoom(cache) {
-  const refused = await cache.match(ROOM_REFUSED);
-  if (refused && Date.now() - Number(await refused.text()) < 24 * 60 * 60 * 1000) return false;
-  try {
-    await (await caches.open(ROOM_TEST_CACHE)).put(`${SCOPE}.room-test`, new Response(new Uint8Array(SPARE_ROOM_BYTES)));
-    await cache.delete(ROOM_REFUSED);
-    return true;
-  } catch {
-    await cache.put(ROOM_REFUSED, new Response(String(Date.now()))).catch(() => {});
-    return false;
-  } finally {
-    // Chromium keeps counting an entry deleted only with its cache for about 30 s, refusing saves meanwhile.
-    await caches.open(ROOM_TEST_CACHE).then((test) => test.delete(`${SCOPE}.room-test`)).catch(() => {});
-    await caches.delete(ROOM_TEST_CACHE).catch(() => {});
-  }
-}
-
-/** Optional files: everything this build lists beyond its install set. */
-const optionalFiles = () => Object.entries(BUILD_FILES.onDemand).filter(([path]) => !(path in BUILD_FILES.install));
-
-/**
- * A deploy changes a few files; the rest keep their names and bytes. Each of these files already stored by an earlier
- * build is copied over once its bytes prove to be this build's, so an update downloads only what changed. The page is
- * left out: its own rule decides it.
- */
-async function carryOver(cache, files) {
-  for (const name of await otherBuildCaches()) {
-    const earlier = await caches.open(name);
-    for (const [path, integrity] of files) {
-      const url = new URL(path, SCOPE).href;
-      const kept = await earlier.match(url, MATCH);
-      if (!kept?.ok || await cache.match(url, MATCH)) continue;
-      const bytes = await kept.arrayBuffer();
-      if (await integrityOfBytes(bytes) !== integrity) continue;
-      await cache.put(url, new Response(bytes, { status: kept.status, statusText: kept.statusText, headers: kept.headers }));
-    }
-  }
-}
-
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      // The files this build needs first. Whatever cannot be copied is downloaded below, as on a first install.
-      await carryOver(cache, Object.entries(BUILD_FILES.install).filter(([path]) => path !== './')).catch(() => {});
       const results = await Promise.allSettled(Object.keys(BUILD_FILES.install).map(async (path) => {
         const url = new URL(path, SCOPE).href;
         // Present after a rollback to a build still kept, or an attempt the browser stopped.
@@ -169,8 +112,6 @@ self.addEventListener('install', (event) => {
       }
       const newest = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
       await cache.put(ORDER, new Response(String(1 + (newest ? await buildOrder(newest) : 0))));
-      // Complete: the optional files a person had are copied only into clearly spare room, before the old cache goes.
-      if ((await otherBuildCaches()).length > 0 && await hasSpareRoom(cache)) await carryOver(cache, optionalFiles()).catch(() => {});
       await self.skipWaiting();
     })(),
   );
@@ -212,54 +153,6 @@ self.addEventListener('message', (event) => {
       event.ports[0].postMessage(false);
     }
   })());
-});
-
-/**
- * Stores the larger everyday tools (`BUILD_FILES.background`, decided in scripts/offline-plan.ts) one at a time, under
- * the same digest test as every other file, so a cut-off or wrong download is never kept. A file that fails is tried
- * again on the next request. They start only in clearly spare room, and a full disk midway gives every one of them back.
- * The page asks only once it is idle and not saving data.
- */
-async function storeBackgroundFiles() {
-  const cache = await caches.open(CACHE_NAME);
-  const result = { stored: 0, kept: 0, failed: 0, skipped: 0 };
-  const missing = [];
-  for (const path of BUILD_FILES.background ?? []) {
-    const url = new URL(path, SCOPE).href;
-    if (await cache.match(url, MATCH)) result.kept++;
-    else missing.push(url);
-  }
-  if (missing.length === 0) return result;
-  if (!await hasSpareRoom(cache)) return { ...result, skipped: missing.length };
-  for (const url of missing) {
-    let response;
-    try {
-      response = await fetchBuildFile(url);
-    } catch {
-      result.failed++;
-      continue;
-    }
-    try {
-      await cache.put(url, response);
-    } catch {
-      // Storage filled up meanwhile: the room is the person's.
-      for (const path of BUILD_FILES.background) await cache.delete(new URL(path, SCOPE).href, MATCH).catch(() => {});
-      await cache.put(ROOM_REFUSED, new Response(String(Date.now()))).catch(() => {});
-      return { stored: 0, kept: 0, failed: result.failed + 1, skipped: missing.length - result.stored, gaveBack: true };
-    }
-    result.stored++;
-  }
-  return result;
-}
-
-let storingBackground;
-self.addEventListener('message', (event) => {
-  if (event.data?.type !== 'GIMPSHOP_WARM') return;
-  storingBackground ??= storeBackgroundFiles().finally(() => { storingBackground = undefined; });
-  event.waitUntil(storingBackground.then(
-    (result) => event.ports[0]?.postMessage(result),
-    () => event.ports[0]?.postMessage(null),
-  ));
 });
 
 /** Stored files served since this worker started. A page that is loading well keeps raising it. */

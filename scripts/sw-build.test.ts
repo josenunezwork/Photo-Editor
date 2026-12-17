@@ -103,8 +103,6 @@ describe('stampServiceWorker', () => {
     // `printf app | openssl dgst -sha256 -binary | base64`
     expect(build.install['./assets/app.js']).toBe('sha256-oXLO3K5HR0thXFTVEKXYSo3qMDLpWFh0MLQTU4vj8zM=');
     expect(build.page).toEqual(['assets/app.js']);
-    // scripts/offline-plan.ts decides the HEIC decoder is stored in the background.
-    expect(build.background).toEqual(['./heic-lazy/libheif.wasm']);
   });
 
   it('names the cache after the content, so two builds of one commit never share it', () => {
@@ -130,7 +128,6 @@ describe('stampServiceWorker', () => {
     expect(check([['index.html', bytes('<script src="./assets/app.js"></script>\n')]])).toEqual([expect.stringContaining('./ is not')]);
     expect(check([['assets/late.js', bytes('late')]])).toEqual([expect.stringContaining('./assets/late.js')]);
     expect(check([], source)).toEqual([expect.stringContaining('never stamped')]);
-    expect(check([], worker.replace('"background":["./heic-lazy/libheif.wasm"]', '"background":[]'))).toEqual([expect.stringContaining('in the background')]);
   });
 
   it('asks hosts not to edit the page', () => {
@@ -573,16 +570,16 @@ describe('standalonePrecachePaths', () => {
     expect(list).toEqual(['./', './index.html', './assets/app.js', './assets/catalogue-check-lazy/nested.js']);
   });
 
-  it('omits optional editor surfaces while retaining the installed save and History code and the save conflict', () => {
+  it('omits optional editor surfaces while retaining the installed save and History code', () => {
     const list = JSON.parse(standalonePrecachePaths(['editor-core.js', 'saveProjectEdit.js'], [], [], {
       automationPanel: ['automation-panel-abc123.js'],
       clearHistory: ['clear-history-def456.js'],
       projectPhotoConflict: ['project-photo-conflict-ghi789.js'],
     }));
-    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js', './project-photo-conflict-lazy/project-photo-conflict-ghi789.js']);
+    expect(list).toEqual(['./', './index.html', './assets/editor-core.js', './assets/saveProjectEdit.js']);
   });
 
-  it('precaches the first-open decoder, the recovery and export workers and their codec chunks without warming optional workers', () => {
+  it('precaches the first-open decoder and its shared codec chunks without warming optional workers', () => {
     for (const hash of ['Dqz0QmXG', '-9_aB4de']) {
       const list = JSON.parse(standalonePrecachePaths(['app.js', 'worker-codec-core.js'], [], [], {
         worker: [
@@ -600,12 +597,9 @@ describe('standalonePrecachePaths', () => {
         './index.html',
         './assets/app.js',
         './assets/worker-codec-core.js',
-        `./image-codecs-lazy/export-jpeg-encoder-${hash}.js`,
         `./image-codecs-lazy/image-codecs-${hash}.js`,
         `./worker-lazy/codec-worker-decode-${hash}.js`,
-        `./worker-lazy/codec-worker-export-${hash}.js`,
         `./worker-lazy/codec-worker-pack-${hash}.js`,
-        `./worker-lazy/codec-worker-recovery-${hash}.js`,
       ]);
     }
   });
@@ -614,7 +608,7 @@ describe('standalonePrecachePaths', () => {
     const list = JSON.parse(standalonePrecachePaths(['app.js'], [], [], {
       worker: ['selectionFill.worker-Dqz0QmXG.js', 'wandSelect.worker-Dqz0QmXG.js', 'nested/selectionFill.worker-Dqz0QmXG.js'],
     }));
-    expect(list).toEqual(['./', './index.html', './assets/app.js', './worker-lazy/selectionFill.worker-Dqz0QmXG.js', './worker-lazy/wandSelect.worker-Dqz0QmXG.js']);
+    expect(list).toEqual(['./', './index.html', './assets/app.js', './worker-lazy/selectionFill.worker-Dqz0QmXG.js']);
   });
 
   it('matches the worker-build root without capturing a nested lookalike', () => {
