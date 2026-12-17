@@ -4,7 +4,7 @@ import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/o
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock3 } from 'lucide-react';
-import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
+import { generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -15,6 +15,7 @@ import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageAllowanceCopy, generalImageModelAllowanceCopy, generalImageSpendCopy, generalImageModelReceiptCopy, generalImageHoldPointCopy, generalImageTimeLeftCopy, generalImageUsedCountCopy } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { askWorkingElapsed } from '@/ui/automation/agentRun/creative/partner/askWorkingCopy';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 
@@ -56,26 +57,58 @@ function useTaskClock(now: () => number, ticking: boolean): number {
   return current;
 }
 
-const JOURNAL_LINE_INTERVAL_MS = 1_500;
+const LIVE_LINE_HOLD_MS = 1_500;
+/** Motion tokens this line uses: swap (one sentence replaces another) and the entrance rise in px. */
+const LIVE_LINE_MO = { swap: 160, rise: 4 } as const;
+const wallClock = () => Date.now();
 
 /**
- * The newest journal entry of this request, in the activity log's own words, changing at most once every 1.5 s so a
- * burst of entries reads as progress rather than flicker.
+ * The running step's sentence (generalImageLiveLine), changing at most once every 1.5 s so a burst of entries reads as
+ * progress rather than flicker. The render reads the wall clock; a one-second re-render is needed only while a request is
+ * out (its quiet seconds may appear) or an event's sentence is waiting to hand the line back.
  */
-function useLatestJournalLine(view: GeneralImageTaskView): Readonly<{ key: string; text: string }> | null {
-  const newest = view.journal.reduce<GeneralImageTaskView['journal'][number] | null>((latest, entry) => entry.taskId === view.taskId
-    && (!latest || entry.at > latest.at || (entry.at === latest.at && entry.sequence > latest.sequence)) ? entry : latest, null);
-  const next = newest ? { key: `${newest.taskId}:${String(newest.sequence)}`, text: GENERAL_IMAGE_ACTIVITY_COPY[newest.event] } : null;
+function useLiveLine(view: GeneralImageTaskView): GeneralImageLiveLine | null {
+  const next = generalImageLiveLine(view, Date.now());
+  // With a deadline, GeneralImageProgress's own clock already re-renders the rail every second; a second timer here
+  // would only double the wake-ups, so this one runs only for a run without a deadline.
+  useTaskClock(wallClock, view.deadlineAt === null && (view.activeRequest !== null || next?.key.startsWith('event:') === true));
   const [shown, setShown] = useState(next);
   const shownAt = useRef(0);
   useEffect(() => {
     if (next?.key === shown?.key) return undefined;
-    const wait = Math.max(0, shownAt.current + JOURNAL_LINE_INTERVAL_MS - Date.now());
+    const wait = Math.max(0, shownAt.current + LIVE_LINE_HOLD_MS - Date.now());
     const timer = window.setTimeout(() => { shownAt.current = Date.now(); setShown(next); }, wait);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the entry and its text follows from it
   }, [next?.key, shown?.key]);
-  return shown;
+  // Seconds belong to the sentence on screen: a held older sentence never borrows the newer call's count.
+  return shown && next?.key === shown.key ? { ...shown, quietSeconds: next.quietSeconds } : shown && { ...shown, quietSeconds: null };
+}
+
+/** The quiet seconds riding on a rail line, when the line carries them (the pending rail's line never does). */
+function railLineQuietSeconds(line: Readonly<{ key: string; text: string }>): number | null {
+  return 'quietSeconds' in line && typeof line.quietSeconds === 'number' ? line.quietSeconds : null;
+}
+
+/**
+ * The sentence under the running step: it fades in and rises 4 px when its source changes, and the quiet seconds after
+ * it count up without re-animating it. aria-hidden: the row's label already speaks the step, and seconds are never
+ * announced. Still under reduced motion.
+ */
+function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; text: string }>; still: boolean }>) {
+  const host = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const element = host.current;
+    if (still || !element || typeof element.animate !== 'function') return;
+    // The literal curve is var(--ease-out); the Web Animations API cannot read a CSS variable.
+    const run = element.animate([{ transform: `translateY(${String(LIVE_LINE_MO.rise)}px)` }, { transform: 'none' }], { duration: LIVE_LINE_MO.swap, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    return () => { run.cancel(); };
+  }, [line.key, still]);
+  const quiet = railLineQuietSeconds(line);
+  return <span ref={host} data-general-image-rail-latest="true" aria-hidden="true" title={line.text}
+    className={`col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary ${still ? '' : 'animate-fade-in'}`} style={still ? undefined : { animationDuration: `${String(LIVE_LINE_MO.swap)}ms` }}>
+    {line.text}{quiet !== null ? <span data-general-image-rail-quiet="true" className="numeric text-secondary"> · {askWorkingElapsed(quiet)}</span> : null}
+  </span>;
 }
 
 /**
@@ -85,14 +118,17 @@ function useLatestJournalLine(view: GeneralImageTaskView): Readonly<{ key: strin
  */
 function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTaskView; paused: boolean }>) {
   const track = generalImageStepTrack(view, Date.now());
-  const journalLine = useLatestJournalLine(view);
+  const journalLine = useLiveLine(view);
   return <RailSteps track={track} paused={paused} journalLine={journalLine} />;
 }
 
-/** The rail between Send and the request's first state: reading the photo is already under way. */
-export function GeneralImagePendingSteps() {
+/**
+ * The rail between Send and the request's first state: reading the photo is already under way. `line` is the setup
+ * sentence (connecting, capturing, starting), shown under Reading so the panel speaks with one voice before the task exists.
+ */
+export function GeneralImagePendingSteps({ line }: Readonly<{ line?: string }> = {}) {
   return <section aria-label={COPY.progress} data-general-image-progress="pending" className="grid gap-1.5 py-1">
-    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={null} />
+    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={line ? { key: `pending:${line}`, text: line } : null} />
   </section>;
 }
 
@@ -163,8 +199,7 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
         </span>
         <span aria-hidden="true" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{word}</span>{round ? <span data-general-image-rail-round="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] font-normal leading-4 text-secondary">{round}</span> : null}</span>
         {duration ? <span aria-hidden="true" data-general-image-rail-duration="true" className={`numeric shrink-0 text-[11px] text-secondary ${still ? '' : 'animate-fade-in'}`}>{duration}</span> : <span />}
-        {status === 'live' && journalLine && !paused ? <span key={journalLine.key} data-general-image-rail-latest="true" aria-hidden="true"
-          className="col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary animate-fade-in" title={journalLine.text}>{journalLine.text}</span> : null}
+        {status === 'live' && journalLine && !paused ? <RailLiveLine key={journalLine.key} line={journalLine} still={still} /> : null}
       </li>;
     })}
   </ol>;
