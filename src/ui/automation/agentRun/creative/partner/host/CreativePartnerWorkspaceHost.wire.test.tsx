@@ -15,6 +15,11 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ENGINE_SEEN_STORAGE_KEY } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { provideAskProjectLook } from './askProjectLookPort';
+import { askProjectConversationKey, clearAskProjectConversation } from './askProjectConversations';
+import { lookRequestRoute } from '@/ui/projects/catalogue-flow/lookRequestRoute';
+import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { useLibraryStore } from '@/state/libraryStore';
 
 const effects = vi.hoisted(() => ({ createSession: vi.fn(), props: null as null | AskExperienceProps, renders: [] as AskExperienceProps[] }));
 
@@ -275,6 +280,53 @@ describe('a discarded draft can come back', () => {
     await waitFor(() => expect(hooks().onBringBack).toBeTypeOf('function'));
     act(() => { effects.props!.onInput({ type: 'submit', text: 'cooler', context: checked.inputContext }); });
     await waitFor(() => expect(hooks().onBringBack).toBeUndefined());
+  });
+});
+
+describe('project Ask routes look words to the look on the page first', () => {
+  const look: HandBuiltMethodSettings = { name: '', request: '', margin: 0.25, background: '#ffffff', shadow: 'keep', size: { width: 1600, height: 1600 } };
+  let withdraw: (() => void) | null = null;
+  afterEach(() => {
+    withdraw?.(); withdraw = null;
+    useLibraryStore.setState({ projects: [], hubProjectId: null });
+    useEditorStore.setState({ hubOpen: false });
+  });
+
+  async function projectAsk(id: string) {
+    const project = { id, name: 'Sample products', createdAt: 1, updatedAt: 1, documents: [1, 2, 3].map(n => ({
+      id: `${id}-photo-${n}`, title: `Photo ${n}`, width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}-${n}` } })) };
+    clearAskProjectConversation(askProjectConversationKey(project.id, project.createdAt));
+    useLibraryStore.setState({ projects: [project] as never, hubProjectId: project.id });
+    const base = creativeAssignmentViewFixtureV1({ brief: null, source: null, sourceStatus: 'unavailable', inputContext: null });
+    const stub = stubSession(base);
+    render(<EditorCommandRegistryProvider><TooltipProvider>
+      <CreativePartnerWorkspaceHost active presentation="column" />
+    </TooltipProvider></EditorCommandRegistryProvider>);
+    act(() => useEditorStore.setState({ document: null, hubOpen: true }));
+    await waitFor(() => expect(effects.props).not.toBeNull());
+    return { project, stub };
+  }
+
+  it('a project "light grey" submit revises the look and records one turn', async () => {
+    const revise = vi.fn(() => true);
+    const { stub } = await projectAsk('look-route');
+    withdraw = provideAskProjectLook({ projectId: 'look-route', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'Light grey background', context: null }); });
+    expect(revise).toHaveBeenCalledTimes(1);
+    expect(revise).toHaveBeenCalledWith(expect.objectContaining({ kind: 'revise', settings: expect.objectContaining({ background: '#f2f2f2' }) }));
+    await waitFor(() => expect(effects.props!.messages).toHaveLength(1));
+    expect(effects.props!.messages[0]).toMatchObject({ role: 'user', text: 'Light grey background', reply: expect.stringContaining('Trying it on the 3 samples.') });
+    expect(stub.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('words the look cannot take go on to project Ask, and the look is untouched', async () => {
+    const revise = vi.fn(() => true);
+    await projectAsk('look-hand');
+    withdraw = provideAskProjectLook({ projectId: 'look-hand', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'remove the price sticker', context: null }); });
+    expect(revise).not.toHaveBeenCalled();
+    expect(effects.props!.messages.some(message => message.reply?.includes('samples'))).toBe(false);
   });
 });
 

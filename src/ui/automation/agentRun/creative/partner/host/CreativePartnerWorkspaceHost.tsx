@@ -16,6 +16,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ReactNode } from 'react';
 import { currentAskProject, useEffectiveAskProjectScopeId } from './askProjectContext';
 import { askProjectConversationKey, useAskProjectConversation } from './askProjectConversations';
+import { askProjectLookPort } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
@@ -2027,6 +2028,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ?? pendingContext?.projectId
     ?? (currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId : null)
     ?? useLibraryStore.getState().hubProjectId;
+  /**
+   * Project Ask first offers the words to the look on the project's page (`lookRequestRoute`, on the device). A change
+   * it understands re-tries the samples there and is written into the project thread as one turn: the words, then
+   * what changed. Anything else goes on to project Ask as before, words intact.
+   */
+  const reviseProjectLook = (text: string): boolean => {
+    const port = askProjectLookPort(currentAskProject()?.id);
+    const route = port?.route(text) ?? null;
+    if (!port || route?.kind !== 'revise' || !port.revise(route)) return false;
+    setFailure(null);
+    recordMessage(text);
+    setMessages(current => retainAskReply(current, route.line, false));
+    changeDraft({ text: '', context: null });
+    return true;
+  };
   /** Ask's own input: a request carries how the person asked, which only the recorded turn reads. */
   const askSurfaceInput = (input: CreativeAssignmentInputV1, meta?: AskInputMeta) => {
     pickedInput.current = meta && (input.type === 'submit' || input.type === 'steer') ? { text: input.text, meta } : null;
@@ -2047,6 +2063,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }
       if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
+      if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
       const reuse = askPhotoReuseRequest(input.text);
       if (askSet.view.open && reuse === 'others') {
