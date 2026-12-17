@@ -1163,9 +1163,13 @@ export class Compositor {
         throw new Error('This photo is too large for this device to render.');
       }
 
+      // A layer over the whole photo fills the rounded draft (`windowAskDraftDocument`), so its texels are read at the
+      // exact draft scale (`wholeDraftRect`). The key then needs that scale and whether the layer still covers, or a tiny
+      // zoom step or a move keeps a draft up to a pixel off; panning and dragging change neither, so nothing rebuilds.
+      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(document.layers.find(entry => entry.id === layer.id) ?? layer, document);
       const rectKey = window.cropped
         ? `crop:${window.scale}:${window.x},${window.y},${window.width},${window.height}`
-        : `full:${width},${height}:${maskWidth},${maskHeight}`;
+        : `full:${width},${height}:${maskWidth},${maskHeight}${covers ? `:covers@${scale}` : ''}`;
       const sourceHandle = source?.handle ?? null;
       const sourceGeneration = source?.storageMutationGeneration ?? -1;
       const sourceRevision = this.getSourceRevision(layer.id);
@@ -1187,12 +1191,17 @@ export class Compositor {
       }
 
       const target = mask ? child.resources.ensureLayerTexture(layer.id, width, height) : child.resources.createLayerTexture(layer.id, width, height);
-      // A photo-sized layer fills the rounded draft one texel per pixel (`windowAskDraftDocument`); read at the exact
-      // draft scale, each draft pixel averages the spot the canvas shows there, with no drift towards the far edge.
-      const covers = !window.cropped && scale < 1 && draftLayerCoversDocument(document.layers.find(entry => entry.id === layer.id) ?? layer, document);
-      const wholeDraftRect = (texture: Texture, w: number, h: number): DraftSourceRect | undefined => (
-        covers && texture.width === document.width && texture.height === document.height && w === preview.width && h === preview.height
-          ? { x: 0, y: 0, width: w / scale, height: h / scale }
+      // The covering layer spans the rounded draft, whatever its texture size; read the texels that span covers at the
+      // exact draft scale (source size over photo size, as the zoomed-in route does), so each draft pixel averages the
+      // spot the canvas shows there, with no drift towards the far edge.
+      const wholeDraftRect = (texture: Texture): DraftSourceRect | undefined => (
+        covers && document.width > 0 && document.height > 0
+          ? {
+              x: 0,
+              y: 0,
+              width: (preview.width / scale) * (texture.width / document.width),
+              height: (preview.height / scale) * (texture.height / document.height),
+            }
           : undefined
       );
       if (source) {
@@ -1206,7 +1215,7 @@ export class Compositor {
             height: (window.height / scale) * sy,
           });
         } else {
-          this.drawDraftTexture(source, target, true, wholeDraftRect(source, width, height));
+          this.drawDraftTexture(source, target, true, wholeDraftRect(source));
         }
       }
       if (mask) {
@@ -1219,7 +1228,7 @@ export class Compositor {
             height: window.height / scale,
           });
         } else {
-          this.drawDraftTexture(mask, targetMask, false, wholeDraftRect(mask, maskWidth, maskHeight));
+          this.drawDraftTexture(mask, targetMask, false, wholeDraftRect(mask));
         }
       }
       child.bumpLayerSourceRevision(layer.id);
