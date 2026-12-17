@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "db58d7d39230b9a33f65af74ccd7d7ddd823ef1e",
-  "editorRevision": "db58d7d39230b9a33f65af74ccd7d7ddd823ef1e",
+  "qualifiedBase": "4a84963aa0ff52acf33fa99070d30bd01a140460",
+  "editorRevision": "4a84963aa0ff52acf33fa99070d30bd01a140460",
   "files": [
     {
       "path": "index.html",
@@ -12916,8 +12916,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx",
-      "sha256": "6a57a8acf21c17630b7c9bfe4ee21fc974d48f97ba8e828795751b35647d07de",
-      "bytes": 7169
+      "sha256": "715f5969ecf8498b0a574f576637988f4f3c07b64cb1d8bf4058496f777ef12d",
+      "bytes": 10513
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx",
@@ -13016,8 +13016,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx",
-      "sha256": "897f396ca7791d759d0a085a17456fda6aa5e907abf8efcbecb50d7c8ba0362b",
-      "bytes": 17538
+      "sha256": "a752790b4ff73ffe9958eca38ac525550ada65483206450b599936c5d8cab172",
+      "bytes": 20956
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx",
