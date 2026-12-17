@@ -15,7 +15,7 @@ export const ASK_ENGINE_CHIP_COPY = Object.freeze({
   imagesOn: 'Images on',
   imagesOff: 'Images off',
   /** The tip while nothing is known: the engine state's own label ("Checking…") would claim a check that is not running. */
-  uncheckedTip: 'Engine not checked yet. Click to check it.',
+  uncheckedTip: 'Engine not checked yet. Click to check.',
 });
 
 /** The tip is the engine state's own label, then whether paid images are on once an engine is connected. */
@@ -24,7 +24,11 @@ export function askEngineChipTip(stateLabel: string, images: 'on' | 'off' | null
   return `${stateLabel} · ${images === 'on' ? ASK_ENGINE_CHIP_COPY.imagesOn : ASK_ENGINE_CHIP_COPY.imagesOff}`;
 }
 
-/** The button's name starts with its visible words, so a spoken "On this device" still finds it. */
+/**
+ * The button's name holds its visible words, so a spoken "On this device" still finds it. A tip that already says
+ * them is the whole name: "Checking…, Checking…" is read twice.
+ */
 export function askEngineChipName(kind: AskEngineChipKind, tip: string): string {
-  return `${ASK_ENGINE_CHIP_COPY.label[kind]}, ${tip}`;
+  const label = ASK_ENGINE_CHIP_COPY.label[kind];
+  return tip.toLowerCase().includes(label.toLowerCase()) ? tip : `${label}, ${tip}`;
 }

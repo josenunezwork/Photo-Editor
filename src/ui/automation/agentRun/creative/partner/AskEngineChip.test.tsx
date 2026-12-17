@@ -5,7 +5,7 @@ import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/gen
 import { ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { AskEngineChip } from './AskEngineChip';
+import { ASK_ENGINE_CHIP_CHECK_MIN_MS, AskEngineChip } from './AskEngineChip';
 import { ASK_ENGINE_CHIP_KINDS, askEngineChipKind, type AskEngineChipKind } from './askEngineChipKind';
 import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './askEngineChipCopy';
 
@@ -149,7 +149,11 @@ describe('AskEngineChip', () => {
     const svg = button.querySelector('svg[data-ask-engine-chip]')!;
     expect(svg.getAttribute('data-ask-engine-chip')).toBe('checking');
     expect(svg.querySelector('path[stroke-dasharray] animate')).not.toBeNull();
+    // The answer is in, and the checking look still holds for its minimum time so the press visibly did something.
     await act(async () => { store.set({ phase: 'absent', worker: null }); finish(); await Promise.resolve(); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.checking);
+    expect(button.getAttribute('aria-label')).toBe(ENGINE_CONNECTION_STATES.checking.label);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, ASK_ENGINE_CHIP_CHECK_MIN_MS + 30)); });
     expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.device);
   });
 
