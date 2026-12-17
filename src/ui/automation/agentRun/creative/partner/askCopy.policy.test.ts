@@ -9,12 +9,6 @@ import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/cre
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 
 describe('Ask first-run copy policy', () => {
-  it('explains preview and Keep without an exhaustive effect catalogue', () => {
-    expect(ASK_COPY.dropPhoto).toContain(ASK_COPY.keep);
-    expect(ASK_COPY.dropPhoto).toMatch(/draft/iu);
-    expect(ASK_COPY.dropPhoto.length).toBeLessThan(120);
-  });
-
   it('keeps each starter short, distinct and unable to exceed the brief limit', () => {
     expect(new Set(ASK_STARTERS.map(starter => starter.id)).size).toBe(ASK_STARTERS.length);
     expect(new Set(ASK_STARTERS.map(starter => starter.label)).size).toBe(ASK_STARTERS.length);

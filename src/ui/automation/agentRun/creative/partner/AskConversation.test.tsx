@@ -7,6 +7,7 @@ import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtur
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
 import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
+import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
 
 afterEach(cleanup);
@@ -164,7 +165,7 @@ describe('Ask conversation first-run body', () => {
     const rendered = render(<AskConversation view={view} />);
     // ASK6: the first screen is the box. The primer, including that nothing changes until Keep, lives in More Options.
     expect(rendered.container.firstElementChild?.textContent).toBe('');
-    expect(screen.queryByText(ASK_COPY.dropPhoto)).toBeNull();
+    expect(screen.queryByText(ASK_OPEN_PHOTO_COPY.invite)).toBeNull();
 
     const briefed = await creativeAssignmentCheckedViewFixtureV1();
     rendered.rerender(<AskConversation view={briefed} />);
