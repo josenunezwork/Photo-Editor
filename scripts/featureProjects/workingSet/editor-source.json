@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a84f404c7695cfacc64aa67f48b8095ca624ded",
-  "editorRevision": "0a84f404c7695cfacc64aa67f48b8095ca624ded",
+  "qualifiedBase": "50698b59ea7fdbfbb029a66ce7445b2fed10cd4a",
+  "editorRevision": "50698b59ea7fdbfbb029a66ce7445b2fed10cd4a",
   "files": [
     {
       "path": "index.html",
@@ -14086,8 +14086,8 @@
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
-      "sha256": "a29fdada79b03c138f94bb29fe43ba999c90fc178aac5a2ab1e7d2b922b5837c",
-      "bytes": 6872
+      "sha256": "ec5df67eed9bedf8cf78c55167d232f26b5d62d438f1868b9751366db68acc3b",
+      "bytes": 7538
     },
     {
       "path": "src/ui/canvas/OpenDocumentCloseReviewHost.tsx",
@@ -14871,8 +14871,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/MatchColorDialog.tsx",
-      "sha256": "441b02792d9c4ce7f2dbd9004f3f0fe54b93e69b922a07c3aa5615f83e292f29",
-      "bytes": 13187
+      "sha256": "2f339b7acfecaa2145b8a9d295f1bc4b55f2155b2c8e6685bb945780101a6769",
+      "bytes": 13378
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
@@ -16296,8 +16296,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
-      "sha256": "b05cfcb41130115a0090ff16c40a4e99fbac02d40cbf6c2894e456c95df13e25",
-      "bytes": 1238
+      "sha256": "a1631b0931497082db73f9b6aeb91e10eb56ebed727997f1dc572a25332abdac",
+      "bytes": 1503
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
@@ -17811,8 +17811,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx",
-      "sha256": "b89da004941837bafb577b4197476f0e20bead54a2e1f0be3e4dfa86a24b04f2",
-      "bytes": 19230
+      "sha256": "051626bcadf20f13e5234ed897a50fb826f5b80bc8a032084f551e11c1954b61",
+      "bytes": 19307
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx",
@@ -17826,8 +17826,8 @@
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx",
-      "sha256": "437a6ede77b41b5b201a37a281cb8a944193ef6945e0f79a8a8a4ad1b0397c19",
-      "bytes": 21734
+      "sha256": "3e236ec12dba760318338e259c51f3ef9492c3bbe3dae6a83c806b7b50664222",
+      "bytes": 21828
     },
     {
       "path": "src/ui/panels/recorded-lazy/RecordedTryOnPhotos.tsx",
@@ -18048,6 +18048,11 @@
       "path": "src/ui/primitives/Separator.tsx",
       "sha256": "b6c7f8f39122b2214e6263a1ccddafde719723bdeffbc799a80c6a7d56fba5d3",
       "bytes": 401
+    },
+    {
+      "path": "src/ui/primitives/SkeletonSheen.tsx",
+      "sha256": "3f67e76d88cc2163061e3a55cd66a7071f994d546a3bc05d27100a76198cfc4c",
+      "bytes": 2779
     },
     {
       "path": "src/ui/primitives/Slider.tsx",
