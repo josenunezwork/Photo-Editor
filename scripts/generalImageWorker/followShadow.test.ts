@@ -174,6 +174,12 @@ describe('blendZoneEdgeMembrane', () => {
     expect(blendZoneEdgeMembrane(source, generated, zone, W, H, 12, settled).edgeSamples, 'the zone keeps its own').toBeGreaterThan(100);
   });
 
+  it('is told which pixels were followed when a removal is composed', () => {
+    const scene = run({ surface: boards }), edges = (follow: boolean) => (scene.compose(follow).measurements as Record<string, number>).zoneEdgeMembraneSamples!;
+    expect(scene.followed).not.toBeNull();
+    expect(edges(true)).toBeLessThan(edges(false));
+  });
+
   it('fades a correction out where the samples run out instead of stopping at their window', () => {
     // A zone 20 levels too bright, whose right half of the top edge is settled: the left half is corrected, then nothing.
     const flat = raster(() => 120, 0), bright = raster(() => 140, 0), zone = plane((x, y) => y >= 60 && y < 200), settled = new Uint8Array(N);
