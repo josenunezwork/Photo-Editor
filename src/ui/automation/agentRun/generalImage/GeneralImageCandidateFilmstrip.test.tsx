@@ -70,3 +70,38 @@ describe('tries strip while a run is active', () => {
     expect(container.textContent).toBe('');
   });
 });
+
+describe('tries strip motion and selection', () => {
+  const copy = { tries: 'Tries', drafting: 'Drafting…', label: (number: number, state: string) => `Try ${String(number)} · ${state}`, state: { checking: 'Checking', flagged: 'Flagged', passed: 'Passed' } };
+  const media = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  const mount = (selectedId: string | null) => render(<GeneralImageTriesStrip candidates={candidates.slice(0, 2)} states={new Map()} drafting selectedId={selectedId} busy={false} onSelect={vi.fn()} copy={copy} />);
+  afterEach(() => { vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; });
+
+  it('waits with a shimmering frame and animates new tries in', () => {
+    media(false);
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    const { container } = mount('candidate-1');
+    expect(container.querySelector('[data-general-image-drafting-slot="shimmer"] animateTransform')).toBeTruthy();
+    expect(container.querySelector('[data-general-image-drafting-slot] animate')).toBeNull();
+    expect(animate).toHaveBeenCalledTimes(4);
+  });
+  it('is still under reduced motion: no sheen, no arrival animation', () => {
+    media(true);
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    const { container } = mount('candidate-1');
+    expect(container.querySelector('[data-general-image-drafting-slot="still"]')).toBeTruthy();
+    expect(container.querySelector('animateTransform')).toBeNull();
+    expect(animate).not.toHaveBeenCalled();
+  });
+  it('marks the selected try with an Ask ring and a check, and only that one', () => {
+    media(false);
+    const { container } = mount('candidate-2');
+    const [first, second] = screen.getAllByRole('button');
+    expect(second!.className).toContain('border-ask');
+    expect(second!.querySelector('[data-general-image-selected-check]')).toBeTruthy();
+    expect(first!.className).not.toContain('border-ask');
+    expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
+  });
+});
