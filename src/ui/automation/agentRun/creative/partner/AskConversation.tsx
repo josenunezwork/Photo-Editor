@@ -57,15 +57,69 @@ function askWithdrawableClause(clause: CreativeAssignmentClauseV1): boolean {
     || clause.support === 'needs-target' || clause.support === 'needs-clarification';
 }
 
+/** The app's ease, as the thread glide already uses it. */
+const ASK_SPOKEN_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+/** Each word adds this to the sweep; the whole reveal stays inside the 120-320 ms band. */
+const ASK_SPOKEN_WORD_MS = 16;
+const ASK_SPOKEN_MIN_MS = 120;
+const ASK_SPOKEN_MAX_MS = 320;
+/** A working sentence swaps for the next by crossfading over this long. */
+const ASK_CROSSFADE_MS = 200;
+
+function askMotionStill(): boolean {
+  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+}
+
+/** How long a line takes to be "said": a 120 ms base plus 16 ms a word, held inside 120-320 ms. */
+export function askSpokenDurationMs(text: string): number {
+  const words = text.trim().split(/\s+/u).filter(Boolean).length;
+  return Math.min(ASK_SPOKEN_MAX_MS, Math.max(ASK_SPOKEN_MIN_MS, ASK_SPOKEN_MIN_MS + words * ASK_SPOKEN_WORD_MS));
+}
+
+/**
+ * A calm "spoken" reveal for one line: a soft-edged mask sweeps the whole line left to right while it rises a few pixels
+ * and fades up, so the words arrive in reading order. The line's DOM is untouched (one text node, so screen readers and
+ * `textContent` keep the full sentence). Nothing moves under reduced motion or where Web Animations is absent.
+ */
+function playAskSpoken(line: HTMLElement | null, text: string): void {
+  if (!line || askMotionStill() || typeof line.animate !== 'function') return;
+  const mask = 'linear-gradient(90deg, #000 0%, #000 33%, transparent 66%, transparent 100%)';
+  line.animate([
+    { opacity: 0.25, transform: 'translateY(3px)', maskImage: mask, maskSize: '300% 100%', maskRepeat: 'no-repeat', maskPosition: '100% 0' },
+    { opacity: 1, transform: 'translateY(0)', maskImage: mask, maskSize: '300% 100%', maskRepeat: 'no-repeat', maskPosition: '0% 0' },
+  ], { duration: askSpokenDurationMs(text), easing: ASK_SPOKEN_EASE });
+}
+
+/** The row around the line (the action beside it) fades up once, with no travel, so it does not pop in beside a line that is arriving. */
+function playAskRowFade(row: HTMLElement | null): void {
+  if (!row || askMotionStill() || typeof row.animate !== 'function') return;
+  row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ASK_SPOKEN_MIN_MS, easing: ASK_SPOKEN_EASE });
+}
+
+/**
+ * Plays the spoken reveal when `line` is shown or changes while mounted. `reveal` is false for a line that was already on
+ * screen when the thread opened: reopening Ask on an old reply does not replay it.
+ */
+function useAskSpoken<L extends HTMLElement, R extends HTMLElement>(line: string | null, reveal: boolean) {
+  const lineRef = useRef<L>(null);
+  const rowRef = useRef<R>(null);
+  useLayoutEffect(() => { if (reveal) playAskRowFade(rowRef.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (reveal && line) playAskSpoken(lineRef.current, line); }, [line, reveal]);
+  return { lineRef, rowRef };
+}
+
 /**
  * MAGIC1 A1 — Ask's one line after the person's words. ONE prop for the words: MAGIC1 A2 fills it from the language
  * lane's reply line (`view.reply`), and from the kept and undone receipts. `action` sits beside it (Undo after Keep).
  */
-export function AskReply({ line, kind = 'reply', detail = null, action = null }: Readonly<{ line: string | null; kind?: 'reply' | 'hint' | 'kept' | 'undone';
+export function AskReply({ line, kind = 'reply', detail = null, action = null, reveal = true }: Readonly<{ line: string | null; kind?: 'reply' | 'hint' | 'kept' | 'undone';
   /** After Keep: what the kept change did, in Ask's own description (CP1 §11's meaningful change summary). */
-  detail?: string | null; action?: ReactNode }>) {
-  return line || action ? <div data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-slide-up-fade">
-    {line ? <p data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
+  detail?: string | null; action?: ReactNode;
+  /** False for a line already on screen when the thread opened: it is shown at once, not said again. */
+  reveal?: boolean }>) {
+  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
+  return line || action ? <div ref={rowRef} data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
+    {line ? <p ref={lineRef} data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
       className="min-w-0 max-w-full break-words text-[13px] leading-5 text-primary">{line}</p> : null}
     {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
@@ -163,12 +217,42 @@ function useAskWorkingClock(): number | null {
  */
 export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
   const seconds = useAskWorkingClock();
+  const sentence = useRef<HTMLSpanElement>(null);
+  const previous = useRef(line);
+  // A new sentence fades in while the one it replaces fades out from the same place; the first one is simply there.
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = line;
+    const now = sentence.current;
+    const holder = now?.parentElement;
+    if (!now || !holder || before === line || askMotionStill() || typeof now.animate !== 'function') return undefined;
+    now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ASK_CROSSFADE_MS, easing: ASK_SPOKEN_EASE });
+    const ghost = document.createElement('span');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.setAttribute('data-ask-working-leaving', 'true');
+    ghost.className = 'pointer-events-none absolute left-0 top-0 w-full';
+    ghost.textContent = before;
+    holder.appendChild(ghost);
+    const gone = () => { ghost.remove(); };
+    const fade = typeof ghost.animate === 'function' ? ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ASK_CROSSFADE_MS, easing: ASK_SPOKEN_EASE }) : null;
+    if (fade) fade.onfinish = gone; else gone();
+    return gone;
+  }, [line]);
   return <div data-ask-working="true" data-ask-thread-row="working" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-slide-up-fade">
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
-      <span>{line}</span>
+      <span className="relative min-w-0"><span ref={sentence}>{line}</span></span>
       {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{askWorkingElapsed(seconds)}</span>}
     </p>
+    {action}
+  </div>;
+}
+
+/** A request that ended without a draft, said where the working line stood. Its words are announced by the live region, so this copy is hidden from screen readers. */
+function AskOutcome({ line, action, reveal }: Readonly<{ line: string; action: ReactNode; reveal: boolean }>) {
+  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
+  return <div ref={rowRef} data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1">
+    <p ref={lineRef} aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{line}</p>
     {action}
   </div>;
 }
@@ -302,6 +386,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   }, [replyKind]);
   const threadRef = useRef<HTMLDivElement>(null);
   useAskThreadGlide(threadRef);
+  // A reply or outcome already on screen when the thread opened is shown at once; later ones are said.
+  const spoken0 = useRef({ reply, outcome: outcome?.line ?? null });
   // Rows on screen when the thread opened stay still; rows added after slide up into place.
   const mountedRows = useRef<ReadonlySet<string> | null>(null);
   mountedRows.current ??= new Set([...messages.map(message => message.id), ...(acknowledged ? [acknowledged.id] : [])]);
@@ -365,11 +451,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     </div> : null}
     {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
     {working && !question ? <AskWorking line={working.line} action={replyAction ? <>{working.action}{replyAction}</> : working.action} />
-      : outcome && !question ? <div data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1 animate-slide-up-fade">
-        <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{outcome.line}</p>
-        {outcome.action}
-      </div>
-      : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+      : outcome && !question ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
+      : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
       data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
