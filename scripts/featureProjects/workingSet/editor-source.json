@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "61ddea192f79e2894cf478fa626c07a0d21503b7",
-  "editorRevision": "61ddea192f79e2894cf478fa626c07a0d21503b7",
+  "qualifiedBase": "4436d5dc05051ce1ed79d9fdbe6ec0073f9076ca",
+  "editorRevision": "4436d5dc05051ce1ed79d9fdbe6ec0073f9076ca",
   "files": [
     {
       "path": "index.html",
@@ -18536,8 +18536,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "566cb2d27941a22b2d21dc5620721685dc182895df68efddc32a28fd323ccab1",
-      "bytes": 23065
+      "sha256": "e4524377383cdf69063e631bc38bb801e6713f0eddf5dd15e5a599e12d0e0ae5",
+      "bytes": 25302
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
