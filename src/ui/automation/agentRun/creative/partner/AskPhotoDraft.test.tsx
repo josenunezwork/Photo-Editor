@@ -158,7 +158,8 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
       // The window slides across the photo while the picture inside slides back by as much: only transforms move.
       const wipe = (animate.mock.calls.slice(arrivals) as unknown as Array<[Keyframe[], KeyframeAnimationOptions]>)
-        .filter(([frames]) => 'transform' in frames[0]!);
+        // Only the wipe's horizontal slides: other arrivals on screen (the next-step chips) rise vertically.
+        .filter(([frames]) => String(frames[0]!.transform ?? '').startsWith('translateX'));
       expect(wipe[0]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(90px)' }], expect.objectContaining({ duration: 400 })]);
       expect(wipe[1]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(-90px)' }], expect.objectContaining({ duration: 400 })]);
       expect(layer.querySelector('[data-ask-before-seam="true"]')).not.toBeNull();
