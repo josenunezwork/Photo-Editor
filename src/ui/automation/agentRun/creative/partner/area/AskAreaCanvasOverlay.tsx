@@ -6,6 +6,8 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_AREA_POINT_CURSOR_CLASS, AskAreaCursor } from './AskAreaCursor';
+import { useAskAreaBrushScreenRadius } from './askAreaBrushSize';
 import {
   markEdgeDistance,
   resampleAreaMaskNearest,
@@ -558,6 +560,9 @@ export function AskAreaCanvasOverlay({
     }
   }, [active, area.toolMode, suppressed]);
 
+  // The Brush ring's screen radius; `[` and `]` resize it while Brush is on (askAreaBrushSize.ts).
+  const brushScreenRadiusPx = useAskAreaBrushScreenRadius(area.toolMode === 'brush', area.pendingRequest !== null);
+
   useEffect(() => {
     if (area.toolMode === 'idle') {
       setLiveBrushMask(null);
@@ -771,7 +776,7 @@ export function AskAreaCanvasOverlay({
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
   };
-  const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
+  const screenRadiusPx = brushScreenRadiusPx;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
   const downloadArcRadius = brushRadiusDocPx + 7 / Math.max(0.05, viewport.zoom);
   const downloadPercent = download ? Math.max(1, Math.floor((100 * download.loaded) / Math.max(1, download.total))) : 0;
@@ -1092,7 +1097,7 @@ export function AskAreaCanvasOverlay({
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'application' : undefined}
         aria-label={interactive ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark) : undefined}
-        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0' : 'pointer-events-none'}`}
+        className={`absolute ${interactive ? `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'} touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0` : 'pointer-events-none'}`}
         style={frame}
         onKeyDown={handleKeyDown}
         onFocus={() => { if (interactive) setAskAreaSurfaceFocused(true); }}
@@ -1196,33 +1201,12 @@ export function AskAreaCanvasOverlay({
             left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
             width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
+        {interactive && area.toolMode === 'point' && cursorDoc ? (
+          <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom} />
+        ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
-          <svg
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full"
-            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
-          >
-            <circle
-              cx={cursorDoc.x}
-              cy={cursorDoc.y}
-              r={brushRadiusDocPx}
-              fill="none"
-              stroke="rgb(18 18 24 / 0.85)"
-              strokeWidth="4"
-              vectorEffect="non-scaling-stroke"
-            />
-            <circle
-              cx={cursorDoc.x}
-              cy={cursorDoc.y}
-              r={brushRadiusDocPx}
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth="2"
-              strokeDasharray={erasing ? '4 3' : undefined}
-              data-ask-area-brush-erasing={erasing ? 'true' : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
+          <AskAreaCursor mode="brush" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={erasing}
+            pressed={liveBrushMask !== null} zoom={viewport.zoom} />
         ) : null}
       </div>
     </section>,
