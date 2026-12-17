@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_FAILURE_CAUSE_COPY } from './generalImageRecoveryCopy';
 const signedOut = {
   taskId: 'task', phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-auth',
   engineProblem: { kind: 'cli-signed-out', tool: 'claude-cli' },
-  error: 'The Claude CLI is not signed in, so every planner and critic turn is refused. /Users/someone/.local/bin/claude',
+  error: 'The Claude CLI is not signed in, so every planner and critic turn is refused. /Users/person/.local/bin/claude',
   notice: null, candidates: [], steps: [], modelCalls: 1, transitionPending: false, imageServiceFailure: null,
 } as unknown as GeneralImageTaskView;
 const help = (view: GeneralImageTaskView) => generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false });
