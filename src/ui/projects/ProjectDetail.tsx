@@ -3,7 +3,11 @@ import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
-import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
+import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
+import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResults, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication,
+  type AskSetGridResults } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
+import { ASK_SET_GRID_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
@@ -444,6 +448,34 @@ function ProjectResultPinnedRow({ count, columns, pinned }: { count: number; col
   </section>;
 }
 
+/**
+ * A project Ask result's one bar, in the band's seat across the top of the grid: what was made, Keep All (the ticked
+ * drafts) and Discard, both the set's own handlers. Busy buttons refuse with aria-disabled, as the band's do.
+ */
+function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; results: AskSetGridResults; before: CatalogueBefore | null }) {
+  const keeping = set.keepingAll;
+  const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
+    : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
+  const keepCount = results.keepAllTileIds.length;
+  const keepRefused = keeping || set.preparing || keepCount === 0;
+  return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
+    className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
+    data-ask-set-grid-bar="true">
+    <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
+    <span className="flex shrink-0 items-center gap-1">
+      {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
+      {set.preparing ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
+      {results.drafts > 0 || set.preparing ? <>
+        <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
+          data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
+        <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
+          title={ASK_SET_GRID_COPY.keepAllMeaning(keepCount)} data-ask-set-grid-keep-all={keepCount}
+          onClick={() => { if (!keepRefused) set.onKeepAll(); }}>{ASK_SET_GRID_COPY.keepAll}</button>
+      </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
+    </span>
+  </section>;
+}
+
 export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
@@ -686,11 +718,26 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
   const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
+  // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridResults); it takes the
+  // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
+  useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
+  const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
+  const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
+  const askResults = useMemo(() => askSet ? askSetGridResults(askSet.tiles) : null, [askSet]);
+  // The project whose look proposal is folded: asking Ask for something folds it, and it stays folded until Show.
+  const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
+  const askedHere = askSet !== null;
+  useEffect(() => { if (askedHere) setLookFoldedFor(project.id); }, [askedHere, project.id]);
+  const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
+    if (askSet && askResults) {
+      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askResults);
+      if (resultGridShown(askOrder)) return askOrder;
+    }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
     return resultGridShown(order) ? order : null;
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal]);
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
   // The windowed grid holds everything below the pinned row.
@@ -2429,6 +2476,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       focus: grid.focus,
       blur: grid.blur,
       check: (ref, extendRange) => {
+        // While Ask's drafts are on the grid a draft's tick includes it in Keep All.
+        const askResult = askResults?.byRef.get(ref.id);
+        if (askSet && askResult?.state === 'ready') { askSet.onToggle(askResult.tileId, !askResult.included); return; }
         if (extendRange) selection.selectRange(ref.id, gridDocuments, true);
         else selection.toggle(ref.id);
       },
@@ -2495,8 +2545,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
-    const lookState = photoResolvedStates.get(ref.id) ?? 'none';
-    const tileThumbnail = projectUnsavedSessionPreview(ref, session);
+    const askResult = askResults?.byRef.get(ref.id);
+    const askDraft = askResult?.state === 'ready' ? askResult : null;
+    // An Ask draft shows as the tile's preview; held Before drops it, so the tile shows its original.
+    const lookState = askResult && askResult.state !== 'none' ? (askDraft && holdingOriginals ? 'none' : askResult.state) : photoResolvedStates.get(ref.id) ?? 'none';
+    const tileThumbnail = askDraft ? (holdingOriginals ? null : askDraft.afterUrl) : projectUnsavedSessionPreview(ref, session);
     const isPlaceholder = ref.source.kind === 'placeholder';
     // Revision counts belong only to the exact project/ref captured by this live document.
     const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
@@ -2520,8 +2573,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
     return (
       <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
-        selected={selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
-        working={working} selectionMode={selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+        selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
+        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
         triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
@@ -3214,7 +3267,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
+      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
@@ -3248,7 +3301,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopKeep: () => stopCatalogueKeepAll(project.id),
           onQuickExport: runQuickExport,
           onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-        }} />
+        }} />}
 
       {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
         {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
@@ -3264,7 +3317,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
+      {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
+        <p className="min-w-0 truncate">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
+        <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
+      </div> : null}
+      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
