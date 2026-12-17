@@ -92,6 +92,8 @@ vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
 vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
+// Never finishes loading, as on a stalled connection: Color Range must open and work without it.
+vi.mock('@/ui/dialogs/PhotoActionDialog', () => new Promise(() => {}));
 // Captures exactly what MenuBar hands the dialog, so the wiring under test is
 // the real preview/submit path rather than the dialog's own markup.
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({

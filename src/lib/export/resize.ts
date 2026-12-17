@@ -1,5 +1,6 @@
 import type { PixelBuffer } from './encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { resampleWeights } from './resampleWeights';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { loadFiltersWasm, resizeExportPixelsWasm } from '@/lib/pixelOps/filtersWasm';
 
@@ -18,42 +19,6 @@ function resizeWasmTables(): Float32Array {
   tables.set(SRGB8_TO_LINEAR);
   for (let k = 1; k < 256; k++) tables[255 + k] = srgbToLinearChannel((k - .5) / 255);
   return (wasmTables = tables);
-}
-
-interface Weights {
-  start: number;
-  values: Float64Array;
-  coreStart: number;
-  coreEnd: number;
-}
-
-function sinc(value: number): number {
-  if (value === 0) return 1;
-  const radians = Math.PI * value;
-  return Math.sin(radians) / radians;
-}
-
-function weights(source: number, target: number): Weights[] {
-  const ratio = source / target;
-  const reducing = ratio > 1;
-  const radius = reducing ? 3 * ratio : 1;
-  return Array.from({ length: target }, (_, i) => {
-    const center = (i + .5) * ratio - .5;
-    const start = Math.max(0, Math.ceil(center - radius));
-    const end = Math.min(source - 1, Math.floor(center + radius));
-    const values = new Float64Array(end - start + 1);
-    let sum = 0;
-    for (let j = 0; j < values.length; j++) {
-      const distance = Math.abs(start + j - center);
-      const position = distance / ratio;
-      values[j] = reducing ? (position < 3 ? sinc(position) * sinc(position / 3) : 0) : 1 - distance;
-      sum += values[j]!;
-    }
-    for (let j = 0; j < values.length; j++) values[j]! /= sum;
-    const coreStart = Math.max(start, Math.floor(center - ratio) + 1);
-    const coreEnd = Math.min(end + 1, Math.ceil(center + ratio));
-    return { start, values, coreStart, coreEnd };
-  });
 }
 
 function bound(value: number, low: number, high: number): number {
@@ -81,7 +46,7 @@ export function resizeExportPixels(source: PixelBuffer, width: number, height: n
   const fast = resizeExportPixelsWasm(source.data, source.width, source.height, width, height, resizeWasmTables());
   if (fast) return { width, height, data: fast };
   const data = new Uint8Array(byteLength);
-  const xWeights = weights(source.width, width), yWeights = weights(source.height, height);
+  const xWeights = resampleWeights(source.width, width), yWeights = resampleWeights(source.height, height);
   const row = new Float64Array(source.width * 4);
   const verticalBounds = height < source.height ? { low: new Float64Array(row.length), high: new Float64Array(row.length) } : null;
   const horizontalBounds = width < source.width;
