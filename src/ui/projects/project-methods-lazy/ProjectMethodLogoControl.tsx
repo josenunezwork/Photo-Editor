@@ -1,5 +1,5 @@
 import { fitBrandMarkToSlot, prepareBrandMark } from '@/lib/automation/generalImage/logoPlacement';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type BrandMarkSet,
@@ -26,7 +26,6 @@ import {
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 import { FormRow } from './ProjectMethodFormRows';
-import { Slider } from '@/ui/primitives/Slider';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { RgbaView, type RgbaPixels } from './RgbaView';
@@ -47,17 +46,21 @@ function glyphReducedMotion(): boolean {
 }
 
 /**
- * A small decorative picture of one project-method number: a photo frame with the margin, the logo block or the
- * enlargement drawn to scale. Dragging its handle sets the same value the slider beside it holds (the slider keeps
- * the role, the name and the keyboard path), so the picture is aria-hidden and not a tab stop.
+ * One project-method number as a picture you drag: a photo frame with the margin, the logo block or the enlargement
+ * drawn to scale and a handle on the edge that moves. It is the control itself (role=slider with the label as its
+ * name, the same step, Page/Home/End keys and live onChange as the plain slider it replaced); the drawing is aria-hidden.
  */
-export function MethodValueGlyph({ kind, value, min, max, step, disabled = false, onChange }: {
+export function MethodValueGlyph({ kind, label, value, min, max, step, valueText, describedBy, disabled = false, thumbRef, onChange }: {
   readonly kind: MethodGlyphKind;
+  readonly label: string;
   readonly value: number;
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  readonly valueText?: string;
+  readonly describedBy?: string;
   readonly disabled?: boolean;
+  readonly thumbRef?: Ref<HTMLDivElement>;
   readonly onChange: (value: number) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -80,6 +83,18 @@ export function MethodValueGlyph({ kind, value, min, max, step, disabled = false
   const move = (event: { clientX: number; clientY: number }) => {
     const next = read(event);
     if (next !== null && next !== value) onChange(next);
+  };
+  const set = (raw: number) => { const next = snap(raw); if (next !== value) onChange(next); };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || event.metaKey || event.ctrlKey || event.altKey) return;
+    const big = step * 10;
+    const delta: Record<string, number> = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: big, PageDown: -big };
+    if (event.key === 'Home') set(min);
+    else if (event.key === 'End') set(max);
+    else if (event.key in delta) set(value + delta[event.key]);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
   };
   const fraction = max > min ? (value - min) / (max - min) : 0;
   let body;
@@ -109,40 +124,57 @@ export function MethodValueGlyph({ kind, value, min, max, step, disabled = false
     handle = { cx: 6 + side, cy: 42 - side };
   }
   const instant = glyphReducedMotion();
+  const ease = instant ? undefined : 'cubic-bezier(0.2, 0, 0, 1)';
   return (
-    <svg
-      aria-hidden="true"
-      className={`h-9 w-12 shrink-0 touch-none text-secondary ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
+    <div
+      aria-describedby={describedBy}
+      aria-disabled={disabled || undefined}
+      aria-label={label}
+      aria-orientation="horizontal"
+      aria-valuemax={max}
+      aria-valuemin={min}
+      aria-valuenow={value}
+      aria-valuetext={valueText}
+      className={`focus-ring group h-12 w-16 shrink-0 touch-none rounded text-secondary ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
       data-project-method-glyph={kind}
       data-project-method-glyph-fraction={fraction.toFixed(3)}
-      fill="none"
+      onKeyDown={onKeyDown}
+      onPointerCancel={() => setActive(false)}
       onPointerDown={event => {
         if (disabled) return;
         event.preventDefault();
+        event.currentTarget.focus();
         event.currentTarget.setPointerCapture?.(event.pointerId);
         setActive(true);
         move(event);
       }}
       onPointerMove={event => { if (active && !disabled) move(event); }}
       onPointerUp={event => { event.currentTarget.releasePointerCapture?.(event.pointerId); setActive(false); }}
-      onPointerCancel={() => setActive(false)}
-      ref={ref}
-      stroke="currentColor"
-      strokeWidth="1.5"
-      style={{ vectorEffect: 'non-scaling-stroke' }}
-      viewBox="0 0 64 48"
+      ref={thumbRef}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
     >
-      <rect height={h} rx="2" width={w} x={x} y={y} />
-      <g className="text-accent" stroke="currentColor">{body}</g>
-      <circle
-        className="fill-current text-accent"
-        cx={handle.cx}
-        cy={handle.cy}
-        r={active ? 3.5 : 2.5}
-        stroke="none"
-        style={instant ? undefined : { transition: 'r 120ms cubic-bezier(0.2, 0, 0, 1)' }}
-      />
-    </svg>
+      <svg aria-hidden="true" className="block h-12 w-16" fill="none" ref={ref} stroke="currentColor" strokeWidth="1.5" viewBox="0 0 64 48">
+        <rect height={h} rx="2" style={{ vectorEffect: 'non-scaling-stroke' }} width={w} x={x} y={y} />
+        <g className="text-accent" stroke="currentColor" style={{ vectorEffect: 'non-scaling-stroke' }}>{body}</g>
+        <circle
+          className={`fill-current text-accent opacity-0 ${disabled ? '' : 'group-hover:opacity-25 group-focus-visible:opacity-25'}`}
+          cx={handle.cx}
+          cy={handle.cy}
+          r="6"
+          stroke="none"
+          style={{ transition: ease ? `opacity 120ms ${ease}` : undefined }}
+        />
+        <circle
+          className="fill-current text-accent"
+          cx={handle.cx}
+          cy={handle.cy}
+          r={active ? 3.5 : 2.5}
+          stroke="none"
+          style={{ transition: ease ? `r 120ms ${ease}` : undefined }}
+        />
+      </svg>
+    </div>
   );
 }
 
@@ -494,27 +526,14 @@ export function ProjectMethodLogoControl({
                   <MethodValueGlyph
                     disabled={disabled || matchOriginal}
                     kind="size"
+                    label={COPY.logoWidthLabel}
+                    valueText={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
                     max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
                     min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
                     onChange={value => onChange({ policy: 'replace', mark: { ...activeMark, size: Math.round(value * 10) / 1000 } })}
                     step={1}
                     value={widthPercent}
                   />
-                  <div className="w-56">
-                    <Slider
-                      disabled={disabled || matchOriginal}
-                      label={COPY.logoWidthLabel}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
-                      min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
-                      onChange={value => onChange({
-                        policy: 'replace',
-                        mark: { ...activeMark, size: Math.round(value * 10) / 1000 },
-                      })}
-                      step={1}
-                      value={widthPercent}
-                      valueText={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
-                    />
-                  </div>
                   <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{widthPercent}%</span>
                 </div>
               </FormRow>
@@ -524,27 +543,14 @@ export function ProjectMethodLogoControl({
                   <MethodValueGlyph
                     disabled={disabled || matchOriginal}
                     kind="inset"
+                    label={COPY.logoInsetLabel}
+                    valueText={COPY.logoInsetValue(insetPercent, insetPixels)}
                     max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
                     min={0}
                     onChange={value => onChange({ policy: 'replace', mark: withReplacementMarkInset(activeMark, value / 100) })}
                     step={0.5}
                     value={insetPercent}
                   />
-                  <div className="w-56">
-                    <Slider
-                      disabled={disabled || matchOriginal}
-                      label={COPY.logoInsetLabel}
-                      max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
-                      min={0}
-                      onChange={value => onChange({
-                        policy: 'replace',
-                        mark: withReplacementMarkInset(activeMark, value / 100),
-                      })}
-                      step={0.5}
-                      value={insetPercent}
-                      valueText={COPY.logoInsetValue(insetPercent, insetPixels)}
-                    />
-                  </div>
                   <span aria-hidden="true" className="whitespace-nowrap text-[11px] tabular-nums text-secondary">{COPY.logoInsetValue(insetPercent, insetPixels)}</span>
                 </div>
               </FormRow>
