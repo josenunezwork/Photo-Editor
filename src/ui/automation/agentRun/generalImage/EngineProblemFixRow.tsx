@@ -4,6 +4,7 @@ import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/en
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
@@ -82,11 +83,11 @@ function RestartEngine({ className, runActive }: Readonly<{ className: string; r
   const confirm = confirming && active;
   return <>
     <button type="button" data-engine-problem-fix-action="restart-engine" data-engine-problem-restart={confirm ? 'confirm' : busy ? 'busy' : 'ready'}
-      className={`${className} w-fit`} disabled={busy} onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+      className={`${className} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} {...busyRefusal(busy, (event: ReactMouseEvent<HTMLButtonElement>) => {
         if (active && !confirming) { setConfirming(true); return; }
         setConfirming(false);
         void desktopEngineStart.restart(event, () => void generalImageConnection.discover());
-      }}>{confirm ? DESKTOP_ENGINE_COPY.restartConfirm : DESKTOP_ENGINE_COPY.restart}</button>
+      })}>{confirm ? DESKTOP_ENGINE_COPY.restartConfirm : DESKTOP_ENGINE_COPY.restart}</button>
     {confirm ? <span role="status" className="text-[12px] leading-4 text-secondary">{DESKTOP_ENGINE_COPY.restartStopsRun}</span> : null}
   </>;
 }
