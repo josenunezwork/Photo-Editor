@@ -11,7 +11,7 @@ const STATE_WORDS: Readonly<Record<GeneralImageLiveRequirementState, string>> = 
 
 /** Words for the live list of a request's parts under the step rail. */
 export const GENERAL_IMAGE_LIVE_REQUIREMENTS_COPY = {
-  heading: 'What you asked',
+  heading: 'Parts of your request',
   more: (count: number) => `+ ${countNoun(count, 'more', 'more')}`,
   row: (text: string, state: GeneralImageLiveRequirementState) => `${text}, ${STATE_WORDS[state]}`,
 } as const;

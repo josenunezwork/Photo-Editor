@@ -59,10 +59,10 @@ function RequirementRow({ row, still }: Readonly<{ row: Row; still: boolean }>) 
   }, [done, still]);
   const textTone = row.state === 'open' || row.state === 'active' ? 'text-primary' : row.state === 'done' ? 'text-secondary' : 'text-muted';
   return <li aria-label={COPY.row(row.text, row.state)} data-general-image-requirement-row={row.state}
-    className="relative flex min-w-0 items-start gap-2 rounded px-1 text-[12px] leading-4">
+    className="relative flex min-w-0 items-start gap-2 rounded text-[12px] leading-4">
     <span ref={wash} aria-hidden="true" data-general-image-requirement-wash="true"
       className="pointer-events-none absolute inset-0 rounded opacity-0" style={{ background: 'color-mix(in srgb, var(--ask) 10%, transparent)' }} />
-    <span className="relative mt-0.5 inline-flex shrink-0" aria-hidden="true"><RequirementMark state={row.state} still={still} tick={tick} /></span>
+    <span className="relative mt-0.5 inline-flex w-4 shrink-0 justify-center" aria-hidden="true"><RequirementMark state={row.state} still={still} tick={tick} /></span>
     <span className={`relative min-w-0 break-words ${textTone}`}>{row.text}</span>
   </li>;
 }
