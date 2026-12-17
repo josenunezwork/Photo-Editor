@@ -11,7 +11,7 @@ import { Select } from '@/ui/primitives/Select';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Info, Play, Sparkles, X } from 'lucide-react';
 
 import {
   BUILT_IN_AUTOMATION_RECIPES,
@@ -35,6 +35,10 @@ import {
   type ProjectAutomationJobReceipt,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 export interface ProjectAutomationWorkspaceProps {
   /** A project may disappear while this surface is open; that state stays actionable. */
@@ -749,10 +753,7 @@ export function ProjectAutomationWorkspace({
                   type="button"
                 >
                   {running ? (
-                    <Loader2
-                      aria-hidden="true"
-                      className="h-4 w-4 animate-spin"
-                    />
+                    <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}

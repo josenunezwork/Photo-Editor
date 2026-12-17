@@ -1,4 +1,4 @@
-import { ArrowRight, Check, CircleHelp, EyeOff, ImagePlus, Images, LoaderCircle, X } from 'lucide-react';
+import { ArrowRight, Check, CircleHelp, EyeOff, ImagePlus, Images, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -11,6 +11,10 @@ import {
 } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
 import { useRecordedReplayDraft } from './useRecordedReplayDraftState';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 
 export { RECORDED_PICTURE_COPY } from './recordedPictureCopy';
@@ -157,7 +161,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
         ><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>
         <span className="flex-1" />
         <label className={PICK_ACTION} title={progress ?? RECORDED_REPLAY_DRAFT_COPY.body}>
-          {busy ? <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin" /> : <ImagePlus aria-hidden="true" className="h-3 w-3" />}
+          {busy ? <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span> : <ImagePlus aria-hidden="true" className="h-3 w-3" />}
           {busy ? RECORDED_REPLAY_DRAFT_COPY.trying : RECORDED_REPLAY_DRAFT_COPY.pick}
           <input
             accept="image/*"

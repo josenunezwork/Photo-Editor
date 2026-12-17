@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { SlidersHorizontal, X } from 'lucide-react';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { ChannelMixerMatrix, type ChannelMixerCell } from '@/ui/panels/properties/custom/ChannelMixerMatrix';
 import { CHANNEL_MIXER_EDITOR_COPY as COPY } from '@/ui/panels/properties/channelMixerReviewCopy';
 import { CHANNEL_MIXER_WEIGHTS, type ChannelMixerApplyResult, type ChannelMixerRecipe, type ChannelMixerReviewOwner, type ChannelMixerWeight } from '@/ui/panels/properties/channelMixerReviewOwner';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
@@ -20,7 +21,6 @@ import {
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
-import { Slider } from '@/ui/primitives/Slider';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { applyChannelMixerReview, type ChannelMixerApply } from './channelMixerReviewApply';
 import { boundedChannelMixerText, channelMixerDraft, channelMixerNumber, CHANNEL_MIXER_ROWS, readChannelMixerDraft,
@@ -45,6 +45,8 @@ const CHANNEL_DOT_CLASS: Record<ChannelMixerOutput, string> = {
 
 const FIELD_CLASS =
   'focus-ring h-8 w-full rounded bg-elevated px-2 text-right text-[12px] text-primary tabular-nums shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-40 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
+
+const MATRIX_RANGE = { min: -2, max: 2, step: 0.01 } as const;
 
 const QUIET_ROW_BUTTON =
   'focus-ring rounded px-2 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100 [@media(pointer:coarse)]:min-h-11';
@@ -89,7 +91,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
     if (!canReplace()) return;
     const form = formRef.current;
     if (!form) return;
-    const text = Object.is(nextValue, -0) ? '0' : String(nextValue);
+    const text = Object.is(nextValue, -0) || nextValue === 0 ? '0' : String(Number(nextValue.toFixed(6)));
     const input = form.elements.namedItem(field);
     if (input instanceof HTMLInputElement) {
       input.value = text;
@@ -105,6 +107,13 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
     const dialog = closeRef.current?.closest('[data-channel-mixer-review]');
     if (active instanceof HTMLElement && dialog?.contains(active) && active.matches(':disabled')) closeRef.current?.focus({ preventScroll: true });
   }, [enabled]);
+
+  const matrixValues = {} as Record<ChannelMixerWeight, number>;
+  const matrixDefaults = {} as Record<ChannelMixerWeight, number>;
+  for (const field of CHANNEL_MIXER_WEIGHTS) {
+    matrixValues[field] = channelMixerNumber(draft[field], field, original[field]) ?? 0;
+    matrixDefaults[field] = field[0] === field[1] ? 1 : 0;
+  }
 
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
@@ -156,6 +165,13 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
               <span className="text-[11px] text-muted">{COPY.modeOriginal(original.monochrome)}</span>
             </div>
 
+            <div className="rounded-floating bg-control-fill p-3" data-channel-mixer-matrix=""
+              {...(enabled ? {} : { inert: '' })}>
+              <div className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>Weights at a glance</div>
+              <ChannelMixerMatrix defaultValues={matrixDefaults} label="Channel mixer weights" onChange={(cell: ChannelMixerCell, next) => updateFieldFromSlider(cell, next)}
+                values={matrixValues} {...MATRIX_RANGE} />
+            </div>
+
             {CHANNEL_MIXER_ROWS.map((row) => {
               const parsed = row.fields.map((field) => channelMixerNumber(draft[field], field, original[field]));
               const candidateValues = parsed.every((value): value is number => value !== null) ? parsed : null;
@@ -187,21 +203,8 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                     const inputId = `${baseId}-${field}`;
                     const fieldValue = parsed[index];
                     const invalid = fieldValue === null;
-                    return <div className="grid grid-cols-[76px_minmax(0,1fr)_76px_76px] items-center gap-2.5" key={field}>
+                    return <div className="grid grid-cols-[76px_minmax(0,1fr)_76px] items-center gap-2.5" key={field}>
                       <label className="truncate text-[12px] text-secondary" htmlFor={inputId}>{COPY.inputs[index]}</label>
-                      <Slider
-                        ariaLabel={`${COPY.fieldLabel(COPY.outputs[row.name], COPY.inputs[index])} slider`}
-                        disabled={!enabled}
-                        fineDrag
-                        label={COPY.inputs[index]}
-                        max={2}
-                        min={-2}
-                        onChange={(next) => updateFieldFromSlider(field, next)}
-                        origin={0}
-                        step={0.01}
-                        value={fieldValue ?? 0}
-                        valueText={draft[field]}
-                      />
                       <input aria-describedby={helpId} aria-label={COPY.fieldLabel(COPY.outputs[row.name], COPY.inputs[index])}
                         aria-invalid={invalid || undefined} autoComplete="off"
                         className={FIELD_CLASS}
