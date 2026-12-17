@@ -1107,7 +1107,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
-    'LookRequestField.tsx', 'catalogueLookPreviewCopy.ts',
+    'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
