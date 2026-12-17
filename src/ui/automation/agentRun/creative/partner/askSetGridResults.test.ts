@@ -11,6 +11,7 @@ import {
   publishAskSetGrid,
   type AskSetGridPublication,
 } from './askSetGridResults';
+import { askSetGridResultsFor } from '@/ui/projects/askSetGridBridge';
 import type { AskSetTileView } from './useAskSetController';
 
 function tile(ordinal: number, patch: Partial<AskSetTileView> = {}): AskSetTileView {
@@ -96,9 +97,14 @@ describe('the bridge', () => {
     expect(askSetGridHosted('project')).toBe(true);
     second();
     expect(askSetGridHosted('project')).toBe(false);
-    const publication = { projectId: 'project' } as AskSetGridPublication;
+    const publication = { projectId: 'project', tiles: [tile(1)] } as unknown as AskSetGridPublication;
     publishAskSetGrid(publication);
     expect(askSetGridFor('project')).toBe(publication);
     expect(askSetGridFor('other')).toBeNull();
+    // The project page reads the results Ask mapped when it published, without importing Ask's mapping.
+    expect(askSetGridResultsFor('project')?.byRef.get('photo-1')?.state).toBe('ready');
+    expect(askSetGridResultsFor('other')).toBeNull();
+    publishAskSetGrid(null);
+    expect(askSetGridResultsFor('project')).toBeNull();
   });
 });

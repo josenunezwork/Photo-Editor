@@ -4,9 +4,9 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
-import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResults, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication,
-  type AskSetGridResults } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
-import { ASK_SET_GRID_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
+  type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
+import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
@@ -718,12 +718,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
   const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
-  // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridResults); it takes the
+  // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
   const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
-  const askResults = useMemo(() => askSet ? askSetGridResults(askSet.tiles) : null, [askSet]);
+  const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
   // The project whose look proposal is folded: asking Ask for something folds it, and it stays folded until Show.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
   const askedHere = askSet !== null;
