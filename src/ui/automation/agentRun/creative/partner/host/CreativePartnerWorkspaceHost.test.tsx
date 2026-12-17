@@ -639,8 +639,8 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        // The header's engine chip comes first; its name starts with its visible words.
-        .toEqual([expect.stringMatching(new RegExp(`^${ASK_ENGINE_CHIP_COPY.label.linking}, `, 'u')), ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
+        // The header's engine chip comes first: a found engine needs a look, and its name is its visible words.
+        .toEqual([ASK_ENGINE_CHIP_COPY.tip.attention,ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
