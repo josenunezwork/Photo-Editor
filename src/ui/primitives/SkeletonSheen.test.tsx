@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { GeometryProgressDialog } from '@/ui/canvas/GeometryProgressDialog';
@@ -46,5 +46,20 @@ describe('skeleton sheen', () => {
     render(<GeometryProgressDialog work={{ label: 'Working…', cancel: null }} />);
     expect(document.querySelector('[data-geometry-progress-waiting] [data-skeleton-sheen]')).not.toBeNull();
     expect(document.querySelector('.animate-pulse')).toBeNull();
+  });
+  it('follows the reduced-motion setting while mounted', () => {
+    let matches = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return matches; },
+      addEventListener: (_: string, fn: () => void) => { listeners.add(fn); },
+      removeEventListener: (_: string, fn: () => void) => { listeners.delete(fn); },
+    }));
+    const { container } = render(<SkeletonSheen />);
+    expect(container.querySelector('animate')).not.toBeNull();
+    act(() => { matches = true; listeners.forEach((fn) => { fn(); }); });
+    expect(container.querySelector('animate')).toBeNull();
+    act(() => { matches = false; listeners.forEach((fn) => { fn(); }); });
+    expect(container.querySelector('animate')).not.toBeNull();
   });
 });
