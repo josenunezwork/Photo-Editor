@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c17fc219ca1646d9db92edb199d56c43de5287b9",
-  "editorRevision": "c17fc219ca1646d9db92edb199d56c43de5287b9",
+  "qualifiedBase": "4634ded26978b8385a5a4d79e4789d66fa40c489",
+  "editorRevision": "4634ded26978b8385a5a4d79e4789d66fa40c489",
   "files": [
     {
       "path": "index.html",
@@ -17461,8 +17461,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "13c5e636d8b0c0c4bee0399266b97d6d2dc91cda0a42aaef254d8c5f3a577e51",
-      "bytes": 22143
+      "sha256": "af915ed05393046be8653839566ceb92cc50047fda21bae189f0a8af4b76f19d",
+      "bytes": 22665
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -17486,8 +17486,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "b9a93b65894982abbbf1700859d62ebe9d6e83f932bef695f8263d134ddfb126",
-      "bytes": 8716
+      "sha256": "f4c4318fa388a823cec958e3a0317dbb22217d69995a27a64dd0fcd310757458",
+      "bytes": 8751
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17560,14 +17560,19 @@
       "bytes": 15868
     },
     {
+      "path": "src/ui/panels/properties/custom/BipolarBar.tsx",
+      "sha256": "e9c0a5b2c8792d99abc7ed822219c4f5b573384c150627e0acb2ad522ad529cd",
+      "bytes": 2081
+    },
+    {
       "path": "src/ui/panels/properties/custom/ChannelMixerMatrix.tsx",
       "sha256": "55acc3d327fb4c262c9fb2ac945b095bd29f7fd3ec0d9fbff39cb3acfc036590",
       "bytes": 14657
     },
     {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "5d09b6fd923ffffcb1755e2701af5f17ccebd16c9dbccc2b7bf5d58a2a1f84d1",
-      "bytes": 12558
+      "sha256": "e4c3eb9a257ef95feaa032b177d00eb7a26b9142ad79a6ef574006212e4926e6",
+      "bytes": 13165
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
@@ -17616,8 +17621,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/customControlRegistry.ts",
-      "sha256": "0eb5907e0cb3e8b2fe16e7b4c2f9e12637c4388c8dc8a13a8e274bb8ec16a9f1",
-      "bytes": 9581
+      "sha256": "e0180a7ced734ba6579747676934d689cf62a83befed6449219785104f830557",
+      "bytes": 12155
     },
     {
       "path": "src/ui/panels/properties/effectColorReviewCopy.ts",
