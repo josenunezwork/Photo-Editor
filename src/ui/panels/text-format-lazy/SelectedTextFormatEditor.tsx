@@ -37,9 +37,9 @@ const snapScrub = (value: number, min: number, max: number, step: number): numbe
 /** A 16-unit-grid picture of what the number does: size and weight and width act on an "Aa", tracking spreads three letters. */
 function TextFormatGlyph({ field, value }: { readonly field: TextFormatNumber; readonly value: number }) {
   const { min, max } = TEXT_FORMAT_NUMBERS[field];
-  const t = (value - min) / (max - min);
   if (field === 'letterSpacing') {
-    const spread = 2.5 + t * 9;
+    // Letters never touch at 0 (7 units apart for a 4-unit letter); negatives squeeze toward overlap, positives open up.
+    const spread = value < 0 ? 7 + value * 0.2 : 7 + value * 0.07;
     return <span aria-hidden="true" className={GLYPH_TILE} data-glyph={field}>
       <svg className="h-4 w-8" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 32 16">
         {[-1, 0, 1].map(slot => <path className={'motion-reduce:transition-none transition-transform duration-150 ease-pro'}
@@ -49,9 +49,9 @@ function TextFormatGlyph({ field, value }: { readonly field: TextFormatNumber; r
   }
   // Size runs on a log curve so 6 to 400 px reads evenly; the glyph itself stays inside its 32-unit tile.
   const sizeT = Math.log(value / min) / Math.log(max / min);
-  const style = field === 'fontSize' ? { fontSize: `${(9 + sizeT * 15).toFixed(1)}px` }
-    : field === 'fontWeight' ? { fontWeight: Math.round(Math.min(900, Math.max(100, value)) / 100) * 100 }
-      : { transform: `scaleX(${(value / 100).toFixed(2)})` };
+  const style = field === 'fontSize' ? { fontSize: `${(8 + sizeT * 18).toFixed(1)}px` }
+    : field === 'fontWeight' ? { fontSize: '22px', fontWeight: Math.round(Math.min(900, Math.max(100, value)) / 100) * 100 }
+      : { fontSize: '22px', transform: `scaleX(${Math.min(1.5, Math.max(0.5, value / 100)).toFixed(2)})` };
   return <span aria-hidden="true" className={GLYPH_TILE} data-glyph={field}>
     <span className={'font-sans leading-none ' + GLYPH_EASE} style={style}>Aa</span>
   </span>;
@@ -70,14 +70,18 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
 }) {
   const { min, max, step } = TEXT_FORMAT_NUMBERS[field];
   const dragging = useRef(null as number | null);
-  const fraction = (value - min) / (max - min);
+  // Size is perceptual: a log scale puts the common 12 to 72 px range across most of the bar. Typed values stay exact.
+  const logScale = field === 'fontSize';
+  const toFraction = (v: number) => logScale ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
+  const fromFraction = (t: number) => logScale ? min * Math.pow(max / min, t) : min + t * (max - min);
+  const fraction = toFraction(value);
   const origin = min < 0 && max > 0 ? -min / (max - min) : 0;
   const from = Math.min(origin, fraction);
   const to = Math.max(origin, fraction);
   const at = (event: PointerEvent<HTMLDivElement>): number => {
     const box = event.currentTarget.getBoundingClientRect();
     const t = box.width > 0 ? (event.clientX - box.left) / box.width : 0;
-    return snapScrub(min + Math.min(1, Math.max(0, t)) * (max - min), min, max, step);
+    return snapScrub(fromFraction(Math.min(1, Math.max(0, t))), min, max, step);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || !SCRUB_KEYS.has(event.key) || event.metaKey || event.ctrlKey) return;

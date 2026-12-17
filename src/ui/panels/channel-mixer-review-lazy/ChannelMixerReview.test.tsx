@@ -41,3 +41,13 @@ it('locks the matrix once the review can no longer change anything', () => {
   open(false);
   expect(document.querySelector('[data-channel-mixer-matrix]')?.hasAttribute('inert')).toBe(true);
 });
+
+it('writes row totals as a rounded percent and folds the typed fields into a closed disclosure', () => {
+  open();
+  const tile = screen.getByRole('slider', { name: 'Red output from Green' });
+  for (const _ of [1, 2, 3]) { fireEvent.keyDown(tile, { key: 'ArrowRight' }); fireEvent.keyUp(tile, { key: 'ArrowRight' }); }
+  expect(document.body.textContent).toContain('Row total: 103%');
+  expect(document.body.textContent).not.toMatch(/Row total: \d+\.\d{3,}/);
+  const field = screen.getByRole('textbox', { name: 'Red output from green input' });
+  expect(field.closest('details')?.hasAttribute('open')).toBe(false);
+});
