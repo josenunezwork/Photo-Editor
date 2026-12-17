@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -19,6 +19,7 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCop
 import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
+import { LookRequestField } from './LookRequestField';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
@@ -118,7 +119,49 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
 
-function SamplePair({ refId, photo, trial, state, updating = null, motion = null }: {
+/** The swap token: one result replacing another in place. */
+const SWAP_MS = 160;
+
+/**
+ * When the look changes, the After result it replaces stays on top for one swap and fades out, so the tile is seen
+ * turning into the new look instead of jumping. Keyed on the look line, so only a new look crossfades; the first
+ * result has nothing to fade from. Without Web Animations, or under reduced motion, the new result simply shows.
+ */
+function useAfterCrossfade(after: RgbaPixels | undefined, lookKey: string, dimmed: boolean) {
+  const shown = useRef<{ readonly after: RgbaPixels; readonly key: string; readonly dimmed: boolean } | null>(null);
+  const [leaving, setLeaving] = useState<{ readonly after: RgbaPixels; readonly dimmed: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const before = shown.current;
+    // While the old result waits (dimmed) for the new look, it still belongs to the old look's key. A frame that went
+    // back to its working view has nothing to fade from: the new result fades in over that view instead.
+    shown.current = after ? { after, key: dimmed && before ? before.key : lookKey, dimmed } : null;
+    if (!after || !before || before.after === after || before.key === lookKey || reducedMotion()
+      || typeof Element === 'undefined' || typeof Element.prototype.animate !== 'function') return;
+    setLeaving({ after: before.after, dimmed: before.dimmed });
+  }, [after, lookKey, dimmed]);
+  return { leaving, done: () => setLeaving(null) };
+}
+
+function LeavingAfter({ pixels, dimmed, label, onDone }: {
+  readonly pixels: RgbaPixels;
+  readonly dimmed: boolean;
+  readonly label: string;
+  readonly onDone: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'forwards' });
+    if (!animation) { onDone(); return; }
+    animation.onfinish = onDone;
+    return () => animation.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one fade per leaving result.
+  }, [pixels]);
+  return <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center" data-catalogue-look-proposal-leaving ref={host}>
+    <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={label} pixels={pixels} />
+  </div>;
+}
+
+function SamplePair({ refId, photo, trial, state, updating = null, motion = null, lookKey = '', sheen = false }: {
   readonly refId: string;
   readonly photo: LibraryDocumentRef | undefined;
   readonly trial: ProjectSampleTrial | undefined;
@@ -127,6 +170,10 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
   readonly updating?: 'trying' | 'waiting' | null;
   /** A replaced sample slides out before its replacement slides in. */
   readonly motion?: 'leaving' | 'entering' | null;
+  /** The look line the shown result stands for; a new one crossfades the After frame. */
+  readonly lookKey?: string;
+  /** The look model is downloading: the house sheen sits over an After frame that has no result yet. */
+  readonly sheen?: boolean;
 }) {
   const [large, setLarge] = useState(false);
   const item = useRef<HTMLLIElement>(null);
@@ -147,6 +194,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
   // A result that arrives while this pair is on screen fades in over the working view; one already there does not.
   const sawWorking = useRef(false);
   if (!pixels && !trial) sawWorking.current = true;
+  const crossfade = useAfterCrossfade(pixels?.after, lookKey, Boolean(updating));
   const frames = <>
     <figure className={FRAME}>
       {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}`} fit label={COPY.before(title)} pixels={pixels.before} />
@@ -161,6 +209,8 @@ function SamplePair({ refId, photo, trial, state, updating = null, motion = null
       {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
         : trial ? <p className="px-1 text-center text-[11px] text-secondary">{METHODS_COPY.noSampleResult}</p>
           : <WorkingAfter active={trying} photo={photo} title={title} />}
+      {pixels && crossfade.leaving ? <LeavingAfter dimmed={crossfade.leaving.dimmed} label="" onDone={crossfade.done} pixels={crossfade.leaving.after} /> : null}
+      {sheen && !pixels && !trial ? <SkeletonSheen index={1} /> : null}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
@@ -379,26 +429,8 @@ function LookChips({ chips, disabled, onChip }: {
   </div>;
 }
 
-/**
- * One quiet field under the panel's buttons (beside the chips there is no room at 1280 px, and a row of its own would
- * push the first tile row off a 720 px window). Enter reads the words on this device and makes the change through the
- * chips' own path. The field is never disabled, so focus stays in it while the samples are tried again.
- */
-function LookWords({ inputRef, words, onWords, onSubmit }: {
-  readonly inputRef: RefObject<HTMLInputElement>;
-  readonly words: string;
-  readonly onWords: (words: string) => void;
-  readonly onSubmit: (words: string) => void;
-}) {
-  return <input aria-label={COPY.wordsLabel} autoComplete="off" className="focus-ring h-7 w-full min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-secondary"
-    data-catalogue-look-words enterKeyHint="done" onChange={event => onWords(event.target.value)}
-    onKeyDown={event => {
-      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !words.trim()) return;
-      event.preventDefault();
-      onSubmit(words);
-    }}
-    placeholder={COPY.wordsPlaceholder} ref={inputRef} spellCheck={false} type="text" value={words} />;
-}
+// The quiet field under the panel's buttons is `LookRequestField`: beside the chips there is no room at 1280 px, and a
+// row of its own would push the first tile row off a 720 px window.
 
 /**
  * The look the project page proposes on its own: three samples before and after, the look in one line, and one
@@ -478,6 +510,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     chips.revise({ ...authoring.settings, logos: { policy: 'keep' } }, chips.view.size === 'photos');
   };
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
+  const lookKey = tried ? lookSummary(tried, ownSize) : '';
+  const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
   const slots = sampleSlots;
   // The living preview shows the first sample whose result is on screen now.
   const previewCandidate = samples.map(trialFor).map(trial => trial?.trial?.result).map(result => result?.status === 'checks-passed' ? result.candidate : undefined).find(Boolean);
@@ -487,7 +521,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       {slots.map(({ id, motion }) => {
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
-        return <SamplePair key={id} photo={documentById.get(id)} refId={id} trial={trial ?? previous} motion={motion}
+        return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion}
           state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
@@ -533,6 +567,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
           {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
         </div>
+        {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
+        {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 basis-full overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
+          <span className="absolute inset-0 origin-left bg-[var(--accent)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
+            data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
+        </span> : null}
       </div>
       </div>
       <div className="grid shrink-0 gap-1">
@@ -548,7 +587,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         </button> : null}
         <button className={GHOST} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
         </div>
-        {nothingToShow || !tried ? null : <LookWords inputRef={wordsRef} onSubmit={submitWords} onWords={setWords} words={words} />}
+        {nothingToShow || !tried ? null : <LookRequestField echo={reply && reply.kind !== 'refusal' ? reply : null} inputRef={wordsRef}
+          onSubmit={submitWords} onWords={setWords} words={words} />}
       </div>
     </div>
     {nothingToShow || !tried ? null : <LookChips chips={chips} disabled={!proposal.canAdjust}
