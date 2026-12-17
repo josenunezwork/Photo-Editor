@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5e22bfb30f02ca03f453de771a202f9d6614b0b",
-  "editorRevision": "c5e22bfb30f02ca03f453de771a202f9d6614b0b",
+  "qualifiedBase": "aa80debde0e69d2f3b392c4565d0fd28e8f8bb9b",
+  "editorRevision": "aa80debde0e69d2f3b392c4565d0fd28e8f8bb9b",
   "files": [
     {
       "path": "index.html",
@@ -10,13 +10,13 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "f5f7e7bd5d2307a0ee75c13420979a03052e535d03e9d25068db7bb3ef304707",
-      "bytes": 323614
+      "sha256": "0eea9d9b49b2a8d5b777e35c8191b22da496538621e42efddd3017383670dd22",
+      "bytes": 322449
     },
     {
       "path": "package.json",
-      "sha256": "6c74bf81c63680cd477053fbff26d76e989fd120a1ac1abd18c8d15b9928c2b4",
-      "bytes": 1637,
+      "sha256": "bd5c84295ea5369bed644ee5b2273c8f164f38027a0fb2bdcfb707cdba13e5f9",
+      "bytes": 1589,
       "projection": "ordered-non-scripts-v1"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "path": "public/_headers",
-      "sha256": "0d92514d81a6ba9f36963d047091f9f498f9cef787c4326ca4bcda5eb80c1027",
-      "bytes": 7371
+      "sha256": "c61671169b58a4368fa4fe2bed254cb63f3657908676ff527f4034597a1a1853",
+      "bytes": 7307
     },
     {
       "path": "public/icon-192.png",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "cef4a642486c9789a6d50176db9869c06e5b14913a07c8adbdd7b0d8565386fc",
-      "bytes": 215859
+      "sha256": "c2c22bf454692aa3eaed873ecc3d3a6f8e937d565138bbe41a4f33f30e3ddde9",
+      "bytes": 214724
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -2016,8 +2016,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
-      "sha256": "e3daf7b476c660b482bd30cfeae5b942c7dc2f967fcdf7a15f211386e122a287",
-      "bytes": 15814
+      "sha256": "d4dad84c5526337f1c756637711fb743b169811a0e534f9f75db45c8fa866ab2",
+      "bytes": 13245
     },
     {
       "path": "scripts/marketplaceBatch/fixtures.ts",
@@ -2056,8 +2056,8 @@
     },
     {
       "path": "scripts/offline-plan.ts",
-      "sha256": "7218ed9f6adf8bc9ed7abad735db8a8d048a0c09296faaa43d883eb4655479af",
-      "bytes": 16834
+      "sha256": "55932ae368112c389bb635abc9ed04d27f34f64a6cfe60f703fe89588a2a9b09",
+      "bytes": 16586
     },
     {
       "path": "scripts/openai-automation-edit.ts",
@@ -2456,8 +2456,8 @@
     },
     {
       "path": "scripts/sw-build.ts",
-      "sha256": "6822ced419e1f4f6745a29592161cc0d40a20c61a0e8ca82a3fe5ed48e91c003",
-      "bytes": 47145
+      "sha256": "39518c4731415c38fd8504c88587c38dab629b62fd4b3ae4c5745db75251b3bc",
+      "bytes": 46837
     },
     {
       "path": "scripts/validate-automation.ts",
@@ -8756,8 +8756,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "9bcc4131be6ce64d4b9a0b702f5e19bed0cb98da35b73cdb11abcd10364e8d43",
-      "bytes": 23115
+      "sha256": "27fe370372573a4eea8b064d9ee425e9c47df2d908506924b275584d6b52c06f",
+      "bytes": 22055
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8781,8 +8781,8 @@
     },
     {
       "path": "src/lib/export/exportEncode.worker.ts",
-      "sha256": "71ddd78e3335281b2e2282d96de5a5c0a965e0e1ed8f5420e9e978f9d71b54aa",
-      "bytes": 5973
+      "sha256": "90eb5438a0fefe00f86934b24f9c1fed33e84a11654f24a70b0ed6ddab9c1dbc",
+      "bytes": 4834
     },
     {
       "path": "src/lib/export/exportEncodeOptions.ts",
@@ -8968,11 +8968,6 @@
       "path": "src/lib/export/tiff16.ts",
       "sha256": "9e9ff3db9b00bad57049d17e7117fdd35d33e1c5c6861cee069b773827aa285a",
       "bytes": 8082
-    },
-    {
-      "path": "src/lib/export/webpAvifEncode.ts",
-      "sha256": "dbb69badfb0c475e77e07bdb40975ba059c3fa4d88ef3c67e16b583b03eed275",
-      "bytes": 18970
     },
     {
       "path": "src/lib/export/webpLossless.ts",
@@ -20201,8 +20196,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "7a6edaa4db39bb215c5ac6406917b66e572cb70ef651b3d3ca0e9563743c91c6",
-      "bytes": 190599
+      "sha256": "8c89728dd3138bb6d7198369b66a32f534547a83fe778946dee6bdf73733d06b",
+      "bytes": 188596
     }
   ]
 }
