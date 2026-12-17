@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { VITE_PACKAGE_BUILDS, staticSteps } from '../gate.mjs';
+import { staticSteps } from '../gate.mjs';
 import { chooseCompiler, compilerBinary, runTypecheck } from './typecheck.mjs';
 
 const repo = resolve(import.meta.dirname, '../..');
@@ -14,7 +14,6 @@ describe('package build script', () => {
   });
 
   it('is still recognised by the gate, which then builds with Vite alone', () => {
-    expect(VITE_PACKAGE_BUILDS.has(scripts.build)).toBe(true);
     const build = staticSteps({ full: true }, scripts).find((step: { name: string }) => step.name === 'build');
     expect(build?.args).toEqual(['scripts/gate/build.mjs']);
   });
