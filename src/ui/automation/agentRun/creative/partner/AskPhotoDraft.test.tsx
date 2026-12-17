@@ -529,3 +529,141 @@ it('turns Before off while a Keep settles and back on once it has', () => {
   fireEvent.keyDown(before(), { key: ' ' });
   expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
 });
+
+describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)', () => {
+  const base = (): AskDraftBarProps => ({
+    name: 'Warmer', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: false, beforeAvailable: true, holding: false, onHoldChange: vi.fn(),
+    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
+  });
+  const beat = () => workspace.querySelector<HTMLElement>('[data-ask-keep="bar"]')!.dataset.askKeepReadyBeat;
+  const checking = (input: AskDraftBarProps): AskDraftBarProps => ({ ...input, keep: { ...input.keep, canKeep: false, checking: true } });
+
+  it('plays the ready beat once when the check finishes, and not again for the same draft', () => {
+    const input = base();
+    const rendered = render(<AskDraftBar {...checking(input)} />);
+    expect(beat()).toBeUndefined();
+    rendered.rerender(<AskDraftBar {...input} />);
+    expect(beat()).toBe('1');
+    // The same draft checked again (a strength change) stays quiet; a hold and its release do too.
+    rendered.rerender(<AskDraftBar {...checking(input)} />);
+    rendered.rerender(<AskDraftBar {...input} />);
+    rendered.rerender(<AskDraftBar {...input} holding keep={{ ...input.keep, canKeep: false }} />);
+    rendered.rerender(<AskDraftBar {...input} />);
+    expect(beat()).toBe('1');
+    // The next draft gets its own.
+    rendered.rerender(<AskDraftBar {...checking(input)} name="Cooler" />);
+    rendered.rerender(<AskDraftBar {...input} name="Cooler" />);
+    expect(beat()).toBe('2');
+  });
+
+  it('waits for the check to end with Keep available, and never plays for a draft with nothing to keep', () => {
+    const input = base();
+    const rendered = render(<AskDraftBar {...checking(input)} />);
+    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, samePhoto: true }} />);
+    expect(beat()).toBeUndefined();
+  });
+
+  it('plays once after the bar has arrived when the draft is keepable from the start', () => {
+    vi.useFakeTimers();
+    try {
+      const input = base();
+      const rendered = render(<AskDraftBar {...input} />);
+      act(() => { vi.advanceTimersByTime(359); });
+      expect(beat()).toBeUndefined();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(beat()).toBe('1');
+      rendered.rerender(<AskDraftBar {...input} discardDisabled />);
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(beat()).toBe('1');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('plays nothing under reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    try {
+      const input = base();
+      const rendered = render(<AskDraftBar {...checking(input)} />);
+      rendered.rerender(<AskDraftBar {...input} />);
+      expect(beat()).toBeUndefined();
+      expect(workspace.querySelector('[data-ask-keep-sheen]')).toBeNull();
+      expect(workspace.querySelector('[data-ask-draft-bar-glyph="keep"]')).not.toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('calls keep.keep synchronously on click, with the glyph and the sheen inside the button', () => {
+    const input = base();
+    render(<AskDraftBar {...input} />);
+    const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
+    expect(keepButton.textContent).toBe(ASK_COPY.keep);
+    expect(keepButton.querySelector('[data-ask-draft-bar-glyph="keep"]')).not.toBeNull();
+    expect(input.keep.keep).not.toHaveBeenCalled();
+    fireEvent.click(keepButton);
+    expect(input.keep.keep).toHaveBeenCalledTimes(1);
+    // A click on the drawing or the light inside the button is still that one Keep.
+    fireEvent.click(keepButton.querySelector('[data-ask-draft-bar-glyph="keep"]')!);
+    expect(input.keep.keep).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
+    expect(input.onDiscard).toHaveBeenCalledTimes(1);
+    expect(input.keep.keep).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Before and Discard as glyphs alone on a narrow bar, with their names and keys kept', () => {
+    let width = 640;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.askDraftBar ? { width, top: 0 } as DOMRect : rect.call(this);
+    });
+    const input = base();
+    const rendered = render(<AskDraftBar {...input} />);
+    const before = () => within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore });
+    const discard = () => within(bar()!).getByRole('button', { name: ASK_COPY.discard });
+    const word = (button: HTMLElement) => button.querySelector(':scope > span')!;
+    expect(word(before()).className).not.toContain('sr-only');
+    expect(word(discard()).className).not.toContain('sr-only');
+    width = 400;
+    rendered.unmount();
+    render(<AskDraftBar {...input} />);
+    expect(word(before()).className).toContain('sr-only');
+    expect(word(discard()).className).toContain('sr-only');
+    expect(word(discard()).textContent).toBe(ASK_COPY.discard);
+    expect(before().getAttribute('aria-keyshortcuts')).not.toBeNull();
+    expect(discard().getAttribute('aria-keyshortcuts')).not.toBeNull();
+    expect(before().querySelector('[data-ask-draft-bar-glyph="before"]')).not.toBeNull();
+    expect(discard().querySelector('[data-ask-draft-bar-glyph="discard"]')).not.toBeNull();
+    // Keep always keeps its word.
+    const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
+    expect(keepButton.querySelector('.sr-only')).toBeNull();
+    expect(keepButton.textContent).toBe(ASK_COPY.keep);
+  });
+
+  it('marks the state beside the name by shape, with the words unchanged', () => {
+    const input = base();
+    const rendered = render(<AskDraftBar {...input} />);
+    const status = () => workspace.querySelector<HTMLElement>('[data-ask-draft-status]')!;
+    expect(status().querySelector('[data-ask-draft-live-dot]')).not.toBeNull();
+    rendered.rerender(<AskDraftBar {...checking(input)} />);
+    expect(status().textContent).toBe(ASK_COPY.checking);
+    expect(status().querySelector('[data-energy-mark="proving"]')).not.toBeNull();
+    expect(status().querySelector('[data-ask-draft-live-dot]')).toBeNull();
+    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, pending: true }} />);
+    expect(status().querySelector('[data-energy-mark="keeping"]')).not.toBeNull();
+    rendered.rerender(<AskDraftBar {...input} holding />);
+    expect(status().firstElementChild).toBeNull();
+    expect(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }).querySelector('[data-ask-draft-bar-glyph-held="true"]')).not.toBeNull();
+  });
+
+  it('presses in under the pointer, and only Keep lifts', () => {
+    render(<AskDraftBar {...base()} />);
+    const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
+    const discard = within(bar()!).getByRole('button', { name: ASK_COPY.discard });
+    for (const button of [keepButton, discard, within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })]) {
+      expect(button.className).toContain('enabled:active:scale-[0.97]');
+      expect(button.className).toContain('transform_90ms_var(--ease-out)');
+      expect(button.className).toContain('motion-reduce:enabled:active:scale-100');
+    }
+    expect(keepButton.className).toContain('motion-safe:enabled:hover:-translate-y-px');
+    expect(keepButton.className).toContain('overflow-hidden');
+    expect(discard.className).not.toContain('translate-y');
+    expect(keepButton.className).toContain('ml-1.5');
+  });
+});
