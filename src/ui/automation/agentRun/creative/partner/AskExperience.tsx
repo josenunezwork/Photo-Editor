@@ -16,6 +16,7 @@ import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/as
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { ASK_REFUSAL_STARTER_COUNT, AskStarterTileFace, AskStartingPoints, askRankedStarters, ASK_STARTER_CHIP_CLASS, ASK_STARTER_TILE_CLASS, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
+import { AskStageFold } from './AskStageFold';
 import { AskComposer } from './AskComposer';
 import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
@@ -576,7 +577,7 @@ export function AskExperience(props: AskExperienceProps) {
       endStarterAudition?.();
     }
   }, [starterThumbnails, endStarterAudition]);
-  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
+  const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary [transition:color_160ms_var(--ease-out),background-color_160ms_var(--ease-out),border-color_160ms_var(--ease-out),transform_90ms_var(--ease-out)] hover:border-ask hover:bg-ask-muted active:scale-[.97] motion-reduce:active:scale-100"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
     title={starter.paid ? ASK_COPY.starterUsesPaid : starterMayPaid(starter) ? ASK_COPY.starterMayUsePaid : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
@@ -1431,12 +1432,14 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
+        {/* Typing dims the starting points instead of removing them; a send folds them away (AskStageFold). */}
+        <AskStageFold shown={!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && !showHelp} typing={draft.text.length > 0}
+          foldOnHide={!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && !showHelp}><AskStartingPoints area={areaStarters}
           ranked={starterThumbnails?.ranked} looks={starterThumbnails?.looks} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} subjectStatus={starterThumbnails?.subjectStatus}
           engineStarters={engineStarters} engineNote={props.imageRouteAvailable === true ? null : props.imageRouteNote} engineEstimate={slots?.engineEstimate}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
-          renderBackgroundStarter={backgroundStarterButton} /> : null}
+          renderBackgroundStarter={backgroundStarterButton} /></AskStageFold>
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={needsAreaPromptShown ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
@@ -1522,13 +1525,15 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {!setReviewOpen && hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
+      <AskStageFold shown={!setReviewOpen && hasOpenPhoto && simplifiedEmpty && hasRequests && !showHelp} typing={draft.text.length > 0}
+        foldOnHide={!setReviewOpen && hasOpenPhoto && hasRequests && !showHelp}
+        className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
         <AskStartingPoints area={areaStarters} introduced={false} ranked={starterThumbnails?.ranked} looks={starterThumbnails?.looks}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
           subjectStatus={starterThumbnails?.subjectStatus}
           engineStarters={engineStarters} engineNote={props.imageRouteAvailable === true ? null : props.imageRouteNote} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
           renderBackgroundStarter={backgroundStarterButton} />
-      </div> : null}
+      </AskStageFold>
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null} text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
