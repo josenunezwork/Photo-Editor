@@ -45,4 +45,10 @@ it('does not expose exception text in activity failures', () => {
   render(<GeneralImageActivityTimeline entries={[failure]} tasks={[]} />);
   expect(document.body.textContent).not.toContain(failure.summary);
 });
+it('draws each requirement on its status ring and orbits only the one being attempted', () => {
+  const { container } = render(<GeneralImageAssignmentLedger requirements={requirements} activeRequirementIds={['keep']} candidates={[candidate]} selectedCandidate={candidate} incumbentCandidateId={candidate.id} steps={[]} intentRevision={3} pendingDirection={null} />);
+  const states = Array.from(container.querySelectorAll('[data-ask-status-glyph]')).map(node => node.getAttribute('data-ask-status-glyph'));
+  expect(states.filter(state => state === 'pending')).toHaveLength(1);
+  expect(states).toContain('met');
+});
 describe('GeneralImageActivityTimeline', () => { it('shows the newest eight receipts first, then expands and presents factual task outcomes', () => { render(<GeneralImageActivityTimeline entries={entries} tasks={tasks} />); const list = screen.getByRole('list', { name: COPY.activity }); expect(list.children).toHaveLength(8); expect(screen.getByText('Observable event 10', { exact: true })).toBeTruthy(); expect(screen.queryByText('Observable event 1', { exact: true })).toBeNull(); fireEvent.click(screen.getByRole('button', { name: COPY.showEarlier(2) })); expect(list.children).toHaveLength(10); expect(screen.getByText(COPY.taskOutcome(1, 'kept'))).toBeTruthy(); expect(screen.getByText(COPY.lateResults(1))).toBeTruthy(); }); });
