@@ -14,6 +14,7 @@ import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/ene
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
+import { AskQuickVerbMenu, useAskQuickVerbs } from './AskQuickVerbMenu';
 import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
 
@@ -158,6 +159,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
+  const quickVerbs = useAskQuickVerbs(text, areaQuestion !== null, fieldRef, onChange);
   const attached = useStagedAskReference(attachDocumentId);
   const attachedUnused = useAskReferenceUnused(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
@@ -391,6 +393,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
+    <AskQuickVerbMenu state={quickVerbs} />
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
     {attached ? <div className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
       {/* The attached image itself, small; its name is the tooltip and the image's accessible name. */}
@@ -413,6 +416,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
+      aria-controls={quickVerbs.rows ? quickVerbs.listId : undefined} aria-expanded={quickVerbs.rows ? true : undefined}
+      aria-activedescendant={quickVerbs.rows ? quickVerbs.optionId(quickVerbs.active) : undefined}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
@@ -421,6 +426,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           event.stopPropagation();
           return;
         }
+        // The `/` list takes its own keys while open; it writes words into the box and never sends.
+        if (quickVerbs.rows) { if (quickVerbs.onKeyDown(event)) return; }
         if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return;
         // Point and Brush toggle while typing; the words and the caret stay where they are.
         const toggledAreaTool = toggleAreaToolByChord(event.nativeEvent);
