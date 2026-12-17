@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GeneralImageReconnect } from './GeneralImageReconnect';
 import { generalImageConnection } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_RECHECK_AFTER_COPY_MS } from './generalImageConnectionCopy';
-import { GENERAL_IMAGE_SETUP_COPY as COPY } from './generalImageSetupCopy';
+import { ENGINE_DOOR_COPY as DOOR_COPY } from './engineDoorCopy';
+import { engineDoorDisplayedCommand } from './engineDoorView';
 
 let discover: ReturnType<typeof vi.spyOn>;
 let writeText: ReturnType<typeof vi.fn>;
@@ -24,26 +25,15 @@ afterEach(() => {
 
 const tone = (container: HTMLElement) => container.querySelector('[data-engine-connection-tone]')?.getAttribute('data-engine-connection-tone');
 
-it('copies the start command in one click and looks for the engine once a moment later, then on focus', async () => {
-  vi.useFakeTimers();
+it('a lost pairing is one Reconnect button and no Terminal command; only the person’s press pairs', () => {
   const onReconnect = vi.fn();
   render(<GeneralImageReconnect phase="interrupted" reconnecting={false} onReconnect={onReconnect} />);
-  // The sentence keeps the command inline; the button copies it without printing it a second time.
-  expect(screen.getAllByText(COPY.engineStart.command)).toHaveLength(1);
-  const copy = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copy });
-  await act(async () => { fireEvent.click(copy); });
-  expect(writeText).toHaveBeenCalledWith(COPY.engineStart.command);
-  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('check');
-  act(() => vi.advanceTimersByTime(ENGINE_RECHECK_AFTER_COPY_MS - 1));
+  expect(screen.getByText(DOOR_COPY.sentence.reconnect)).toBeTruthy();
+  expect(document.querySelector('[data-engine-command]')).toBeNull();
+  expect(screen.queryByRole('button', { name: /copy/i })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: DOOR_COPY.action.reconnect }));
+  expect(onReconnect).toHaveBeenCalledOnce();
   expect(discover).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(1));
-  expect(discover).toHaveBeenCalledOnce();
-  act(() => vi.advanceTimersByTime(60_000));
-  expect(discover).toHaveBeenCalledOnce();
-  fireEvent.focus(window);
-  expect(discover).toHaveBeenCalledTimes(2);
-  // Discovery only: pairing waits for the person's own Reconnect press.
-  expect(onReconnect).not.toHaveBeenCalled();
 });
 
 it('does not look for the engine before anything is copied', () => {
@@ -54,13 +44,24 @@ it('does not look for the engine before anything is copied', () => {
   expect(discover).not.toHaveBeenCalled();
 });
 
-it('offers the restart command with its own Copy button when the engine refuses this address', async () => {
-  render(<GeneralImageReconnect phase="origin-refused" reconnecting={false} onReconnect={vi.fn()} />);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copyRestart })); });
+it('a full engine copies the restart command (folder elided on screen), then looks once a moment later and on focus', async () => {
+  vi.useFakeTimers();
+  const onReconnect = vi.fn();
+  // (A refused page on this test's localhost address is fixed by opening 127.0.0.1 instead; a full engine by a restart.)
+  render(<GeneralImageReconnect phase="capacity" reconnecting={false} onReconnect={onReconnect} />);
+  expect(document.querySelector('[data-engine-command]')?.textContent).toBe(engineDoorDisplayedCommand(ENGINE_CONNECTION_COPY.command));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOOR_COPY.action.copyRestart })); });
   expect(writeText).toHaveBeenCalledWith(ENGINE_CONNECTION_COPY.command);
-  // The sentence says to restart with the command below, so the command and its Copy come before Reconnect.
-  const copy = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.copyRestart });
-  expect(copy.compareDocumentPosition(screen.getByRole('button', { name: COPY.engineReconnect })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(DOOR_COPY.waiting)).toBeTruthy();
+  act(() => vi.advanceTimersByTime(ENGINE_RECHECK_AFTER_COPY_MS - 1));
+  expect(discover).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(discover).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(60_000));
+  fireEvent.focus(window);
+  expect(discover).toHaveBeenCalledTimes(2);
+  // Discovery only: pairing waits for the person's own Reconnect press.
+  expect(onReconnect).not.toHaveBeenCalled();
 });
 
 it('shows the header signal: warning arcs while lost, arcs lighting in turn while reconnecting, with the button still focusable', () => {
@@ -69,12 +70,12 @@ it('shows the header signal: warning arcs while lost, arcs lighting in turn whil
   expect(tone(rendered.container)).toBe('action');
   expect(rendered.container.querySelector('[data-engine-signal-arc]')?.getAttribute('opacity')).toBe('0.45');
   expect(rendered.container.querySelector('[data-engine-signal-bang]')).toBeTruthy();
-  const button = screen.getByRole('button', { name: COPY.engineReconnect });
+  const button = screen.getByRole('button', { name: DOOR_COPY.action.reconnect });
   expect(button.querySelector('[data-busy-mark]')).toBeNull();
   rendered.rerender(<GeneralImageReconnect phase="interrupted" reconnecting onReconnect={onReconnect} />);
   expect(tone(rendered.container)).toBe('checking');
-  expect(screen.getByRole('status').textContent).toBe(COPY.engineReconnecting);
-  const busy = screen.getByRole('button', { name: COPY.engineReconnect });
+  expect(screen.getByText(DOOR_COPY.sentence.reconnecting)).toBeTruthy();
+  const busy = screen.getByRole('button', { name: DOOR_COPY.action.reconnect });
   expect(busy).toBe(button);
   expect(busy.getAttribute('aria-disabled')).toBe('true');
   expect(busy.hasAttribute('disabled')).toBe(false);
