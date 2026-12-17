@@ -830,7 +830,7 @@
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
       "row": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26",
-      "accepted": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26"
+      "accepted": "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662"
     },
     {
       "file": "src/lib/marketplace/subject.ts",
@@ -1171,6 +1171,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/marketplace/pointObjectParts.ts",
+      "accepted": "dbd7089e34131b92fda458649f057d857c2b63a184b44d97be4d9ca937a1a1ed"
     }
   ]
 }
