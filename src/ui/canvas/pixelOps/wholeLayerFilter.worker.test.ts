@@ -105,7 +105,7 @@ describe('the whole-layer filter worker entry', () => {
     // not which of the 22 happens to be fragile this month.
     vi.resetModules();
     vi.doMock('./wholeLayerFilterRegistry', () => ({
-      WHOLE_LAYER_FILTERS: { equalizeImage: { process: () => { throw new Error('secret internal detail'); } } },
+      workerFilterSpec: () => ({ process: () => { throw new Error('secret internal detail'); } }),
     }));
     await import('./wholeLayerFilter.worker');
 
@@ -120,9 +120,7 @@ describe('the whole-layer filter worker entry', () => {
   it('refuses to post pixels when a kernel returns the wrong dimensions', async () => {
     vi.resetModules();
     vi.doMock('./wholeLayerFilterRegistry', () => ({
-      WHOLE_LAYER_FILTERS: {
-        equalizeImage: { process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) },
-      },
+      workerFilterSpec: () => ({ process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) }),
     }));
     await import('./wholeLayerFilter.worker');
 

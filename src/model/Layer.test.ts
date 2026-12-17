@@ -18,6 +18,7 @@ import {
   resolveRunStyle,
   textCarriesParagraphTypography,
   textCarriesRunDecoration,
+  textLayerNameDraft,
   type LayerStyleType,
   type TextContent,
 } from './Layer';
@@ -395,6 +396,25 @@ describe('createLayerStyle', () => {
         }
       }
     }
+  });
+});
+
+describe('textLayerNameDraft', () => {
+  const text = createTextContent(100, 100);
+
+  it('names the first text layer "Text", even with other layers present', () => {
+    expect(textLayerNameDraft([{ name: 'Background' }])).toBe('Text');
+    expect(textLayerNameDraft([])).toBe('Text');
+  });
+
+  it('numbers later text layers from the text layers already there', () => {
+    expect(textLayerNameDraft([{ name: 'Background' }, { name: 'Text', text }])).toBe('Text 2');
+    expect(textLayerNameDraft([{ name: 'Background' }, { name: 'Layer 2' }, { name: 'Text', text }, { name: 'Title', text }])).toBe('Text 3');
+  });
+
+  it('skips a name that is already taken', () => {
+    expect(textLayerNameDraft([{ name: 'Text' }])).toBe('Text 2');
+    expect(textLayerNameDraft([{ name: 'Text', text }, { name: 'Text 2' }])).toBe('Text 3');
   });
 });
 

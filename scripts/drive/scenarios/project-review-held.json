@@ -1,0 +1,19 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "project-review-held",
+  "description": "Sample products with the suggested look applied through Use This Look on All, then Review with its ready and held tiles. Uses the on-device look model (downloaded once on a fresh profile).",
+  "allowNetwork": "models",
+  "steps": [
+    { "step": "seed", "seed": "sampleProject" },
+    { "step": "goto", "screen": "project" },
+    { "step": "wait", "anchor": "catalogue-look-proposal", "timeoutMs": 120000 },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "click", "role": "button", "name": "Use This Look on All", "exact": false, "timeoutMs": 600000 },
+    { "step": "wait", "anchor": "review", "timeoutMs": 600000 },
+    { "step": "wait", "anchor": "review-card", "timeoutMs": 600000 },
+    { "step": "idle", "timeoutMs": 600000 },
+    { "step": "clearToasts" },
+    { "step": "still" },
+    { "step": "shot", "name": "review" }
+  ]
+}

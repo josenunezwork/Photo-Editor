@@ -754,7 +754,8 @@ it('notes an unticked logo while the image service is on, and keeps the tick off
   expect(toggle.getAttribute('aria-label')).toBe('Let Gemini see this logo');
   // An unticked logo stays out of the header: only what the image service receives sits beside the request.
   expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).toBeNull();
-  expect(toggle.className).toContain('accent-[var(--ask-action)]');
+  // The tick is the kit checkbox now, drawn by the control baseline instead of an Ask accent class.
+  expect(toggle.type).toBe('checkbox');
   rerender(<GeneralImageSendCard {...props} allowImageServices references={[reference(true)]} />);
   expect(container.querySelector('[data-general-image-send-reference-unticked-note]')).toBeNull();
   expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).not.toBeNull();

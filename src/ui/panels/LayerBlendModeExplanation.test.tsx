@@ -59,3 +59,11 @@ it('opens the full guidance from its compact button without expanding the panel'
   fireEvent.keyDown(button, { key: 'Escape' });
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
+
+it('draws a lucide icon, not the text glyph', () => {
+  const layer = createRasterLayer({ name: 'Photo', width: 10, height: 10, blendMode: 'soft-light' });
+  render(<TooltipProvider><LayerBlendModeExplanation layer={layer} /></TooltipProvider>);
+  const button = screen.getByRole('button', { name: COPY.backdrop('Soft Light') });
+  expect(button.querySelector('svg')).not.toBeNull();
+  expect(button.textContent).not.toContain('ⓘ');
+});

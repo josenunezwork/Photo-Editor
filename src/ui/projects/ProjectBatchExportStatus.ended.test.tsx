@@ -57,11 +57,24 @@ describe('ended export status', () => {
     const b = screen.getByRole('button');
     expect(b.textContent).toBe(COPY.stopping);
     expect(b.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(b);
+    expect(stopping).not.toHaveBeenCalled();
   });
 
   it('the compact variant is unchanged', () => {
     render(<ProjectBatchExportStatus compact view={base} onStop={vi.fn()} onDismiss={vi.fn()} />);
     expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([COPY.running]);
+  });
+
+  it('the compact stopping Stop stays focusable: aria-disabled, never natively disabled, and ignores clicks', () => {
+    const onStop = vi.fn();
+    render(<ProjectBatchExportStatus compact view={{ ...base, phase: 'stopping' }} onStop={onStop} />);
+    const b = screen.getByRole('button') as HTMLButtonElement;
+    expect(b.textContent).toBe(COPY.stopping);
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(b);
+    expect(onStop).not.toHaveBeenCalled();
   });
 
   it('the side panel passes the workflow dismiss', () => {

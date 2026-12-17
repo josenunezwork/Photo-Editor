@@ -9,10 +9,12 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
+  cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
   cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
   cullPersistenceRetryLabel,
+  cullPersistenceWaitingLost,
 } from './cullPersistenceCopy';
 
 const canvasActions = vi.hoisted(() => ({ current: null as { showToast: ReturnType<typeof vi.fn> } | null }));
@@ -21,7 +23,6 @@ vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite:
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: () => canvasActions.current }));
 
 import { CullMode } from './CullMode';
-import { CULL_KEY_LEGEND } from './cullModeCopy';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
@@ -169,7 +170,8 @@ describe('CullMode persistence', () => {
 
     await act(async () => first.resolve(changed()));
     expect(currentId()).toBe('second');
-    expect(screen.getByText(CULL_KEY_LEGEND)).toBeTruthy();
+    expect(document.querySelector('[data-cull-persistence-saving]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Keyboard shortcuts' })).toBeTruthy();
     expect(document.querySelector('[data-cull-arrival-highlight]')).not.toBeNull();
     await waitFor(() => expect(document.querySelector('[data-cull-arrival-highlight]')).toBeNull());
   });
@@ -197,6 +199,28 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('second');
   });
 
+  it('names photos, not documents, and gives Next a tooltip with its key', () => {
+    open(vi.fn(async () => changed()));
+    const next = screen.getByRole('button', { name: 'Next photo' });
+    expect(next.getAttribute('title')?.endsWith('(→)')).toBe(true);
+    expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
+    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBe('Previous photo (←)');
+    const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
+    expect(names.filter((n) => /document/i.test(n))).toEqual([]);
+  });
+
+  it('explains the blocked Close after a failed save', async () => {
+    const setDocumentRating = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    open(setDocumentRating);
+    fireEvent.keyDown(window, { key: '5' });
+    await act(async () => { await Promise.resolve(); });
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    const described = document.getElementById(close.getAttribute('aria-describedby') ?? 'none');
+    expect(described?.textContent).toContain('Retry');
+    expect(described?.textContent).toContain('Continue Without Saving');
+    expect(close.getAttribute('title')).toContain('Continue Without Saving');
+  });
+
   it('does not auto-advance pointer actions', async () => {
     const setDocumentRating = vi.fn(async () => changed());
     open(setDocumentRating);
@@ -222,7 +246,7 @@ describe('CullMode persistence', () => {
     expect(savingBanner?.closest('header')).toBeNull();
     expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
     expect(ratingButton.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Next document' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Next photo' }).getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(ratingButton);
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     expect(currentId()).toBe('first');
@@ -255,8 +279,8 @@ describe('CullMode persistence', () => {
     expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
     expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Cull mode' }).getAttribute('aria-busy')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Rate this document' }).getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByRole('listbox', { name: 'Documents to cull' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Rate this photo' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('listbox', { name: 'Photos to cull' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
 
     await act(async () => pending.resolve(changed()));
@@ -293,6 +317,59 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'first', 5);
     await act(async () => retry.resolve(changed()));
     expect(currentId()).toBe('second');
+  });
+
+  it('saves every press still waiting before Escape closes', async () => {
+    const writes = Array.from({ length: 3 }, () => deferred<ProjectMutationResult>());
+    const setDocumentRating = vi.fn();
+    for (const write of writes) setDocumentRating.mockReturnValueOnce(write.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    for (const key of ['5', '4', '3', 'Escape', '2']) fireEvent.keyDown(window, { key });
+    expect(screen.getByText(cullPersistenceCloseNowDrops(2))).toBeTruthy();
+    for (const write of writes) {
+      expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+      await act(async () => write.resolve(changed()));
+    }
+    expect(setDocumentRating.mock.calls).toEqual([['project', 'first', 5], ['project', 'second', 4], ['project', 'third', 3]]);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it.each(['Retry', 'Continue'])('names the photo that could not be saved while closing, stays open, and saves the rest after %s', async choice => {
+    const setDocumentRating = vi.fn(async (_project: string, id: string) => {
+      if (id === 'second' && setDocumentRating.mock.calls.filter(call => call[1] === 'second').length === 1) throw new Error('offline');
+      return changed();
+    });
+    open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    await act(async () => { for (const key of ['5', '4', '3', 'Escape']) fireEvent.keyDown(window, { key }); });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Second photo'));
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    const label = choice === 'Retry' ? cullPersistenceRetryLabel : cullPersistenceContinueLabel;
+    fireEvent.click(screen.getByRole('button', { name: label('rating', 'Second photo') }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
+    expect(setDocumentRating.mock.calls.map(call => call[1])).toEqual(choice === 'Retry' ? ['first', 'second', 'second', 'third'] : ['first', 'second', 'third']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('closes after a waiting move that follows the last mark', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => first.promise);
+    open(setDocumentRating, undefined, ['first', 'second', 'third'].map(documentRef));
+    for (const key of ['5', 'ArrowRight', 'Escape']) fireEvent.keyDown(window, { key });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+  });
+
+  it('closes without stopping at the summary when the last waiting press marks the last photo', async () => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(changed());
+    open(setDocumentRating);
+    for (const key of ['5', '4', 'Escape']) fireEvent.keyDown(window, { key });
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating).toHaveBeenCalledTimes(2);
   });
 
   it('reports a rejected write through the global notification after explicit Close Now', async () => {
@@ -396,14 +473,18 @@ describe('CullMode persistence', () => {
     const root = screen.getByRole('dialog', { name: 'Cull mode' });
     fireEvent.keyDown(root, { key: '5' });
     await act(async () => first.resolve(changed()));
-    expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
+    const band = document.querySelector('[data-cull-complete]');
+    expect(band).toBeTruthy();
+    expect(band?.querySelector('h2')?.textContent).toBe('End of 1 photo');
+    expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 unflagged');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
     expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('1');
 
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Review final photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Last Photo' }));
     expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
@@ -533,29 +614,327 @@ describe('CullMode persistence', () => {
     expect(setDocumentFlag).not.toHaveBeenCalled();
   });
 
-  it('clears queued follow-up keys if an in-flight save fails so Retry applies only the failed write', async () => {
+  it.each(['Retry', 'Continue'] as const)('keeps the waiting presses when a save fails, and gives each to its own photo after %s', async (choice) => {
     const first = deferred<ProjectMutationResult>();
-    const retry = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn()
       .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(retry.promise);
+      .mockImplementation(async () => changed());
     const setDocumentFlag = vi.fn(async () => changed());
     open(setDocumentRating, setDocumentFlag, [
       documentRef('first'),
       documentRef('second'),
       documentRef('third'),
+      documentRef('fourth'),
     ]);
 
     fireEvent.keyDown(window, { key: '3' });
     fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: '4' });
     await act(async () => first.reject(new Error('offline')));
 
     expect(currentId()).toBe('first');
     expect(setDocumentFlag).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') }));
-    await act(async () => retry.resolve(changed()));
+    const name = choice === 'Retry' ? cullPersistenceRetryLabel('rating', 'First photo') : /^Continue without saving/i;
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
 
-    expect(currentId()).toBe('second');
-    expect(setDocumentFlag).not.toHaveBeenCalled();
+    expect(setDocumentFlag).toHaveBeenCalledExactlyOnceWith('project', 'second', 'pick');
+    expect(setDocumentRating.mock.calls).toEqual([
+      ['project', 'first', 3],
+      ...(choice === 'Retry' ? [['project', 'first', 3]] : []),
+      ['project', 'third', 4],
+    ]);
+  });
+
+  it.each([
+    ['something else closes Cull', () => useLibraryStore.setState({ cullRequest: null })],
+    ['the project is gone', () => useLibraryStore.setState({ cullRequest: null, projects: [] })],
+  ])('says how many waiting marks were not saved when %s', async (_name, interrupt) => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn(() => first.promise);
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
+    for (const key of ['5', '4', 'ArrowRight', '3']) fireEvent.keyDown(window, { key });
+    act(interrupt);
+    if (useLibraryStore.getState().cullRequest === null) view.unmount();
+    await act(async () => first.resolve(changed()));
+    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(2), 'error']]);
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['ahead', 'second', [['first', 5], ['third', 3], ['fourth', 2]], 1],
+    ['being saved', 'first', [['first', 5], ['second', 4], ['third', 3], ['fourth', 2]], 0],
+    ['last', 'fourth', [['first', 5], ['second', 4], ['third', 3]], 1],
+  ] as const)('gives every waiting press to the photo it was meant for when the one %s is removed', async (_where, gone, saved, lost) => {
+    const first = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockReturnValueOnce(first.promise).mockImplementation(async () => changed());
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const ids = ['first', 'second', 'third', 'fourth'];
+    open(setDocumentRating, undefined, ids.map(documentRef));
+    for (const key of ['5', '4', '3', '2']) fireEvent.keyDown(window, { key });
+    act(() => useLibraryStore.setState({ projects: [project(ids.filter(id => id !== gone).map(documentRef))] }));
+    await act(async () => first.resolve(changed()));
+    await waitFor(() => expect(setDocumentRating).toHaveBeenCalledTimes(saved.length));
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual(saved);
+    expect(showToast.mock.calls).toEqual(lost ? [[cullPersistenceWaitingLost(lost), 'error']] : []);
+  });
+
+  it('keeps waiting presses on their own photos when one behind leaves the set, through moves and after Escape', async () => {
+    const save = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockResolvedValueOnce(changed()).mockReturnValueOnce(save.promise).mockImplementation(async () => changed());
+    const ids = ['first', 'second', 'third', 'fourth', 'fifth'];
+    open(setDocumentRating, undefined, ids.map(documentRef));
+    await act(async () => { fireEvent.keyDown(window, { key: '1' }); });
+    for (const key of ['2', 'ArrowRight', '4', 'ArrowLeft', 'ArrowLeft', '3', 'Escape']) fireEvent.keyDown(window, { key });
+    act(() => useLibraryStore.setState({ projects: [project(ids.slice(1).map(documentRef))] }));
+    await act(async () => save.resolve(changed()));
+    await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 1], ['second', 2], ['fourth', 4], ['third', 3]]);
+  });
+
+  it('skips the press of a photo removed while a failed save is on screen, and keeps the rest on their photos', async () => {
+    const setDocumentRating = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(async () => changed());
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const ids = ['first', 'second', 'third', 'fourth'];
+    open(setDocumentRating, undefined, ids.map(documentRef));
+    await act(async () => { for (const key of ['5', '4', '3']) fireEvent.keyDown(window, { key }); });
+    act(() => useLibraryStore.setState({ projects: [project(['first', 'third', 'fourth'].map(documentRef))] }));
+    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(1), 'error']]);
+    fireEvent.click(screen.getByRole('button', { name: cullPersistenceRetryLabel('rating', 'First photo') }));
+    await waitFor(() => expect(currentId()).toBe('fourth'));
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 5], ['first', 5], ['third', 3]]);
+  });
+
+  it('gives a press made after its photo was removed to the next photo still there', async () => {
+    const save = deferred<ProjectMutationResult>();
+    const setDocumentRating = vi.fn().mockReturnValueOnce(save.promise).mockImplementation(async () => changed());
+    const ids = ['zero', 'first', 'second', 'third', 'fourth', 'fifth'];
+    open(setDocumentRating, undefined, ids.map(documentRef));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    for (const key of ['1', '2']) fireEvent.keyDown(window, { key });
+    act(() => useLibraryStore.setState({ projects: [project(['first', 'second', 'fourth', 'fifth'].map(documentRef))] }));
+    fireEvent.keyDown(window, { key: '3' });
+    await act(async () => save.resolve(changed()));
+    await waitFor(() => expect(setDocumentRating).toHaveBeenCalledTimes(3));
+    expect(setDocumentRating.mock.calls.map(([, id, value]) => [id, value])).toEqual([['first', 1], ['second', 2], ['fourth', 3]]);
+  });
+
+  it('does not count presses made after the last photo as marks that were not saved', async () => {
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
+    for (const key of ['5', '4', '3', 'p']) fireEvent.keyDown(window, { key });
+    expect(screen.getByText(cullPersistenceCloseNowDrops(1))).toBeTruthy();
+    act(() => useLibraryStore.setState({ cullRequest: null }));
+    view.unmount();
+    expect(showToast.mock.calls).toEqual([[cullPersistenceWaitingLost(1), 'error']]);
+  });
+
+  it('names the failed photo and counts the waiting marks when something else closes Cull on a failed save', async () => {
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(async () => { throw new Error('offline'); }), undefined, ['first', 'second', 'third'].map(documentRef));
+    await act(async () => { for (const key of ['5', '4']) fireEvent.keyDown(window, { key }); });
+    act(() => useLibraryStore.setState({ cullRequest: null }));
+    view.unmount();
+    expect(showToast.mock.calls).toEqual([[`Could not save the rating for “First photo”. ${cullPersistenceWaitingLost(1)}`, 'error']]);
+  });
+
+  it('stays silent about waiting marks after Close Now, which already said it leaves them', async () => {
+    const showToast = vi.fn();
+    canvasActions.current = { showToast };
+    const view = open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
+    for (const key of ['5', '4']) fireEvent.keyDown(window, { key });
+    const warning = screen.getByText(cullPersistenceCloseNowDrops(1));
+    expect(warning.classList.contains('truncate')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^Close Cull now/u }));
+    view.unmount();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([['5', '4', 'Escape'], ['5', '4']])('ignores a press waiting behind the last photo when its save failed and the person continues', async (...keys) => {
+    const setDocumentRating = vi.fn(async () => { throw new Error('offline'); });
+    open(setDocumentRating, undefined, [documentRef('first')]);
+    await act(async () => { for (const key of keys) fireEvent.keyDown(window, { key }); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: cullPersistenceContinueLabel('rating', 'First photo') })); });
+    expect(setDocumentRating).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps later presses on their own photos after a waiting move that goes nowhere', async () => {
+    const saves: Array<() => void> = [];
+    const save = vi.fn((..._write: unknown[]) => new Promise<ProjectMutationResult>((settle) => {
+      saves.push(() => settle(changed()));
+    }));
+    open(save, save, [documentRef('first'), documentRef('second'), documentRef('third')]);
+    const press = (key: string) => act(async () => { fireEvent.keyDown(window, { key }); });
+    const saved = () => act(async () => { saves.shift()?.(); });
+
+    for (const key of ['ArrowRight', 'u', 'ArrowLeft', '1', 'ArrowLeft', 'l']) await press(key);
+    await saved();
+    await press('ArrowLeft');
+    await saved();
+    await press('1');
+    await press('p');
+    while (saves.length > 0) await saved();
+
+    expect(save.mock.calls.map(([, photo, value]) => [photo, value])).toEqual([
+      ['second', null], ['first', 1], ['first', 1], ['second', 'pick'],
+    ]);
+  });
+
+  it('closes after Escape when the last waiting press is a move that goes nowhere', async () => {
+    const flag = deferred<ProjectMutationResult>();
+    open(vi.fn(async () => changed()), vi.fn(() => flag.promise));
+    for (const key of ['u', 'ArrowLeft', 'Escape']) fireEvent.keyDown(window, { key });
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+
+    await act(async () => flag.resolve(changed()));
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {
+    const setDocumentFlag = vi.fn(async () => changed());
+    open(vi.fn(async () => changed()), setDocumentFlag);
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+
+    // No permanent shortcut strip at rest
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    expect(trigger.getAttribute('aria-keyshortcuts')).toBe('?');
+
+    // ? opens the popover without leaking to the app-level listener
+    const questionEvent = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+    act(() => { root.dispatchEvent(questionEvent); });
+    expect(questionEvent.defaultPrevented).toBe(true);
+    const legend = document.querySelector('[data-cull-key-legend="true"]');
+    expect(legend).not.toBeNull();
+    expect(legend?.textContent).toContain('Pick & next');
+    expect(legend?.textContent).toContain('Compare side by side');
+    expect(legend?.textContent).toContain('Lock zoom while browsing');
+
+    // Escape closes ONLY the popover and keeps CullMode open with focus on the trigger
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Every cull shortcut still works afterwards (e.g. compare + popover shows compare legend)
+    act(() => { fireEvent.keyDown(window, { key: 'c' }); });
+    expect(document.querySelector('[data-cull-pane="challenger"]')).not.toBeNull();
+    fireEvent.click(trigger);
+    const compareLegend = document.querySelector('[data-cull-key-legend="true"]');
+    expect(compareLegend?.textContent).toContain('Browse candidates');
+    expect(compareLegend?.textContent).toContain('Exit compare');
+
+    // Second Escape (after dismissing popover) closes CullMode
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    expect(useLibraryStore.getState().cullRequest).not.toBeNull();
+    act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+  });
+
+  it('yields ? to an open modal above Cull and to text inputs', () => {
+    open(vi.fn(async () => changed()));
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('role', 'dialog');
+    document.body.append(modal);
+
+    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    root.focus();
+    expect(fireEvent.keyDown(root, { key: '?' })).toBe(true);
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    modal.remove();
+
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, { key: '?' })).toBe(true);
+    expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
+    input.remove();
+  });
+
+  it('keeps the header quiet with sr-only readout, quiet icon controls, and plain Close', () => {
+    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
+      { ...documentRef('first'), rating: 4, flag: 'pick' },
+      documentRef('second'),
+    ]);
+
+    const readout = document.querySelector<HTMLElement>('[data-cull-readout="true"]');
+    expect(readout?.className).toContain('sr-only');
+    expect(readout?.textContent).toBe('★★★★ · Pick');
+
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    expect(close.className).not.toContain('bg-input');
+    expect(close.className).not.toContain('border-border');
+    expect(close.textContent?.trim()).toBe('');
+
+    const compare = screen.getByRole('button', { name: 'Compare' });
+    expect(compare.getAttribute('aria-keyshortcuts')).toBe('C');
+    expect(compare.getAttribute('aria-pressed')).toBe('false');
+    expect(compare.className).not.toContain('bg-input');
+    fireEvent.click(compare);
+    expect(compare.getAttribute('aria-pressed')).toBe('true');
+
+    const lockZoom = screen.getByRole('button', { name: 'Lock zoom' });
+    expect(lockZoom.getAttribute('aria-keyshortcuts')).toBe('L');
+    expect(lockZoom.getAttribute('aria-pressed')).toBe('false');
+    expect(lockZoom.className).not.toContain('bg-input');
+    fireEvent.click(lockZoom);
+    expect(lockZoom.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('links Close cull mode to its tooltip via aria-describedby when no save has failed', async () => {
+    const failSave = deferred<ProjectMutationResult>();
+    open(vi.fn(() => failSave.promise));
+    const user = userEvent.setup();
+    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    await user.hover(close);
+    await waitFor(() => {
+      expect(document.querySelector('[data-gimpshop-tooltip="true"]')).not.toBeNull();
+    });
+    const tooltipId = document.querySelector('[role="tooltip"]')?.id;
+    expect(tooltipId).toBeTruthy();
+    expect(close.getAttribute('aria-describedby')).toBe(tooltipId);
+
+    // When a save fails, Close switches back to the blocked description.
+    await user.unhover(close);
+    fireEvent.keyDown(window, { key: '4' });
+    await act(async () => failSave.reject(new Error('disk full')));
+    expect(close.getAttribute('aria-describedby')).toBe('cull-close-blocked');
+  });
+
+  it('exposes data-state="open" on the Keyboard shortcuts trigger while the popover is open', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('data-state')).toBe('open');
+
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('data-state')).not.toBe('open');
+  });
+
+  it('keeps the Keyboard shortcuts tooltip quiet after dismissing the popover with ?', async () => {
+    open(vi.fn(async () => changed()));
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    await user.click(trigger);
+    expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
+    await user.keyboard('?');
+    expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
   });
 });

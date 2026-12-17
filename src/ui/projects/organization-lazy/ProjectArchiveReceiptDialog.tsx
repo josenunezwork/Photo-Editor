@@ -1,6 +1,28 @@
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveSourceCounts, projectArchiveRowSize, projectArchiveExcludedReason } from '@/ui/projects/projectArchiveReceiptCopy';
-import type { ProjectArchiveReceipt } from '@/ui/projects/projectArchiveReceiptModel';
+import { useEffect, useRef } from 'react';
+
+import { Archive, Check, TriangleAlert } from 'lucide-react';
+
+import {
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SPLIT_FOOTER_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_CHECKLIST_VISIBLE_ROWS,
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogDetails,
+  DialogIconTile,
+  DialogStatRow,
+  type DialogTone,
+} from '@/ui/primitives/dialogParts';
+import {
+  PROJECT_ARCHIVE_RECEIPT_COPY as COPY,
+  projectArchiveByteCount,
+  projectArchiveExcludedReason,
+  projectArchiveRowSize,
+  projectArchiveSourceCounts,
+} from '@/ui/projects/projectArchiveReceiptCopy';
+import type { ProjectArchiveReceipt, ProjectArchiveReceiptRow } from '@/ui/projects/projectArchiveReceiptModel';
 
 export interface ProjectArchiveReceiptDialogProps {
   receipt: ProjectArchiveReceipt;
@@ -11,40 +33,248 @@ export interface ProjectArchiveReceiptDialogProps {
   onExport: (opener: HTMLButtonElement) => void;
 }
 
+type IncludedRow = Extract<ProjectArchiveReceiptRow, { kind: 'included' }>;
+type ExcludedRow = Extract<ProjectArchiveReceiptRow, { kind: 'excluded' }>;
+
+const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5';
+
+function IncludedPhotoRow({ row }: { row: IncludedRow }) {
+  return (
+    <li className="flex min-h-9 items-center gap-2.5 px-3 py-2 text-[13px] text-primary">
+      <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" strokeWidth={2} />
+      <span className="min-w-0 flex-1 truncate font-medium text-primary" title={row.title}>
+        {row.title}
+      </span>
+      <span className="shrink-0 text-[11px] tabular-nums text-muted">
+        {projectArchiveRowSize(row.width, row.height)}
+      </span>
+      <span className="shrink-0 rounded-full bg-success-surface px-2 py-0.5 text-[11px] font-medium text-success">
+        {row.sourceKind === 'snapshot' ? COPY.snapshot : COPY.original}
+      </span>
+    </li>
+  );
+}
+
+function ExcludedPhotoRow({ row }: { row: ExcludedRow }) {
+  return (
+    <li className="flex items-start gap-2.5 px-3 py-2.5 text-[13px] text-primary">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium leading-5 text-primary" title={row.title}>
+          {row.title}
+        </p>
+        <p className="mt-0.5 text-[12px] leading-4 text-secondary">
+          {projectArchiveExcludedReason(row.reason)}
+        </p>
+      </div>
+      <span className="shrink-0 rounded-full bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-warn">
+        Skipped
+      </span>
+    </li>
+  );
+}
+
 /** Optional body in Project Detail's stable Dialog host; loading never replaces the focus host. */
-export function ProjectArchiveReceiptDialog({ receipt, recoveryAvailable, exportAvailable, onClose, onRecover, onExport }: ProjectArchiveReceiptDialogProps) {
-  return <>
-    <dl className="mt-3 space-y-2 text-[12px]">
-      <div><dt className="text-secondary">{COPY.name}</dt><dd className="break-words text-primary">{receipt.projectName ?? COPY.unavailableName}</dd></div>
-      <div><dt className="text-secondary">{COPY.filename}</dt><dd className="break-words text-primary">{receipt.filename}</dd></div>
-      <div><dt className="text-secondary">{COPY.bytes}</dt><dd className="text-primary">{projectArchiveByteCount(receipt.byteCount)}</dd></div>
-      <div><dt className="text-secondary">{COPY.sourceTypes}</dt><dd className="text-primary">{projectArchiveSourceCounts(receipt)}</dd></div>
-    </dl>
-    {!receipt.detailsAvailable ? <p className="mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary">{COPY.unavailableDetails}</p> : null}
-    {(['included', 'excluded'] as const).map(kind => {
-      const rows = receipt.rows.filter(row => row.kind === kind);
-      return rows.length ? <section key={kind} className="mt-3" aria-label={kind === 'included' ? COPY.included : COPY.excluded}>
-        <h3 className="mb-1 text-[12px] font-medium text-primary">{kind === 'included' ? COPY.included : COPY.excluded}</h3>
-        <ul className="max-h-40 space-y-2 overflow-y-auto rounded border border-border bg-input p-2 text-[12px]">
-          {rows.map((row, index) => <li key={index} className="break-words text-primary">
-            <p className="font-medium">{row.title}</p>
-            {row.kind === 'included' ? <>
-              <p className="text-secondary">{row.sourceKind === 'snapshot' ? COPY.snapshot : COPY.original} · {projectArchiveRowSize(row.width, row.height)}</p>
-              <p className="text-secondary">{COPY.identity}: {row.id}</p>
-            </> : <p className="text-secondary">{projectArchiveExcludedReason(row.reason)}</p>}
-          </li>)}
-        </ul>
-      </section> : null;
-    })}
-    <p className="mt-3 text-[12px] leading-5 text-secondary">{COPY.scope}</p>
-    <p className="mt-2 text-[12px] leading-5 text-secondary">{COPY.detached}</p>
-    {!recoveryAvailable ? <p className="mt-2 text-[12px] leading-5 text-secondary">{COPY.recoveryUnavailable}</p> : null}
-    <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{COPY.close}</button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:opacity-40'} aria-disabled={!recoveryAvailable}
-        onClick={event => { if (recoveryAvailable) onRecover(event.currentTarget); }} type="button">{COPY.recover}</button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:opacity-40'} aria-disabled={!exportAvailable}
-        onClick={event => { if (exportAvailable) onExport(event.currentTarget); }} type="button">{COPY.exportAgain}</button>
-    </div>
-  </>;
+export function ProjectArchiveReceiptDialog({
+  receipt,
+  recoveryAvailable,
+  exportAvailable,
+  onClose,
+  onRecover,
+  onExport,
+}: ProjectArchiveReceiptDialogProps) {
+  const primaryActionRef = useRef<HTMLButtonElement>(null);
+
+  // Project Detail's Dialog host opens before this lazy body loads and supplies no initialFocusRef,
+  // so Radix initially places focus on the header Close (×) button. Hand initial focus to the
+  // primary footer action once on mount without stealing focus after the user starts navigating.
+  useEffect(() => {
+    const primary = primaryActionRef.current;
+    if (!primary) return;
+    const active = primary.ownerDocument.activeElement;
+    const dialog = primary.closest('[role="dialog"], [role="alertdialog"]');
+    const focusedInsideDialog = Boolean(active && dialog && dialog.contains(active));
+    const focusedCloseButton = Boolean(
+      active instanceof HTMLButtonElement && active.getAttribute('aria-label')?.startsWith('Close'),
+    );
+    if (!focusedInsideDialog || active === dialog || focusedCloseButton) {
+      primary.focus();
+    }
+  }, []);
+
+  const includedRows: IncludedRow[] = [];
+  const excludedRows: ExcludedRow[] = [];
+  for (const row of receipt.rows) {
+    if (row.kind === 'included') includedRows.push(row);
+    else excludedRows.push(row);
+  }
+
+  const isEmpty = receipt.includedCount === 0 && receipt.excludedCount === 0;
+  const needsAttention =
+    receipt.requestStatus === 'uncertain' ||
+    receipt.excludedCount > 0 ||
+    !receipt.detailsAvailable ||
+    receipt.includedCount === 0;
+  const headerTone: DialogTone = isEmpty ? 'tool' : needsAttention ? 'warn' : 'success';
+  const HeaderIcon = isEmpty ? Archive : needsAttention ? TriangleAlert : Archive;
+
+  const visibleExcluded = excludedRows.slice(0, DIALOG_CHECKLIST_VISIBLE_ROWS);
+  const restExcluded = excludedRows.slice(DIALOG_CHECKLIST_VISIBLE_ROWS);
+  const visibleIncluded = includedRows.slice(0, DIALOG_CHECKLIST_VISIBLE_ROWS);
+  const restIncluded = includedRows.slice(DIALOG_CHECKLIST_VISIBLE_ROWS);
+
+  return (
+    <>
+      <div className="mt-3 space-y-4">
+        <div className="flex items-center gap-3 rounded-floating bg-control-fill px-3 py-2.5">
+          <DialogIconTile icon={HeaderIcon} tone={headerTone} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-semibold leading-5 text-primary">
+              {receipt.projectName ?? COPY.unavailableName}
+            </p>
+            <p className="truncate text-[12px] leading-4 text-secondary">
+              {receipt.filename}
+            </p>
+          </div>
+        </div>
+
+        <DialogStatRow
+          label="Backup totals"
+          stats={[
+            { label: 'Included', value: receipt.includedCount.toString() },
+            { label: 'Skipped', value: receipt.excludedCount.toString() },
+            { label: COPY.bytes, value: projectArchiveByteCount(receipt.byteCount) },
+          ]}
+        />
+
+        {!receipt.detailsAvailable ? (
+          <div
+            className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2.5 text-[12px] leading-5 text-primary"
+            role="status"
+          >
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
+            <span>{COPY.unavailableDetails}</span>
+          </div>
+        ) : null}
+
+        {excludedRows.length > 0 ? (
+          <section aria-label={COPY.excluded}>
+            <h3 className={`${DIALOG_SECTION_LABEL_CLASS} mb-1.5`}>{COPY.excluded}</h3>
+            <ul className={ROW_CARD_CLASS}>
+              {visibleExcluded.map((row, index) => (
+                <ExcludedPhotoRow key={`${row.title}-${index.toString()}`} row={row} />
+              ))}
+            </ul>
+            {restExcluded.length > 0 ? (
+              <div className="mt-2">
+                <DialogDetails summary={`${restExcluded.length.toString()} more`}>
+                  <ul aria-label={`${COPY.excluded}, more`} className={ROW_CARD_CLASS}>
+                    {restExcluded.map((row, index) => (
+                      <ExcludedPhotoRow key={`${row.title}-more-${index.toString()}`} row={row} />
+                    ))}
+                  </ul>
+                </DialogDetails>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {includedRows.length > 0 ? (
+          <section aria-label={COPY.included}>
+            <h3 className={`${DIALOG_SECTION_LABEL_CLASS} mb-1.5`}>{COPY.included}</h3>
+            <ul className={ROW_CARD_CLASS}>
+              {visibleIncluded.map((row) => (
+                <IncludedPhotoRow key={row.id} row={row} />
+              ))}
+            </ul>
+            {restIncluded.length > 0 ? (
+              <div className="mt-2">
+                <DialogDetails summary={`${restIncluded.length.toString()} more`}>
+                  <ul aria-label={`${COPY.included}, more`} className={ROW_CARD_CLASS}>
+                    {restIncluded.map((row) => (
+                      <IncludedPhotoRow key={row.id} row={row} />
+                    ))}
+                  </ul>
+                </DialogDetails>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        <DialogDetails summary="Backup details">
+          <div className="space-y-3">
+            <dl className={ROW_CARD_CLASS}>
+              <div className="flex min-h-9 items-center justify-between gap-3 px-3 py-2 text-[12px]">
+                <dt className="shrink-0 text-muted">{COPY.name}</dt>
+                <dd className="min-w-0 truncate text-right text-primary">
+                  {receipt.projectName ?? COPY.unavailableName}
+                </dd>
+              </div>
+              <div className="flex min-h-9 items-center justify-between gap-3 px-3 py-2 text-[12px]">
+                <dt className="shrink-0 text-muted">{COPY.filename}</dt>
+                <dd className="min-w-0 truncate text-right text-primary">{receipt.filename}</dd>
+              </div>
+              <div className="flex min-h-9 items-center justify-between gap-3 px-3 py-2 text-[12px]">
+                <dt className="shrink-0 text-muted">{COPY.sourceTypes}</dt>
+                <dd className="min-w-0 truncate text-right text-primary">{projectArchiveSourceCounts(receipt)}</dd>
+              </div>
+            </dl>
+            <div className="space-y-1.5 px-1 text-[12px] leading-5 text-secondary">
+              <p>{COPY.scope}</p>
+              <p>{COPY.detached}</p>
+              {!recoveryAvailable ? <p>{COPY.recoveryUnavailable}</p> : null}
+            </div>
+            {includedRows.length > 0 ? (
+              <div>
+                <p className={`${DIALOG_SECTION_LABEL_CLASS} mb-1.5`}>{COPY.identity}</p>
+                <ul className={ROW_CARD_CLASS}>
+                  {includedRows.map((row) => (
+                    <li
+                      className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-[11px]"
+                      key={`ref-${row.id}`}
+                    >
+                      <span className="font-medium text-primary">{row.title}</span>
+                      <span className="break-all font-mono text-muted">{row.id}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </DialogDetails>
+      </div>
+
+      <div className={`${DIALOG_SPLIT_FOOTER_CLASS} mt-4 items-center`}>
+        <div className="flex items-center gap-1">
+          <button
+            aria-disabled={!exportAvailable || undefined}
+            className={`${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100`}
+            onClick={(event) => {
+              if (exportAvailable) onExport(event.currentTarget);
+            }}
+            type="button"
+          >
+            {COPY.exportAgain}
+          </button>
+          {recoveryAvailable ? (
+            <button
+              className={DIALOG_CANCEL_BUTTON_CLASS}
+              onClick={(event) => onRecover(event.currentTarget)}
+              type="button"
+            >
+              {COPY.recover}
+            </button>
+          ) : null}
+        </div>
+        <button
+          className={DIALOG_SUBMIT_BUTTON_CLASS}
+          onClick={onClose}
+          ref={primaryActionRef}
+          type="button"
+        >
+          Done
+        </button>
+      </div>
+    </>
+  );
 }

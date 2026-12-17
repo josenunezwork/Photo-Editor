@@ -33,6 +33,28 @@ interface PointEdit {
   busy: boolean;
 }
 
+/**
+ * Tone fields speak the 0-255 levels every GIMP or Photoshop user expects, while Levels and
+ * Curves keep storing 0-1. The conversion happens only at the text field: shown values are
+ * rounded to one decimal for reading, and a typed level is divided by 255 on the way in, so the
+ * stored map and the 1/255 arrow steps stay exact.
+ */
+export const TONE_LEVEL_MAX = 255;
+
+/** A stored 0-1 tone value as the level a field shows (one decimal at most). */
+export function toneLevel(value: number): number {
+  return Math.round(value * TONE_LEVEL_MAX * 10) / 10;
+}
+
+export function formatToneLevel(value: number): string {
+  return String(toneLevel(value));
+}
+
+/** A typed 0-255 level as the stored 0-1 value. */
+export function storedToneValue(level: number): number {
+  return level / TONE_LEVEL_MAX;
+}
+
 /** Own one Curves interaction; native handles alone decide publication and rollback. */
 export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGestureFactory<CurveMap>) {
   const [channel, setChannel] = useState<CurveChannel>('value');
@@ -299,7 +321,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     edit.numeric = { ...edit.numeric, text: element.value, composing: composing ?? edit.numeric.composing };
     setNumeric(edit.numeric);
     const value = curveCoordinateValue(edit.numeric.text);
-    if (!edit.numeric.composing && value !== null) patch(edit, { [axis]: value });
+    if (!edit.numeric.composing && value !== null) patch(edit, { [axis]: storedToneValue(value) });
   };
   const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -338,7 +360,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     onPointerUp: finishNumericPointer,
     onPointerCancel: finishNumericPointer,
     onLostPointerCapture: finishNumericPointer,
-    value: numeric?.axis === axis ? numeric.text : point[axis].toFixed(3),
+    value: numeric?.axis === axis ? numeric.text : formatToneLevel(point[axis]),
     'data-draft-active': numeric?.axis === axis ? 'true' : undefined,
     onFocus: (event: FocusEvent<HTMLInputElement>) => { beginNumeric(event.currentTarget, axis); },
     onChange: (event: ChangeEvent<HTMLInputElement>) => {

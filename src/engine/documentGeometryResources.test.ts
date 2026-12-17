@@ -68,6 +68,25 @@ describe('manual document geometry resources', () => {
     expect(after.entries[0]!.source!.data[3]).toBe(1);
   });
 
+  it('averages every pixel it shrinks and takes no colour from the clear side of a cut-out', () => {
+    const work = { ...planDocumentGeometryResources(geometry({ kind: 'flip-horizontal' })), operation: { kind: 'scale-image' as const, width: 2, height: 1 } };
+    const shrink = (row: readonly (readonly number[])[], storage: 'rgba16f-float32' | 'rgba8' = 'rgba16f-float32') => {
+      const shaped = { ...work, beforePlan: [{ ...work.beforePlan[0]!, width: row.length, height: 1 }], afterPlan: [{ ...work.afterPlan[0]!, width: 2, height: 1 }] };
+      return Array.from(transformDocumentGeometryResourceBundle(shaped, bundle(shaped, snapshot(row.length, 1, row.flat(), storage)), 4096).entries[0]!.source!.data);
+    };
+    const red = [1, 0, 0, 1], hiddenGreen = [0, 1, 0, 0];
+    // One bright line in eight: reading only the two pixels beside each centre misses it.
+    const line = shrink([[1, 1, 1, 1], ...Array.from({ length: 7 }, () => [0, 0, 0, 1])]);
+    expect(line[0]).toBeGreaterThan(.1);
+    const edge = shrink([red, red, red, red, red, hiddenGreen, hiddenGreen, hiddenGreen]);
+    expect(edge.slice(4, 7)).toEqual([1, 0, 0]);
+    expect(edge[7]).toBeGreaterThan(0);
+    expect(edge[7]).toBeLessThan(1);
+    // Nothing shows here, so the colour beneath it is kept for tools that bring it back.
+    expect(shrink([hiddenGreen, hiddenGreen, hiddenGreen, hiddenGreen])).toEqual([0, 1, 0, 0, 0, 1, 0, 0]);
+    expect(shrink([[200, 10, 0, 255], [200, 10, 0, 255], [0, 255, 0, 0], [0, 255, 0, 0]], 'rgba8').slice(0, 3)).toEqual([200, 10, 0]);
+  });
+
   it('rounds float32 values to binary16 with IEEE nearest-even boundaries', () => {
     expect(quantizeDocumentGeometryHalf(1 + 2 ** -11)).toBe(1);
     expect(quantizeDocumentGeometryHalf(1 + 3 * 2 ** -11)).toBe(1 + 2 ** -9);

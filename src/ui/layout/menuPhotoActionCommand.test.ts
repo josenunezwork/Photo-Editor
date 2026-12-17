@@ -12,7 +12,7 @@ describe('menu photo action dispatch', () => {
     const open = vi.fn();
     const command = menuPhotoActionCommand({ medianDenoise: run }, open, 'medianDenoise', 'Median Filter');
     expect(command(parsed.value)).toBe(receipt);
-    expect(run).toHaveBeenCalledWith(undefined, parsed.value);
+    expect(run).toHaveBeenCalledWith(undefined, parsed.value, 'whole');
     expect(open).not.toHaveBeenCalled();
   });
 

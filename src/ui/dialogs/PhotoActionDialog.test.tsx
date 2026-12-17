@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { photoActionParamLabel } from '@/lib/wholeLayerFilterCopy';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { PhotoActionDialog } from './PhotoActionDialog';
+
+afterEach(cleanup);
+
+function renderDialog(method: string, values: EditorCommandParameters, onValuesChange = vi.fn()) {
+  render(
+    <TooltipProvider>
+      <PhotoActionDialog
+        label="Filter"
+        method={method}
+        onOpenChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onValuesChange={onValuesChange}
+        open
+        values={values}
+      />
+    </TooltipProvider>,
+  );
+  return onValuesChange;
+}
+
+describe('PhotoActionDialog', () => {
+  it('labels every control in plain words for every filter, never with the camelCase name', () => {
+    let sliders = 0;
+    let seeds = 0;
+    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
+      if (table.params.length === 0) continue;
+      renderDialog(method, table.defaults);
+      for (const spec of table.params) {
+        if (spec.kind !== 'number') continue;
+        const label = photoActionParamLabel(method, spec.name);
+        expect(label, `${method}.${spec.name}`).not.toBe(spec.name);
+        // A seed is a typeable figure with a dice and a lock; every other number has a slider axis.
+        if (spec.name === 'seed') seeds += 1;
+        else { expect(screen.getByRole('slider', { name: label })).toBeTruthy(); sliders += 1; }
+        expect(screen.getByRole('spinbutton', { name: `${label} value` })).toBeTruthy();
+      }
+      cleanup();
+    }
+    expect(sliders).toBe(49);
+    expect(seeds).toBe(2);
+  });
+
+  it('shows enum options capitalised', () => {
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    expect(screen.getByRole('radio', { name: 'Horizontal' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Vertical' })).toBeTruthy();
+  });
+
+  it('sets a value typed into a number field', () => {
+    const onValuesChange = renderDialog('adaptiveEqualize', { tiles: 8, clipLimit: 2.5 });
+    const field = screen.getByRole('spinbutton', { name: 'Tiles value' });
+    fireEvent.change(field, { target: { value: '5' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenCalledWith({ tiles: 5, clipLimit: 2.5 });
+  });
+
+  it('never sends a typed fraction to an integer parameter', () => {
+    const onValuesChange = renderDialog('adaptiveEqualize', { tiles: 8, clipLimit: 2.5 });
+    const field = screen.getByRole('spinbutton', { name: 'Tiles value' });
+    fireEvent.change(field, { target: { value: '5.6' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenCalledWith({ tiles: 6, clipLimit: 2.5 });
+  });
+
+  it('disables Reset at defaults and enables it once a value moves', () => {
+    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    expect(screen.getByRole('button', { name: 'Reset to defaults' }).getAttribute('aria-disabled')).toBe('true');
+    cleanup();
+
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    const reset = screen.getByRole('button', { name: 'Reset to defaults' });
+    expect(reset.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(reset);
+    expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('shows a 0-1 parameter as a whole percent', () => {
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    expect(screen.getByRole('slider', { name: 'Haze removal' }).getAttribute('aria-valuetext')).toBe('95%');
+    expect((screen.getByRole('spinbutton', { name: 'Haze removal value' }) as HTMLInputElement).value).toBe('95');
+  });
+
+  it('stores a typed percent as the fraction the filter reads', () => {
+    const onValuesChange = renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    const field = screen.getByRole('spinbutton', { name: 'Haze removal value' });
+    fireEvent.change(field, { target: { value: '80' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenCalledWith({ patchRadius: 7, omega: 0.8, smoothRadius: 12 });
+  });
+
+  it('names the unit after the number field', () => {
+    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    expect(screen.getByRole('slider', { name: 'Radius' }).getAttribute('aria-valuetext')).toBe('4 px');
+    expect(screen.queryByTestId('photo-action-unit-rangeSigma')).toBeNull();
+    cleanup();
+    renderDialog('halftoneImage', { cellSize: 6 });
+    expect(screen.getByTestId('photo-action-unit-cellSize').textContent).toBe('px');
+    cleanup();
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.95, smoothRadius: 12 });
+    expect(screen.getByTestId('photo-action-unit-omega').textContent).toBe('%');
+  });
+
+  it('wraps long labels instead of clipping them', () => {
+    renderDialog('retinexImage', WHOLE_LAYER_FILTER_PARAMS.retinexImage.defaults);
+    const label = screen.getByText('Color restoration');
+    expect(label.className).not.toContain('truncate');
+  });
+
+  it('shows the History entry with the same unit the controls use', () => {
+    renderDialog('dehazeImage', { patchRadius: 7, omega: 0.8, smoothRadius: 12 });
+    expect(screen.getByText('Filter (Haze removal 80%)')).toBeTruthy();
+  });
+
+  it('shows the History entry on one line with plain labels', () => {
+    renderDialog('pixelSortImage', { direction: 'horizontal', low: 60, high: 200, ascending: false });
+    expect(screen.getByText('Filter (Ascending off)')).toBeTruthy();
+  });
+
+  it('renders the dialog icon tile, subtitle, content-sized toggle rows, and Details checklist', () => {
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
+    expect(screen.getByText('Applies to the active layer')).toBeTruthy();
+
+    // Both Direction and Ascending segmented groups sit in flex rows so they size to their content.
+    const directionGroup = screen.getByRole('radiogroup', { name: 'Direction' });
+    const ascendingGroup = screen.getByRole('radiogroup', { name: 'Ascending' });
+    expect(directionGroup.parentElement?.className).toContain('flex');
+    expect(directionGroup.parentElement?.className).not.toContain('grid-cols-');
+    expect(ascendingGroup.parentElement?.className).toContain('flex');
+    expect(ascendingGroup.parentElement?.className).not.toContain('grid-cols-');
+
+    // Consequence and History facts live inside the collapsed Details disclosure.
+    const details = dialog.querySelector('details');
+    expect(details).toBeTruthy();
+    expect(details?.hasAttribute('open')).toBe(false);
+    expect(screen.getByRole('list', { name: 'Filter details' })).toBeTruthy();
+  });
+
+  it('submits via the pinned footer Apply Filter button and cancels via Cancel', () => {
+    const onSubmit = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <TooltipProvider>
+        <PhotoActionDialog
+          label="Pixel Sort"
+          method="pixelSortImage"
+          onOpenChange={onOpenChange}
+          onSubmit={onSubmit}
+          onValuesChange={vi.fn()}
+          open
+          values={WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults}
+        />
+      </TooltipProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filter' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('resets a slider parameter to its default on thumb double-click', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));
+    expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('draws a radius with the shared radius glyph and a seed with the seed control', () => {
+    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    expect(screen.getByRole('slider', { name: 'Radius' }).closest('[data-radius-glyph]')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Edge threshold' }).closest('[data-radius-glyph]')).toBeNull();
+    cleanup();
+    renderDialog('lowPolyImage', WHOLE_LAYER_FILTER_PARAMS.lowPolyImage.defaults);
+    expect(screen.getByRole('group', { name: 'Seed' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
+  });
+
+  it('previews a radius key press through the dialog values and keeps the other values', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    fireEvent.keyDown(radius, { key: 'ArrowUp' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 5, rangeSigma: 30 });
+  });
+
+  it('puts a radius back when its gesture is cancelled with Escape', () => {
+    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    fireEvent.keyDown(radius, { key: 'ArrowUp' });
+    fireEvent.keyDown(radius, { key: 'Escape' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 4, rangeSigma: 30 });
+  });
+
+  it('sets a typed seed and rolls a new one through the dialog values', () => {
+    const onValuesChange = renderDialog('lowPolyImage', { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 });
+    const field = screen.getByRole('spinbutton', { name: 'Seed value' });
+    fireEvent.change(field, { target: { value: '77' } });
+    fireEvent.blur(field);
+    expect(onValuesChange).toHaveBeenLastCalledWith({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 77 });
+    onValuesChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll a new seed' }));
+    const rolled = onValuesChange.mock.calls.at(-1)?.[0] as EditorCommandParameters;
+    expect(rolled.seed).not.toBe(1);
+    expect(rolled.cellSize).toBe(40);
+  });
+
+  it('keeps a locked seed through Reset to defaults', () => {
+    const onValuesChange = renderDialog('stippleImage', { density: 0.1, iterations: 3, dotRadius: 2, seed: 42 });
+    fireEvent.click(screen.getByRole('button', { name: 'Lock seed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(onValuesChange).toHaveBeenLastCalledWith({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 42 });
+  });
+});

@@ -1,90 +1,245 @@
-import { useRef } from 'react';
+import { useId, useRef, type RefObject } from 'react';
+import { Pencil } from 'lucide-react';
+import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogDetails, type DialogTone } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { PROJECT_RENAME_COPY as COPY } from './projectRenameCopy';
 import type { ProjectRenameWorkflow } from './useProjectRenameWorkflow';
-import { SECONDARY } from './projectButtonStyles';
 
+const TEXT_FIELD_CLASS =
+  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
+  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
+  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
-export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRenameWorkflow; id: string }) {
+const RECOVERY_BUTTON_CLASS =
+  'focus-ring inline-flex min-h-7 shrink-0 items-center justify-center rounded border-0 bg-control-fill px-3 '
+  + 'text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover '
+  + 'aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+
+/**
+ * Rename recovery buttons unmount when they act. When focus was inside `from`, hand it to `target` on the next
+ * frame, unless the user has already put it somewhere else.
+ */
+export function handRenameFocus(from: Element | null, target: RefObject<HTMLElement | null> | undefined): void {
+  if (!target || !from || !from.contains(document.activeElement)) return;
+  window.requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    target.current?.focus({ preventScroll: true });
+  });
+}
+
+export function ProjectRenameOutcome({ workflow, id, returnFocusRef }: {
+  workflow: ProjectRenameWorkflow; id: string; returnFocusRef?: RefObject<HTMLElement | null>;
+}) {
+  const container = useRef<HTMLDivElement>(null);
   const shown = workflow.view;
   if (!shown || shown.phase === 'draft') return null;
   const uncertain = shown.phase !== 'pending' && shown.phase !== 'saved' && shown.phase !== 'checking';
-  return <div aria-busy={workflow.busy} className="space-y-2" data-project-rename-outcome={shown.phase} id={id}>
-    <div aria-atomic="true" aria-live="polite" className={uncertain
-      ? 'rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary'
-      : 'text-[12px] leading-5 text-secondary'} role="status">
-      {shown.phase === 'pending' ? <><p className="font-medium text-primary">{COPY.pending}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.pendingNotice}</p></details></>
-        : shown.phase === 'checking' ? <p>{COPY.checking}</p>
-        : shown.phase === 'saved' ? <><p>{COPY.saved(shown.storedName ?? shown.name)}</p>
-          {shown.storedName !== shown.name ? <p>{COPY.current(shown.name)}</p> : null}</>
-        : shown.phase === 'unconfirmed' ? <><p className="font-medium">{COPY.unconfirmed}</p><p>{COPY.unconfirmedBody}</p></>
-        : shown.phase === 'matched' ? <><p className="font-medium">{COPY.matched}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.matchedNotice}</p></details></>
-        : shown.phase === 'different' ? <><p className="font-medium">{COPY.different}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.differentNotice}</p></details></>
-        : shown.phase === 'missing' ? <><p className="font-medium">{COPY.missing}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.missingNotice}</p></details></>
-        : <><p className="font-medium">{COPY.unreadable}</p><details><summary className="focus-ring cursor-pointer">{COPY.details}</summary><p>{COPY.unreadableNotice}</p></details></>}
-      {shown.requestedName && shown.phase !== 'saved' ? <p className="mt-2 break-words">{COPY.requested(shown.requestedName)}</p> : null}
-      {shown.storedName !== null && shown.phase !== 'saved' ? <p className="break-words">{COPY.stored(shown.storedName)}</p> : null}
+  const matched = shown.phase === 'matched';
+  const run = (action: () => void) => () => {
+    if (workflow.busy) return;
+    handRenameFocus(container.current, returnFocusRef);
+    action();
+  };
+  const statusClass = matched
+    ? 'space-y-1.5 rounded-floating bg-success-surface p-3 text-[12px] leading-5 text-primary'
+    : uncertain
+      ? 'space-y-1.5 rounded-floating bg-warn-surface p-3 text-[12px] leading-5 text-primary shadow-[inset_0_0_0_1px_var(--warn-border)]'
+      : 'space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5 text-[12px] leading-5 text-secondary';
+
+  return (
+    <div aria-busy={workflow.busy} className="space-y-2.5" data-project-rename-outcome={shown.phase} id={id} ref={container}>
+      <div aria-atomic="true" aria-live="polite" className={statusClass} role="status">
+        {shown.phase === 'pending' ? (
+          <>
+            <p className="font-medium text-primary">{COPY.pending}</p>
+            <DialogDetails summary={COPY.details}>
+              <p className="leading-5">{COPY.pendingNotice}</p>
+            </DialogDetails>
+          </>
+        ) : shown.phase === 'checking' ? (
+          <p>{COPY.checking}</p>
+        ) : shown.phase === 'saved' ? (
+          <>
+            <p className="text-primary">{COPY.saved(shown.storedName ?? shown.name)}</p>
+            {shown.storedName !== shown.name ? <p>{COPY.current(shown.name)}</p> : null}
+          </>
+        ) : shown.phase === 'unconfirmed' ? (
+          <>
+            <p className="font-medium">{COPY.unconfirmed}</p>
+            <p>{COPY.unconfirmedBody}</p>
+          </>
+        ) : shown.phase === 'matched' ? (
+          <>
+            <p className="font-medium">{COPY.matched}</p>
+            <DialogDetails summary={COPY.details}>
+              <p className="leading-5">{COPY.matchedNotice}</p>
+            </DialogDetails>
+          </>
+        ) : shown.phase === 'different' ? (
+          <>
+            <p className="font-medium">{COPY.different}</p>
+            <DialogDetails summary={COPY.details}>
+              <p className="leading-5">{COPY.differentNotice}</p>
+            </DialogDetails>
+          </>
+        ) : shown.phase === 'missing' ? (
+          <>
+            <p className="font-medium">{COPY.missing}</p>
+            <DialogDetails summary={COPY.details}>
+              <p className="leading-5">{COPY.missingNotice}</p>
+            </DialogDetails>
+          </>
+        ) : (
+          <>
+            <p className="font-medium">{COPY.unreadable}</p>
+            <DialogDetails summary={COPY.details}>
+              <p className="leading-5">{COPY.unreadableNotice}</p>
+            </DialogDetails>
+          </>
+        )}
+        {shown.requestedName && shown.phase !== 'saved' ? (
+          <p className="break-words text-secondary">{COPY.requested(shown.requestedName)}</p>
+        ) : null}
+        {shown.storedName !== null && shown.phase !== 'saved' ? (
+          <p className="break-words text-secondary">{COPY.stored(shown.storedName)}</p>
+        ) : null}
+      </div>
+      {uncertain || shown.phase === 'checking' ? (
+        <div className="flex flex-wrap gap-2">
+          <button
+            aria-busy={workflow.busy || undefined}
+            aria-disabled={workflow.busy || undefined}
+            className={RECOVERY_BUTTON_CLASS}
+            onClick={workflow.checkStoredName}
+            type="button"
+          >
+            {COPY.checkStoredName}
+          </button>
+          {shown.phase === 'different' ? (
+            <button
+              aria-disabled={workflow.busy || undefined}
+              className={RECOVERY_BUTTON_CLASS}
+              onClick={run(workflow.renameAgain)}
+              type="button"
+            >
+              {COPY.renameAgain}
+            </button>
+          ) : null}
+          {shown.phase === 'matched' || shown.phase === 'different' ? (
+            <button
+              aria-disabled={workflow.busy || undefined}
+              className={RECOVERY_BUTTON_CLASS}
+              onClick={run(workflow.useStoredName)}
+              type="button"
+            >
+              {COPY.useStoredName}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
-    {uncertain || shown.phase === 'checking' ? <div className="flex flex-wrap gap-2">
-      <button aria-busy={workflow.busy || undefined} aria-disabled={workflow.busy || undefined}
-        className={SECONDARY + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
-        onClick={workflow.checkStoredName} type="button">{COPY.checkStoredName}</button>
-      {shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
-        onClick={workflow.renameAgain} type="button">{COPY.renameAgain}</button> : null}
-      {shown.phase === 'matched' || shown.phase === 'different' ? <button className={SECONDARY} disabled={workflow.busy}
-        onClick={workflow.useStoredName} type="button">{COPY.useStoredName}</button> : null}
-    </div> : null}
-  </div>;
+  );
 }
 
 export function ProjectRenameDialog({ workflow }: { workflow: ProjectRenameWorkflow }) {
+  const formId = useId();
   const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const shown = workflow.view;
+  const projectId = shown?.projectId ?? null;
+  const project = useLibraryStore((state) => (
+    projectId ? state.projects.find((candidate) => candidate.id === projectId) ?? null : null
+  ));
   if (!shown) return null;
   const editable = shown.phase === 'draft' || shown.phase === 'saved';
-  return <Dialog description={COPY.description} initialFocusRef={input}
-    onOpenChange={open => { if (!open) workflow.close(); }} open title={COPY.title}>
-    <form aria-busy={workflow.busy} className="mt-4 space-y-4"
-      onKeyDownCapture={event => {
-        if (event.key === 'Escape' && (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
-          event.stopPropagation();
-        }
-      }} onSubmit={event => {
-      event.preventDefault();
-      if (!composing.current) workflow.submit();
-    }}>
-      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
-        <label className="text-[11px] text-muted" htmlFor="project-panel-rename-name">{COPY.name}</label>
-        <input aria-describedby={editable ? undefined : 'project-panel-rename-outcome'}
-          className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary [@media(pointer:coarse)]:h-11"
-          data-project-rename-name="true" id="project-panel-rename-name" ref={input}
-          onChange={event => workflow.changeName(shown.projectId, shown.name, event.currentTarget.value)}
-          onCompositionStart={event => {
-            composing.current = true;
-            // Dialog reads this marker before the input's Escape handlers run.
-            event.currentTarget.setAttribute(DRAFT_ACTIVE_ATTRIBUTE, 'true');
-          }}
-          onCompositionEnd={event => {
-            composing.current = false;
-            event.currentTarget.removeAttribute(DRAFT_ACTIVE_ATTRIBUTE);
-          }}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current) {
-              if (event.key === 'Enter') event.preventDefault();
-              if (event.key === 'Escape') event.stopPropagation();
-            }
-          }}
-          readOnly={workflow.readOnly} value={shown.name} />
-      </div>
-      <ProjectRenameOutcome id="project-panel-rename-outcome" workflow={workflow} />
-      <div className={DIALOG_FOOTER_CLASS}>
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={workflow.close} type="button">{editable ? COPY.cancel : COPY.close}</button>
-        {editable ? <button className={DIALOG_SUBMIT_BUTTON_CLASS}
-          disabled={!workflow.canSubmit} type="submit">{COPY.rename}</button> : null}
-      </div>
-    </form>
-  </Dialog>;
+  const subtitle = project ? COPY.subtitle(project.name, project.documents.length) : COPY.description;
+  const tone: DialogTone = shown.phase === 'matched'
+    ? 'success'
+    : shown.phase === 'unconfirmed' || shown.phase === 'different' || shown.phase === 'missing' || shown.phase === 'unreadable'
+      ? 'warn'
+      : 'tool';
+
+  const footer = (
+    <>
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={workflow.close}
+        type="button"
+      >
+        {editable ? COPY.cancel : COPY.close}
+      </button>
+      {editable ? (
+        <button
+          className={DIALOG_SUBMIT_BUTTON_CLASS}
+          disabled={!workflow.canSubmit}
+          form={formId}
+          type="submit"
+        >
+          {COPY.rename}
+        </button>
+      ) : null}
+    </>
+  );
+
+  return (
+    <Dialog
+      footer={footer}
+      icon={Pencil}
+      initialFocusRef={input}
+      onOpenChange={open => { if (!open) workflow.close(); }}
+      open
+      subtitle={subtitle}
+      title={COPY.title}
+      tone={tone}
+    >
+      <form
+        aria-busy={workflow.busy}
+        className="space-y-4"
+        id={formId}
+        onKeyDownCapture={event => {
+          if (event.key === 'Escape' && (composing.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+            event.stopPropagation();
+          }
+        }}
+        onSubmit={event => {
+          event.preventDefault();
+          if (!composing.current) workflow.submit();
+        }}
+      >
+        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
+          <label className="text-[12px] text-secondary" htmlFor="project-panel-rename-name">{COPY.name}</label>
+          <input
+            aria-describedby={editable ? undefined : 'project-panel-rename-outcome'}
+            className={TEXT_FIELD_CLASS}
+            data-project-rename-name="true"
+            id="project-panel-rename-name"
+            onChange={event => workflow.changeName(shown.projectId, shown.name, event.currentTarget.value)}
+            onCompositionEnd={event => {
+              composing.current = false;
+              event.currentTarget.removeAttribute(DRAFT_ACTIVE_ATTRIBUTE);
+            }}
+            onCompositionStart={event => {
+              composing.current = true;
+              // Dialog reads this marker before the input's Escape handlers run.
+              event.currentTarget.setAttribute(DRAFT_ACTIVE_ATTRIBUTE, 'true');
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) {
+                if (event.key === 'Enter') event.preventDefault();
+                if (event.key === 'Escape') event.stopPropagation();
+              }
+            }}
+            readOnly={workflow.readOnly}
+            ref={input}
+            value={shown.name}
+          />
+        </div>
+        <ProjectRenameOutcome id="project-panel-rename-outcome" returnFocusRef={input} workflow={workflow} />
+      </form>
+    </Dialog>
+  );
 }

@@ -111,3 +111,39 @@ describe('a calibration pool under the calibration minimum (review round 1)', ()
     expect(checkTrace).toMatchObject({ driftSkipCode: DRIFT_SKIP_CODE.tooFewPixels, driftDeltaEOutsideAfter: 0 });
   });
 });
+
+// Cut reply g-reviewerpath/short-5: the ring around the zone was mostly a bright wall, the zone was dark wood the reply
+// had kept. The shift fitted on the wall lifted the wood into a grey ghost (ADR 0228).
+describe('a tone correction fitted on another surface than the zone', () => {
+  const zone = (x: number, y: number) => x >= 130 && x < 254 && y >= 130 && y < 254;
+  const core = Uint8Array.from({ length: width * height }, (_, i) => inMask(i % width, Math.floor(i / width)) ? 255 : 0);
+  const zoneMask = raster((x, y) => zone(x, y) ? [255, 255, 255, 255] : [0, 0, 0, 0]);
+  const dark = (t: readonly number[]) => [t[0]! - 70, t[1]! - 70, t[2]! - 50, 255];
+  const photo = raster((x, y) => inMask(x, y) ? [250, 250, 250, 255] : zone(x, y) ? dark(texture(x, y)) : texture(x, y));
+  /** The reply empties the mark, darkens the wall by `wall` and the zone by `wood`. */
+  const answer = (wall: number, wood: number) => raster((x, y) => {
+    const by = zone(x, y) ? wood : wall;
+    return (zone(x, y) ? dark(texture(x, y)) : texture(x, y)).map((v, c) => c < 3 ? v - by : v);
+  });
+  const run = (frame: Uint8Array) => {
+    const checkTrace: Record<string, number | string> = {};
+    const result = composePaidCarrierResult({ source: photo, frame: frame.slice(), mask: zoneMask, width, height, target: { source: photo, mask: zoneMask, width, height }, focus: null,
+      fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the mark.', softZone: { core }, checkTrace });
+    let sum = 0, count = 0;
+    for (let i = 0; i < core.length; i++) if (zoneMask[i * 4 + 3] && !core[i]) { sum += Math.abs(result.pixels[i * 4]! - photo[i * 4]!); count++; }
+    return { checkTrace, lift: sum / count };
+  };
+
+  it('is dropped when the zone already matched the photo', () => {
+    const { checkTrace, lift } = run(answer(5, 0));
+    expect(checkTrace.driftSkipCode).toBe(DRIFT_SKIP_CODE.zoneWorse);
+    expect(checkTrace.driftDeltaEOutsideAfter).toBe(checkTrace.driftDeltaEOutsideBefore);
+    expect(lift, 'the ring fit lifts it by about 5').toBeLessThan(1.5);
+  });
+
+  it('still runs when the zone drifted with the ring', () => {
+    const { checkTrace } = run(answer(5, 5));
+    expect(checkTrace.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+    expect(checkTrace.driftZoneErrorAfter as number).toBeLessThan(checkTrace.driftZoneErrorBefore as number);
+  });
+});

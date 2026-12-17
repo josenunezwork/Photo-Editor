@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "6a8b28f2ba4f3d900b62cde1d3b30b8c913e8379bd555485a6187ea585c9df9b",
-  "reason": "desk-folder-prepstore: folderFileMatchesWitness now calls linkedWitnessFileSize from projectMethodSourceReader.ts (already imported by the worker) instead of an inline copy of the same regex /^file:-?\\d+:(\\d+)$/ capture 1; the comparison with `${file.size}` is unchanged, so no Keep or output can differ."
+  "sha256": "1e0f07d98a0d86900e41fe95a495d7a4aa85c296ed45d5f8ab9397ee75ef43e9",
+  "reason": "mb-shrink: Only Keep's check that the photo is unchanged was widened: a photo saved before small layers were averaged may also match its earlier drawing. The kept pixels still come from the stored candidate, and no Look step, matte, tone or hold reads this code."
 }

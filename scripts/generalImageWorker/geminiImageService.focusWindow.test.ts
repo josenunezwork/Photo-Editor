@@ -584,8 +584,8 @@ describe('Gemini regional removal at the photo frame', () => {
     return body.input.filter(part => part.type === 'text').map(part => part.text!).join('\n');
   };
   it('names the frame side a zone runs into, and only then', async () => {
-    expect(await sentBrief(0)).toContain('the surface under the cable. Match');
-    expect(await sentBrief(0)).toMatch(/identical\. Leave anything cut off by the top edge as it is\.$/mu);
+    expect(await sentBrief(0)).toContain('Fill the space with the surface under the cable already visible around it,');
+    expect(await sentBrief(0)).toMatch(/exactly as they are\. Leave anything cut off by the top edge as it is\.$/mu);
     expect(await sentBrief(245)).not.toContain('cut off by');
   });
 });

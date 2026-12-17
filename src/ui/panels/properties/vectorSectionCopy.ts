@@ -10,7 +10,7 @@ export const VECTOR_STYLE_COPY = {
   next: 'Choose next appearance shape',
   useAnchor: 'Use Selected Anchor’s Shape',
   chooseFirst: 'Choose First Shape',
-  choose: 'Choose an appearance shape to inspect its fill and stroke.',
+  choose: 'Choose an appearance shape to see its fill and stroke.',
   chooseTooltip: 'Choose an appearance shape before changing its ordinal',
   empty: 'This vector layer has no shapes to style.',
   scope: MULTI_SHAPE_VECTOR_SCOPE,
@@ -18,10 +18,10 @@ export const VECTOR_STYLE_COPY = {
   wholeSelection: 'Convert the whole vector layer’s rendered alpha into a live selection',
   wholeRasterize: 'Keep the whole vector layer’s pixels and stop editing its vector geometry',
   stale: 'The appearance target changed. Choose a shape again before editing.',
-  unavailable: 'The appearance edit is unavailable. Unlock the layer and return to manual editing.',
-  preservation: 'This edit would normalize other vector fields, so it was refused to preserve the authored content.',
-  unconfirmed: 'The edit did not finish normally. Inspect the layer and History before choosing a shape again.',
-  notConfirmed: 'The edit could not be confirmed. Inspect the layer and History before choosing a shape again.',
+  unavailable: 'This shape cannot be edited. Unlock the layer and try again.',
+  preservation: 'This edit would also change other parts of the shape, so it was not made.',
+  unconfirmed: 'The edit did not finish. Check the layer and History before choosing a shape again.',
+  notConfirmed: 'Could not confirm the edit. Check the layer and History before choosing a shape again.',
   fill: 'Fill',
   stroke: 'Stroke',
   gradient: 'Gradient',
@@ -59,6 +59,7 @@ export const VECTOR_STYLE_COPY = {
   editStrokeCap: 'Edit vector stroke cap',
   editStrokeJoin: 'Edit vector stroke join',
   editStrokeDash: 'Edit vector stroke dash',
+  deleteAnchorBlocked: 'A path needs at least 2 points (3 if closed)',
 } as const;
 
 export function vectorAppearancePosition(ordinal: number, total: number): string {
@@ -83,7 +84,7 @@ export const VECTOR_ANCHOR_NAVIGATION_HELP =
 export function vectorAnchorRowLabel(ref: VectorAnchorRef, index: number, multiShape: boolean): string {
   if (!multiShape) return 'Anchor ' + (index + 1).toString();
   return 'Shape ' + (ref.shapeIndex + 1).toString()
-    + ' · Subpath ' + (ref.subpathIndex + 1).toString()
+    + ' · Path ' + (ref.subpathIndex + 1).toString()
     + ' · Anchor ' + (ref.anchorIndex + 1).toString();
 }
 
@@ -95,7 +96,7 @@ export function vectorAnchorSelectLabel(
 ): string {
   if (!multiShape) return 'Select anchor ' + (index + 1).toString() + ' of ' + total.toString();
   return 'Select shape ' + (ref.shapeIndex + 1).toString()
-    + ', subpath ' + (ref.subpathIndex + 1).toString()
+    + ', path ' + (ref.subpathIndex + 1).toString()
     + ', anchor ' + (ref.anchorIndex + 1).toString()
     + ' (' + (index + 1).toString() + ' of ' + total.toString() + ')';
 }

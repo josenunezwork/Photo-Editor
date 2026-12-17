@@ -3,10 +3,16 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 import {
+  geometryEditBusyMessage,
+  geometryEditDocumentChangedMessage,
   geometryEditFailedMessage,
   geometryEditHistoryLabel,
+  geometryEditNotReadyMessage,
   geometryEditRecoveryRequiredMessage,
+  geometryEditRendererUnavailableMessage,
+  geometryEditResourceLimitMessage,
   geometryEditSuccessMessage,
+  geometryEditUnrepresentableMessage,
 } from './geometryEditCopy';
 
 const CROP: DocumentGeometryOperation = { kind: 'crop', x: 0, y: 0, width: 2, height: 2 };
@@ -57,5 +63,33 @@ describe('geometry edit copy', () => {
     // AppShell's AutomationRecoveryGuard is already on screen with its Reload
     // control when this toast fires; the toast must not name a different remedy.
     expect(geometryEditRecoveryRequiredMessage(CROP)).toContain('Editing is blocked until you reload.');
+  });
+
+  it('uses plain words instead of engineering jargon in every refusal toast', () => {
+    const messages = [
+      geometryEditNotReadyMessage,
+      geometryEditUnrepresentableMessage,
+      geometryEditResourceLimitMessage,
+      geometryEditRendererUnavailableMessage,
+      geometryEditDocumentChangedMessage,
+      geometryEditBusyMessage,
+    ];
+    expect(messages).toHaveLength(6);
+    for (const message of messages) {
+      expect(message, message).not.toMatch(/geometry change|geometry|raster|renderer|represented|resource limit|document/iu);
+    }
+  });
+
+  it('reassures the person that the refused change did not alter their photo', () => {
+    for (const message of [
+      geometryEditNotReadyMessage,
+      geometryEditUnrepresentableMessage,
+      geometryEditResourceLimitMessage,
+      geometryEditRendererUnavailableMessage,
+      geometryEditBusyMessage,
+    ]) {
+      expect(message, message).toContain('Your photo is unchanged.');
+    }
+    expect(geometryEditDocumentChangedMessage).toContain('not applied');
   });
 });

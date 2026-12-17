@@ -89,18 +89,26 @@ describe('HostedAccountButton account states', () => {
 
   it('shows the free-seat snapshot, reports errors, and dispatches checkout only', async () => {
     const user = userEvent.setup();
-    const access = accessValue({ error: 'Billing is temporarily unavailable.' });
-    renderAccount(access);
+    const access = accessValue();
+    const view = renderAccount(access);
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
     expect(await screen.findByRole('dialog', { name: 'Hosted Account' })).toBeTruthy();
     expect(screen.getByText('Free active seat')).toBeTruthy();
     expect(screen.getByText('4 of 10 free seats active')).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe('Billing is temporarily unavailable.');
     const checkout = screen.getByRole('button', { name: 'Review Pro options' });
     await clickWhenEnabled(user, checkout);
 
     expect(access.startCheckout).toHaveBeenCalledTimes(1);
+    // An error raised by this popover's own checkout is alerted here.
+    view.rerender(
+      <HostedAccessContext.Provider value={{ ...access, error: 'Billing is temporarily unavailable.' }}>
+        <TooltipProvider>
+          <HostedAccountButton />
+        </TooltipProvider>
+      </HostedAccessContext.Provider>,
+    );
+    expect(screen.getByRole('alert').textContent).toBe('Billing is temporarily unavailable.');
     expect(access.openBillingPortal).not.toHaveBeenCalled();
     expect(screen.getByText(/current price, taxes, and renewal terms/i)).toBeTruthy();
   });

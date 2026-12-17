@@ -1,3 +1,4 @@
+import { PNG_WASM_EXPORT_MODE, encodePngWasm } from './pngWasmEncode';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodePixelsToBlob } from './encoding';
@@ -44,7 +45,8 @@ describe('PNG export tags are spliced in one pass', () => {
     const metadata = { author: 'A B', description: 'd' };
     const options = { format: 'png' as const, resolution: 144, metadata };
     const bytes = new Uint8Array(await (await encodePixelsToBlob(source, options)).arrayBuffer());
-    const raw = encodeRgba8PngFastBytes(source);
+    // The export now writes through the png-wasm encoder, so the chain starts from those same bytes.
+    const raw = (await encodePngWasm(source.data, source.width, source.height, PNG_WASM_EXPORT_MODE)) ?? encodeRgba8PngFastBytes(source);
     const chained = await embedExportSrgbProfile(
       embedPngExportMetadata(embedPngPixelDensity(raw, 144), normalizeExportMetadata(metadata)), 'png');
     expect(Buffer.from(bytes).equals(Buffer.from(chained))).toBe(true);

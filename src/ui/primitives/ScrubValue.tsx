@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
-import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
+import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
 
 import { Tooltip } from './Tooltip';
 
@@ -183,7 +183,7 @@ export function ScrubValue({
       dragRef.current = null; setScrubbing(false); handle.cancel();
       return;
     }
-    const stepAmount = step * (event.shiftKey ? 10 : 1);
+    const stepAmount = step * scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
     let next: number | null = null;
 
     if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
@@ -200,6 +200,8 @@ export function ScrubValue({
       return;
     }
 
+    // Alt's tenth-steps would otherwise print as 0.7999999 after a few presses.
+    next = Number(next.toFixed(6));
     event.preventDefault();
     if (createGesture) {
       const handle = createGesture();
@@ -234,7 +236,7 @@ export function ScrubValue({
         disabled
           ? 'cursor-not-allowed text-muted'
           : 'cursor-ew-resize hover:bg-hover hover:text-primary',
-        scrubbing ? 'bg-hover text-primary' : 'text-secondary',
+        scrubbing ? 'bg-accent-surface text-primary' : 'text-secondary',
         className,
       )}
       data-scrub-readout={label}

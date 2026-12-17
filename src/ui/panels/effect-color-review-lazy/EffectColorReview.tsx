@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { ArrowRight, Palette, X } from 'lucide-react';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { storedEffectColor, type EffectColorApplyResult, type EffectColorReviewOwner, type EffectColorSource } from '@/ui/panels/properties/effectColorReviewOwner';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_BODY_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -23,7 +24,8 @@ export interface EffectColorReviewProps {
   readonly dispatch: (owner: EffectColorReviewOwner, candidate: string) => EffectColorApplyResult;
 }
 
-const BUTTON = 'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-border bg-input px-3 py-1.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50';
+const INPUT = 'focus-ring block h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 font-mono text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:opacity-50 [@media(pointer:coarse)]:h-11';
+const CHOICE = 'focus-ring flex min-h-10 min-w-0 items-center gap-2.5 rounded bg-control-fill px-2.5 py-1.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:opacity-50';
 const GROUPS = ['working', 'saved', 'captured'] as const;
 
 /** Keep the text field native and uncontrolled so ordinary typing and text Undo never replace its DOM owner. */
@@ -79,7 +81,8 @@ export function EffectColorReview({ owner, original, sources, available, message
           event.preventDefault();
           if (!onPresent(owner)) return;
           interactionRef.current.presented = true;
-          closeRef.current?.focus({ preventScroll: true });
+          (inputRef.current?.disabled === false ? inputRef.current : closeRef.current)?.focus({ preventScroll: true });
+          inputRef.current?.select();
         }} onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (!interactionRef.current.presented || globalThis.document.visibilityState !== 'visible' || !globalThis.document.hasFocus()) return;
@@ -92,19 +95,24 @@ export function EffectColorReview({ owner, original, sources, available, message
         }} onEscapeKeyDown={(event) => {
           if (event.isComposing || event.keyCode === 229 || interactionRef.current.composing || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
         }}>
-        <div className={DIALOG_HEADER_CLASS}>
-          <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+        <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DialogIconTile icon={Palette} tone="tool" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <p className={DIALOG_SUBTITLE_CLASS}>{COPY.target(owner.effectLabel, owner.label)}</p>
+            </div>
+          </div>
           <Tooltip content={closeMeta.tooltip} side="bottom"><DialogPrimitive.Close asChild>
             <IconButton label={closeMeta.ariaLabel} size="lg"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </DialogPrimitive.Close></Tooltip>
         </div>
         <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
           <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          <p className="text-[12px] font-medium text-primary">{COPY.target(owner.effectLabel, owner.label)}</p>
-          <form className="space-y-2" onSubmit={(event) => event.preventDefault()}>
-            <label className="block space-y-1 text-[12px] text-secondary">{COPY.hex}
+          <form className="space-y-1.5" onSubmit={(event) => event.preventDefault()}>
+            <label className={'block space-y-1.5 ' + DIALOG_SECTION_LABEL_CLASS}>{COPY.hex}
               <input aria-describedby={helpId} aria-invalid={candidate === null || undefined} autoComplete="off" spellCheck={false}
-                className="focus-ring block min-h-9 w-full rounded border border-control bg-input px-2 font-mono text-[12px] text-primary [@media(pointer:coarse)]:min-h-11"
+                className={INPUT}
                 defaultValue={originalHex ?? ''} disabled={!enabled} maxLength={EFFECT_COLOR_TEXT_LIMIT} placeholder={COPY.placeholder} ref={inputRef}
                 onBlur={(event) => event.currentTarget.removeAttribute('data-draft-active')}
                 onFocus={(event) => {
@@ -132,44 +140,51 @@ export function EffectColorReview({ owner, original, sources, available, message
                   }
                 }} />
             </label>
-            <p className="text-[11px] leading-5 text-secondary" id={helpId}>{COPY.help}</p>
-            <button className={BUTTON} data-effect-color-action disabled={!enabled} onClick={() => { if (originalHex) replace(originalHex); }} type="button">{COPY.restore}</button>
+            <p className="text-[11px] leading-4 text-muted" id={helpId}>{COPY.help}</p>
           </form>
-          <dl className="grid grid-cols-2 gap-3 rounded border border-border bg-inset p-3">
-            {([{ label: COPY.original, hex: originalHex }, { label: COPY.candidate, hex: candidate }]).map(({ label, hex }) => <div className="min-w-0 space-y-2" key={label}>
-              <dt className="text-[11px] text-secondary">{label}</dt>
-              <dd className="flex items-center gap-2 font-mono text-[12px] text-primary">
-                {hex ? <span aria-hidden="true" className="h-8 w-8 shrink-0 rounded border border-control" style={{ backgroundColor: hex }} /> : null}
-                <span className="break-all">{hex?.toUpperCase() ?? COPY.invalid}</span>
-              </dd>
+          <div className="flex items-center gap-3 rounded-floating bg-control-fill p-3">
+            {([{ label: COPY.original, hex: originalHex }, { label: COPY.candidate, hex: candidate }]).map(({ label, hex }, index) => <div className="flex min-w-0 flex-1 items-center gap-2.5" key={label}>
+              {index === 1 ? <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" /> : null}
+              {hex ? <span aria-hidden="true" className="h-8 w-8 shrink-0 rounded shadow-[inset_0_0_0_1px_rgba(128,128,128,0.35)]" style={{ backgroundColor: hex }} /> : null}
+              <div className="min-w-0">
+                <p className={DIALOG_SECTION_LABEL_CLASS}>{label}</p>
+                <p className="break-words font-mono text-[12px] text-primary">{hex?.toUpperCase() ?? COPY.invalid}</p>
+              </div>
             </div>)}
-          </dl>
-          {candidate ? <p className="text-[11px] text-secondary">{candidate === originalHex ? COPY.unchanged : COPY.changed}</p> : null}
+            {candidate ? <p className="shrink-0 text-[11px] text-secondary">{candidate === originalHex ? COPY.unchanged : COPY.changed}</p> : null}
+          </div>
           <section aria-label={COPY.sources} className="space-y-3">
-            <h3 className="text-[12px] font-medium text-primary">{COPY.sources}</h3>
-            <p className="text-[11px] leading-5 text-secondary">{COPY.sourceHelp}</p>
+            <div className="space-y-0.5">
+              <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sources}</h3>
+              <p className="text-[11px] leading-4 text-muted">{COPY.sourceHelp}</p>
+            </div>
+            {sources.length === 0 ? <p className="text-[12px] text-muted">{COPY.empty}</p> : null}
             {GROUPS.map((group) => {
               const choices = sources.filter((source) => source.group === group);
-              return <fieldset className="space-y-2 rounded border border-border p-2" disabled={!enabled} key={group}>
-                <legend className="px-1 text-[11px] font-medium text-secondary">{COPY.groups[group]}</legend>
-                {choices.length === 0 ? <p className="text-[11px] text-muted">{COPY.empty}</p> : <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {choices.map((source) => <button aria-label={COPY.sourceChoiceLabel(source.label, source.hex)} className={BUTTON + ' flex min-w-0 items-center gap-2 text-left'}
+              if (choices.length === 0) return null;
+              return <fieldset className="min-w-0 border-0 p-0" disabled={!enabled} key={group}>
+                <legend className="mb-1.5 p-0 text-[11px] font-medium text-secondary">{COPY.groups[group]}</legend>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {choices.map((source) => <button aria-label={COPY.sourceChoiceLabel(source.label, source.hex)} className={CHOICE}
                     data-effect-color-action key={source.key}
                     onClick={() => replace(source.hex)} type="button">
-                    <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded border border-control" style={{ backgroundColor: source.hex }} />
+                    <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_rgba(128,128,128,0.35)]" style={{ backgroundColor: source.hex }} />
                     <span className="min-w-0"><span className="block break-words">{source.label}</span>
-                      <span className="block font-mono text-[10px] text-secondary">{source.hex.toUpperCase()}</span>
-                      {source.detail ? <span className="block break-words text-[10px] text-muted">{source.detail}</span> : null}
+                      <span className="block font-mono text-[11px] text-secondary">{source.hex.toUpperCase()}</span>
+                      {source.detail ? <span className="block break-words text-[11px] text-muted">{source.detail}</span> : null}
                     </span>
                   </button>)}
-                </div>}
+                </div>
               </fieldset>;
             })}
           </section>
           {message || feedback || !enabled ? <p className="text-[12px] text-primary" role="status">{message || feedback || COPY.unavailable}</p> : null}
-          <div className={DIALOG_FOOTER_CLASS + ' flex flex-wrap justify-end gap-2'}>
-            <button className={BUTTON} onClick={onClose} ref={closeRef} type="button">{enabled ? COPY.cancel : COPY.close}</button>
-            <button className={'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border border-action-border bg-action px-3 py-1.5 text-[12px] text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:opacity-50'}
+        </div>
+        <div className={DIALOG_PINNED_FOOTER_CLASS + ' justify-between'}>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} data-effect-color-action disabled={!enabled} onClick={() => { if (originalHex) replace(originalHex); }} type="button">{COPY.restore}</button>
+          <div className="flex items-center gap-2">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} ref={closeRef} type="button">{enabled ? COPY.cancel : COPY.close}</button>
+            <button className={DIALOG_SUBMIT_BUTTON_CLASS}
               data-effect-color-action disabled={!enabled} onClick={(event) => {
                 if (!canReplace() || !inputRef.current) return;
                 const text = boundedEffectColorText(inputRef.current.value);

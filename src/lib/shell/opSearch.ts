@@ -1,3 +1,4 @@
+import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
 import type { OpCategory, OpDefinition } from '@/engine/ops/registry';
 
 export interface OpCategoryGroup {
@@ -286,7 +287,7 @@ function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
     return true;
   }
 
-  if (op.params.some((param) => param.label.toLowerCase().includes(normalizedQuery))) {
+  if (op.params.some((param) => param.label.toLowerCase().includes(normalizedQuery) || effectParamDisplayLabel(op.type, param).toLowerCase().includes(normalizedQuery))) {
     return true;
   }
 

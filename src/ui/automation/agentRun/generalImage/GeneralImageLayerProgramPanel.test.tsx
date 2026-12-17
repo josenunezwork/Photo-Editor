@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { GENERAL_IMAGE_CHECK_BUDGET_COPY as CHECK_COPY } from './generalImagePlainNotes';
 
 afterEach(cleanup);
@@ -130,12 +132,12 @@ describe('GeneralImageLayerProgramPanel', () => {
 
     expect(screen.getByText(COPY.steerHeading)).toBeTruthy();
     const marginSlider = screen.getByRole('slider', { name: 'Margin' });
-    fireEvent.change(marginSlider, { target: { value: '0.12' } });
-    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: 0.12 });
+    fireEvent.keyDown(marginSlider, { key: 'End' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: Number(marginSlider.getAttribute('aria-valuemax')) });
 
     const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
-    fireEvent.change(strengthSlider, { target: { value: '0.5' } });
-    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
+    fireEvent.keyDown(strengthSlider, { key: 'Home' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0 });
   });
 
   it('steers a placed graphic one request at a time, landing on the newest value, and says when it cannot fit', async () => {
@@ -153,20 +155,21 @@ describe('GeneralImageLayerProgramPanel', () => {
       onSteer={onSteer} assetPlacements={{ 'l-logo': { left: 2000, top: 3000, right: 4000, bottom: 4000 } }} />);
 
     // The box-less mark shows where its draft placed it; the corner inset has no controls.
-    const size = screen.getByRole('slider', { name: COPY.steerAssetSize }) as HTMLInputElement;
-    const across = screen.getByRole('slider', { name: COPY.steerAssetAcross }) as HTMLInputElement;
-    expect(size.value).toBe('0.2');
-    expect(across.value).toBe('0.3');
+    const size = screen.getByRole('slider', { name: COPY.steerAssetSize });
+    const across = () => screen.getByRole('slider', { name: COPY.steerAssetAcross });
+    const nudge = (times: number) => { for (let index = 0; index < times; index += 1) fireEvent.keyDown(across(), { key: 'ArrowRight' }); };
+    expect(size.getAttribute('aria-valuenow')).toBe('0.2');
+    expect(across().getAttribute('aria-valuenow')).toBe('0.3');
     expect(screen.getByRole('slider', { name: COPY.steerAssetDown })).toBeTruthy();
     expect(container.querySelectorAll('[data-general-image-steer-slider^="l-corner"]')).toHaveLength(0);
     expect(container.querySelectorAll('[data-general-image-steer-asset-finish]')).toHaveLength(1);
 
-    fireEvent.change(across, { target: { value: '0.4' } });
-    fireEvent.change(across, { target: { value: '0.45' } });
-    fireEvent.change(across, { target: { value: '0.5' } });
+    nudge(1);
     expect(onSteer).toHaveBeenCalledTimes(1);
-    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.4 });
-    expect(across.value).toBe('0.5');
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.305 });
+    nudge(39);
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    expect(across().getAttribute('aria-valuenow')).toBe('0.5');
     await act(async () => { resolvers[0]!(true); });
     expect(onSteer).toHaveBeenCalledTimes(2);
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.5 });
@@ -175,9 +178,9 @@ describe('GeneralImageLayerProgramPanel', () => {
     await act(async () => { resolvers[1]!(false); });
     expect(screen.getByRole('status').textContent).toBe(COPY.steerAssetRefused);
     // The refused value snaps back to the kept placement.
-    expect(across.value).toBe('0.3');
+    expect(across().getAttribute('aria-valuenow')).toBe('0.3');
 
-    fireEvent.change(screen.getByRole('combobox', { name: COPY.steerAssetFinish }), { target: { value: 'decal' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: COPY.steerAssetFinish }), COPY.steerAssetFinishDecal);
     expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-finish', layerId: 'l-logo', finish: 'decal' });
     expect(screen.queryByText(COPY.steerAssetRefused)).toBeNull();
   });
@@ -217,7 +220,8 @@ describe('GeneralImageLayerProgramPanel', () => {
 
     rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft />);
     expect(container.querySelector('[data-general-image-verdict-badge="checking"]')?.textContent).toBe(COPY.verdictChecking);
-    expect(screen.getAllByText(COPY.intentChecking)).toHaveLength(sampleProgram.intent.length);
+    // The draft exists and only its review is out: each step is done, with a quiet checking line.
+    expect(container.querySelectorAll('[data-general-image-intent-status="done-checking"]')).toHaveLength(sampleProgram.intent.length);
   });
 
   describe('the two-item check budget shared with the result notes', () => {
@@ -271,5 +275,129 @@ describe('GeneralImageLayerProgramPanel', () => {
   it('renders nothing when no program is active', () => {
     const { container } = render(<GeneralImageLayerProgramPanel program={null} verdict={null} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('GeneralImageLayerProgramPanel review states for a shown draft', () => {
+  const oneStep: LayerProgram = { ...sampleProgram, intent: [sampleProgram.intent[0]!], reframe: null };
+  const status = () => document.querySelector('[data-general-image-intent-id="i-1"]')!;
+
+  it('review running: the step is done with a quiet "Checking the result" line, never Queued', () => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('done-checking');
+    expect(status().textContent).toContain('Checking the result');
+    expect(status().textContent).not.toContain(COPY.intentPending);
+  });
+
+  it('review passed: the step is Done with no checking line', () => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={{ state: 'clean', doubts: [] }} hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('done');
+    expect(status().textContent).not.toContain('Checking the result');
+  });
+
+  it.each([
+    ['held or unfinished review (partial verdict, no findings)', { state: 'partial', doubts: [] } as Verdict, true],
+    ['review that ended with no verdict', null, false],
+  ])('%s: never shown as done', (_name, verdict, checking) => {
+    render(<GeneralImageLayerProgramPanel program={oneStep} verdict={verdict} checking={checking} hasDraft />);
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(status().textContent).not.toContain(COPY.intentDone);
+  });
+
+  it('an unfinished review marks only the steps it did not cover as Not checked', () => {
+    const two = sampleProgram;
+    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: false, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, note: 'Edge halo.' };
+    render(<GeneralImageLayerProgramPanel program={two} verdict={{ state: 'look', doubts: [measured], reviewIncomplete: true }} hasDraft />);
+    const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
+    expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('look');
+    expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(rows[1]!.textContent).not.toContain(COPY.intentDone);
+  });
+
+  it('a partial verdict with findings only on another step marks this step Not checked, not Done', () => {
+    const measured: Doubt = { layerId: 'l-badge', primitive: 'seam', about: 'what', from: 'measured', gating: true, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, note: 'Edge halo.' };
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [measured] }} hasDraft />);
+    const rows = [...document.querySelectorAll('[data-general-image-intent-id]')];
+    expect(rows[0]!.getAttribute('data-general-image-intent-status')).toBe('cannot-meet');
+    expect(rows[1]!.getAttribute('data-general-image-intent-status')).toBe('unchecked');
+  });
+
+  it.each([
+    ['explicit checking=false (terminal or awaiting-keep with no critic)', false],
+    ['omitted checking prop', undefined],
+  ])('on-device draft with no verdict and no review running (%s): header reads Done · not checked, never Checking', (_name, checking) => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={checking} hasDraft />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge="unchecked"]')?.textContent).toBe('Done · not checked');
+    expect(container.querySelector('[data-general-image-verdict-state]')?.getAttribute('data-general-image-verdict-state')).toBe('unchecked');
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('unchecked');
+    expect(status().textContent).toContain(FAILURE_COPY.notChecked);
+  });
+
+  it('no draft, no verdict, and no review running: drops the activity badge instead of claiming Checking or Done', () => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={false} hasDraft={false} />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge]')).toBeNull();
+    expect(container.querySelector('[data-general-image-verdict-state]')?.getAttribute('data-general-image-verdict-state')).toBe('pending');
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+    expect(screen.queryByText('Done · not checked')).toBeNull();
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('pending');
+  });
+
+  it('clean verdict marked reviewIncomplete never claims Ready to keep or Checking', () => {
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={{ state: 'clean', doubts: [], reviewIncomplete: true }} checking={false} hasDraft />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge="unchecked"]')?.textContent).toBe('Done · not checked');
+    expect(screen.queryByText(COPY.verdictClean)).toBeNull();
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+  });
+
+  it.each([
+    ['hasDraft=true', true],
+    ['hasDraft=false', false],
+  ])('clean reviewIncomplete verdict with measured productConcerns keeps the Have a look before keeping warning badge (%s)', (_label, hasDraft) => {
+    const concern = 'Measured a change in hardware tint.';
+    const { container } = render(
+      <GeneralImageLayerProgramPanel
+        program={oneStep}
+        verdict={{ state: 'clean', doubts: [], reviewIncomplete: true, productConcerns: [concern] }}
+        checking={false}
+        hasDraft={hasDraft}
+      />,
+    );
+    expect(screen.getByText(concern)).toBeTruthy();
+    expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    const badge = container.querySelector('[data-general-image-verdict-badge]');
+    expect(badge?.getAttribute('data-general-image-verdict-badge')).toBe('clean');
+    expect(badge?.className).toContain('text-warn');
+    expect(screen.queryByText('Done · not checked')).toBeNull();
+  });
+});
+
+describe('GeneralImageLayerProgramPanel custom steering controls', () => {
+  const program: LayerProgram = {
+    ...sampleProgram,
+    pre: [{ id: 'l-blur', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'unsharp-mask', params: { stdDev: 3, scale: 0.5 }, opacity: 0.8 } }],
+  };
+  it('draws opacity as a fill bar and a radius as the radius glyph, each keeping role, name and steer', () => {
+    const onSteer = vi.fn();
+    const { container } = render(<GeneralImageLayerProgramPanel program={program} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
+    expect(container.querySelector('[data-fill-bar]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-radix-collection-item]')).toHaveLength(0);
+    const glyph = container.querySelector('[data-radius-glyph]');
+    expect(glyph).not.toBeNull();
+    const radius = glyph!.querySelector('[role="slider"]') as HTMLElement;
+    expect(radius.getAttribute('aria-label')).toBe('Radius');
+    fireEvent.keyDown(radius, { key: 'End' });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-param', layerId: 'l-blur', paramName: 'stdDev', value: Number(radius.getAttribute('aria-valuemax')) });
+    const opacity = screen.getByRole('slider', { name: 'Strength' });
+    expect(opacity.closest('[data-fill-bar]')).not.toBeNull();
+    expect(opacity.getAttribute('aria-valuetext')).toBe('80%');
+    fireEvent.keyDown(opacity, { key: 'Home' });
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'adjust-opacity', layerId: 'l-blur', opacity: 0 });
   });
 });

@@ -109,8 +109,18 @@ jobs:
           echo "Offline artifact verified: hosted marker absent, PWA manifest present."
 
       - name: Deploy the offline build to the static Cloudflare Pages project
+        id: deploy
         uses: cloudflare/wrangler-action@v3
         with:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           command: pages deploy dist --project-name=${{ vars.STATIC_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }} --commit-dirty=true
+
+      # A finished upload does not prove that browsers can install what is live: the host may edit the page or serve an
+      # older one beside the new worker. STATIC_APP_URL (optional repository variable) is the public address, where
+      # zone features such as one-click analytics apply; the Pages address alone can look clean.
+      - name: Check that the live page matches the live service worker
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          STATIC_APP_URL: ${{ vars.STATIC_APP_URL }}
+        run: npx vite-node scripts/smoke-static-deployment.ts

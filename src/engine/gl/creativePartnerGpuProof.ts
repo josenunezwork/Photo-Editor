@@ -141,6 +141,8 @@ export interface CreativePartnerGpuReducedNativeCaptureV1 {
   readonly examinedChannels: number;
   readonly tileCount: number;
   readonly reservedWorkingBytes: number;
+  /** The most visible block's average, 0 to 1. Some photo pixel is at least this visible; a few visible pixels can still average out to nothing. */
+  readonly mostAlpha: number;
 }
 
 type CapturableTexture = Pick<Texture, 'handle' | 'width' | 'height' | 'format' | 'internalFormat' | 'storageMutationGeneration'>;
@@ -584,6 +586,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       const domain = `cp-gpu-native-source-v1:${reduced.sourceWidth},${reduced.sourceHeight}:${reduced.storage}:${reduced.width},${reduced.height}`;
       const nativeDigest = await digestDomainBytes(domain, rawBytes);
       if (!nativeDigest || !check()) return null;
+      let mostAlpha = 0;
+      for (let i = 3; i < reduced.pixels.length; i += 4) mostAlpha = Math.max(mostAlpha, reduced.pixels[i]!);
       const bytesPerSourcePixel = reduced.storage === 'rgba8' ? 4 : 16;
       return Object.freeze({
         nativeDigest,
@@ -591,6 +595,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
         examinedChannels: reduced.sourceWidth * reduced.sourceHeight * 4,
         tileCount: reduced.passCount,
         reservedWorkingBytes: rawBytes.byteLength * 2 + 256,
+        mostAlpha: reduced.storage === 'rgba8' ? mostAlpha / 255 : mostAlpha,
       });
     },
 

@@ -120,7 +120,7 @@ export function createSampleDocumentModel(): SampleDocumentModel {
     colorLabel: 'gray',
   });
   headlineText.text = {
-    content: 'GIMPshop Web\nEditable text layer',
+    content: 'Your text here\nEditable text layer',
     fontFamily: 'Inter, system-ui, sans-serif',
     fontSize: 54,
     color: '#ffffff',

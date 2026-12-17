@@ -52,6 +52,13 @@ export function resolveTextDraft(draft: string | null, currentValue: string): st
 export const DRAFT_ACTIVE_ATTRIBUTE = 'data-draft-active';
 
 /**
+ * Marks a number field whose typing the app has not been given yet. Narrower than
+ * {@link DRAFT_ACTIVE_ATTRIBUTE}, which a field may also carry only to own the first Escape while the
+ * app already follows every keystroke.
+ */
+export const UNSETTLED_NUMBER_ATTRIBUTE = 'data-unsettled-number';
+
+/**
  * True when an Escape keypress landed on a field that is holding a draft.
  *
  * Radix registers its Escape handler on the owner document with `capture: true`,

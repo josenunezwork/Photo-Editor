@@ -1,0 +1,22 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "automation-recorded",
+  "description": "Two edits recorded through History's record control on a sample photo, then Stop with the automation sheet open.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "click", "role": "button", "name": "Expand History panel", "exact": false },
+    { "step": "click", "anchor": "history-record" },
+    { "step": "click", "role": "button", "name": "Brightness-Contrast" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "click", "role": "button", "name": "More Brightness-Contrast" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "shot", "name": "recording" },
+    { "step": "click", "role": "button", "name": "Stop" },
+    { "step": "wait", "anchor": "automation-sheet" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "still" },
+    { "step": "shot", "name": "automation-sheet" }
+  ]
+}

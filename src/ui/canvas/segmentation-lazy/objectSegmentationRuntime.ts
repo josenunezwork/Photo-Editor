@@ -1,7 +1,8 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
-import { browserUrl, loadWasmOnce, type LiteRtModule } from './localSegmentationRuntime';
+import { compileForCpu, loadWasmOnce } from './createLiteRtWorker';
+import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
 
 interface Disposable { delete(): void }
 interface Tensor extends Disposable { data(): Promise<Float32Array | Uint8Array | Int32Array> }
@@ -245,14 +246,14 @@ export class ObjectSegmentationRuntime {
       const [bytes, verdict] = await Promise.all([cached ?? (earlyBytes ?? loadBytes()), parity ? readParityVerdict(parity) : null]);
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
       if (module.isWebGPUSupported() && verdict !== 'fail') { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
-      model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
+      model ??= await compileForCpu(module, bytes) as unknown as CompiledModel;
       if (this.disposed) { model.delete(); throw new Error('Local object segmentation runtime is disposed.'); }
       if (backend !== 'webgpu') return { module, model, bytes: null };
       // A stored pass keeps the WebGPU model unchecked; the model file is released and read again only on a WebGPU error.
       if (parity && verdict === 'pass') return { module, model, bytes: null, skipped: { record: parity, reload: () => loadBytesWith() } };
       // A warm also compiles the CPU model the first WebGPU answer is checked against, so that check only infers.
       if (mode === 'request') return { module, model, bytes, ...(parity ? { parity } : {}) };
-      const cpu = module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>;
+      const cpu = compileForCpu(module, bytes) as unknown as Promise<CompiledModel>;
       void cpu.catch(() => undefined);
       return { module, model, bytes, cpu, ...(parity ? { parity } : {}) };
     })();
@@ -279,7 +280,7 @@ export class ObjectSegmentationRuntime {
     await deleteParityVerdict(state.skipped.record);
     let cpuModel: CompiledModel | undefined;
     try {
-      cpuModel = await state.module.loadAndCompile(await state.skipped.reload(), { accelerator: 'wasm' }) as unknown as CompiledModel;
+      cpuModel = await compileForCpu(state.module, await state.skipped.reload()) as unknown as CompiledModel;
       const cpu = await this.infer(state.module, cpuModel, input);
       state.model.delete();
       this.compiled = Promise.resolve({ module: state.module, model: cpuModel, bytes: null });
@@ -356,7 +357,7 @@ export class ObjectSegmentationRuntime {
       const gpu = await this.infer(state.module, state.model, input).catch(() => null);
       let cpuModel: CompiledModel | undefined;
       try {
-        cpuModel = await (state.cpu ?? state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>);
+        cpuModel = await (state.cpu ?? compileForCpu(state.module, state.bytes) as unknown as Promise<CompiledModel>);
         const cpu = await this.infer(state.module, cpuModel, input);
         let agree = !!gpu;
         if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;

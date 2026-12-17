@@ -1,3 +1,5 @@
+import { savesGoStraightToDownloads } from './projectSaveCopy';
+
 export const LAYERED_EXPORT_UNAVAILABLE_COPY = 'The canvas is not ready for export. Check the canvas before trying again.';
 export const LAYERED_EXPORT_COPY = {
   noDocument: 'Open or create a document before exporting a layered file.',
@@ -10,6 +12,15 @@ export const LAYERED_EXPORT_COPY = {
   tooLarge: 'This prepared file exceeds the 512 MiB review limit. Reduce the document size before preparing it again.',
   failed: 'The layered file could not be prepared. No download was requested. Review the document and try again.',
   reviewFailed: 'The export review could not open. No download was requested. Prepare the export again.',
-  requested: (fileName: string, warningSummary?: string | null) => `Download requested for “${fileName}”. Check your browser downloads; saving to disk is not confirmed.${warningSummary ? ` ${warningSummary}` : ''}`,
-  unconfirmed: (fileName: string) => `The download request for “${fileName}” could not be confirmed. Check your browser downloads before preparing another export.`,
+  requested: (fileName: string, warningSummary?: string | null) => (savesGoStraightToDownloads()
+    ? `Saved “${fileName}” to Downloads.`
+    : `Download requested for “${fileName}”. Check your browser downloads; saving to disk is not confirmed.`) + (warningSummary ? ` ${warningSummary}` : ''),
+  unconfirmed: (fileName: string) => savesGoStraightToDownloads()
+    ? `Saving “${fileName}” to Downloads could not be confirmed. Check your Downloads folder before preparing another export.`
+    : `The download request for “${fileName}” could not be confirmed. Check your browser downloads before preparing another export.`,
 } as const;
+
+/** The finish line after Export Image: where the file went on desktop; the web keeps its short line. */
+export function imageExportedCopy(fileName: string): string {
+  return savesGoStraightToDownloads() ? `Saved ${fileName} to Downloads` : `Exported ${fileName}`;
+}

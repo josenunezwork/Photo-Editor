@@ -15,8 +15,27 @@
  * three, so no surface can go back to naming one hand.
  */
 
+import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+
+/**
+ * The modifier key as the keyboard prints it: Option on a Mac, Alt elsewhere.
+ * Same answer as `altKeyName` in `toolHints.ts`, kept here because `toolStatus.ts`
+ * cannot import `toolHints.ts` (keymap -> toolStatus cycle).
+ */
+export function altKeyLabel(platform = currentPlatformLabel()): string {
+  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
+}
+
 /** The long form, for a refusal or a recipe that has room for the whole instruction. */
-export const CLONE_SOURCE_ROUTES = 'Alt-click the canvas or press “Set source” in Tool Options';
+export function cloneSourceRoutes(platform = currentPlatformLabel()): string {
+  return altKeyLabel(platform) + '-click the canvas or press “Set source” in Tool Options';
+}
+
+export const CLONE_SOURCE_ROUTES = cloneSourceRoutes();
 
 /** The same two routes, sized for a status hint or a `·`-joined guide pill. */
-export const CLONE_SOURCE_ROUTES_BRIEF = 'Alt-click or Set source';
+export function cloneSourceRoutesBrief(platform = currentPlatformLabel()): string {
+  return altKeyLabel(platform) + '-click or Set source';
+}
+
+export const CLONE_SOURCE_ROUTES_BRIEF = cloneSourceRoutesBrief();

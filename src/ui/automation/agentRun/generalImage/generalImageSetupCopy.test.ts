@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS, GENERAL_IMAGE_SETUP_COPY as SETUP } from './generalImageSetupCopy';
+import { webPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
+import {
+  GENERAL_IMAGE_PROGRESS_COPY as PROGRESS,
+  GENERAL_IMAGE_SETUP_COPY as SETUP,
+  generalImageEngineSetupCopy,
+  usesAppEngineSetup,
+} from './generalImageSetupCopy';
 
 it('keeps setup and progress labels free of internal nouns and uses a Unicode ellipsis', () => {
   const copy = [
@@ -13,4 +19,42 @@ it('keeps setup and progress labels free of internal nouns and uses a Unicode el
   }
   expect(SETUP.setup).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
   expect(SETUP.engineReconnecting.endsWith('…')).toBe(true);
+});
+
+it('keeps developer npm/Terminal text on the web and omits npm/Terminal on desktop', () => {
+  expect(usesAppEngineSetup(webPlatformHost)).toBe(false);
+  const web = generalImageEngineSetupCopy(webPlatformHost);
+  expect(web).toEqual({
+    mode: 'developer',
+    status: 'The engine is not running.',
+    before: 'Start it with ',
+    command: 'npm run engine',
+    after: '. The link it prints opens Ask connected.',
+    addressDisclosure: 'Enter Address',
+  });
+
+  const supervisedHost = { ...webPlatformHost, engine: {} as PlatformEngineSection };
+  expect(usesAppEngineSetup(supervisedHost)).toBe(true);
+  const supervised = generalImageEngineSetupCopy(supervisedHost);
+  expect(supervised).toEqual({
+    mode: 'app',
+    status: 'The image engine isn’t running.',
+    fallback: 'Restart GIMPshop to start it.',
+    supervised: true,
+    addressDisclosure: 'Advanced',
+  });
+  for (const value of Object.values(supervised)) {
+    if (typeof value === 'string') expect(value).not.toMatch(/\bnpm\b|Terminal/i);
+  }
+
+  const unsupervisedDesktop = { ...webPlatformHost, files: {} as NonNullable<typeof webPlatformHost.files> };
+  expect(usesAppEngineSetup(unsupervisedDesktop)).toBe(true);
+  const fallback = generalImageEngineSetupCopy(unsupervisedDesktop);
+  expect(fallback).toEqual({
+    mode: 'app',
+    status: 'The image engine isn’t running.',
+    fallback: 'Restart GIMPshop to start it.',
+    supervised: false,
+    addressDisclosure: 'Advanced',
+  });
 });

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Compositor } from '@/engine/Compositor';
 import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { ReviewedSubjectReceiver, SubjectPartsChoice, SubjectPartsReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
@@ -45,7 +47,7 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     if (!mounted.current) result.dispose();
     else controller.current = result;
     return result;
-  }).catch((error: unknown) => { loading.current = null; throw error; }), [renderer]);
+  }).catch(async (error: unknown) => { loading.current = null; throw await asLoadFailure(error); }), [renderer]);
   useEffect(() => {
     mounted.current = true;
     const track = (event: KeyboardEvent | PointerEvent) => { modifiers.current = { shiftKey: event.shiftKey, altKey: event.altKey }; };
@@ -97,7 +99,11 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
         pendingReview.current = pending;
         choose('all');
       } : undefined, next?.accept);
-    } catch { ports.current.notify(SUBJECT_SELECTION_COPY.unavailable); return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.unavailable }; }
+    } catch (error) {
+      const reason = needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable;
+      ports.current.notify(reason);
+      return { status: 'no-op' as const, reason };
+    }
     finally { endBusy(); if (active.current === abort) active.current = null; controller.current?.resume(); }
   }, [beginBusy, choose, closeReview, load]);
   return { select, review, choose, keepReview, closeReview };

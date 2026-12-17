@@ -2,13 +2,13 @@
 export const PROJECT_VERSION_REVIEW_COPY = {
   launch: 'Review Versions…',
   original: 'Original',
-  originalMeaning: 'Read-only linked original · no stored copy',
+  originalMeaning: 'Your original file (read-only)',
   title: 'Review Saved Versions',
-  description: 'Compare the current version with the linked original or an earlier version saved on this device. Unsaved editor changes are not shown.',
+  subtitle: 'Compare with an earlier save on this device',
   loading: 'Loading version review…',
-  unavailable: 'Version review could not load. Close and choose Review Versions again when the optional review is available.',
+  unavailable: 'Versions could not load. Close and try again.',
   changed: 'The available versions changed. Open Versions and start a fresh review.',
   busy: 'Finish the current document work before reviewing saved versions.',
-  invalid: 'Saved version review is unavailable for this document. Review its current Library source.',
+  invalid: 'Versions are not available for this photo.',
   close: 'Close',
 } as const;

@@ -11,6 +11,7 @@ vi.mock('@/lib/platform/host/platformHost', () => ({
 const TOKEN = 'c'.repeat(64);
 
 type StopReply = DesktopEngineState | 'throw' | 'never' | { code: 'failed' };
+
 function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'not-configured' | 'port-busy' | 'failed' }; status?: DesktopEngineState; pairing?: string | null; stop?: StopReply } = {}) {
   let emit = null as ((status: { state: DesktopEngineState }) => void) | null;
   const engine = {
@@ -29,6 +30,10 @@ function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'n
       return { ok: true as const, value: { state: stop } };
     }),
     pairing: vi.fn(async () => (options.pairing === null ? { ok: false as const, code: 'unavailable' as const } : { ok: true as const, value: { token: options.pairing ?? TOKEN } })),
+    // A shell without engine setup: the store keeps `setup` null.
+    setup: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
+    configure: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
+    startSandbox: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
     onChanged: vi.fn((listener: (status: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
   } satisfies PlatformEngineSection;
   return { engine, emit: (state: DesktopEngineState) => emit?.({ state }) };
@@ -45,6 +50,27 @@ const click = { type: 'click' } as const;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('desktopEngineStart', () => {
+  it('reads the engine setup on subscribe and on each state change, and never configures anything', async () => {
+    const fake = fakeEngine({ status: 'stopped' });
+    const value = {
+      runtime: 'bundled', sandbox: 'stopped', nativeModels: 'not-configured',
+      planner: { chosen: null, choices: ['claude-cli'] }, keyUse: { openai: false, gemini: false },
+    } as const;
+    const engine = fake.engine;
+    engine.setup.mockImplementation(async () => ({ ok: true as const, value }) as never);
+    const { store } = setup(fake);
+    await flush();
+    expect(store.get().setup).toEqual(value);
+    expect(engine.setup).toHaveBeenCalledTimes(1);
+    fake.emit('failed');
+    await flush();
+    expect(engine.setup).toHaveBeenCalledTimes(2);
+    await store.refreshSetup();
+    expect(engine.setup).toHaveBeenCalledTimes(3);
+    expect(engine.configure).not.toHaveBeenCalled();
+    expect(engine.startSandbox).not.toHaveBeenCalled();
+  });
+
   it('reads the status and follows change events without starting anything', async () => {
     const fake = fakeEngine({ status: 'stopped' });
     const { store, offered } = setup(fake);
@@ -53,7 +79,7 @@ describe('desktopEngineStart', () => {
     fake.emit('running');
     await flush();
     // A running engine reported by an event alone pairs nothing: only a click asks for pairing.
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     expect(fake.engine.start).not.toHaveBeenCalled();
     expect(fake.engine.pairing).not.toHaveBeenCalled();
     expect(offered).toEqual([]);
@@ -72,7 +98,7 @@ describe('desktopEngineStart', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(offered).toEqual([TOKEN]);
     expect(paired).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     // The token is never kept in the view.
     expect(JSON.stringify(store.get())).not.toContain(TOKEN);
   });
@@ -148,7 +174,7 @@ describe('desktopEngineStart', () => {
     const store = createDesktopEngineStart({ engine: () => null, offer: () => true });
     store.subscribe(() => undefined);
     await store.start(click, vi.fn());
-    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
   });
 
   it('the editor-wide store writes the same tab storage as an engine link', async () => {
@@ -212,7 +238,7 @@ describe('desktopEngineStart restart', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(offered).toEqual([TOKEN]);
     expect(paired).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false, setup: null });
     expect(JSON.stringify(store.get())).not.toContain(TOKEN);
   });
 
@@ -290,6 +316,6 @@ describe('desktopEngineStart restart', () => {
     const fake = fakeEngine({ status: 'running', stop: 'stopped', start: { code: 'failed' } });
     const { store } = setup(fake);
     await store.restart(click, vi.fn());
-    expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false });
+    expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false, setup: null });
   });
 });

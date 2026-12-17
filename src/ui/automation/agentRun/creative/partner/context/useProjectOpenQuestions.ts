@@ -54,7 +54,7 @@ interface ProjectOpenQuestionsOptions {
 
 /** Null selection navigates to the mounted chooser without selecting or loading a project. */
 export function useOpenQuestionsProjectChooser(observe: ObserveAskOpenQuestions | undefined, enabled: boolean,
-  target: MutableRefObject<HTMLSelectElement | null>) {
+  target: MutableRefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     if (!enabled || !observe) return;
     let live = true;

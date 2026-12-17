@@ -7,8 +7,11 @@ import {
   type ComponentProps,
 } from 'react';
 
+import { Select } from '@/ui/primitives/Select';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import * as Dialog from '@radix-ui/react-dialog';
-import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Info, Play, Sparkles, X } from 'lucide-react';
 
 import {
   BUILT_IN_AUTOMATION_RECIPES,
@@ -32,6 +35,10 @@ import {
   type ProjectAutomationJobReceipt,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 export interface ProjectAutomationWorkspaceProps {
   /** A project may disappear while this surface is open; that state stays actionable. */
@@ -81,8 +88,8 @@ function projectAutomationQueuedReceiptPresentation(
 function queuedReceiptToneClass(
   tone: ProjectAutomationQueuedReceiptPresentation['tone'],
 ): string {
-  if (tone === 'neutral') return 'border-border bg-panel-raised';
-  return 'border-success-border bg-success-surface';
+  if (tone === 'neutral') return 'bg-elevated';
+  return 'bg-success-surface';
 }
 
 /**
@@ -121,10 +128,10 @@ function sourceBadgeClass(
   // depends on hue. Colour rides the frame and the wash; the word stays on a
   // text token. The literal palette classes this replaced were one fixed hue
   // across both themes — `text-primary` measured 1.05:1 on the light panel.
-  if (status === 'skipped') return 'border-danger bg-panel text-primary';
+  if (status === 'skipped') return 'bg-danger-surface text-primary';
   if (status === 'verification-needed')
-    return 'border-warn-border bg-warn-surface text-primary';
-  return 'border-success-border bg-success-surface text-primary';
+    return 'bg-warn-surface text-primary';
+  return 'bg-success-surface text-primary';
 }
 
 function sourceLabel(
@@ -372,8 +379,9 @@ export function ProjectAutomationWorkspace({
                 }
           }
         >
-          <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-border bg-panel-raised px-4 sm:px-5">
-            <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-hairline bg-elevated px-4 sm:px-5">
+            <DialogIconTile icon={Sparkles} tone="tool" />
+            <div className="ml-3 min-w-0 flex-1">
               <Dialog.Title className="truncate text-sm font-semibold">
                 {PROJECT_AUTOMATION_LOCAL_COPY.title}
               </Dialog.Title>
@@ -393,8 +401,8 @@ export function ProjectAutomationWorkspace({
                   ? 'project-automation-close-blocked-status'
                   : undefined
               }
-              className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-              disabled={running}
+              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+              aria-disabled={running || undefined}
               onClick={handleClose}
               type="button"
             >
@@ -415,7 +423,7 @@ export function ProjectAutomationWorkspace({
                 aria-labelledby="project-automation-queued-title"
               >
                 <div
-                  className={`rounded border p-4 ${queuedReceiptToneClass(queuedReceiptPresentation.tone)}`}
+                  className={`rounded-floating p-4 ${queuedReceiptToneClass(queuedReceiptPresentation.tone)}`}
                 >
                   <div className="flex items-start gap-3">
                     {queuedReceiptPresentation.tone === 'neutral' ? (
@@ -446,7 +454,7 @@ export function ProjectAutomationWorkspace({
                 </div>
                 <AutomationCurrentRun jobId={receipt.jobId} />
                 <section
-                  className="rounded border border-border bg-input p-4"
+                  className="rounded-floating bg-control-fill p-4"
                   aria-labelledby="project-automation-receipt-title"
                 >
                   <h2
@@ -488,20 +496,25 @@ export function ProjectAutomationWorkspace({
                         1. Sources
                       </h2>
                       <p className="mt-1 text-[12px] text-secondary">
-                        No source is opened or materialized during review.
+                        Nothing is opened or changed until you queue the recipe.
                       </p>
                     </div>
-                    {plan ? (
+                    {plan && (plan.sourceCounts.readySnapshots + plan.sourceCounts.permissionCheck + plan.sourceCounts.unavailable) > 0 ? (
                       <span className="text-[11px] text-muted">
-                        {plan.sourceCounts.readySnapshots} ready snapshots ·{' '}
-                        {plan.sourceCounts.permissionCheck} permission checks ·{' '}
-                        {plan.sourceCounts.unavailable} unavailable
+                        {[
+                          [plan.sourceCounts.readySnapshots, 'ready snapshots'],
+                          [plan.sourceCounts.permissionCheck, 'permission checks'],
+                          [plan.sourceCounts.unavailable, 'unavailable'],
+                        ]
+                          .filter(([count]) => (count as number) > 0)
+                          .map(([count, label]) => `${count} ${label}`)
+                          .join(' · ')}
                       </span>
                     ) : null}
                   </div>
                   <p className="mb-3 text-[12px] text-secondary" role="status">{PROJECT_AUTOMATION_SCOPE_COPY.scope(selectedPhotoIds.length, sourceSummary.length)}</p>
                   <p className="mb-3 text-[12px] text-secondary">{PROJECT_AUTOMATION_SCOPE_COPY.retained}</p>
-                  <ul className="mt-3 max-h-40 overflow-y-auto divide-y divide-border rounded border border-border bg-input">
+                  <ul className="mt-3 max-h-40 overflow-y-auto divide-y divide-hairline rounded-floating bg-control-fill">
                     {sourceSummary.map((source) => (
                       <li
                         className="flex items-start justify-between gap-3 px-3 py-3"
@@ -517,7 +530,7 @@ export function ProjectAutomationWorkspace({
                         </div>
                         <span
                           className={
-                            'shrink-0 rounded border px-2 py-1 text-[10px] font-medium ' +
+                            'shrink-0 rounded px-2 py-1 text-[10px] font-medium ' +
                             sourceBadgeClass(source.status)
                           }
                         >
@@ -540,24 +553,14 @@ export function ProjectAutomationWorkspace({
                   >
                     2. Recipe
                   </h2>
-                  <label
-                    className="mt-3 block text-[12px] text-secondary"
-                    htmlFor="project-automation-recipe"
-                  >
-                    Choose a recipe
-                  </label>
-                  <select
-                    className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-3 text-[13px] text-primary outline-none transition-colors focus:border-accent"
-                    id="project-automation-recipe"
-                    onChange={(event) => selectRecipe(event.target.value)}
+                  <div className="mt-3 block text-[12px] text-secondary">Choose a recipe</div>
+                  <Select
+                    className={`mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full`}
+                    label="Choose a recipe"
+                    onChange={(next) => selectRecipe(next)}
+                    options={recipes.map((recipe) => ({ value: recipe.id, label: `${recipe.name} — ${recipe.description}` }))}
                     value={selectedRecipe?.id ?? ''}
-                  >
-                    {recipes.map((recipe) => (
-                      <option key={recipe.id} value={recipe.id}>
-                        {recipe.name} — {recipe.description}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {selectedRecipe ? (
                     <p className="mt-2 text-[11px] text-muted">
                       {selectedRecipe.tags.join(' · ')}
@@ -604,7 +607,7 @@ export function ProjectAutomationWorkspace({
                               (variables[parameter.id] ?? '').trim().length ===
                                 0
                             }
-                            className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-3 text-[13px] text-primary outline-none transition-colors placeholder:text-muted focus:border-accent"
+                            className={`focus-ring mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-3 text-[13px] text-primary outline-none transition-colors placeholder:text-muted hover:bg-control-fill-hover`}
                             id={'project-automation-variable-' + parameter.id}
                             onChange={(event) =>
                               updateVariable(parameter.id, event.target.value)
@@ -633,7 +636,6 @@ export function ProjectAutomationWorkspace({
                 ) : null}
 
                 <section
-                  className="rounded border border-border bg-panel-raised p-4"
                   aria-labelledby="project-automation-review-title"
                 >
                   <h2
@@ -664,14 +666,16 @@ export function ProjectAutomationWorkspace({
                           </b>
                           <span className="text-muted">exports per source</span>
                         </span>
-                        <span>
-                          <b className="block text-base text-primary">
-                            {plan.stats.noteCount}
-                          </b>
-                          <span className="text-muted">operator notes</span>
-                        </span>
+                        {plan.stats.noteCount > 0 ? (
+                          <span>
+                            <b className="block text-base text-primary">
+                              {plan.stats.noteCount}
+                            </b>
+                            <span className="text-muted">operator notes</span>
+                          </span>
+                        ) : null}
                       </div>
-                      <ol className="mt-4 divide-y divide-border rounded border border-border bg-input">
+                      <ol className="mt-4 divide-y divide-hairline rounded-floating bg-control-fill">
                         {plan.reviewedSteps.map((step) => (
                           <li
                             className="px-3 py-2.5 text-[12px]"
@@ -700,7 +704,7 @@ export function ProjectAutomationWorkspace({
                 </section>
                 {error ? (
                   <p
-                    className="rounded border border-danger bg-panel p-3 text-[12px] text-primary"
+                    className="rounded-floating bg-danger-surface-strong p-3 text-[12px] text-primary"
                     role="alert"
                   >
                     {error}
@@ -710,7 +714,7 @@ export function ProjectAutomationWorkspace({
             </main>
           )}
 
-          <footer className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-panel-raised px-4 py-3 sm:px-5">
+          <footer className="sticky bottom-0 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-hairline bg-elevated px-4 py-3 sm:px-5">
             <span
               className="text-[11px] text-muted"
               id="project-automation-close-blocked-status"
@@ -728,8 +732,8 @@ export function ProjectAutomationWorkspace({
                     ? 'project-automation-close-blocked-status'
                     : undefined
                 }
-                className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                disabled={running}
+                className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center rounded bg-control-fill px-4 text-[12px] font-medium text-primary transition-colors hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                aria-disabled={running || undefined}
                 onClick={handleClose}
                 type="button"
               >
@@ -742,16 +746,14 @@ export function ProjectAutomationWorkspace({
                       ? 'project-automation-disabled-reason'
                       : undefined
                   }
-                  className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={!plan || !execution.available || running}
+                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                  disabled={!plan || !execution.available}
+                  aria-disabled={running || undefined}
                   onClick={() => void startRun()}
                   type="button"
                 >
                   {running ? (
-                    <Loader2
-                      aria-hidden="true"
-                      className="h-4 w-4 animate-spin"
-                    />
+                    <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
@@ -760,7 +762,7 @@ export function ProjectAutomationWorkspace({
               ) : (
                 <>
                   <button
-                    className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover"
+                    className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} gap-2 items-center justify-center rounded bg-control-fill px-4 text-[12px] font-medium text-primary transition-colors hover:bg-control-fill-hover`}
                     onClick={() => {
                       setReceipt(null);
                       setEnqueueInvocationId(null);
@@ -772,7 +774,7 @@ export function ProjectAutomationWorkspace({
                   </button>
                   {onOpenJobs ? (
                     <button
-                      className="focus-ring inline-flex h-11 items-center justify-center rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover"
+                      className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover`}
                       onClick={onOpenJobs}
                       type="button"
                     >
@@ -788,7 +790,7 @@ export function ProjectAutomationWorkspace({
               className={
                 execution.available
                   ? 'sr-only'
-                  : 'mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary'
+                  : 'mt-3 rounded-floating bg-warn-surface p-3 text-[12px] leading-5 text-primary'
               }
               id="project-automation-disabled-reason"
             >

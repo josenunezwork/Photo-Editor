@@ -4,8 +4,8 @@ import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
-import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
-import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
+import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -31,7 +31,7 @@ import { dimensionText, gridText, shortenName } from './copyFormat';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
-  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'healAutomatic' | 'healHardness' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
 > & Partial<Pick<
   ToolOptionsState,
   'blurSharpenMode' | 'blurSharpenRate' | 'brushTipAngle' | 'brushTipFollowDirection' | 'brushTipId' | 'dodgeBurnExposure' | 'dodgeBurnMode' | 'dodgeBurnRange' | 'eraserTipAngle' | 'eraserTipFollowDirection' | 'eraserTipId' | 'smudgeRate' | 'spongeMode' | 'spongeRate'
@@ -142,7 +142,7 @@ export interface ToolToggleOptionMeta {
 
 export interface PickerIntentSwatchMeta {
   color: string;
-  gesture: 'Alt-click' | 'Click';
+  gesture: string;
   label: 'BG' | 'FG';
   target: PickerToolOptions['pickerTarget'];
 }
@@ -271,7 +271,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush opacity',
     defaultValue: 100,
     label: 'Opacity',
-    tooltip: 'Brush opacity controls the maximum transparency of each stroke',
+    tooltip: 'Caps how opaque each stroke can get',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
@@ -308,13 +308,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample into foreground swatch',
       label: 'FG',
-      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch',
+      tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
       label: 'BG',
-      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch',
+      tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
       value: 'background',
     },
   ];
@@ -668,7 +668,7 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use fixed clone source',
       label: 'Fixed',
-      tooltip: 'Each clone stroke starts from the original Alt-click source point',
+      tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
       value: 'fixed',
     },
     {
@@ -680,18 +680,21 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+/** Layer/Merged sample source, shared by Clone and Healing; `tool` picks the verb. */
+export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
+  const verb = tool === 'heal' ? 'Heal' : 'Clone';
+  const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
-      ariaLabel: 'Clone from the active layer',
+      ariaLabel: verb + ' from the active layer',
       label: 'Layer',
-      tooltip: 'Sample clone pixels from the active raster layer only',
+      tooltip: sample + ' from the active raster layer only',
       value: 'layer',
     },
     {
-      ariaLabel: 'Clone from the merged visible image',
+      ariaLabel: verb + ' from the merged visible image',
       label: 'Merged',
-      tooltip: 'Sample clone pixels from the visible merged composite',
+      tooltip: sample + ' from the visible merged composite',
       value: 'merged',
     },
   ];
@@ -822,7 +825,7 @@ function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | '
   ];
 
   if (includeRotation) {
-    parts.push('Angle ' + roundedDegrees(layer.rotation) + ' deg');
+    parts.push('Angle ' + roundedDegrees(layer.rotation) + '°');
   }
 
   return parts.join(' · ');
@@ -873,19 +876,20 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     return null;
   }
 
-  const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  // Heal states the hardness the dab paints with (clamped like the slider), not the stored number.
+  const hardness = activeTool === 'pencil' ? 100 : Math.round(activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness);
   // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
   // the click reaches rather than the number the Size slider is parked on.
   const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   const parts = [
     'Size ' + Math.round(statedSize).toString() + ' px',
-    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
-    'Opac ' + roundedPercent(options.brushOpacity),
+    (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hardness ' + hardness.toString() + '%',
+    'Opacity ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + Math.round(options.brushSpacing).toString() + '%',
+    'Spacing ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
   if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
   if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
   if (activeTool === 'smudge') {
@@ -1014,15 +1018,15 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 
   if (activeTool === 'eraser') {
     return {
-      label: 'Erases alpha',
-      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode',
+      label: 'Erases to transparent',
+      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
     };
   }
 
   if (activeTool === 'smudge') {
     return {
-      label: 'Iterative pickup',
-      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply',
+      label: 'Drags color',
+      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     };
   }
 
@@ -1032,12 +1036,12 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 /** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
+    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize, options.healAutomatic === true)) + ' px',
-    'Hard ' + roundedPercent(options.brushHardness),
-    'Opac ' + roundedPercent(options.brushOpacity),
+    'Hardness ' + roundedPercent(healEffectiveHardness(options.healHardness, options.healAutomatic === true)),
+    'Opacity ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
 }
 
@@ -1046,7 +1050,7 @@ export function pickerToolGuideText(options: PickerToolOptions): string {
   const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
   const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
 
-  return 'Click samples ' + primaryTarget + ' · Alt samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
+  return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
 
 export function pickerIntentMeta(
@@ -1065,7 +1069,7 @@ export function pickerIntentMeta(
   };
   const alternate: PickerIntentSwatchMeta = {
     color: pickerTargetColor(alternateTarget, foregroundColor, backgroundColor),
-    gesture: 'Alt-click',
+    gesture: altKeyLabel() + '-click',
     label: pickerTargetShortGuideLabel(alternateTarget),
     target: alternateTarget,
   };
@@ -1073,11 +1077,11 @@ export function pickerIntentMeta(
   return {
     alternate,
     ariaLabel: 'Color picker intent: Click samples into ' + pickerTargetGuideLabel(primary.target) +
-      ' ' + primary.color + '; Alt-click samples into ' + pickerTargetGuideLabel(alternate.target) +
+      ' ' + primary.color + '; ' + altKeyLabel() + '-click samples into ' + pickerTargetGuideLabel(alternate.target) +
       ' ' + alternate.color + '; using ' + source + ' and ' + sample + '.',
     primary,
     tooltip: 'Click updates ' + pickerTargetGuideLabel(primary.target) + ' (' + primary.color +
-      '); Alt-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
+      '); ' + altKeyLabel() + '-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
       ') using ' + source + ' and ' + sample + '.',
   };
 }

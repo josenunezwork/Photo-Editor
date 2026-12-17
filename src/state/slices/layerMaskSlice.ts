@@ -67,6 +67,19 @@ export interface LayerMaskSlicePorts<State extends LayerMaskSliceState & Pick<La
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
 }
 
+/** The History label for the mask eye: names the state it moves to, from the state it is in. */
+export function layerMaskToggleLabel(maskEnabled: boolean): 'Disable layer mask' | 'Enable layer mask' {
+  return maskEnabled ? 'Disable layer mask' : 'Enable layer mask';
+}
+
+/** The History label for a mask property edit: the one property changed, or the general form. */
+function layerMaskPropertiesLabel(properties: MaskProperties): string {
+  const keys = Object.keys(properties).filter((key) => properties[key as keyof MaskProperties] !== undefined);
+  if (keys.length === 1 && keys[0] === 'feather') return 'Feather layer mask';
+  if (keys.length === 1 && keys[0] === 'density') return 'Layer mask density';
+  return 'Change layer mask';
+}
+
 /** A GPU mask readback (RGBA8, coverage in red) as a document-space selection. */
 function maskCoverageInDocument(
   pixels: { width: number; height: number; data: ArrayLike<number> },
@@ -234,7 +247,7 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
         return;
       }
 
-      commitDocumentChange('Toggle layer mask', (document) =>
+      commitDocumentChange(layerMaskToggleLabel(layer.maskEnabled), (document) =>
         updateLayer(document, layerId, (layer) => ({ ...layer, maskEnabled: !layer.maskEnabled })),
       );
     },
@@ -277,16 +290,18 @@ export function createLayerMaskSlice<State extends LayerMaskSliceState & Pick<La
       );
     },
     setLayerMaskProperties: (layerId, properties) => {
-      commitDocumentChange('Change mask properties', document => updateLayer(document, layerId, layer => {
+      commitDocumentChange(layerMaskPropertiesLabel(properties), document => updateLayer(document, layerId, layer => {
         if (!layer.hasMask) return layer;
         const next = { ...layer.maskProperties, ...properties };
         if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
         if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
-        return JSON.stringify(next) === JSON.stringify(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
+        const filled = (props: typeof next | undefined) => JSON.stringify({ feather: props?.feather ?? 0, density: props?.density ?? 1, inverted: props?.inverted ?? false });
+        return filled(next) === filled(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
       }));
     },
     toggleLayerMaskLinked: (layerId) => {
-      commitDocumentChange('Link layer mask', document => updateLayer(document, layerId, layer =>
+      const linked = findLayerById(get().document?.layers, layerId)?.maskLinked;
+      commitDocumentChange(linked ? 'Unlink layer mask' : 'Link layer mask', document => updateLayer(document, layerId, layer =>
         layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
     },
     copyLayerMaskToClipboard: (sourceId) => {

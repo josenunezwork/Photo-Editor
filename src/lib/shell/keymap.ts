@@ -4,7 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
-import type { ToolId } from '@/model/EditorValueTypes';
+import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
@@ -14,7 +14,7 @@ import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
-import { healEffectiveDiameter, healMaxDiameter } from '@/lib/shell/healReadout';
+import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import {
   commandChordSurvivesBoundary,
@@ -577,7 +577,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         const options = store.toolOptions;
 
         if (brushAdjustment.kind === 'hardness') {
-          store.updateToolOptions({ brushHardness: clampPercent(options.brushHardness + direction * 5) });
+          store.updateToolOptions(brushHardnessKeyPatch(store.activeTool, options, direction));
         } else {
           const size = store.activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
           store.updateToolOptions({ brushSize: clampBrushSize(size + direction * brushSizeStep(size), store.activeTool, options.healAutomatic === true) });
@@ -813,4 +813,22 @@ export function brushKeyAdjustment(
   }
 
   return { direction, kind: event.shiftKey ? 'hardness' : 'size' };
+}
+
+/**
+ * The Shift+[ / Shift+] patch: Heal keeps its own hardness, so with Heal active
+ * the step moves `healHardness` from the value its slider shows and stays inside
+ * Heal's range; every other tool moves `brushHardness` over 0-100.
+ */
+export function brushHardnessKeyPatch(
+  activeTool: ToolId,
+  options: Pick<ToolOptionsState, 'brushHardness' | 'healAutomatic' | 'healHardness'>,
+  direction: -1 | 1,
+): Pick<Partial<ToolOptionsState>, 'brushHardness' | 'healHardness'> {
+  if (activeTool === 'heal') {
+    const automatic = options.healAutomatic === true;
+    const next = healEffectiveHardness(options.healHardness, automatic) + direction * 5;
+    return { healHardness: Math.max(automatic ? HEAL_HARDNESS_MIN_AUTOMATIC : 0, Math.min(HEAL_HARDNESS_MAX, next)) };
+  }
+  return { brushHardness: clampPercent(options.brushHardness + direction * 5) };
 }

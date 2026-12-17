@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { ContextRecordCardProps } from './contextPresentationTypes';
 import { CONTEXT_COPY as COPY } from './contextCopy';
@@ -36,12 +37,10 @@ export function ContextRecordCard({ record, included, consumed, selection, onIns
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!record.inspect.enabled}
         aria-labelledby={namedDirection ? `${inspectActionId} ${titleId}` : undefined}
         onClick={() => { if (record.inspect.enabled) onInspect(dependency); }}><span id={inspectActionId}>{COPY.inspect}</span></button>
-      {selection ? <label className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary">
-        <input type="checkbox" checked={selection.selected} disabled={!selection.enabled}
-          aria-labelledby={`${inclusionActionId} ${titleId}`}
-          onChange={event => { if (selection.enabled) selection.onChange(event.target.checked); }} />
-        <span id={inclusionActionId}>{CONTEXT_SELECTION_COPY.proposed}</span>
-      </label> : <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
+      {selection ? <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={selection.selected} disabled={!selection.enabled}
+        aria-labelledby={`${inclusionActionId} ${titleId}`}
+        onChange={event => { if (selection.enabled) selection.onChange(event.target.checked); }}
+        label={<span id={inclusionActionId}>{CONTEXT_SELECTION_COPY.proposed}</span>} /> : <button type="button" className={ASK_CONTROL_CLASS} disabled={!inclusionAction.enabled}
         aria-labelledby={namedDirection ? `${inclusionActionId} ${titleId}` : undefined}
         onClick={() => { if (inclusionAction.enabled) onSetIncluded(dependency, !included); }}><span id={inclusionActionId}>{included ? COPY.remove : COPY.include}</span></button>}
       <button type="button" className={ASK_CONTROL_CLASS} disabled={selection !== undefined || !record.delete.enabled}

@@ -43,14 +43,23 @@ export interface LivewireCostMap extends LivewireRegion {
   direction: Uint8Array;
 }
 
-export interface LivewireField {
-  readonly map: LivewireCostMap;
+/**
+ * Minimal wavefront output needed by `traceLivewirePath`: the region frame,
+ * source-space seed, and incoming-link bytes (`<= 1.5 MB`). Returned by the
+ * worker so `cost`, `gradient`, and `direction` never cross `postMessage`.
+ */
+export interface LivewireLinkField {
+  readonly map: LivewireRegion;
   /** Source-space seed the wavefront started from. */
   readonly seed: PointShape;
-  /** Cumulative cost per region pixel; `Infinity` where unreached. */
-  readonly cost: Float32Array;
   /** Incoming link index per region pixel; `SEED_LINK` at the seed, `NO_LINK` if unreached. */
   readonly link: Int8Array;
+}
+
+export interface LivewireField extends LivewireLinkField {
+  readonly map: LivewireCostMap;
+  /** Cumulative cost per region pixel; `Infinity` where unreached. */
+  readonly cost: Float32Array;
 }
 
 /** Gradient weight (GIMP `OMEGA_G`). */
@@ -111,21 +120,43 @@ export function directionPenalty(direction: number, linkClass: number): number {
 
 /**
  * Pre-weighted lookup tables. The Dijkstra inner loop runs eight times per
- * pixel over regions of up to two megapixels, so every term it needs is a
+ * pixel over regions of up to 1.5 megapixels, so every term it needs is a
  * table read rather than arithmetic: `OMEGA_G`/`OMEGA_D`, the sqrt(2) diagonal
  * premium, and the direction LUT are all folded in here once per process.
+ *
+ * Because `OMEGA_G = 4/5` and `OMEGA_D = 1/5`, every link cost is an exact
+ * integer multiple of `0.2` (max single-edge integer cost:
+ * `floor(255 * sqrt(2)) * 4 + 382 + 382 = 2204 < 4096`). The `*_INT` tables
+ * feed Dial's 4096-bucket circular queue with zero float32 accumulation drift.
  */
 const GRADIENT_CARDINAL_TERM = new Float64Array(256);
 const GRADIENT_DIAGONAL_TERM = new Float64Array(256);
 const DIRECTION_TERM = new Float64Array(256 * 4);
+const GRADIENT_CARDINAL_INT = new Int32Array(256);
+const GRADIENT_DIAGONAL_INT = new Int32Array(256);
+const DIRECTION_INT = new Int32Array(256 * 4);
+
+/**
+ * Circular bucket count for Dial's Dijkstra queue. Must strictly exceed the
+ * maximum single-edge integer cost (2,204); 2048 would wrap and break shortest
+ * paths.
+ */
+const DIAL_BUCKETS = 4096;
+const DIAL_MASK = DIAL_BUCKETS - 1;
+const INF_DIST = 0xffffffff;
 
 for (let value = 0; value < 256; value += 1) {
   const gradientCost = 255 - value;
+  const diagGradientCost = Math.floor(gradientCost * SQRT2);
   GRADIENT_CARDINAL_TERM[value] = gradientCost * OMEGA_G;
-  GRADIENT_DIAGONAL_TERM[value] = Math.floor(gradientCost * SQRT2) * OMEGA_G;
+  GRADIENT_DIAGONAL_TERM[value] = diagGradientCost * OMEGA_G;
+  GRADIENT_CARDINAL_INT[value] = gradientCost * 4;
+  GRADIENT_DIAGONAL_INT[value] = diagGradientCost * 4;
 
   for (let linkClass = 0; linkClass < 4; linkClass += 1) {
-    DIRECTION_TERM[value * 4 + linkClass] = directionPenalty(value, linkClass) * OMEGA_D;
+    const penalty = directionPenalty(value, linkClass);
+    DIRECTION_TERM[value * 4 + linkClass] = penalty * OMEGA_D;
+    DIRECTION_INT[value * 4 + linkClass] = penalty;
   }
 }
 
@@ -317,112 +348,90 @@ export function buildCostMap(
   return { direction, gradient, height, width, x: originX, y: originY };
 }
 
+interface LivewireDialResult {
+  readonly dist: Uint32Array;
+  readonly link: Int8Array;
+  readonly seed: PointShape;
+}
+
 /**
- * Single-source Dijkstra wavefront from `seed` across the whole cost map.
+ * Single-source Dijkstra wavefront from `seed` across `map` using Dial's
+ * 4096-bucket lazy circular queue on exact integer costs (0.2-unit scale).
  *
- * Frontier is an indexed binary min-heap over typed arrays (no per-pop
- * allocation, no lazy duplicates); the cumulative-cost array doubles as the
- * heap's key array. See the representation note in §5.9.3.
+ * Every edge weight lies in `[0, 2204] < 4096`, so active buckets never wrap
+ * and each push/pop is O(1) without decrease-key unlinking. Stale entries for
+ * already-settled pixels are skipped on pop.
  */
-export function computeLivewireField(map: LivewireCostMap, seed: PointShape): LivewireField {
-  const { width, height } = map;
+function solveLivewireDial(map: LivewireCostMap, seed: PointShape): LivewireDialResult {
+  const { width, height, direction, gradient } = map;
   const count = width * height;
-  const cost = new Float32Array(count).fill(Number.POSITIVE_INFINITY);
-  const link = new Int8Array(count).fill(NO_LINK);
+  const dist = new Uint32Array(count);
+  dist.fill(INF_DIST);
+  const link = new Int8Array(count);
+  link.fill(NO_LINK);
+  const settled = new Uint8Array(count);
+
   const seedX = clamp(Math.floor(seed.x) - map.x, 0, width - 1);
   const seedY = clamp(Math.floor(seed.y) - map.y, 0, height - 1);
   const seedIndex = seedY * width + seedX;
 
-  const heap = new Int32Array(count);
-  const heapPosition = new Int32Array(count).fill(-1);
-  let heapSize = 0;
+  const bucketHead = new Int32Array(DIAL_BUCKETS);
+  bucketHead.fill(-1);
+  let poolCap = Math.max(64, count + (count >> 1));
+  let poolNode = new Int32Array(poolCap);
+  let poolNext = new Int32Array(poolCap);
+  let poolSize = 0;
+  let queuedCount = 0;
+  let currentDist = 0;
 
-  const siftUp = (start: number): void => {
-    let child = start;
-
-    while (child > 0) {
-      const parent = (child - 1) >> 1;
-      const childNode = heap[child];
-      const parentNode = heap[parent];
-
-      if (cost[childNode] >= cost[parentNode]) {
-        break;
-      }
-
-      heap[child] = parentNode;
-      heapPosition[parentNode] = child;
-      heap[parent] = childNode;
-      heapPosition[childNode] = parent;
-      child = parent;
+  const pushLazy = (node: number, candidateDist: number): void => {
+    if (poolSize === poolCap) {
+      poolCap *= 2;
+      const nextNodes = new Int32Array(poolCap);
+      nextNodes.set(poolNode);
+      poolNode = nextNodes;
+      const nextLinks = new Int32Array(poolCap);
+      nextLinks.set(poolNext);
+      poolNext = nextLinks;
     }
+    const slot = candidateDist & DIAL_MASK;
+    const entry = poolSize;
+    poolSize += 1;
+    poolNode[entry] = node;
+    poolNext[entry] = bucketHead[slot];
+    bucketHead[slot] = entry;
+    queuedCount += 1;
   };
 
-  const siftDown = (start: number): void => {
-    let parent = start;
-
-    for (;;) {
-      const left = parent * 2 + 1;
-
-      if (left >= heapSize) {
-        break;
-      }
-
-      const right = left + 1;
-      const smallestChild = right < heapSize && cost[heap[right]] < cost[heap[left]] ? right : left;
-      const childNode = heap[smallestChild];
-      const parentNode = heap[parent];
-
-      if (cost[childNode] >= cost[parentNode]) {
-        break;
-      }
-
-      heap[parent] = childNode;
-      heapPosition[childNode] = parent;
-      heap[smallestChild] = parentNode;
-      heapPosition[parentNode] = smallestChild;
-      parent = smallestChild;
-    }
-  };
-
-  const push = (node: number): void => {
-    const existing = heapPosition[node];
-
-    if (existing >= 0) {
-      siftUp(existing);
-      return;
-    }
-
-    heap[heapSize] = node;
-    heapPosition[node] = heapSize;
-    heapSize += 1;
-    siftUp(heapSize - 1);
-  };
-
-  const pop = (): number => {
-    const top = heap[0];
-    heapSize -= 1;
-    heapPosition[top] = -1;
-
-    if (heapSize > 0) {
-      const last = heap[heapSize];
-      heap[0] = last;
-      heapPosition[last] = 0;
-      siftDown(0);
-    }
-
-    return top;
-  };
-
-  cost[seedIndex] = 0;
+  dist[seedIndex] = 0;
   link[seedIndex] = SEED_LINK;
-  push(seedIndex);
+  pushLazy(seedIndex, 0);
 
-  const settled = new Uint8Array(count);
-  const { direction, gradient } = map;
+  const neighborOffsets = new Int32Array([
+    -width,
+    -width + 1,
+    1,
+    width + 1,
+    width,
+    width - 1,
+    -1,
+    -width - 1,
+  ]);
+  const maxInteriorX = width - 1;
+  const maxInteriorY = height - 1;
 
-  while (heapSize > 0) {
-    const node = pop();
+  while (queuedCount > 0) {
+    let slot = currentDist & DIAL_MASK;
+    let entry = bucketHead[slot];
+    while (entry === -1) {
+      currentDist += 1;
+      slot = currentDist & DIAL_MASK;
+      entry = bucketHead[slot];
+    }
+    bucketHead[slot] = poolNext[entry];
+    queuedCount -= 1;
 
+    const node = poolNode[entry];
     if (settled[node]) {
       continue;
     }
@@ -430,40 +439,95 @@ export function computeLivewireField(map: LivewireCostMap, seed: PointShape): Li
     settled[node] = 1;
     const y = (node / width) | 0;
     const x = node - y * width;
-    const base = cost[node];
+    const base = currentDist;
     const fromDirection = direction[node] * 4;
-    const interior = x > 0 && y > 0 && x < width - 1 && y < height - 1;
+    const dir0 = DIRECTION_INT[fromDirection];
+    const dir1 = DIRECTION_INT[fromDirection + 1];
+    const dir2 = DIRECTION_INT[fromDirection + 2];
+    const dir3 = DIRECTION_INT[fromDirection + 3];
 
-    for (let index = 0; index < 8; index += 1) {
-      const nx = x + LINK_OFFSET_X[index];
-      const ny = y + LINK_OFFSET_Y[index];
+    if (x > 0 && y > 0 && x < maxInteriorX && y < maxInteriorY) {
+      for (let index = 0; index < 8; index += 1) {
+        const neighbor = node + neighborOffsets[index];
+        if (settled[neighbor]) {
+          continue;
+        }
+        const linkClass = LINK_CLASS[index];
+        const fromDir = linkClass === 0 ? dir0 : linkClass === 1 ? dir1 : linkClass === 2 ? dir2 : dir3;
+        const magnitude = gradient[neighbor];
+        const gradTerm = (index & 1) === 1
+          ? GRADIENT_DIAGONAL_INT[magnitude]
+          : GRADIENT_CARDINAL_INT[magnitude];
+        const candidate = base + gradTerm + fromDir + DIRECTION_INT[direction[neighbor] * 4 + linkClass];
 
-      if (!interior && (nx < 0 || ny < 0 || nx >= width || ny >= height)) {
-        continue;
+        if (candidate < dist[neighbor]) {
+          dist[neighbor] = candidate;
+          link[neighbor] = index;
+          pushLazy(neighbor, candidate);
+        }
       }
+    } else {
+      for (let index = 0; index < 8; index += 1) {
+        const nx = x + LINK_OFFSET_X[index];
+        const ny = y + LINK_OFFSET_Y[index];
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+          continue;
+        }
+        const neighbor = ny * width + nx;
+        if (settled[neighbor]) {
+          continue;
+        }
+        const linkClass = LINK_CLASS[index];
+        const fromDir = linkClass === 0 ? dir0 : linkClass === 1 ? dir1 : linkClass === 2 ? dir2 : dir3;
+        const magnitude = gradient[neighbor];
+        const gradTerm = (index & 1) === 1
+          ? GRADIENT_DIAGONAL_INT[magnitude]
+          : GRADIENT_CARDINAL_INT[magnitude];
+        const candidate = base + gradTerm + fromDir + DIRECTION_INT[direction[neighbor] * 4 + linkClass];
 
-      const neighbor = ny * width + nx;
-
-      if (settled[neighbor]) {
-        continue;
-      }
-
-      const linkClass = LINK_CLASS[index];
-      const magnitude = gradient[neighbor];
-      const candidate = base
-        + (LINK_DIAGONAL[index] ? GRADIENT_DIAGONAL_TERM[magnitude] : GRADIENT_CARDINAL_TERM[magnitude])
-        + DIRECTION_TERM[fromDirection + linkClass]
-        + DIRECTION_TERM[direction[neighbor] * 4 + linkClass];
-
-      if (candidate < cost[neighbor]) {
-        cost[neighbor] = candidate;
-        link[neighbor] = index;
-        push(neighbor);
+        if (candidate < dist[neighbor]) {
+          dist[neighbor] = candidate;
+          link[neighbor] = index;
+          pushLazy(neighbor, candidate);
+        }
       }
     }
   }
 
-  return { cost, link, map, seed: { x: map.x + seedX, y: map.y + seedY } };
+  return { dist, link, seed: { x: map.x + seedX, y: map.y + seedY } };
+}
+
+/**
+ * Single-source Dijkstra wavefront returning only the incoming-link field
+ * needed for `traceLivewirePath`. Used by the worker and interactive preview so
+ * neither allocates or transfers the `Float32Array` cumulative-cost plane.
+ */
+export function computeLivewireLinkField(map: LivewireCostMap, seed: PointShape): LivewireLinkField {
+  const solved = solveLivewireDial(map, seed);
+  return {
+    link: solved.link,
+    map: { x: map.x, y: map.y, width: map.width, height: map.height },
+    seed: solved.seed,
+  };
+}
+
+/**
+ * Single-source Dijkstra wavefront from `seed` across the whole cost map.
+ *
+ * Uses Dial's 4096-bucket lazy circular queue on exact integer costs and
+ * exposes the cumulative costs in float32 units (`0.2 * intCost`).
+ */
+export function computeLivewireField(map: LivewireCostMap, seed: PointShape): LivewireField {
+  const solved = solveLivewireDial(map, seed);
+  const count = solved.dist.length;
+  const cost = new Float32Array(count);
+
+  for (let i = 0; i < count; i += 1) {
+    const value = solved.dist[i];
+    cost[i] = value === INF_DIST ? Number.POSITIVE_INFINITY : value * OMEGA_D;
+  }
+
+  return { cost, link: solved.link, map, seed: solved.seed };
 }
 
 /**
@@ -471,7 +535,7 @@ export function computeLivewireField(map: LivewireCostMap, seed: PointShape): Li
  * points ordered seed → target, or an empty array when the target is outside
  * the region or was never reached.
  */
-export function traceLivewirePath(field: LivewireField, target: PointShape): PointShape[] {
+export function traceLivewirePath(field: LivewireLinkField, target: PointShape): PointShape[] {
   const { map } = field;
   const x = Math.floor(target.x) - map.x;
   const y = Math.floor(target.y) - map.y;
@@ -602,4 +666,352 @@ export function decimatePath(points: readonly PointShape[], tolerance = DEFAULT_
   }
 
   return result;
+}
+
+// ── Off-main-thread livewire worker protocol and host ────────────────────────
+
+export interface LivewireWorkerSourceUpload {
+  readonly sourceKey: string;
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: ArrayBuffer;
+}
+
+export interface LivewireWorkerRequest {
+  readonly kind: 'compute';
+  readonly requestId: number;
+  readonly generation: number;
+  readonly sourceKey: string;
+  readonly uploadSource: LivewireWorkerSourceUpload | null;
+  readonly anchor: PointShape;
+  readonly region: LivewireRegion;
+  readonly contrast: number;
+}
+
+export type LivewireWorkerFailureReason =
+  | 'bad-request'
+  | 'missing-source'
+  | 'over-budget'
+  | 'kernel-threw';
+
+export type LivewireWorkerResponse =
+  | {
+      readonly kind: 'ok';
+      readonly requestId: number;
+      readonly generation: number;
+      readonly region: LivewireRegion;
+      readonly seed: PointShape;
+      readonly linkBuffer: ArrayBuffer;
+    }
+  | {
+      readonly kind: 'failed';
+      readonly requestId: number;
+      readonly generation: number;
+      readonly reason: LivewireWorkerFailureReason;
+    };
+
+export interface LivewireWorkerRunInput {
+  readonly sourceKey: string;
+  readonly sourcePixels: LivewireSource;
+  readonly anchor: PointShape;
+  readonly region: LivewireRegion;
+  readonly contrast: number;
+}
+
+export type LivewireWorkerOutcome =
+  | {
+      readonly kind: 'ok';
+      readonly field: LivewireLinkField;
+      readonly uploadedSourceBytes: number;
+    }
+  | { readonly kind: 'cancelled'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+export type LivewireWorkerFactory = () => Worker;
+
+interface PendingLivewireJob {
+  readonly requestId: number;
+  readonly generation: number;
+  readonly region: LivewireRegion;
+  readonly uploadedSourceBytes: number;
+  readonly settle: (outcome: LivewireWorkerOutcome) => void;
+  readonly detach: () => void;
+  settled: boolean;
+}
+
+function isLivewireRegionShape(value: unknown): value is LivewireRegion {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<LivewireRegion>;
+  return Number.isInteger(candidate.x)
+    && Number.isInteger(candidate.y)
+    && Number.isInteger(candidate.width)
+    && Number.isInteger(candidate.height)
+    && (candidate.width ?? 0) > 0
+    && (candidate.height ?? 0) > 0;
+}
+
+function isPointShape(value: unknown): value is PointShape {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<PointShape>;
+  return typeof candidate.x === 'number'
+    && Number.isFinite(candidate.x)
+    && typeof candidate.y === 'number'
+    && Number.isFinite(candidate.y);
+}
+
+function isLivewireWorkerResponse(value: unknown): value is LivewireWorkerResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<LivewireWorkerResponse>;
+  if (!Number.isInteger(candidate.requestId) || !Number.isInteger(candidate.generation)) return false;
+  if (candidate.kind === 'failed') return typeof candidate.reason === 'string';
+  if (candidate.kind !== 'ok') return false;
+  const ok = candidate as Partial<Extract<LivewireWorkerResponse, { kind: 'ok' }>>;
+  return isLivewireRegionShape(ok.region)
+    && isPointShape(ok.seed)
+    && ok.linkBuffer instanceof ArrayBuffer;
+}
+
+/**
+ * Coordinates the off-main-thread Magnetic Lasso livewire worker.
+ *
+ * Mirrors `WandSelectWorkerHost`: uploads the source RGBA bytes once per
+ * `sourceKey` (without detaching the caller's retained buffer), sends only
+ * `{ anchor, region, contrast, requestId }` on subsequent regions, supersedes
+ * stale requests by generation/requestId, and receives only the transferred
+ * `Int8Array` link field (`<= 1.5 MB`) so `traceLivewirePath` stays synchronous
+ * on the main thread.
+ */
+export class LivewireWorkerHost {
+  readonly #createWorker: LivewireWorkerFactory;
+
+  #worker: Worker | null = null;
+
+  #uploadedSourceKey: string | null = null;
+
+  #generation = 0;
+
+  #requestId = 0;
+
+  #pending: PendingLivewireJob | null = null;
+
+  constructor(createWorker: LivewireWorkerFactory) {
+    this.#createWorker = createWorker;
+  }
+
+  get generation(): number {
+    return this.#generation;
+  }
+
+  get busy(): boolean {
+    return this.#pending !== null;
+  }
+
+  get uploadedSourceKey(): string | null {
+    return this.#uploadedSourceKey;
+  }
+
+  run(
+    input: LivewireWorkerRunInput,
+    signal?: AbortSignal,
+  ): Promise<LivewireWorkerOutcome> {
+    if (signal?.aborted) {
+      return Promise.resolve({ kind: 'cancelled', reason: 'The livewire solve was cancelled.' });
+    }
+
+    if (this.#pending) {
+      if (this.#uploadedSourceKey === input.sourceKey) {
+        // Supersede in place on the same source so a 24 MP (96 MB) buffer is
+        // not re-copied on the main thread; the stale reply is dropped by
+        // generation/requestId while the worker retains the uploaded source.
+        this.#generation += 1;
+        this.#takePending()?.settle({
+          kind: 'cancelled',
+          reason: 'Superseded by a newer livewire request.',
+        });
+      } else {
+        this.cancel('Superseded by a newer livewire source.');
+      }
+    }
+
+    const region: LivewireRegion = {
+      x: Math.floor(input.region.x),
+      y: Math.floor(input.region.y),
+      width: Math.max(1, Math.floor(input.region.width)),
+      height: Math.max(1, Math.floor(input.region.height)),
+    };
+    const anchor: PointShape = { x: input.anchor.x, y: input.anchor.y };
+
+    let worker: Worker;
+    try {
+      worker = this.#worker ?? this.#createWorker();
+    } catch {
+      return Promise.resolve({
+        kind: 'failed',
+        reason: 'Could not start the livewire worker.',
+      });
+    }
+    this.#worker = worker;
+
+    const needsUpload = this.#uploadedSourceKey !== input.sourceKey;
+    let uploadBuffer: ArrayBuffer | null = null;
+    if (needsUpload) {
+      const copy = new Uint8Array(input.sourcePixels.data.length);
+      copy.set(input.sourcePixels.data);
+      uploadBuffer = copy.buffer;
+    }
+
+    this.#requestId += 1;
+    const requestId = this.#requestId;
+    const generation = this.#generation;
+
+    return new Promise<LivewireWorkerOutcome>((resolve) => {
+      const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
+      const onError = (): void => { this.#failPending('Could not compute the livewire field.'); };
+      const onAbort = (): void => { this.cancel('The livewire solve was cancelled.'); };
+
+      const pending: PendingLivewireJob = {
+        requestId,
+        generation,
+        region,
+        uploadedSourceBytes: uploadBuffer ? uploadBuffer.byteLength : 0,
+        settled: false,
+        settle: resolve,
+        detach: () => {
+          worker.removeEventListener('message', onMessage);
+          worker.removeEventListener('error', onError);
+          worker.removeEventListener('messageerror', onError);
+          signal?.removeEventListener('abort', onAbort);
+        },
+      };
+      this.#pending = pending;
+
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      worker.addEventListener('messageerror', onError);
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      try {
+        if (uploadBuffer) {
+          const message: LivewireWorkerRequest = {
+            kind: 'compute',
+            requestId,
+            generation,
+            sourceKey: input.sourceKey,
+            uploadSource: {
+              sourceKey: input.sourceKey,
+              width: input.sourcePixels.width,
+              height: input.sourcePixels.height,
+              pixels: uploadBuffer,
+            },
+            anchor,
+            region,
+            contrast: input.contrast,
+          };
+          worker.postMessage(message, [uploadBuffer]);
+          this.#uploadedSourceKey = input.sourceKey;
+        } else {
+          const message: LivewireWorkerRequest = {
+            kind: 'compute',
+            requestId,
+            generation,
+            sourceKey: input.sourceKey,
+            uploadSource: null,
+            anchor,
+            region,
+            contrast: input.contrast,
+          };
+          worker.postMessage(message);
+        }
+      } catch {
+        this.#failPending('Could not compute the livewire field.');
+      }
+    });
+  }
+
+  cancel(reason: string): void {
+    this.#generation += 1;
+    if (this.#pending) this.#terminate();
+    this.#takePending()?.settle({ kind: 'cancelled', reason });
+  }
+
+  dispose(): void {
+    this.#generation += 1;
+    this.#terminate();
+    this.#takePending()?.settle({
+      kind: 'cancelled',
+      reason: 'The livewire solve was cancelled because the session ended.',
+    });
+  }
+
+  #takePending(): PendingLivewireJob | null {
+    const pending = this.#pending;
+    this.#pending = null;
+    if (!pending || pending.settled) return null;
+    pending.settled = true;
+    pending.detach();
+    return pending;
+  }
+
+  #terminate(): void {
+    const worker = this.#worker;
+    this.#worker = null;
+    this.#uploadedSourceKey = null;
+    if (!worker) return;
+    try { worker.terminate(); } catch { /* already terminated */ }
+  }
+
+  #failPending(reason: string): void {
+    const pending = this.#takePending();
+    if (!pending) return;
+    this.#generation += 1;
+    this.#terminate();
+    pending.settle({ kind: 'failed', reason });
+  }
+
+  #onMessage(event: MessageEvent): void {
+    const pending = this.#pending;
+    if (!pending || pending.settled) return;
+
+    const response: unknown = event.data;
+    if (!isLivewireWorkerResponse(response)) return;
+    if (response.generation !== this.#generation || response.requestId !== pending.requestId) return;
+
+    this.#takePending();
+
+    if (response.kind === 'failed') {
+      if (response.reason === 'missing-source') {
+        this.#uploadedSourceKey = null;
+      }
+      pending.settle({
+        kind: 'failed',
+        reason: 'Could not compute the livewire field.',
+      });
+      return;
+    }
+
+    const expectedBytes = pending.region.width * pending.region.height;
+    if (
+      response.region.x !== pending.region.x
+      || response.region.y !== pending.region.y
+      || response.region.width !== pending.region.width
+      || response.region.height !== pending.region.height
+      || response.linkBuffer.byteLength !== expectedBytes
+    ) {
+      pending.settle({
+        kind: 'failed',
+        reason: 'Could not verify the livewire field output.',
+      });
+      return;
+    }
+
+    pending.settle({
+      kind: 'ok',
+      field: {
+        map: { ...response.region },
+        seed: { ...response.seed },
+        link: new Int8Array(response.linkBuffer),
+      },
+      uploadedSourceBytes: pending.uploadedSourceBytes,
+    });
+  }
 }

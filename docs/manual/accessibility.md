@@ -129,7 +129,7 @@ Each tool button announces itself as *"<Tool> tool, shortcut <key>"* — for exa
 shortcut B* — and carries `aria-keyshortcuts` with both the Meta and Control forms of any primary
 chord, so a screen reader announces the right modifier regardless of platform. With no document
 open the buttons are marked `aria-disabled` and the name gains a reason:
-*…. Open or create a document to use this tool.*
+*…. Open, paste, or create a document to start editing.*
 
 The arrow keys are claimed by the toolbar while you are roving it, specifically so they cannot also
 nudge the active layer behind you.
@@ -441,8 +441,8 @@ readable on the current background (*Set foreground to readable #000000 for back
 
 Color panel Paste, Contrast Pair, Recent, Harmony, Tints & Shades and captured sample additions
 open a named **Review Saved Palette** dialog with Cancel as its initial focus. A polite status reports when captured colors are ready and when the proposal needs
-recalculation. The proposed palette and displaced colors have visible HEX values. Last-pick and
-pinned readouts offer separately reachable **Copy HEX** and **Save to Palette…** controls.
+recalculation. The proposed palette and displaced colors have visible HEX values. Last pick and
+saved picks offer separately reachable **Copy HEX** and **Save to Palette…** controls.
 
 This is a tool for judging *your image's* colours. It says nothing about the app's own chrome.
 
@@ -468,7 +468,7 @@ Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or Search Comma
 ## Current local workflow additions
 
 The current local improvement round adds named controls for vector anchor coordinates, layer criteria and alignment,
-effect-color and Channel Mixer recipe review, export formats and report references, collection and
+effect color and Channel Mixer editing, export formats and report references, collection and
 import-result review, recovery batch stopping and exact deletion, job earliest-start review,
 checkpoint lifecycle and saved Ask questions/draft recovery. They use the existing form, dialog
 and focus patterns. Their keyboard,
@@ -477,7 +477,7 @@ assistive-technology acceptance remains deferred until the owner authorizes clos
 
 The straight-stroke guide is described by the canvas and uses Shift with a mouse or pen. Arbitrary
 endpoint placement remains pointer-only, as does the area-zoom gesture. These additions do not
-establish keyboard equivalence for canvas geometry. The optional effect-color review must load
+establish keyboard equivalence for canvas geometry. The optional effect color dialog must load
 before it is available offline; cold first use can require a connection.
 
 ## Known gaps

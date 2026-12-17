@@ -14,7 +14,9 @@ import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMe
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { undoneProject, type ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
+import { recordedWrite } from '@/state/projectChangeOrder';
 import { CanvasActionsProvider, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
@@ -92,21 +94,22 @@ describe('photo manager grid', () => {
   });
 
   it('flags the whole selection in one batched write and Undo in the grid takes it back in one step', async () => {
-    const { markedProject, unmarkedProject } = await import('@/lib/library/projectReviewMarks');
+    const { markedProject } = await import('@/lib/library/projectReviewMarks');
     const second = { ...versionedDocument(), id: 'ref-2', title: 'Second photo' };
     const shown = project('project-1', [versionedDocument(), second]);
     const flag = vi.fn();
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
-    const undoDocumentsMark = vi.fn(async (receipt: Parameters<typeof unmarkedProject>[1]) => {
-      const restored = unmarkedProject(useLibraryStore.getState().projects[0]!, receipt)!;
-      useLibraryStore.setState({ projects: [restored] });
-      return { status: 'changed' as const, project: restored };
+    const undoProjectChange = vi.fn(async (change: ProjectChange) => {
+      const { project: restored, outcome } = undoneProject(useLibraryStore.getState().projects[0]!, change);
+      useLibraryStore.setState({ projects: [restored!] });
+      return outcome;
     });
-    useLibraryStore.setState({ projects: [shown], setDocumentFlag: flag, setDocumentsMark, undoDocumentsMark });
+    useLibraryStore.setState({ projects: [shown], setDocumentFlag: flag, setDocumentsMark, undoProjectChange });
     writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: true });
     const user = userEvent.setup();
     renderDetail(shown);
@@ -122,7 +125,7 @@ describe('photo manager grid', () => {
     const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
     await waitFor(() => expect(tile.disabled).toBe(false));
     fireEvent.keyDown(tile, { key: 'z', metaKey: true });
-    await waitFor(() => expect(undoDocumentsMark).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(undoProjectChange).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents.every(ref => ref.flag === undefined)).toBe(true);
     expect(await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.marksUndone)).toBeTruthy();
     expect(screen.queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.undoMarks })).toBeNull();
@@ -211,7 +214,7 @@ describe('photo manager grid', () => {
       expect(undoButton()).toBeNull();
     });
 
-    it('refuses the whole Undo when a photo title changed while the project was closed', async () => {
+    it('restores the other names when a photo title changed while the project was closed', async () => {
       const user = userEvent.setup();
       const shown = makeProject('rename-conflict');
       await openProject(shown);
@@ -224,8 +227,8 @@ describe('photo manager grid', () => {
       expect(updated.status).toBe('changed');
       visit(shown.id);
       await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
-      expect(await screen.findByText(PROJECT_GRID_COPY.conflict)).toBeTruthy();
-      expect(await titles(shown.id)).toEqual([renamedTitles[0], 'Another name', renamedTitles[2]]);
+      expect(await screen.findByText('Earlier names restored. Skipped 1 photo changed again since.')).toBeTruthy();
+      expect(await titles(shown.id)).toEqual([firstTitles[0], 'Another name', firstTitles[2]]);
       expect(undoButton()).toBeNull();
     });
 
@@ -561,6 +564,7 @@ describe('photo manager grid', () => {
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
     useLibraryStore.setState({ projects: [shown], cullRequest: null, setDocumentsMark });
@@ -620,7 +624,7 @@ describe('photo manager grid', () => {
   });
 
   it('makes a family override the grid’s most recent undoable action ahead of an earlier rating or flag', async () => {
-    const { markedProject, unmarkedProject } = await import('@/lib/library/projectReviewMarks');
+    const { markedProject } = await import('@/lib/library/projectReviewMarks');
     const docs: LibraryDocumentRef[] = [
       { ...versionedDocument(), id: 'd-1', title: '01-custom-door-engraving-silver.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 102 },
       { ...versionedDocument(), id: 'd-2', title: '31-custom-door-engraving-black.jpg', width: 1000, height: 1000, thumbnail: null, addedAt: 101 },
@@ -629,12 +633,13 @@ describe('photo manager grid', () => {
     const setDocumentsMark = vi.fn(async (_id: string, ids: readonly string[], mark: Parameters<typeof markedProject>[2]) => {
       const marked = markedProject(useLibraryStore.getState().projects[0]!, ids, mark)!;
       useLibraryStore.setState({ projects: [marked.project] });
+      await recordedWrite('project-1', async () => null, () => marked.receipt);
       return { result: { status: 'changed' as const, project: marked.project }, receipt: marked.receipt };
     });
-    const undoDocumentsMark = vi.fn(async (receipt: Parameters<typeof unmarkedProject>[1]) => {
-      const restored = unmarkedProject(useLibraryStore.getState().projects[0]!, receipt)!;
-      useLibraryStore.setState({ projects: [restored] });
-      return { status: 'changed' as const, project: restored };
+    const undoProjectChange = vi.fn(async (change: ProjectChange) => {
+      const { project: restored, outcome } = undoneProject(useLibraryStore.getState().projects[0]!, change);
+      useLibraryStore.setState({ projects: [restored!] });
+      return outcome;
     });
     const setDocumentProductFamily = vi.fn(async (_id: string, refId: string, override: LibraryDocumentRef['productFamily'] | null) => {
       const current = useLibraryStore.getState().projects[0]!;
@@ -650,9 +655,12 @@ describe('photo manager grid', () => {
         }),
       };
       useLibraryStore.setState({ projects: [updated] });
-      return { status: 'changed' as const, project: updated };
+      const receipt: ProjectChange = { projectId: current.id, createdAt: current.createdAt, field: 'productFamily', changes: [{ id: refId,
+        before: current.documents.find(doc => doc.id === refId)!.productFamily ?? null, after: override ?? null }] };
+      await recordedWrite('project-1', async () => null, () => receipt);
+      return { status: 'changed' as const, project: updated, receipt };
     });
-    useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoDocumentsMark, setDocumentProductFamily });
+    useLibraryStore.setState({ projects: [shown], setDocumentsMark, undoProjectChange, setDocumentProductFamily });
     writeProjectGridView(shown.id, { groupByProduct: true, selected: ['d-1'], selectionMode: true });
 
     const user = userEvent.setup();
@@ -686,15 +694,16 @@ describe('photo manager grid', () => {
     // First Cmd+Z undoes the family override, leaving the earlier pick flag intact.
     const tile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d-1"]')!;
     fireEvent.keyDown(tile, { key: 'z', metaKey: true });
-    await waitFor(() => expect(setDocumentProductFamily).toHaveBeenLastCalledWith(shown.id, 'd-2', null));
-    expect(undoDocumentsMark).not.toHaveBeenCalled();
+    await waitFor(() => expect(undoProjectChange).toHaveBeenCalledTimes(1));
     expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBe('pick');
     expect(useLibraryStore.getState().projects[0]!.documents[1]!.productFamily).toBeUndefined();
 
     // Second Cmd+Z now undoes the earlier pick flag.
+    await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone);
     const regroupedTile = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d-1"]')!;
     fireEvent.keyDown(regroupedTile, { key: 'z', metaKey: true });
-    await waitFor(() => expect(undoDocumentsMark).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(undoProjectChange).toHaveBeenCalledTimes(2));
+    expect(useLibraryStore.getState().projects[0]!.documents[0]!.flag).toBeUndefined();
   });
 });
 

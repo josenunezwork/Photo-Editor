@@ -21,7 +21,10 @@ import { createHistoryState } from './history';
 const WIDTH = 6000;
 const HEIGHT = 4000;
 const MASK_BYTES = WIDTH * HEIGHT * 4;
-const SNAPSHOT_BYTES = WIDTH * HEIGHT;
+/** The cropped snapshot length: the bounds window when it covers under 3/4 of the raster, else the full mask. */
+function croppedBytes(bounds: { w: number; h: number } | null): number {
+  return bounds && bounds.w * bounds.h < WIDTH * HEIGHT * 0.75 ? bounds.w * bounds.h : WIDTH * HEIGHT;
+}
 const MB = 1024 * 1024;
 
 function forceGc(): () => void {
@@ -97,6 +100,7 @@ describe('inactive document tabs park their selection as 8-bit snapshots', () =>
       let sessions: EditorDocumentSession[] | null = openThreeSelectedTabs();
       const floats = sessions.map((session) => new WeakRef(session.document!.selection!.data));
       const estimatesBefore = sessions.map((session) => estimateDocumentSessionBytes(session));
+      const boundsBefore = sessions.map((session) => session.document!.selection!.bounds);
       await collect();
       // Float32 control in the same state: the three inactive tabs as main keeps them.
       const control = process.memoryUsage().arrayBuffers;
@@ -112,7 +116,7 @@ describe('inactive document tabs park their selection as 8-bit snapshots', () =>
       expect(floats.every((ref) => ref.deref() === undefined), 'parked Float32 masks must be collectable').toBe(true);
       sessions.forEach((session, index) => {
         // One 8-bit snapshot, shared by the tab and the history endpoint, is billed once.
-        expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + SNAPSHOT_BYTES);
+        expect(estimateDocumentSessionBytes(session)).toBe(estimatesBefore[index]! - MASK_BYTES + croppedBytes(boundsBefore[index]!));
         expect(parkedDocumentSelectionDecodes(session.document!)).toBe(0);
       });
       savedMB.push((control - parked) / MB);

@@ -51,14 +51,14 @@ function nextPinnedColorSamplerName(records: readonly PinnedColorSampler[]): str
   const names = new Set(records.map((record) => record.name));
 
   for (let index = 1; index <= records.length + 1; index += 1) {
-    const name = `Pinned readout ${index}`;
+    const name = `Saved pick ${index}`;
 
     if (!names.has(name)) {
       return name;
     }
   }
 
-  return 'Pinned readout';
+  return 'Saved pick';
 }
 
 export function createColorSamplerSlice<State extends ColorSamplerSliceState>(

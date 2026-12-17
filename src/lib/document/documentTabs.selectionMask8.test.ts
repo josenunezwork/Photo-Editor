@@ -22,6 +22,8 @@ const HEIGHT = 300;
 const PIXELS = WIDTH * HEIGHT;
 const LAYER_BYTES = PIXELS * 8;
 const MASK_BYTES = PIXELS * 4;
+// The 320x240 ellipse's bounds (under 3/4 of the raster) is all the snapshot stores.
+const SNAP = 320 * 240;
 
 function openSelectedTab(name: string): EditorDocumentSession {
   const layer = createRasterLayer({ height: HEIGHT, name: 'Base', width: WIDTH });
@@ -62,11 +64,11 @@ describe('document tab estimates for parked selections', () => {
     const session = openSelectedTab('parked');
     expect(useEditorStore.getState().parkDocumentSession(session)).toBe(true);
     // The document estimate reads the snapshot without decoding it.
-    expect(estimateDocumentRetainedBytes(session.document!)).toBe(LAYER_BYTES + PIXELS);
+    expect(estimateDocumentRetainedBytes(session.document!)).toBe(LAYER_BYTES + SNAP);
     // History's cached total moved from the Float32 mask to the shared snapshot in place.
-    expect(session.history.estimatedMemoryBytes).toBe(PIXELS);
-    expect(historyBilledLiveSelectionBytes(session.history, session.document!)).toBe(PIXELS);
-    expect(estimateDocumentSessionBytes(session)).toBe(LAYER_BYTES + PIXELS);
+    expect(session.history.estimatedMemoryBytes).toBe(SNAP);
+    expect(historyBilledLiveSelectionBytes(session.history, session.document!)).toBe(SNAP);
+    expect(estimateDocumentSessionBytes(session)).toBe(LAYER_BYTES + SNAP);
     expect(documentSelectionIsParked(session.document!)).toBe(true);
   });
 
@@ -75,7 +77,7 @@ describe('document tab estimates for parked selections', () => {
     const before = documentTabsMemoryBytes(sessions.map((session, index) => tab(`t${index}`, session)));
     for (const session of sessions) expect(useEditorStore.getState().parkDocumentSession(session)).toBe(true);
     const tabs = sessions.map((session, index) => tab(`t${index}`, session));
-    expect(documentTabsMemoryBytes(tabs)).toBe(before - 3 * (MASK_BYTES - PIXELS));
+    expect(documentTabsMemoryBytes(tabs)).toBe(before - 3 * (MASK_BYTES - SNAP));
     // The byte cap is inert on main (local paging decides residency); a parked estimate is a valid estimate.
     expect(documentTabSessionCapacityError(tabs, estimateDocumentSessionBytes(sessions[0]!), 't0')).toBeNull();
   });

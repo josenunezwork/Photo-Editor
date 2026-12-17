@@ -163,6 +163,8 @@ async function prepare({ jobId, ordinal, target, title, sourceHandle, sourceFold
     const reopened = renderer.readCompositePixelsSrgb(before);
     if (reopened.width !== pixels.width || reopened.height !== pixels.height
       || !sameVisibleProjectMethodPixels(reopened.data, pixels.data)
+        // A photo saved before small layers were averaged still matches the way it was drawn then.
+        && !sameVisibleProjectMethodPixels(renderer.readEarlierCompositePixelsSrgb(before).data, pixels.data)
       // readMethodCandidate already checked the source pixels against the receipt digest.
       || !tileId && candidate.receipt.pixelDigest !== projectMethodSource(target).pixelDigest) return null;
     finishSource();

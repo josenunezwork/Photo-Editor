@@ -15,10 +15,18 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const TOOLBAR_COPY = {
   keyboardInstructions: 'Up and Down or Home and End explore tools. Enter or Space chooses a tool. Escape returns to the canvas.',
+  /** The two-column rail (Pro on a short window) also moves Left and Right across columns. */
+  keyboardInstructionsGrid: 'Arrow keys move between tools; Home and End reach the first and last. Enter or Space chooses a tool. Escape returns to the canvas.',
   next: 'Show more tools',
+  /**
+   * Why every tool and the More menu are inert with no document. Worded exactly as the
+   * status hint (`toolHintText` in lib/shell/toolHints.ts), so the rail's tooltip, a tool's
+   * accessible name and the menu all give one reason in one spelling; a test holds them equal.
+   */
+  noDocument: 'Open, paste, or create a document to start editing.',
   overflowHint: 'More tools are available in this column.',
   previous: 'Show previous tools',
-  moreToolsSelected: (label: string) => label + ' is selected. Open to choose another specialist tool.',
+  moreToolsSelected: (label: string) => label + ' is selected. Open to choose another tool.',
   moreToolsSummary: (count: number) => (
     countNoun(count, 'more tool') + ', including Lasso, Magic Wand, Pencil, Clone, and Liquify.'
   ),

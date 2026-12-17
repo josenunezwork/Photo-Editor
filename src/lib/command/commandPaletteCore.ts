@@ -19,6 +19,8 @@ export interface PaletteCommand {
   keywords?: string;
   enabled: boolean;
   disabledReason?: string;
+  /** Disabled only because the document is already as the command would leave it; see `EditorCommandSource`. */
+  alreadySatisfied?: boolean;
   /** The command deliberately transfers focus after the palette closes. */
   managesFocusOnClose?: boolean;
   run: () => unknown | Promise<unknown>;
@@ -123,7 +125,7 @@ function mergeRanges(indices: readonly number[]): MatchRange[] {
  * successful run wins.
  */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = query.trim().replace(/\s+/g, ' ').toLowerCase();
   if (normalizedQuery.length === 0) return { score: 0, ranges: [] };
 
   const lower = text.toLowerCase();

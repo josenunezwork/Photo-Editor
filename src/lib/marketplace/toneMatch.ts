@@ -553,22 +553,68 @@ export function toneRegionMasks(
   return { subject, backdrop };
 }
 
+const BLEND_LUT_STEPS = 16384;
+let blendEncodeLut = null as Uint8Array | null;
+
+/** Lazy linear-light to sRGB8 table (16,385 entries); feathered pixels land within 1 LSB of encodeLinear. */
+function blendEncodeTable(): Uint8Array {
+  if (blendEncodeLut) return blendEncodeLut;
+  const lut = new Uint8Array(BLEND_LUT_STEPS + 1);
+  for (let i = 0; i <= BLEND_LUT_STEPS; i += 1) lut[i] = encodeLinear(i / BLEND_LUT_STEPS);
+  blendEncodeLut = lut;
+  return lut;
+}
+
 /** Mixes a regional correction with the source using the same linear-light weights as layer masks. */
 export function blendToneRegion(
   rgba: Uint8Array,
   mask: Uint8Array,
   corrected: Uint8Array | readonly [Uint8Array, Uint8Array, Uint8Array],
 ): void {
+  const inv255 = 1 / 255;
+  const enc = blendEncodeTable();
+  const lin = SRGB8_TO_LINEAR;
+  const mix = (before: number, after: number, w: number): number => {
+    const v = lin[before]! + w * (lin[after]! - lin[before]!);
+    return enc[v <= 0 ? 0 : v >= 1 ? BLEND_LUT_STEPS : Math.round(v * BLEND_LUT_STEPS)]!;
+  };
+  if (corrected instanceof Uint8Array) {
+    for (let i = 0; i < mask.length; i += 1) {
+      const coverage = mask[i]!;
+      if (!coverage) continue;
+      const p = i * 4;
+      if (coverage === 255) {
+        rgba[p] = corrected[p]!;
+        rgba[p + 1] = corrected[p + 1]!;
+        rgba[p + 2] = corrected[p + 2]!;
+        continue;
+      }
+      const w = coverage * inv255;
+      rgba[p] = mix(rgba[p]!, corrected[p]!, w);
+      rgba[p + 1] = mix(rgba[p + 1]!, corrected[p + 1]!, w);
+      rgba[p + 2] = mix(rgba[p + 2]!, corrected[p + 2]!, w);
+    }
+    return;
+  }
+  const lutR = corrected[0];
+  const lutG = corrected[1];
+  const lutB = corrected[2];
   for (let i = 0; i < mask.length; i += 1) {
     const coverage = mask[i]!;
     if (!coverage) continue;
-    for (let c = 0; c < 3; c += 1) {
-      const p = i * 4 + c;
-      const before = rgba[p]!;
-      const after = corrected instanceof Uint8Array ? corrected[p]! : corrected[c]![before]!;
-      rgba[p] = coverage === 255 ? after : encodeLinear(
-        SRGB8_TO_LINEAR[before]! + coverage / 255 * (SRGB8_TO_LINEAR[after]! - SRGB8_TO_LINEAR[before]!),
-      );
+    const p = i * 4;
+    const r = rgba[p]!;
+    const g = rgba[p + 1]!;
+    const b = rgba[p + 2]!;
+    if (coverage === 255) {
+      rgba[p] = lutR[r]!;
+      rgba[p + 1] = lutG[g]!;
+      rgba[p + 2] = lutB[b]!;
+      continue;
     }
+    const w = coverage * inv255;
+    rgba[p] = mix(r, lutR[r]!, w);
+    rgba[p + 1] = mix(g, lutG[g]!, w);
+    rgba[p + 2] = mix(b, lutB[b]!, w);
   }
 }

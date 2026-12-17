@@ -1,16 +1,21 @@
 import { useId, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
+/**
+ * A secondary group of export settings, closed by default. dialog-language.md "Details": a quiet row on a hairline,
+ * not a boxed card.
+ */
 export function ExportOptionsDisclosure({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  return <section className="overflow-hidden rounded border border-border bg-input">
+  return <section className="border-t border-hairline pt-1">
     <button aria-controls={id} aria-expanded={open} data-export-options-disclosure
-      className="focus-ring flex min-h-9 w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-medium text-primary hover:bg-hover"
+      className="focus-ring flex min-h-9 w-full items-center gap-1.5 rounded px-1 py-2 text-left text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary"
       onClick={() => setOpen((current) => !current)} type="button">
-      {title}<ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 text-secondary ${open ? 'rotate-180' : ''}`} />
+      <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro ${open ? 'rotate-90' : ''}`} />
+      {title}
     </button>
     {/* The panels inside bring their own card chrome; stripping it here stops a card sitting inside a card. */}
-    <div className="space-y-3 border-t border-border p-3 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0" hidden={!open} id={id}>{children}</div>
+    <div className="space-y-4 px-1 pb-2 pt-2 [&>section]:rounded-none [&>section]:border-0 [&>section]:bg-transparent [&>section]:p-0" hidden={!open} id={id}>{children}</div>
   </section>;
 }

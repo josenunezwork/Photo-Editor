@@ -65,7 +65,6 @@ const EMPTY: ReplacementState = { previous: null, review: null, notice: null, no
 
 function refusal(snapshot: DraftReplacementSnapshot): string | null {
   if (!snapshot.session || !snapshot.view || !snapshot.foreground) return COPY.unavailable;
-  if (snapshot.view.execution === 'stopping' || snapshot.view.execution === 'stopped') return COPY.stopped;
   if (snapshot.composing) return COPY.composing;
   if (snapshot.checking) return COPY.checking;
   if (snapshot.pendingIngress) return COPY.ingress;
@@ -76,7 +75,7 @@ function refusal(snapshot: DraftReplacementSnapshot): string | null {
  * Retains words and inert context only. Reviews bind weak identities and a draft
  * generation; every host draft publication must call observeDraft before changing
  * the composer so an edit away and back cannot revive a review. Session observation
- * retires changed context and stopped execution through the host's existing subscription.
+ * retires changed context through the host's existing subscription.
  */
 export function useAskDraftReplacement(ports: DraftReplacementPorts) {
   const [state, setState] = useState<ReplacementState>(EMPTY);

@@ -17,7 +17,7 @@ export interface HubPhotoEntryProps {
   onNewProject?: () => void;
   /** When given, the welcome block leads with this folder import and Open File joins the quiet row. */
   onImportFolderAsProject?: () => void;
-  /** When given, "Try with Sample Photos" sits beside the folder import; it runs before the sample project is requested. */
+  /** When given, "Try Sample Photos" sits beside the folder import; it runs before the sample project is requested. */
   onSampleProject?: () => void;
 }
 

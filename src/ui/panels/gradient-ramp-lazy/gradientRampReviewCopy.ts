@@ -2,9 +2,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const RAMP_EDITOR_COPY = {
   title: 'Edit Gradient Map Ramp',
-  description: 'Compose a detached ramp, then apply it as one edit. These strips preview the ramp, not the edited image. Opacity changes output coverage.',
+  subtitle: 'The strips show the ramp, not your photo.',
+  stops: 'Stops',
+  rules: 'Stop rules',
   original: 'Original Ramp',
-  candidate: 'Candidate Ramp',
+  candidate: 'New Ramp',
   stopChooser: 'Ramp stops',
   stopLabel: rampStopLabel,
   stopCount: rampStopCount,
@@ -16,11 +18,11 @@ export const RAMP_EDITOR_COPY = {
   add: 'Add Stop',
   remove: 'Remove Stop',
   apply: 'Apply Ramp',
-  cancel: 'Close Ramp Review',
+  cancel: 'Cancel',
   invalid: 'Enter positions and opacity from 0 to 1, and a six-digit hex color beginning with #.',
   addHelp: 'Add Stop copies the selected stop’s color and opacity at the entered position. Stops at the same position keep their order.',
   limits: 'Keep at least two stops and at most thirty-two.',
-  unavailable: 'This review has finished or is no longer current. Close it before starting another review.',
+  unavailable: 'This ramp was applied or the effect changed. Reopen to edit.',
 } as const;
 
 export function rampStopLabel(index: number): string { return `Stop ${index + 1}`; }

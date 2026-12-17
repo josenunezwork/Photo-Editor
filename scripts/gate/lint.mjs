@@ -43,7 +43,7 @@ const sevOf = (v) => {
   return s === 2 || s === 'error' ? 'error' : s === 1 || s === 'warn' ? 'warn' : 'off';
 };
 
-/** Parse `oxlint --rules` output (or the snapshot) into eslint name -> oxlint name. Only the eslint
+/** Parse `<plugin> <rule>` lines (the snapshot's format) into eslint name -> oxlint name. Only the eslint
  * and typescript plugins map onto rules eslint.config.js enables by those names. */
 export function parseOxlintRules(text) {
   const map = new Map();
@@ -56,10 +56,13 @@ export function parseOxlintRules(text) {
 }
 
 /** Names the INSTALLED oxlint implements. Throws when the binary runs but lists no rules, so a
- * broken or changed `--rules` format can never silently yield an empty split. */
+ * broken or changed `--rules` format can never silently yield an empty split. Reads the JSON list: the
+ * plain listing is a table in a terminal and a different, flat list when oxlint detects an AI agent. */
 export function oxlintImplemented(oxlintBin = defaultOxlintBin) {
-  const r = spawnSync(oxlintBin, ['--rules'], { encoding: 'utf8' });
-  const map = parseOxlintRules(r.stdout ?? '');
+  const r = spawnSync(oxlintBin, ['--rules', '--format', 'json'], { encoding: 'utf8' });
+  let listed = [];
+  try { listed = JSON.parse(r.stdout ?? ''); } catch { /* reported below as an empty list */ }
+  const map = parseOxlintRules(Array.isArray(listed) ? listed.map((rule) => `${rule.scope} ${rule.value}`).join('\n') : '');
   if (map.size === 0) {
     throw new Error(`${oxlintBin} --rules listed no eslint/typescript rules (status ${String(r.status)}${r.error ? `, ${r.error.message}` : ''})`);
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sliderDisabledLabel, sliderFillPercent, sliderValueText } from './sliderMeta';
+import { sliderDetent, sliderDisabledLabel, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
 
 describe('sliderFillPercent', () => {
   it('maps values into track percentages', () => {
@@ -40,5 +40,26 @@ describe('sliderDisabledLabel', () => {
 
   it('falls back when labels and value text are empty', () => {
     expect(sliderDisabledLabel('   ', '   ', '')).toBe('Slider');
+  });
+});
+
+describe('centre-zero slider maths', () => {
+  it('fills from the origin towards the value on either side', () => {
+    expect(sliderOriginFill(2, 0, -4, 4)).toEqual({ left: 50, width: 25 });
+    expect(sliderOriginFill(-2, 0, -4, 4)).toEqual({ left: 25, width: 25 });
+    expect(sliderOriginFill(0, 0, -4, 4)).toEqual({ left: 50, width: 0 });
+  });
+
+  it('snaps a dragged value within 1% of the span onto the origin, and nothing else', () => {
+    expect(sliderDetent(0.07, 0, -4, 4)).toBe(0);
+    expect(sliderDetent(-0.08, 0, -4, 4)).toBe(0);
+    expect(sliderDetent(0.1, 0, -4, 4)).toBe(0.1);
+    expect(sliderDetent(0.07, undefined, -4, 4)).toBe(0.07);
+  });
+
+  it('moves a fine drag at a quarter of the pointer travel, kept on the track', () => {
+    expect(sliderFineDragValue(1, 2, false, -4, 4)).toBe(3);
+    expect(sliderFineDragValue(1, 2, true, -4, 4)).toBe(1.5);
+    expect(sliderFineDragValue(3.9, 2, false, -4, 4)).toBe(4);
   });
 });

@@ -23,11 +23,14 @@ const canvasActionsMock = vi.hoisted(() => ({
 
 const dialogPropsMock = vi.hoisted(() => ({
   current: null as null | {
+    documentName?: string | null;
     onOpenChange: (open: boolean) => void;
     onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
     onSubmit: () => void;
     open: boolean;
     previewBounds: { x: number; y: number; w: number; h: number } | null;
+    previewReady?: boolean;
+    previewSelection?: import('@/model/Selection').Selection | null;
     settings: ColorRangeSettings;
     submitError: string | null;
   },
@@ -46,7 +49,11 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { ColorRangeDialogHost } from '@/ui/dialogs/ColorRangeDialogHost';
-import { COLOR_RANGE_SAMPLE_ERROR } from '@/ui/dialogs/colorRangeDialogCopy';
+import {
+  COLOR_RANGE_COMPUTE_ERROR,
+  COLOR_RANGE_DOCUMENT_CHANGED_ERROR,
+  COLOR_RANGE_SAMPLE_ERROR,
+} from '@/ui/dialogs/colorRangeDialogCopy';
 import {
   openColorRangeDialog,
   useColorRangeDialogStore,
@@ -145,7 +152,10 @@ describe('ColorRangeDialogHost', () => {
     });
 
     expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+    expect(dialogPropsMock.current?.documentName).toBe('Color range host');
     expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
 
     // A second command while already open starts a new seeded session. The
     // previous PixelBuffer must not survive merely because `open` stayed true.
@@ -227,6 +237,8 @@ describe('ColorRangeDialogHost', () => {
     });
     expect(useColorRangeDialogStore.getState().open).toBe(false);
     expect(useColorRangeDialogStore.getState().previewBounds).toBeNull();
+    expect(dialogPropsMock.current?.previewSelection).toBeNull();
+    expect(dialogPropsMock.current?.previewReady).toBe(false);
     const previewCalls = previewSelectionOverlay.mock.calls;
     expect(previewCalls[previewCalls.length - 1]?.[0]).toBeNull();
 
@@ -319,6 +331,8 @@ describe('ColorRangeDialogHost', () => {
     });
     expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
     expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
 
     act(() => {
       dialogPropsMock.current?.onSubmit();
@@ -326,6 +340,79 @@ describe('ColorRangeDialogHost', () => {
     expect(computeColorRangeSelectionAsync).toHaveBeenCalledTimes(2);
     expect(useColorRangeDialogStore.getState().open).toBe(false);
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+  });
+
+  it('shows an error and keeps the dialog open when the async submit rejects', async () => {
+    const compute = vi.fn((_settings: ColorRangeSettings, _signal: AbortSignal) => Promise.reject(new Error('worker died')));
+    const showToast = vi.fn();
+    canvasActionsMock.current = { computeColorRangeSelectionAsync: compute, previewSelectionOverlay: vi.fn(), sampleMergedPixels: vi.fn(), showToast };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Rejecting compute') });
+    render(<ColorRangeDialogHost />);
+    act(() => { openColorRangeDialog(); });
+    await act(async () => {
+      dialogPropsMock.current?.onSubmit();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(compute).toHaveBeenCalledOnce();
+    expect(dialogPropsMock.current?.submitError).toBe(COLOR_RANGE_COMPUTE_ERROR);
+    expect(showToast).toHaveBeenCalledWith(COLOR_RANGE_COMPUTE_ERROR, 'error');
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+  });
+
+  it('says the photo changed and applies nothing when the document is swapped mid-compute', async () => {
+    let finish!: (selection: import('@/model/Selection').Selection | null) => void;
+    const compute = vi.fn((_settings: ColorRangeSettings, _signal: AbortSignal) => new Promise<import('@/model/Selection').Selection | null>(resolve => { finish = resolve; }));
+    const showToast = vi.fn();
+    canvasActionsMock.current = { computeColorRangeSelectionAsync: compute, previewSelectionOverlay: vi.fn(), sampleMergedPixels: vi.fn(), showToast };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Before Keep') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+    act(() => { openColorRangeDialog(); });
+    act(() => { dialogPropsMock.current?.onSubmit(); });
+    expect(compute).toHaveBeenCalledOnce();
+
+    const swapped = createBlankDocument(16, 8, 'After Keep');
+    act(() => { useEditorStore.setState({ document: swapped }); });
+    const selection = colorRangeSelectionFromPixels(splitPixels(16, 8), useColorRangeDialogStore.getState().settings);
+    await act(async () => { finish(selection); await Promise.resolve(); });
+
+    expect(dialogPropsMock.current?.submitError).toBe(COLOR_RANGE_DOCUMENT_CHANGED_ERROR);
+    expect(showToast).toHaveBeenCalledWith(COLOR_RANGE_DOCUMENT_CHANGED_ERROR, 'error');
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    expect(useEditorStore.getState().document).toBe(swapped);
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+  });
+
+  it('resamples a swapped document before the sync fallback applies', async () => {
+    const before = splitPixels(16, 8);
+    // After the swap the whole photo is red: a selection from the old pixels would cover only the left half.
+    const after = splitPixels(16, 8);
+    for (let index = 0; index < after.data.length; index += 4) {
+      after.data[index + 1] = 0;
+      after.data[index + 2] = 0;
+    }
+    const sampleMergedPixels = vi.fn<() => typeof before | null>().mockReturnValueOnce(before).mockReturnValue(after);
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), sampleMergedPixels, showToast: vi.fn() };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Sync before') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+    act(() => { openColorRangeDialog(); });
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+    expect(dialogPropsMock.current?.documentName).toBe('Sync before');
+    expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(dialogPropsMock.current?.previewReady).toBe(true);
+    expect(dialogPropsMock.current?.previewSelection?.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+
+    act(() => { useEditorStore.setState({ document: createBlankDocument(16, 8, 'Sync after') }); });
+    act(() => { dialogPropsMock.current?.onSubmit(); });
+
+    expect(sampleMergedPixels.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ h: 8, w: 16, x: 0, y: 0 });
   });
 });
 

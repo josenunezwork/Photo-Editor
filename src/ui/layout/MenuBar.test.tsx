@@ -46,6 +46,7 @@ const canvasActionsMock = vi.hoisted(() => ({
 }));
 
 type TestDropdownItem = {
+  checked?: boolean;
   children?: TestDropdownItem[];
   commandId?: string;
   disabled?: boolean;
@@ -56,6 +57,7 @@ type TestDropdownItem = {
   preview?: { show: () => boolean };
   shortcut?: string;
   sideEffect?: string;
+  standaloneToggle?: boolean;
 };
 
 // Radix only mounts menu rows while the menu is open, and this stand-in
@@ -307,7 +309,7 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
-import { createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -315,7 +317,7 @@ import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
-import { MENU_BAR_COPY } from './menuBarCopy';
+import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -394,7 +396,7 @@ describe('history commands', () => {
   });
 });
 
-describe('explicit panel focus commands', () => {
+describe('explicit panel focus commands (Go to Panel)', () => {
   it.each(['pro', 'essentials'] as const)('can refocus an already-selected Inspector in %s', async (experienceMode) => {
     const previous = useEditorStore.getState();
     useEditorStore.setState({
@@ -409,7 +411,7 @@ describe('explicit panel focus commands', () => {
     render(<MenuBar />);
 
     try {
-      const command = screen.getByRole('button', { name: 'Focus Inspector Panel' });
+      const command = screen.getByRole('button', { name: 'Go to Inspector Panel' });
       expect((command as HTMLButtonElement).disabled).toBe(false);
       expect(command.getAttribute('data-manages-focus-on-close')).toBe('true');
       await user.click(command);
@@ -1157,22 +1159,34 @@ describe('menu information architecture', () => {
 
     const filter = capturedMenu('Filter');
 
-    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'], { Noise: 1 }));
+    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
     // The submenu boundary is the grouping now, so no separator survives.
     expect(filter.some((item) => item.label === '-')).toBe(false);
   });
 
-  it('offers Denoise from Noise and Repair & Detail with one registered command', () => {
+  it('gives Denoise and Dither one menu home each and keeps the other reachable from the palette', () => {
     renderMenusWithDocument();
-    const label = DENOISE_PHOTO_ACTION_COPY.title + '…';
-    const imageItem = capturedMenu('Image').find((item) => item.label === 'Repair & Detail')?.children?.find((item) => item.label === label);
-    const filterItem = capturedMenu('Filter').find((item) => item.label === 'Noise')?.children?.find((item) => item.label === label);
+    const rows = (menu: string): string[] => {
+      const out: string[] = [];
+      const walk = (items: readonly TestDropdownItem[], path: string): void => {
+        for (const item of items) {
+          if (item.children) walk(item.children, path + item.label + ' > ');
+          else out.push(path + item.label);
+        }
+      };
+      walk(capturedMenu(menu), menu + ' > ');
+      return out;
+    };
+    const all = ['Image', 'Filter'].flatMap(rows);
 
-    expect(filterItem).toMatchObject({ opensDialog: true, disabled: false, onSelect: expect.any(Function) });
-    expect(filterItem).toMatchObject({ label: imageItem?.label, opensDialog: true, disabled: imageItem?.disabled });
-    const commands = registeredCommands.current.filter((command) => command.title === DENOISE_PHOTO_ACTION_COPY.title);
-    expect([...new Set(commands.map((command) => command.id))]).toEqual(['editor.image.denoise-non-local-means']);
-    expect([...new Set(commands.map((command) => command.group))]).toEqual(['Image']);
+    // The menu row shows the plain 'Denoise…'; the algorithm name stays on the registered command below.
+    expect(all.filter((row) => /denoise \(non-local/i.test(row))).toEqual([]);
+    expect(all.filter((row) => /^Image > Repair & Detail > Denoise…$/.test(row))).toEqual(['Image > Repair & Detail > Denoise…']);
+    expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
+    // The rows that left a menu still register, under their old ids, for the palette and recipes.
+    const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
+    expect(byTitle(DENOISE_PHOTO_ACTION_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
+    expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
   });
 
   it('offers replacement directly beside subject and background selection', () => {
@@ -1278,7 +1292,7 @@ describe('menu information architecture', () => {
       'Flatten Image',
       '-',
       'Repair & Detail ▸11',
-      'Artistic ▸11',
+      'Artistic ▸10',
       // A map is not a treatment, and two rows do not earn a submenu.
       'Canny Edges…',
       'Normal Map…',
@@ -1293,27 +1307,26 @@ describe('menu information architecture', () => {
       (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
 
     expect(group('Repair & Detail')).toEqual([
-      'Adaptive Equalize (CLAHE)…',
+      'Local Contrast…',
       'Dehaze…',
       MATCH_COLOR_COPY.menu,
       'Match Color to Layer Below',
       'Surface Blur…',
-      'Denoise (Non-Local Means)…',
-      'Retinex (MSRCR)…',
-      'Edge-Preserving Smooth (Anisotropic)…',
-      'Total Variation Denoise…',
-      'Median Filter…',
+      'Denoise…',
+      'Even Out Lighting…',
+      'Edge-Preserving Smooth…',
+      'Flatten Noise…',
+      'Remove Specks…',
       'Equalize',
     ]);
     expect(group('Artistic')).toEqual([
       'Pixel Sort…',
-      'Quantize Colors…',
-      'Dither (Floyd–Steinberg)…',
-      'Superpixel Mosaic…',
+      'Reduce Colors…',
+      'Cell Mosaic…',
       'Low Poly…',
-      'Ink Sketch (XDoG)…',
-      'Stipple (Weighted Voronoi)…',
-      'Painterly (Anisotropic Kuwahara)…',
+      'Ink Sketch…',
+      'Stipple…',
+      'Painterly…',
       'CMYK Halftone…',
       'Crosshatch Sketch…',
       'Pixel Art…',
@@ -1336,8 +1349,6 @@ describe('menu information architecture', () => {
       }
       return item.label === 'Canny Edges…' || item.label === 'Normal Map…' ? [item] : [];
     });
-    const filterMenuDenoise = () => capturedMenu('Filter').find((item) => item.label === 'Noise')
-      ?.children?.find((item) => item.label === DENOISE_PHOTO_ACTION_COPY.title + '…');
     const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
       ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
     const cannyInPalette = () => [...registeredCommands.current].reverse()
@@ -1345,15 +1356,13 @@ describe('menu information architecture', () => {
 
     const blocked = bakedFilterRows();
     const disabledReason = BAKED_FILTER_SOURCE_COPY[kind];
-    expect(blocked).toHaveLength(23);
+    expect(blocked).toHaveLength(22);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
-    expect(filterMenuDenoise()).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
     expect(referencePicker()).toMatchObject({ disabled: false });
 
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
-    expect(filterMenuDenoise()).toMatchObject({ disabled: false });
     expect(cannyInPalette()).toMatchObject({ enabled: true });
   });
 
@@ -1397,10 +1406,10 @@ describe('menu information architecture', () => {
     ]);
 
     expect(group('Share Details')).toEqual([
-      'Copy Editor Handoff Pack',
-      'Copy Automation Recipe Pack',
-      'Copy LLM Automation Prompt',
-      'Download Automation Recipe Pack',
+      'Copy Full Editor Report',
+      'Copy Recipes',
+      'Copy AI Prompt',
+      'Download Recipes',
       '-',
       'Copy Document Status',
       'Copy History Summary',
@@ -1486,7 +1495,7 @@ describe('menu information architecture', () => {
     renderMenusWithDocument();
 
     const handoff = capturedMenu('Edit').find((item) => item.label === 'Share Details');
-    const pack = handoff?.children?.find((item) => item.label === 'Copy Editor Handoff Pack');
+    const pack = handoff?.children?.find((item) => item.label === 'Copy Full Editor Report');
 
     expect(pack?.shortcut).toBe(SHORTCUTS.copyEditorHandoffPack);
   });
@@ -1505,6 +1514,53 @@ describe('menu information architecture', () => {
       expect(wrapper.commandId).toBeUndefined();
       expect(wrapper.disabled).toBeUndefined();
       expect(wrapper.disabledReason).toBeUndefined();
+    }
+  });
+});
+
+describe('View and Window on/off rows show their state as a checkmark', () => {
+  function render_(state: Partial<ReturnType<typeof useEditorStore.getState>>): void {
+    useEditorStore.setState({ document: createBlankDocument(16, 12, 'Toggles'), experienceMode: 'pro', hubOpen: false, ...state });
+    render(<MenuBar />);
+  }
+  const leaves = (menu: string): TestDropdownItem[] => {
+    const out: TestDropdownItem[] = [];
+    const walk = (items: readonly TestDropdownItem[]): void => {
+      for (const item of items) {
+        if (item.children) walk(item.children);
+        else out.push(item);
+      }
+    };
+    walk(capturedMenu(menu));
+    return out;
+  };
+  const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
+  const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
+
+  it.each([
+    ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
+    ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
+    ['editor.view.toggle-panels', 'Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
+    ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
+  ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
+    for (const on of [true, false]) {
+      cleanup();
+      render_({ [key]: on });
+      expect(row('View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
+      expect(title(id)).toBe(on ? onTitle : offTitle);
+    }
+  });
+
+  it('leaves no Show/Hide or Enable/Disable text pair in View, and checks Window panel rows', () => {
+    render_({});
+    const pairs = leaves('View').filter((item) => /^(Show|Hide|Enable|Disable) /.test(item.label) && typeof item.checked !== 'boolean');
+    expect(pairs.map((item) => item.label)).toEqual([]);
+    const panelRows = leaves('Window').filter((item) => /^editor\.window\.toggle-.+-panel$/.test(item.commandId ?? ''));
+    expect(panelRows.length).toBeGreaterThan(0);
+    for (const item of panelRows) {
+      expect(item.label, item.commandId).not.toMatch(/^(Show|Hide) /);
+      expect(typeof item.checked, item.commandId).toBe('boolean');
+      expect(title(item.commandId ?? ''), item.commandId).toBe((item.checked ? 'Hide ' : 'Show ') + item.label);
     }
   });
 });
@@ -1600,6 +1656,31 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(fromSelection.disabled).toBe(true);
     expect(fromSelection.disabledReason).toBe('Active layer already has a mask');
     expect(fromSelection.disabledReason).toBe(expected?.disabledReason);
+  });
+
+  it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
+    // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
+    // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
+    const states: Array<[string, () => void]> = [
+      ['no layer', () => renderWith(null)],
+      ['one raster', () => renderWith(createRasterLayer({ height: 12, id: 'p1', name: 'P1', width: 16 }))],
+      ['locked', () => renderWith(createRasterLayer({ height: 12, id: 'p2', locked: true, name: 'P2', width: 16 }))],
+      ['two-top', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'b', document: createDocument({ activeLayerId: 'b', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
+      ['two-bottom', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'a', document: createDocument({ activeLayerId: 'a', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
+      ['group', () => { const g = createGroupLayer({ id: 'g', name: 'G' } as never); useEditorStore.setState({ activeLayerId: 'g', document: createDocument({ activeLayerId: 'g', height: 12, layers: [g], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
+    ];
+    const out: string[] = [];
+    for (const [name, arrange] of states) {
+      cleanup(); capturedMenus.clear(); arrange();
+      const walk = (items: readonly TestDropdownItem[], path: string): void => {
+        for (const item of items) {
+          if (item.children) { walk(item.children, path + item.label + ' > '); continue; }
+          if (item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
+        }
+      };
+      walk(capturedMenu('Layer'), '');
+    }
+    expect(out).toEqual([]);
   });
 
   it.each([
@@ -1875,5 +1956,47 @@ describe('every mask gesture has a command', () => {
     expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
     act(() => useEditorStore.setState({ maskClipboard: { selection: createSelectionFromMask(1, 1, new Float32Array([1])), properties: undefined, enabled: true }, document: { ...useEditorStore.getState().document!, layers: useEditorStore.getState().document!.layers.map(layer => ({ ...layer, locked: false })) } }));
     expect(capturedMenu('Layer').find(item => item.label === 'Masks')!.children!.find(row => row.commandId === 'editor.layer.mask-paste')?.disabled).toBe(false);
+  });
+});
+
+describe('menu tidy: transform reasons, one theme control, one panel submenu', () => {
+  function transformRows(layer: ReturnType<typeof createRasterLayer> | ReturnType<typeof createGroupLayer>) {
+    useEditorStore.setState({ document: createDocument({ name: 'Transform', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), experienceMode: 'pro', hubOpen: false });
+    render(<MenuBar />);
+    return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
+  }
+  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° Left', 'Rotate Layer 90° Right'];
+
+  it('explains unavailable transform rows without the align verb', () => {
+    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
+    for (const label of transformLabels) {
+      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
+    }
+    cleanup();
+    const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));
+    for (const label of transformLabels) {
+      expect(locked.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.unlockLayer });
+    }
+    // Align rows keep their own wording.
+    const align = capturedMenu('Layer').find(item => item.label === 'Align & Snap')!.children!;
+    expect(align.find(row => row.label === 'Center Layer in Canvas')?.disabledReason).toBe('Unlock the active layer before aligning it');
+  });
+
+  it('keeps Appearance as the only theme control in View and Go to Panel as the only focus submenu in Window', () => {
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Tidy'), experienceMode: 'pro', hubOpen: false });
+    render(<MenuBar />);
+
+    const view = capturedMenu('View');
+    expect(view.some(item => /^Switch to (Light|Dark) Theme$/.test(item.label))).toBe(false);
+    expect(view.some(item => item.commandId === 'editor.view.toggle-theme')).toBe(false);
+    expect(view.some(item => item.label === 'Appearance' || item.children?.some(child => child.label === 'System'))).toBe(true);
+
+    const window = capturedMenu('Window');
+    expect(window.map(item => item.label)).not.toContain('Focus Panel');
+    expect(window.map(item => item.label)).toContain('Go to Panel');
+    const leaves: TestDropdownItem[] = [];
+    const walk = (items: readonly TestDropdownItem[]) => items.forEach(item => (item.children ? walk(item.children) : leaves.push(item)));
+    walk(window);
+    expect(leaves.filter(item => item.commandId?.startsWith('editor.window.focus-'))).toEqual([]);
   });
 });

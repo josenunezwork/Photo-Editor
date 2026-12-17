@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
@@ -317,4 +317,39 @@ it.each([
   const options = { ...keepSize, preferVerticalClearance: true };
   expect(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, options)).toMatchObject({ scale: 1, placedBox });
   expect(isLocalMethodMarginAdjusted(box, canvas, canvas, 0.075, undefined, options)).toBe(true);
+});
+
+describe('placement of the visible product, not of the outline', () => {
+  const size = { width: 400, height: 400 }, canvas = { width: 400, height: 400 }, margin = 0.1;
+  type Piece = readonly [x: number, y: number, w: number, h: number, value: number];
+  const framed = (pieces: readonly Piece[]) => {
+    const rgba = new Uint8Array(400 * 400 * 4).fill(255), mask = new Uint8Array(400 * 400);
+    for (const [x, y, w, h, value] of pieces) for (let dy = 0; dy < h; dy += 1) for (let dx = 0; dx < w; dx += 1) {
+      const i = (y + dy) * 400 + x + dx;
+      rgba.fill(value, i * 4, i * 4 + 3); mask[i] = 255;
+    }
+    const box = wholeProductBounds(mask, size)!, scale = 320 / Math.max(box.width, box.height);
+    const placed = { x: 200 - box.width * scale / 2, y: 200 - box.height * scale / 2, width: box.width * scale, height: box.height * scale };
+    return measureLocalMethodPlacement(placed, { ...canvas, source: { ...size, rgba }, mask, transform: { scale } }, margin);
+  };
+  const product: Piece = [100, 60, 140, 240, 90];
+
+  it('reports a faint speck that pushed the product off centre, and one on each side that shrank it', () => {
+    expect(framed([product]).positionError).toBe(0);
+    expect(framed([product, [370, 280, 3, 3, 240]]).positionError).toBeGreaterThan(0.1);
+    const both = framed([[60, 150, 260, 120, 90], [4, 200, 2, 2, 240], [376, 200, 2, 2, 240]]);
+    expect(both.positionError).toBeLessThan(0.01);
+    expect(both.fillError).toBeGreaterThan(0.1);
+  });
+
+  it.each<[string, readonly Piece[]]>([
+    ['a hair-thin aerial joined to the product', [product, [239, 100, 120, 1, 120]]],
+    ['a loose dark screw', [product, [370, 280, 5, 5, 60]]],
+    ['a white product on white with a faint edge', [[100, 60, 140, 240, 251], [240, 60, 60, 240, 254]]],
+    ['a chain of links', [product, ...Array.from({ length: 14 }, (_, i): Piece => [246 + i * 9, 120, 6, 2, 100])]],
+  ])('accepts %s', (_name, pieces) => {
+    const placement = framed(pieces);
+    expect(placement.positionError).toBeLessThan(0.025);
+    expect(placement.fillError).toBeLessThan(0.04);
+  });
 });

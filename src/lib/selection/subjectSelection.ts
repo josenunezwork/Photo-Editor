@@ -2,6 +2,8 @@ import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPo
 import { createId } from '@/model/Layer';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
+import { needsConnection } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 /** Converts trusted alpha coverage and measures its bounds in one pass at document size. */
 export function subjectAlphaSelection(width: number, height: number, alpha: Uint8Array): Selection {
@@ -66,7 +68,9 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
               ? SUBJECT_SELECTION_COPY.moreThanOneProduct
               : preparation.getStatus() === 'no-subject'
                 ? SUBJECT_SELECTION_COPY.noSubject
-                : SUBJECT_SELECTION_COPY.unavailable,
+                : preparation.needsConnection()
+                  ? MODEL_START_COPY.message
+                  : SUBJECT_SELECTION_COPY.unavailable,
           );
         }
         // History owns immutable selection planes; weak references reuse them without retaining old photos.
@@ -80,7 +84,10 @@ export function createSubjectSelection(ports: SubjectSelectionPorts) {
           cached!.masks[target] = new WeakRef(selection);
         }
         return { status: publication === 'review' ? 'review' as const : 'applied' as const };
-      } catch { return abort.signal.aborted ? { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled } : refused(SUBJECT_SELECTION_COPY.unavailable); }
+      } catch (error) {
+        if (abort.signal.aborted) return { status: 'no-op' as const, reason: SUBJECT_SELECTION_COPY.cancelled };
+        return refused(needsConnection(error) ? MODEL_START_COPY.message : SUBJECT_SELECTION_COPY.unavailable);
+      }
       finally { signal?.removeEventListener('abort', cancel); if (active === abort) active = null; }
     },
     async warmPhoto(signal: AbortSignal) {

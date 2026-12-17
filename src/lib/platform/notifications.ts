@@ -45,8 +45,15 @@ export function operationNotificationPolicy(documentId: string | null, tone: Not
   };
 }
 
+/** Long enough to reach the Undo button; the card still leaves at once when its command is undone. */
+export const UNDOABLE_NOTIFICATION_DELAY_MS = 8000;
+
 export function undoableNotificationPolicy(documentId: string, command: Command): NotificationPolicy {
-  return { ...operationNotificationPolicy(documentId, 'success'), undoCommand: new WeakRef(command) };
+  return {
+    ...operationNotificationPolicy(documentId, 'success'),
+    ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS },
+    undoCommand: new WeakRef(command),
+  };
 }
 
 export function conditionNotificationPolicy(documentId: string | null, key: string): NotificationPolicy {

@@ -4,7 +4,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
-import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrepSubject';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -13,9 +13,10 @@ import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/Proj
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
+import { RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
@@ -45,16 +46,16 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 }
 
 /**
- * The look as a person would describe it: background, the frame's shape, how much of the frame the product fills, then anything
- * not left at its default. Exact pixels and the margin percentage stay in `lookSummary`, shown under Details.
+ * The look as a person would describe it, a word or two each: background, the frame's shape, the framing, then anything
+ * not left at its default. Exact pixels, Original Size and the margin percentage stay in `lookSummary`, under Details.
  */
-export function plainLookSummary(settings: HandBuiltMethodSettings, ownSize = false): string {
+export function plainLookSummary(settings: HandBuiltMethodSettings): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
   // Original Size still gives every photo one frame, the samples' size, so the line names that frame's shape.
   const shape = width === height ? COPY.plainSquare : width < height ? COPY.plainPortrait : COPY.plainLandscape;
   return COPY.summary([
-    COPY.background(backgroundName(settings)),
-    ownSize ? COPY.plainSampleShape(shape) : shape,
+    backgroundName(settings),
+    shape,
     COPY.plainFill(settings.margin),
     ...(settings.shadow === 'remove' ? [COPY.shadowRemoved] : settings.shadow === 'add' ? [COPY.shadowAdded] : []),
     ...(settings.logos?.policy === 'remove' ? [COPY.logoRemoved] : []),
@@ -79,48 +80,30 @@ const SAMPLE_SLIDE_MS = 260;
 const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
 
 /**
- * The After frame before its result exists: the photo itself, dimmed, under a slow band of light, so the wait shows
- * the sample being worked on instead of an empty box. Once the on-device subject check has found the product, that
- * region is lifted out of the dimmed photo (its real bounds, not a guess), which is the first thing the look does.
+ * The After frame before its result exists: the Before photo, dimmed, so the pair reads as "this one is next" rather
+ * than as a broken result. The sample being tried now adds a slow band of light; one waiting its turn stays still.
+ * (A lifted subject rectangle used to sit on it; on a dark frame it read as a pasted, finished result.)
  */
-function WorkingAfter({ photo, subject, title, active }: {
+function WorkingAfter({ photo, title, active }: {
   readonly photo: LibraryDocumentRef | undefined;
-  readonly subject: ProjectMethodSubjectFraming | undefined;
   readonly title: string;
   /** False while the sample only waits its turn: the photo stays dimmed and still, with no band. */
   readonly active: boolean;
 }) {
   const band = useRef<HTMLSpanElement>(null);
-  const lifted = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!active || reducedMotion() || typeof band.current?.animate !== 'function') return;
     const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: 2400, iterations: Infinity, easing: 'ease-in-out' });
     return () => animation.cancel();
   }, [active]);
-  const hasSubject = Boolean(subject);
-  useLayoutEffect(() => {
-    if (!hasSubject || reducedMotion() || typeof lifted.current?.animate !== 'function') return;
-    lifted.current.animate([{ opacity: 0, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.04)' }], { duration: 420, easing: EASE, fill: 'forwards' });
-  }, [hasSubject]);
-  const size = subject?.sourceSize ?? (photo && photo.width > 0 && photo.height > 0 ? { width: photo.width, height: photo.height } : null);
-  // The box takes the photo's own shape, so the subject's bounds map onto it in plain percentages.
-  const box = size ? { aspectRatio: `${size.width} / ${size.height}`, ...(size.width >= size.height ? { width: '100%' } : { height: '100%' }) } : { width: '100%', height: '100%' };
-  const inset = subject ? (() => {
-    const { bounds, sourceSize: { width, height } } = subject;
-    const pct = (value: number, of: number) => `${Math.max(0, Math.min(100, (value / of) * 100)).toFixed(2)}%`;
-    return `inset(${pct(bounds.y, height)} ${pct(width - bounds.x - bounds.width, width)} ${pct(height - bounds.y - bounds.height, height)} ${pct(bounds.x, width)} round 3px)`;
-  })() : null;
-  const picture = (className: string) => <LibraryThumbnailImage alt="" className={`absolute inset-0 h-full w-full ${className}`} fallback={null}
-    value={photo?.thumbnail} wrapperClassName="absolute inset-0" />;
-  return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="relative max-h-full max-w-full overflow-hidden"
-    data-catalogue-look-proposal-working={subject ? 'subject' : 'scan'}
+  // Drawn exactly as the Before frame draws its thumbnail, so the two frames line up and only the dimming differs.
+  return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="absolute inset-0 overflow-hidden"
+    data-catalogue-look-proposal-working="before"
     data-catalogue-look-proposal-working-turn={active ? 'now' : 'queued'}
-    role="img" style={box}>
-    {picture('object-fill opacity-30 saturate-50')}
-    {inset ? <span className="absolute inset-0 origin-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)]" ref={lifted}>
-      <span className="absolute inset-0" style={{ clipPath: inset }}>{picture('object-fill')}</span>
-    </span> : null}
-    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/25 to-transparent"
+    role="img">
+    <LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain opacity-40" fallback={null}
+      value={photo?.thumbnail} wrapperClassName="absolute inset-0" />
+    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 to-transparent"
       ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
 }
@@ -135,15 +118,13 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
 
-function SamplePair({ refId, photo, trial, state, updating = null, subject, motion = null }: {
+function SamplePair({ refId, photo, trial, state, updating = null, motion = null }: {
   readonly refId: string;
   readonly photo: LibraryDocumentRef | undefined;
   readonly trial: ProjectSampleTrial | undefined;
   readonly state: 'waiting' | 'trying' | 'done';
   /** `trial` is the result of the look before a change; it stays on screen, dimmed, until the new one arrives. */
   readonly updating?: 'trying' | 'waiting' | null;
-  /** Where the on-device subject check found the product, once it has. */
-  readonly subject?: ProjectMethodSubjectFraming;
   /** A replaced sample slides out before its replacement slides in. */
   readonly motion?: 'leaving' | 'entering' | null;
 }) {
@@ -179,7 +160,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, subject, moti
     <figure className={FRAME}>
       {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
         : trial ? <p className="px-1 text-center text-[11px] text-secondary">{METHODS_COPY.noSampleResult}</p>
-          : <WorkingAfter active={trying} photo={photo} subject={subject} title={title} />}
+          : <WorkingAfter active={trying} photo={photo} title={title} />}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
@@ -251,6 +232,98 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
     if (swap?.key !== key || !swap.replaced.has(index)) return { id, motion: null };
     return swap.phase === 'leaving' ? { id: swap.replaced.get(index)!, motion: 'leaving' } : { id, motion: 'entering' };
   });
+}
+
+const PREVIEW_EDGE = 120;
+const WIPE_MS = 160;
+const WIPE_KEY_STEP = 10;
+
+/** `inset` hides the right part of the Before layer, so it shows from the left edge to `percent`. */
+const wipeClip = (percent: number) => `inset(0 ${100 - percent}% 0 0)`;
+
+/**
+ * A small living preview of the look on the first sample that passed: it rests on After with a Before tab; pointer x
+ * (or the arrow keys, once focused) wipes Before across it. Nothing moves at rest; the wipe follows the pointer
+ * directly and eases back in 160 ms when it leaves. A slider, so the keyboard has the same path as the pointer.
+ */
+function LookPreviewFor({ candidate }: { readonly candidate: LocalMethodCandidate }) {
+  const pixels = useMemo(() => prepareMethodComparison(candidate, PREVIEW_EDGE, undefined, false).whole, [candidate]);
+  return <LookPreview pixels={pixels} />;
+}
+
+export function LookPreview({ pixels }: { readonly pixels: { readonly before: RgbaPixels; readonly after: RgbaPixels } }) {
+  const host = useRef<HTMLDivElement>(null);
+  const before = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+  const tab = useRef<HTMLSpanElement>(null);
+  const at = useRef(0);
+  const show = (percent: number, animate: boolean) => {
+    if (!Number.isFinite(percent)) return;
+    const value = Math.min(100, Math.max(0, percent));
+    at.current = value;
+    const transition = animate && !reducedMotion() ? `${WIPE_MS}ms ${EASE}` : 'none';
+    if (before.current) { before.current.style.transition = `clip-path ${transition === 'none' ? '0s' : transition}`; before.current.style.clipPath = wipeClip(value); }
+    if (line.current) {
+      line.current.style.transition = transition === 'none' ? 'opacity 0s' : `left ${transition}, opacity ${transition}`;
+      line.current.style.left = `${value}%`;
+      line.current.style.opacity = value > 0 && value < 100 ? '1' : '0';
+    }
+    if (tab.current) { tab.current.style.transition = `opacity ${WIPE_MS}ms ${EASE}`; tab.current.style.opacity = value > 6 ? '0' : '1'; }
+    host.current?.setAttribute('aria-valuenow', String(Math.round(value)));
+    host.current?.setAttribute('aria-valuetext', PREVIEW_COPY.valueText(value));
+  };
+  return <div aria-label={PREVIEW_COPY.label} aria-valuemax={100} aria-valuemin={0} aria-valuenow={0} aria-valuetext={PREVIEW_COPY.valueText(0)}
+    className={`focus-ring relative grid h-12 w-12 shrink-0 cursor-ew-resize place-items-center overflow-hidden ${FRAME_LINE}`}
+    data-catalogue-look-preview
+    onBlur={() => show(0, true)}
+    onFocus={() => show(50, true)}
+    onKeyDown={event => {
+      const step = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? WIPE_KEY_STEP : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -WIPE_KEY_STEP
+        : event.key === 'Home' ? -100 : event.key === 'End' ? 100 : 0;
+      if (!step) return;
+      event.preventDefault();
+      show(at.current + step, true);
+    }}
+    onPointerLeave={() => { if (document.activeElement !== host.current) show(0, true); }}
+    onPointerMove={event => {
+      if (event.pointerType === 'touch') return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width > 0) show(((event.clientX - rect.left) / rect.width) * 100, false);
+    }}
+    ref={host} role="slider" tabIndex={0}>
+    <div aria-hidden="true" className="absolute inset-0 grid place-items-center">
+      <RgbaView className="max-h-full max-w-full" fit label="" pixels={pixels.after} />
+    </div>
+    <div aria-hidden="true" className="absolute inset-0 grid place-items-center" data-catalogue-look-preview-before ref={before} style={{ clipPath: wipeClip(0) }}>
+      <RgbaView className="max-h-full max-w-full" fit label="" pixels={pixels.before} />
+    </div>
+    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.35)]" ref={line} style={{ left: '0%', opacity: 0 }} />
+    <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1 text-[9px] leading-3 text-secondary"
+      data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.before}</span>
+  </div>;
+}
+
+const GLYPH_SVG = { 'aria-hidden': true, className: 'h-4 w-4 shrink-0', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.5, viewBox: '0 0 16 16' } as const;
+const GLYPH_CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border border-border bg-input px-1.5 text-[11px] tabular-nums text-secondary';
+
+/** The crop glyph: the frame, and the product's box inside it, inset by the look's margin (3 to 6 on the 16 grid). */
+function CropGlyph({ margin }: { readonly margin: number }) {
+  const inset = 3 + (Math.min(0.4, Math.max(0, margin)) / 0.4) * 3;
+  return <svg {...GLYPH_SVG}><rect height="13" rx="2" width="13" x="1.5" y="1.5" />
+    <rect fill="currentColor" fillOpacity="0.25" height={16 - 2 * inset} rx="1" width={16 - 2 * inset} x={inset} y={inset} /></svg>;
+}
+
+/** The look's key adjustments as three small marks (background swatch, crop, shadow), beside the plain words. */
+export function LookGlyphs({ settings }: { readonly settings: HandBuiltMethodSettings }) {
+  const shadow = settings.shadow === 'add' || settings.shadow === 'remove' ? settings.shadow : null;
+  return <span aria-hidden="true" className="inline-flex items-center gap-1" data-catalogue-look-glyphs>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="background"><span className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
+      style={{ backgroundColor: settings.background }} /></span>
+    <span className={GLYPH_CHIP} data-catalogue-look-glyph="crop"><CropGlyph margin={settings.margin} />{Math.round(settings.margin * 1000) / 10}%</span>
+    {shadow ? <span className={GLYPH_CHIP} data-catalogue-look-glyph={`shadow-${shadow}`}>
+      <svg {...GLYPH_SVG}><rect height="7" rx="1.5" width="8" x="4" y="2.5" /><ellipse cx="8" cy="13" fill="currentColor" fillOpacity="0.35" rx="5" ry="1.5" stroke="none" />
+        {shadow === 'remove' ? <path d="M2.5 13.5 13.5 2.5" /> : null}</svg></span> : null}
+  </span>;
 }
 
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
@@ -366,7 +439,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
-  const { samples, trials, previousTrials, trialProgress, version, documentById, exactSubjects } = authoring;
+  const { samples, trials, previousTrials, trialProgress, version, documentById } = authoring;
   // After a chip change, a result counts only once it was made with the settings shown; until then the previous
   // result stays on screen, dimmed, so the panel never empties.
   const current = !chips.adjusted || chips.fresh;
@@ -378,10 +451,12 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
     : committing ? COPY.saving
-      : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew : step.reason === 'not-tried' ? COPY.changeNotTried
+      // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
+      // sat on the too-few line with no progress for 50 s).
+      : modelDownload ? COPY.downloadingModel(modelDownload)
+      : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
-          : modelDownload ? COPY.downloadingModel(modelDownload)
           : trialProgress !== null && current ? COPY.trying(doneCount, samples.length)
             : chips.busy ? COPY.updating
               : chips.adjusted && failedCount ? COPY.changeLeftChecks(failedCount)
@@ -404,6 +479,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   };
   const message = [status, proposal.note, proposal.message].filter(Boolean).join(' ');
   const slots = sampleSlots;
+  // The living preview shows the first sample whose result is on screen now.
+  const previewCandidate = samples.map(trialFor).map(trial => trial?.trial?.result).map(result => result?.status === 'checks-passed' ? result.candidate : undefined).find(Boolean);
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="grid min-w-0 grid-cols-3 gap-3">
@@ -411,18 +488,21 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         const trial = trialFor(id);
         const previous = !trial && chips.adjusted ? chips.lastShown.get(id) : undefined;
         return <SamplePair key={id} photo={documentById.get(id)} refId={id} trial={trial ?? previous} motion={motion}
-          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'} subject={exactSubjects?.get(id)?.framing}
+          state={trial ? 'done' : id === nextId ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className="mx-auto grid w-full grid-cols-2 gap-1" key={index}
         style={{ maxWidth: `calc(2 * ${FRAME_CAP} + 4px)` }}>
-        <span className={`${FRAME} motion-safe:animate-pulse`} /><span className={`${FRAME} motion-safe:animate-pulse`} />
+        <span className={FRAME}><SkeletonSheen index={index * 2} /></span><span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
       </li>) : null}
     </ul>}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
-      <div className="flex min-w-[240px] flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <div className="flex min-w-[240px] flex-1 items-center gap-3">
+      {previewCandidate ? <LookPreviewFor candidate={previewCandidate} /> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
-        {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried, ownSize)}</p> : null}
+        {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried)}</p> : null}
+        {tried ? <LookGlyphs settings={tried} /> : null}
         {/* The exact size and margin, for the person who needs the numbers; closed by default so the line stays plain. */}
         {tried ? <details className="group self-baseline text-[11px] text-secondary" data-catalogue-look-proposal-details>
           <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded underline decoration-dotted underline-offset-2 hover:text-primary [&::-webkit-details-marker]:hidden">
@@ -453,6 +533,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
           {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}</p> : null}
         </div>
+      </div>
       </div>
       <div className="grid shrink-0 gap-1">
         <div className="flex flex-wrap items-center gap-1">

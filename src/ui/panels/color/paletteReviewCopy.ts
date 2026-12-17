@@ -32,7 +32,7 @@ export const PALETTE_REVIEW_COPY = {
   lastPick: 'Last pick',
   sources: { paste: 'Clipboard', contrast: 'Contrast Pair', recent: 'Recent Colors', harmony: 'Harmony', tones: 'Tints & Shades', sample: 'Picker Sample' },
   capacity: (count: number) => `${countNoun(count, 'saved color')} after Apply · capacity ${countNoun(MAX_SAVED_COLORS, 'color')}`,
-  omitted: (count: number) => `${countNoun(count, 'input')} will not add a separate slot because of normalization, duplicates, or the ${MAX_SAVED_COLORS}-color limit.`,
+  omitted: (count: number) => `${countNoun(count, 'color')} will not be added: a repeat, or past the ${MAX_SAVED_COLORS}-color limit.`,
   added: (count: number) => `${countNoun(count, 'new color')} added`,
   copied: (hex: string) => `Copied ${hex}.`,
   sampleCopyLabel: (name: string, hex: string) => `Copy “${name}” HEX ${hex.toUpperCase()}`,

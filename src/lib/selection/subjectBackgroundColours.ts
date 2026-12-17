@@ -84,40 +84,46 @@ export function resolveBackgroundColourName(raw: string): NamedBackgroundColour 
     });
   }
   const shaded = /^(light|pale|pastel|soft|dark|deep) ([a-z]+)$/u.exec(cleaned);
-  if (shaded) {
-    const mod = shaded[1]!;
-    const base = NAMED_BACKGROUND_COLOURS[shaded[2]!];
-    if (base && !base.whiteStudio && shaded[2] !== 'black') {
-      const lighten = mod === 'light' || mod === 'pale' || mod === 'pastel' || mod === 'soft';
-      const mix = lighten ? 0.55 : 0.45;
-      const target = lighten ? 255 : 0;
-      const rgb: readonly [number, number, number] = Object.freeze([
-        Math.round(base.rgb[0] * (1 - mix) + target * mix),
-        Math.round(base.rgb[1] * (1 - mix) + target * mix),
-        Math.round(base.rgb[2] * (1 - mix) + target * mix),
-      ]);
-      const prefix = lighten ? (mod === 'pastel' ? 'Pastel' : 'Light') : 'Dark';
-      return Object.freeze({
-        kind: 'solid',
-        rgb,
-        label: `${prefix} ${base.label.toLowerCase()}`,
-        isWhiteStudio: false,
-      });
-    }
-  }
-  return null;
+  const shade = shaded && shadeColour(shaded[1] === 'dark' || shaded[1] === 'deep' ? 'Dark' : shaded[1] === 'pastel' ? 'Pastel' : 'Light', shaded[2]!);
+  return shade ? Object.freeze({ kind: 'solid', ...shade, isWhiteStudio: false }) : null;
 }
+
+/** A lighter or darker version of a named colour; null for the whites and black, which have none. */
+function shadeColour(prefix: 'Light' | 'Pastel' | 'Dark', name: string): Pick<NamedBackgroundColour, 'rgb' | 'label'> | null {
+  const base = Object.hasOwn(NAMED_BACKGROUND_COLOURS, name) ? NAMED_BACKGROUND_COLOURS[name]! : null;
+  if (!base || base.whiteStudio || name === 'black') return null;
+  const mix = prefix === 'Dark' ? 0.45 : 0.55, target = prefix === 'Dark' ? 0 : 255;
+  const channel = (value: number): number => Math.round(value * (1 - mix) + target * mix);
+  return { rgb: Object.freeze([channel(base.rgb[0]), channel(base.rgb[1]), channel(base.rgb[2])] as const), label: `${prefix} ${base.label.toLowerCase()}` };
+}
+
+/** Every plain colour word {@link resolveBackgroundColourName} accepts, without its shades or the transparent words. */
+export function listBackgroundColourWords(): readonly string[] {
+  return Object.keys(NAMED_BACKGROUND_COLOURS);
+}
+
+/** Colours whose light and dark versions may name a colour nobody asked for by name. */
+const SHADED_HUES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'brown'];
 
 /** Nearest plain-language name for a fill colour, so every surface names a replacement the same way. */
 export function nearestBackgroundColourLabel(red: number, green: number, blue: number, transparent: boolean): string {
   if (transparent) return 'Transparent';
   let bestLabel = 'Coloured';
   let bestDist = Infinity;
-  for (const entry of Object.values(NAMED_BACKGROUND_COLOURS)) {
+  const consider = (entry: Pick<NamedBackgroundColour, 'rgb' | 'label'> | null): void => {
+    if (!entry) return;
     const d = Math.hypot(entry.rgb[0] - red, entry.rgb[1] - green, entry.rgb[2] - blue);
     if (d < bestDist) {
       bestDist = d;
       bestLabel = entry.label;
+    }
+  };
+  Object.values(NAMED_BACKGROUND_COLOURS).forEach(consider);
+  if (bestDist > 0) {
+    // A shade that can be asked for by name keeps that name: "light pink" is nearer to beige than to pink.
+    for (const word of Object.keys(NAMED_BACKGROUND_COLOURS)) for (const prefix of ['Light', 'Dark'] as const) {
+      const shade = shadeColour(prefix, word);
+      if (shade && shade.rgb[0] === red && shade.rgb[1] === green && shade.rgb[2] === blue) return shade.label;
     }
   }
   if (bestDist <= 6) return bestLabel;
@@ -130,5 +136,6 @@ export function nearestBackgroundColourLabel(red: number, green: number, blue: n
     if (maxC <= 85) return 'Dark grey';
     return 'Grey';
   }
+  for (const word of SHADED_HUES) { consider(shadeColour('Light', word)); consider(shadeColour('Dark', word)); }
   return bestLabel;
 }

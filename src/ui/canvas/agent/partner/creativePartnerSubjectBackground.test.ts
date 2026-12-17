@@ -1,6 +1,9 @@
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { modelStartError } from '@/lib/segmentation/modelStart';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativePartnerRegionReviewV1 } from './creativePartnerCanvasTypes';
+import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createCreativePartnerSubjectBackground } from './creativePartnerSubjectBackground';
 import type { SubjectBackgroundSource } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 
@@ -54,6 +57,24 @@ describe('local subject proposal host', () => {
     host.dispose();
   });
 
+  it('hands on where the floor shadow lies, read once from the working size', async () => {
+    const width = 1024, height = 1024, source = { identity: {}, width, height, revision: 0, sourceTier: 'S1' as const }, preview = new Uint8Array(512 * 512 * 4), alpha = new Uint8Array(512 * 512);
+    for (let i = 0; i < alpha.length; i += 1) {
+      const x = i % 512, y = Math.floor(i / 512), on = x >= 170 && x < 310 && y >= 120 && y < 360, grain = (i * 7919 % 5 - 2) / 2;
+      const light = 1 - 0.3 * Math.exp(-(((x - 275) / 115) ** 2 + ((y - 368) / 27) ** 2));
+      preview.set([...(on ? [168, 92, 64] : [228 * light, 220 * light, 207 * light]).map(value => Math.round(value + grain)), 255], i * 4);
+      alpha[i] = on ? 255 : 0;
+    }
+    const host = createCreativePartnerSubjectBackground({ read: () => source, capture: () => null, capturePreview: () => ({ width: 512, height: 512, data: preview }),
+      cutout: async () => ({ alpha, method: 'plain-background' }), isLocal: () => true, createReview: () => null, cancelReview: vi.fn() });
+    const pending = host.resolveReplacementBackground(new AbortController().signal);
+    await vi.runAllTimersAsync();
+    const draft = await pending;
+    expect(draft?.alpha8).toHaveLength(width * height);
+    expect(Math.max(...readFloorShadow({ ...draft?.floorShadow })!.strength)).toBeGreaterThan(50);
+    host.dispose();
+  });
+
   it('resolves a typed mask without a displayed draft or a review', async () => {
     const f = fixture(), signal = new AbortController().signal;
     const pending = f.host.resolve('background', signal);
@@ -84,6 +105,26 @@ describe('local subject proposal host', () => {
     expect(f.createReview).not.toHaveBeenCalled();
     f.host.clearFailure(); expect(f.host.getFailure()).toBeNull();
     expect(f.cutout).toHaveBeenCalledOnce();
+  });
+  it('does not ask an online device for a connection when the model start timed out', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('timed-out', 'The model runtime did not start in time.'));
+    const pending = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.getFailure()).not.toBe(MODEL_START_COPY.message);
+  });
+  it('says the model needs a connection once when it could not start offline, and tries again on the next request', async () => {
+    const f = fixture(); f.cutout.mockRejectedValueOnce(modelStartError('offline', 'Failed to fetch dynamically imported module'));
+    const pending = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.getFailure()).toBe(MODEL_START_COPY.message);
+    expect(f.createReview).not.toHaveBeenCalled();
+    const again = f.host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await again).not.toBeNull();
+    expect(f.host.getFailure()).toBeNull();
+    expect(f.cutout).toHaveBeenCalledTimes(2);
   });
   it('prepares without a review and proposes the background visibly without accepting it', async () => {
     const f = fixture(), preparation = f.host.prepare();

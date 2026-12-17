@@ -1,13 +1,15 @@
 import { useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Palette, Pencil, Play, Repeat, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Trash2, type LucideIcon } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
 import { Tooltip } from '@/ui/primitives';
 
+import { PROJECT_CARD_COPY } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
 
 /** One secondary project action. A `refusal` keeps it focusable and names why it cannot run. */
@@ -42,7 +44,7 @@ const ICON = 'h-4 w-4 shrink-0';
 const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
-  'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'recipe-history': Repeat,
+  'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat,
 };
 
 function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
@@ -116,7 +118,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
-            Rename Project
+            {PROJECT_CARD_COPY.renameAction}
           </DropdownMenu.Item>
           <ProjectColorSubmenu
             colorTag={colorTag}
@@ -128,21 +130,19 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             onColor={onColor}
             trigger={<>
               <IconSlot icon={Palette} />
-              Color Label
+              {PROJECT_CARD_COPY.colorLabel}
               <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
             </>}
             triggerClassName={ITEM}
           />
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item
-            // The name the delete control has always had; the label adds the ellipsis for its confirmation.
-            aria-label="Delete project"
             className={DANGER_ITEM}
             data-project-detail-delete="true"
             onSelect={onDelete}
           >
             <IconSlot icon={Trash2} />
-            Delete Project…
+            {PROJECT_LIFECYCLE_COPY.deleteProject}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

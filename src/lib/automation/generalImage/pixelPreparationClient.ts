@@ -9,7 +9,19 @@ interface WorkerLane {
 }
 
 const primaryLane: WorkerLane = { worker: null, verified: false, idle: undefined, pending: new Map() };
-const collectionLanes: WorkerLane[] = Array.from({ length: 2 }, () => ({ worker: null, verified: false, idle: undefined, pending: new Map() }));
+/** Collection lanes are created on demand up to the core-sized cap, so an idle machine holds none. */
+const collectionLanes: WorkerLane[] = [];
+const COLLECTION_IDLE_MS = 10_000;
+export function collectionLaneCap(cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : 4): number {
+  return Math.min(8, Math.max(2, Math.floor((Number.isFinite(cores) && cores > 0 ? cores : 4) / 2)));
+}
+function pickCollectionLane(): WorkerLane {
+  const least = collectionLanes.reduce<WorkerLane | null>((best, candidate) => !best || candidate.pending.size < best.pending.size ? candidate : best, null);
+  if (least && (least.pending.size === 0 || collectionLanes.length >= collectionLaneCap())) return least;
+  const lane: WorkerLane = { worker: null, verified: false, idle: undefined, pending: new Map() };
+  collectionLanes.push(lane);
+  return lane;
+}
 const scaledLane: WorkerLane = { worker: null, verified: false, idle: undefined, pending: new Map() };
 let unavailable = false;
 let sequence = 0;
@@ -40,7 +52,7 @@ export function preparePixelsInWorker<T extends PixelPreparation>(
 ): Promise<PixelPreparationResults[T['kind']]> {
   if (unavailable) return fallback(input);
   const lane = input.kind === 'collectionEncodePng' || input.kind === 'collectionDecodePng'
-    ? collectionLanes.reduce((least, candidate) => candidate.pending.size < least.pending.size ? candidate : least)
+    ? pickCollectionLane()
     : (input.kind === 'scaled' || input.kind === 'nativeScaled') ? scaledLane : primaryLane;
   clearTimeout(lane.idle);
   if (!lane.worker) {
@@ -53,7 +65,7 @@ export function preparePixelsInWorker<T extends PixelPreparation>(
       if (!job) return;
       lane.pending.delete(event.data.id);
       if (event.data.error) job.reject(new Error('Image preparation failed.')); else job.resolve(event.data.result);
-      if (!lane.pending.size) lane.idle = setTimeout(() => retireLane(lane), 2_000);
+      if (!lane.pending.size) lane.idle = setTimeout(() => retireLane(lane), collectionLanes.includes(lane) ? COLLECTION_IDLE_MS : 2_000);
     };
   }
   const id = ++sequence;

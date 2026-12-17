@@ -72,6 +72,7 @@ while True:
     result = None
     gc.collect()
 `;
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { isEntryModule } from '../lib/isEntryModule';
 
 interface OfflineObservation {
@@ -753,11 +754,11 @@ export function rehearsalMaskMode(item: RehearsalCase, directory: string): Remov
 
 async function scoreRehearsal(out: string, physicsV2: boolean): Promise<void> {
   if (physicsV2) {
-    const { stdout } = await exec('python3', [python, 'score', '--physics-v2', '--out', out]);
+    const { stdout } = await exec(resolveIsolatedPython(), [python, 'score', '--physics-v2', '--out', out]);
     process.stdout.write(stdout);
     return;
   }
-  const { stdout: summary } = await exec('python3', [python, 'score', '--out', out], { maxBuffer: 1024 * 1024 });
+  const { stdout: summary } = await exec(resolveIsolatedPython(), [python, 'score', '--out', out], { maxBuffer: 1024 * 1024 });
   type ScoredCase = RehearsalCase & { readonly methods: Record<string, Attempt & { readonly outsideMaxDelta: number; maskedDeltaE2000?: number }> };
   const scorePath = join(out, 'scores.json');
   const cases = JSON.parse(await readFile(scorePath, 'utf8')) as ScoredCase[];
@@ -822,7 +823,7 @@ async function main() {
   const { stdout: sha } = await exec('git', ['rev-parse', values.revision ?? 'HEAD']);
   const revision = sha.trim();
   await mkdir(out, { recursive: true });
-  if (!values['prepared']) await exec('python3', [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!,
+  if (!values['prepared']) await exec(resolveIsolatedPython(), [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!,
     ...(physicsV2 ? ['--physics-v2'] : [])]);
   const cases = physicsV2 ? await readPhysicsCases<RehearsalCase>(out)
     : JSON.parse(await readFile(join(out, 'cases.json'), 'utf8')) as RehearsalCase[];
@@ -853,7 +854,7 @@ async function main() {
       if (physicsV2) await developmentPath(samMetrics, true);
       await writeFile(samMetrics, JSON.stringify({ revision, model, measurements }, null, 2) + '\n');
       if (physicsV2) return;
-      const { stdout } = await exec('python3', [python, 'sam-summary', '--out', out]);
+      const { stdout } = await exec(resolveIsolatedPython(), [python, 'sam-summary', '--out', out]);
       await writeFile(join(out, 'sam-summary.txt'), stdout);
       process.stdout.write(stdout);
     } finally {

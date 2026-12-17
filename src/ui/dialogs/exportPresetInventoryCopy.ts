@@ -19,14 +19,14 @@ export const EXPORT_PRESET_INVENTORY_COPY = {
   sessionFull: 'All ' + countNoun(12, 'session-only preset slot') + ' are in use. Delete a session-only setup before keeping another.',
   conflict: 'Stored and session-only setups share a name. Choose which one to apply; Save reviews any replacement.',
   previous: 'The previously chosen preset is no longer in this inventory. Export settings are unchanged; choose a current preset to delete it.',
-  concurrency: 'Each save rereads browser storage. Simultaneous changes in another window can still race with the write.',
+  concurrency: 'Presets are shared by every open window; the last save wins.',
 } as const;
 
 export const exportPresetInventoryNotice = (inventory: ExportPresetInventory) => inventory.kind === 'unavailable'
   ? EXPORT_PRESET_INVENTORY_COPY.unavailable : inventory.kind === 'unreadable'
     ? inventory.reason === 'oversized' ? EXPORT_PRESET_INVENTORY_COPY.oversized : EXPORT_PRESET_INVENTORY_COPY.unreadable
     : '';
-export const exportPresetEntryLabel = (name: string, origin: 'stored' | 'session') => name + (origin === 'session' ? ' · Session only' : ' · Stored');
+export const exportPresetEntryLabel = (name: string, origin: 'stored' | 'session') => name + (origin === 'session' ? ' · Session only' : ' · Saved');
 export const exportPresetPreviousLabel = (name: string) => 'Previously chosen · “' + name + '”';
 export const exportPresetModifiedLabel = (name: string) => 'Modified · “' + name + '”';
 export const exportPresetApplied = (name: string, fallback: boolean, session: boolean) => 'Applied “' + name + '”'

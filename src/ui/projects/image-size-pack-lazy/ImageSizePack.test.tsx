@@ -24,7 +24,7 @@ function mount() {
 }
 function start() {
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
-  fireEvent.click(screen.getByLabelText(COPY.srgb)); fireEvent.click(screen.getByRole('button', { name: COPY.prepare }));
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel)); fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
 }
 async function ready() {
   const bytes = new Uint8Array([1, 2, 3]); const hash = await hashBytes(bytes);
@@ -42,13 +42,13 @@ async function ready() {
 it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
   if (directorySupported) window.showDirectoryPicker = vi.fn();
   mount();
-  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.prepare(1) }).classList.contains('bg-action')).toBe(true);
   start();
   expect(screen.getByText(COPY.selectionHint)).toBeTruthy();
   await ready();
   expect(screen.getByText(COPY.selectionReadyHint)).toBeTruthy();
   expect(screen.queryByText(COPY.selectionHint)).toBeNull();
-  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.prepare(1) }).classList.contains('bg-action')).toBe(false);
   const zip = screen.getByRole('button', { name: COPY.zip });
   expect(zip.classList.contains('bg-action')).toBe(!directorySupported);
   expect((zip as HTMLButtonElement).disabled).toBe(false);
@@ -58,7 +58,7 @@ it.each([true, false])('gives settled delivery primary styling with directory su
     expect((destination as HTMLButtonElement).disabled).toBe(false);
   } else expect(screen.queryByRole('button', { name: COPY.directory })).toBeNull();
   fireEvent.change(screen.getByLabelText(`${COPY.width} 1`), { target: { value: '500' } });
-  expect(screen.getByRole('button', { name: COPY.prepare }).classList.contains('bg-action')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.prepare(1) }).classList.contains('bg-action')).toBe(true);
   expect(screen.queryByText(COPY.selectionReadyHint)).toBeNull();
 });
 it('works in StrictMode and invalidates reviewed selection and URLs on replacement', async () => {
@@ -70,7 +70,7 @@ it('works in StrictMode and invalidates reviewed selection and URLs on replaceme
 it('preserves planned stopped rows and disposes a worker at unmount', () => {
   const view = mount(); start(); fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
   expect(screen.getByText(COPY.progress(1, 1))).toBeTruthy(); expect(worker.terminate).toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); view.unmount(); expect(worker.terminate).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) })); view.unmount(); expect(worker.terminate).toHaveBeenCalledTimes(2);
 });
 it('single-flights a pending directory picker and rejects stale delivery after Stop', async () => {
   let resolve!: (value: FileSystemDirectoryHandle) => void;
@@ -97,7 +97,7 @@ it('settles ZIP cancellation and retains the shell when close interrupts deliver
   fireEvent.click(screen.getByRole('button', { name: COPY.zip }));
   await waitFor(() => expect(zip.postMessage).toHaveBeenCalled());
   act(() => view.close()); expect(view.onClose).not.toHaveBeenCalled();
-  await screen.findByRole('button', { name: COPY.prepare });
+  await screen.findByRole('button', { name: COPY.prepare(1) });
   expect(zip.terminate).toHaveBeenCalled(); act(() => view.close()); expect(view.onClose).toHaveBeenCalledOnce();
 });
 
@@ -122,15 +122,15 @@ it('selects settled ready outputs without inspection and preserves selection acr
 it('preserves invalid typed values and focuses the first invalid field only on Prepare', () => {
   mount();
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
-  fireEvent.click(screen.getByLabelText(COPY.srgb));
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
   const width = screen.getByLabelText(`${COPY.width} 1`);
   fireEvent.change(width, { target: { value: '-1.5' } });
   expect((width as HTMLInputElement).value).toBe('-1.5');
-  fireEvent.click(screen.getByRole('button', { name: COPY.prepare }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
   expect(document.activeElement).toBe(width);
   expect(worker.postMessage).not.toHaveBeenCalled();
   fireEvent.change(width, { target: { value: '500' } });
-  fireEvent.click(screen.getByRole('button', { name: COPY.prepare }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
   expect(worker.postMessage).toHaveBeenCalledOnce();
 });
 it('never moves focus on completion, background signals, dismissal or late replies', async () => {
@@ -240,4 +240,35 @@ it('sizes to setup until files arrive and leaves closing to the dialog chrome', 
   expect(screen.getByRole('region', { name: COPY.preview }).hidden).toBe(false);
   expect(screen.getByText(COPY.selectionHint)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+});
+it('takes dropped PNG and JPEG files like the picker, as a switch-gated count-carrying primary', () => {
+  mount();
+  const zone = document.querySelector('[data-image-size-pack-drop-zone]')!;
+  fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' }), new File(['x'], 'b.txt', { type: 'text/plain' })] } });
+  expect(screen.getByText(COPY.files(1))).toBeTruthy();
+  const prepare = screen.getByRole('button', { name: COPY.prepare(1) }) as HTMLButtonElement;
+  expect(prepare.getAttribute('aria-disabled')).toBe('true');
+  const srgb = screen.getByRole('switch', { name: COPY.srgbLabel });
+  expect(srgb.getAttribute('aria-describedby')).toBe(screen.getByText(COPY.srgb).id);
+  fireEvent.click(srgb);
+  expect(prepare.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  expect(screen.getByRole('button', { name: COPY.prepare(2) })).toBeTruthy();
+  expect(COPY.prepare(3)).toBe('Prepare 3 Sizes');
+});
+it('keeps Prepare focusable and says why while the colour confirmation is off', () => {
+  mount();
+  const prepare = () => screen.getByRole('button', { name: COPY.prepare(1) });
+  expect(document.getElementById(prepare().getAttribute('aria-describedby')!)!.textContent).toBe(COPY.needFiles);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
+  expect(prepare().hasAttribute('disabled')).toBe(false);
+  expect(prepare().getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(prepare().getAttribute('aria-describedby')!)!.textContent).toBe(COPY.needSrgb);
+  fireEvent.click(prepare());
+  expect(worker.postMessage).not.toHaveBeenCalled();
+  expect(screen.queryByText(COPY.progress(0, 1))).toBeNull();
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
+  expect(prepare().hasAttribute('aria-disabled')).toBe(false);
+  fireEvent.click(prepare());
+  expect(worker.postMessage).toHaveBeenCalledOnce();
 });

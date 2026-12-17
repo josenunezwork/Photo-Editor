@@ -12,6 +12,18 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
+/** The kit Select is a Radix popup, so read and choose its options by their words. */
+async function optionLabels(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement): Promise<string[]> {
+  await user.click(trigger);
+  const labels = (await screen.findAllByRole('option')).map(option => option.textContent ?? '');
+  await user.keyboard('{Escape}');
+  return labels;
+}
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement, label: string): Promise<void> {
+  await user.click(trigger);
+  await user.click(await screen.findByRole('option', { name: label }));
+}
+
 const photos: LibraryDocumentRef[] = Array.from({ length: 5 }, (_, index) => ({
   id: `photo-${index}`, title: `photo-${index}.png`, width: 100, height: 100, layerCount: 1, thumbnail: null, addedAt: 1,
   source: { kind: 'snapshot', tileDocumentId: `snap-${index}`, fidelity: 'editable' },
@@ -64,12 +76,12 @@ describe('custom name template', () => {
     expect(firstNames()).toStrictEqual(['photo-0-001.jpg', 'photo-1-002.jpg', 'photo-2-003.jpg']);
     expect(document.querySelector('[data-batch-export-preview]')).toBeNull();
 
-    const insert = screen.getByRole<HTMLSelectElement>('combobox', { name: COPY.template.insertLabel });
-    expect([...insert.options].map(option => option.textContent))
+    const insert = screen.getByRole('combobox', { name: COPY.template.insertLabel });
+    expect(await optionLabels(user, insert))
       .toStrictEqual([COPY.template.insertPrompt, ...Object.values(COPY.template.tokens)]);
 
     await user.clear(templateField());
-    await user.selectOptions(insert, 'sku');
+    await chooseOption(user, insert, COPY.template.tokens.sku);
     expect(templateField().value).toBe('{sku}');
     await user.type(templateField(), '-{{seq:2}-1600', { initialSelectionStart: 5, initialSelectionEnd: 5 });
     expect(templateField().value).toBe('{sku}-{seq:2}-1600');
@@ -127,7 +139,7 @@ describe('custom name template', () => {
     expect(readBatchExportPresets()[0]!.settings).toMatchObject({ namingPattern: 'template', nameTemplate: '{sku}_{seq}' });
     cleanup();
     renderDialog();
-    await user.selectOptions(screen.getByRole('combobox', { name: COPY.presets.label }), readBatchExportPresets()[0]!.id);
+    await chooseOption(user, screen.getByRole('combobox', { name: COPY.presets.label }), readBatchExportPresets()[0]!.name);
     expect(templateField().value).toBe('{sku}_{seq}');
     expect(firstNames()).toStrictEqual(['SKU-9_001.jpg', 'SKU-9_002.jpg', 'SKU-9_003.jpg']);
   });

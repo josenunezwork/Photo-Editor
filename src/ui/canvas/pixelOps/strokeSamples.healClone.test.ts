@@ -26,7 +26,7 @@ import {
 import { healRegion } from '@/tools/paint/heal';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
-import { healPixelsFromStroke } from './strokeSamples';
+import { cloneWalkRegionReads, healPixelsFromStroke } from './strokeSamples';
 
 const reads = vi.hoisted(() => ({ on: false, count: 0 }));
 
@@ -426,18 +426,25 @@ describe('healPixelsFromStroke clone baseline', () => {
       const dirty = strokeDirtyRect(stroke);
       const extent = union(dirty, scanned);
       const expected = oracleHealPixelsFromStroke(stroke, source, destination, cell.offset, cell.space, cell.geometry);
+      const startRegionCalls = cloneWalkRegionReads.count;
+      const startRegionPixels = cloneWalkRegionReads.pixels;
       reads.count = 0;
       reads.on = true;
       const actual = healPixelsFromStroke(stroke, source, destination, cell.offset, cell.space, cell.geometry);
       reads.on = false;
       const area = extent ? extent.w * extent.h : 0;
+      const regionCalls = cloneWalkRegionReads.count - startRegionCalls;
+      const regionPixels = cloneWalkRegionReads.pixels - startRegionPixels;
       const outside = Boolean(scanned && dirty && extent!.w * extent!.h !== dirty.w * dirty.h);
-      visited[name] = `${reads.count} of ${stroke.width * stroke.height}${outside ? ' (coverage outside dirty rect)' : ''}`;
+      visited[name] = `${regionPixels} of ${stroke.width * stroke.height} (${reads.count} per-pixel reads)${outside ? ' (coverage outside dirty rect)' : ''}`;
       expect(firstDifference(actual, expected)).toBe(-1);
-      if (stroke.width === BIG_W && !outside) expect(reads.count).toBeLessThan(stroke.width * stroke.height / 1000);
+      if (stroke.width === BIG_W && !outside) expect(regionPixels).toBeLessThan(stroke.width * stroke.height / 1000);
       expect(actual.length).toBe(stroke.width * stroke.height * 4);
-      // Rule 12: the production heal reached the restricted walk, one coverage read per extent pixel.
-      expect(reads.count).toBe(area);
+      // Production cloneWalk reads coverage once per extent via readStrokeCoverageRegion
+      // (zero per-pixel strokeCoverageAt WeakMap/Map lookups).
+      expect(reads.count).toBe(0);
+      expect(regionCalls).toBe(area > 0 ? 1 : 0);
+      expect(regionPixels).toBe(area);
     });
   }
 

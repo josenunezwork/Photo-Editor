@@ -2,7 +2,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice, useCanvasConflictTarget } from '@/ui/projects/projectPhotoConflictPlacement';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -16,8 +16,8 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
-const PRIMARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded bg-action px-2.5 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const SECONDARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const PRIMARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded bg-action px-2.5 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const SECONDARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
@@ -42,6 +42,17 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   const [notice, setNotice] = useState<string | null>(null);
   const owner = useRef(0);
   const running = useRef(false);
+  // Buttons use aria-disabled (not native disabled) so the pressed one keeps focus while busy. A save that
+  // unmounts the pressed button asks for focus to land on the status line, but only if focus fell to body.
+  const statusRef = useRef<HTMLParagraphElement | null>(null);
+  const focusStatusAfterSave = useRef(false);
+  const [noticeKey, setNoticeKey] = useState(0);
+  useLayoutEffect(() => {
+    if (!focusStatusAfterSave.current || !statusRef.current) return;
+    focusStatusAfterSave.current = false;
+    const focused = window.document.activeElement;
+    if (focused === null || focused === window.document.body) statusRef.current.focus();
+  });
   useEffect(() => {
     const generation = owner; // Counter, not a DOM node: cleanup must bump the same live value.
     generation.current++; setNotice(null); setNextFailed(null);
@@ -97,10 +108,11 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
           const title = useLibraryStore.getState().projects.find(item => item.id === project.id)?.documents.find(item => item.id === openNextRefId)?.title ?? '';
           setNextFailed({ refId: openNextRefId, title });
           setNotice(COPY.nextNotOpened(title));
+          focusStatusAfterSave.current = true;
         }
         return;
       }
-      if (owner.current === ticket) setNotice(PROJECT_LINKED_COPY.saved);
+      if (owner.current === ticket) { setNotice(PROJECT_LINKED_COPY.saved); focusStatusAfterSave.current = true; }
     } catch (error) {
       if (owner.current !== ticket) return;
       const message = error instanceof Error ? error.message : '';
@@ -114,18 +126,19 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     try {
       const opened = await openNextPhoto(project.id, refId).catch(() => false);
       if (opened) return;
-    } finally { running.current = false; if (owner.current === ticket) { setBusy(false); setPressed(null); } }
+      if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
+    } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
     {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
-        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
+        <button type="button" className={PRIMARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
+        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
       </div> : null}
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
-      <p role="status">{notice}</p>
-      <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>
-    </div> : notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
+      <p key={noticeKey} ref={statusRef} tabIndex={-1} role="status">{notice}</p>
+      <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>
+    </div> : notice && !isProjectPhotoConflictMessage(notice) ? <p ref={statusRef} tabIndex={-1} role="status">{notice}</p> : null}
   </section>;
 }

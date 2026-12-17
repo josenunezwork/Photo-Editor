@@ -13,6 +13,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
+import { proofSheetRingArcs } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
 
 const mocks = vi.hoisted(() => ({
@@ -239,8 +240,15 @@ describe('ProjectMethodProofSheetDialog', () => {
     fireEvent.click(launch);
 
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
     // Default "All" has 7 pairs (2 pages at 6/page) + 1 check page = 3 pages
     await within(dialog).findByText(COPY.summaryPdf(3));
+    expect(within(dialog).getByText('Mailbox Square · 8 photos')).toBeTruthy();
+    const initialSave = within(dialog).getByRole('button', { name: 'Save 3-Page PDF' });
+    const closeBtn = within(dialog).getByRole('button', { name: COPY.close });
+    const proofFooter = dialog.querySelector('[data-proof-sheet-footer="true"]') as HTMLElement;
+    expect(within(proofFooter).getAllByRole('button')).toEqual([closeBtn, initialSave]);
+    expect(document.activeElement).toBe(initialSave);
     const preview = within(dialog).getByRole('img', { name: COPY.previewLabel(1, 3) });
     expect(preview.getAttribute('data-proof-sheet-preview-kind')).toBe('pairs');
 
@@ -259,7 +267,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     await within(dialog).findByText(COPY.summaryPdf(1));
 
     // Save PDF
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 1-Page PDF' }));
     await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledTimes(1));
     const [pdfBlob, pdfName] = mocks.downloadBlob.mock.calls[0] as [Blob, string];
     expect(pdfBlob.type).toBe('application/pdf');
@@ -267,7 +275,7 @@ describe('ProjectMethodProofSheetDialog', () => {
 
     // Switch to PNG contact sheet and save
     fireEvent.click(within(dialog).getByRole('radio', { name: COPY.formatPng }));
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 4-Photo PNG' }));
     await waitFor(() => expect(mocks.downloadBlob).toHaveBeenCalledTimes(2));
     const [pngBlob, pngName] = mocks.downloadBlob.mock.calls[1] as [Blob, string];
     expect(pngBlob.type).toBe('image/png');
@@ -321,7 +329,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: COPY.title });
     await within(dialog).findByText(COPY.summaryPdf(4));
 
-    fireEvent.click(within(dialog).getByRole('button', { name: COPY.save }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save 4-Page PDF' }));
     const cancel = await within(dialog).findByRole('button', { name: COPY.cancel });
     expect(within(dialog).getByRole('status').textContent).toContain('Preparing page');
 
@@ -373,5 +381,81 @@ describe('ProjectMethodProofSheetDialog', () => {
     await user.click(await screen.findByRole('menuitem', { name: COPY.launch }));
     const sheetDialog = await screen.findByRole('dialog', { name: COPY.title });
     await within(sheetDialog).findByText(COPY.summaryPdf(2));
+  });
+});
+
+describe('ProjectMethodProofSheetDialog results summary', () => {
+  async function openSheet(photoCount: number) {
+    const { project } = await seedReviewRun(photoCount);
+    const footer = document.createElement('footer');
+    document.body.append(footer);
+    render(
+      <ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job-review" onDone={vi.fn()} project={project} />,
+    );
+    fireEvent.click(await within(footer).findByRole('button', { name: COPY.launch }));
+    return screen.findByRole('dialog', { name: COPY.title });
+  }
+
+  it('splits the ring into kept, ready and needs-check arcs that stay inside one turn', () => {
+    const arcs = proofSheetRingArcs(4, 3, 1);
+    expect(arcs.map((arc) => arc.bucket)).toEqual(['kept', 'ready', 'needs-check']);
+    const last = arcs[arcs.length - 1]!;
+    expect(last.start + last.length).toBeLessThanOrEqual(100);
+    expect(arcs[0]!.length).toBeCloseTo(50 - 1.5);
+    expect(proofSheetRingArcs(0, 0, 0)).toEqual([]);
+    expect(proofSheetRingArcs(0, 0, 2).map((arc) => arc.bucket)).toEqual(['needs-check']);
+  });
+
+  it('shows n/N passed, one arc per bucket and one stamped glyph per photo, with the stamps 30ms apart', async () => {
+    const animate = vi.fn(() => ({}) as Animation);
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const dialog = await openSheet(8);
+      const results = await waitFor(() => {
+        const found = dialog.querySelector('[data-proof-sheet-results="true"]');
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      // 4 kept + 3 ready of 8; the last photo needs a check.
+      expect(results.querySelector('[data-proof-sheet-ring]')?.getAttribute('data-proof-sheet-ring')).toBe('7/8');
+      expect(within(results).getByText('7 of 8 passed')).toBeTruthy();
+      expect(results.querySelector('[data-proof-sheet-legend]')?.textContent).toBe(COPY.sheetCounts(4, 3, 1));
+      expect([...results.querySelectorAll('[data-proof-sheet-arc]')].map((arc) => arc.getAttribute('data-proof-sheet-arc'))).toEqual(['kept', 'ready', 'needs-check']);
+      expect(results.querySelectorAll('[data-proof-sheet-tile="kept"]')).toHaveLength(4);
+      expect(results.querySelectorAll('[data-proof-sheet-tile="ready"]')).toHaveLength(3);
+      expect(results.querySelectorAll('[data-proof-sheet-glyph="needs-check"]')).toHaveLength(1);
+      expect(results.querySelector('[data-proof-sheet-tiles="true"]')?.getAttribute('aria-hidden')).toBe('true');
+      await waitFor(() => {
+        expect((results.querySelector('[data-proof-sheet-arc="kept"]') as SVGElement).getAttribute('stroke-dasharray')).toMatch(/^4[78]\./);
+      });
+      const delays = (animate.mock.calls as unknown as [unknown, { delay: number }][]).map(([, options]) => options.delay);
+      expect(delays.slice(0, 4)).toEqual([0, 30, 60, 90]);
+      expect(delays).toHaveLength(8);
+      // Changing the scope does not replay the stamps.
+      fireEvent.click(within(dialog).getByRole('radio', { name: COPY.photosKept(4) }));
+      expect(animate).toHaveBeenCalledTimes(8);
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
+
+  it('keeps everything still under reduced motion: arcs are drawn at once and nothing animates', async () => {
+    const animate = vi.fn(() => ({}) as Animation);
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const dialog = await openSheet(8);
+      const arc = await waitFor(() => {
+        const found = dialog.querySelector('[data-proof-sheet-arc="kept"]');
+        expect(found).not.toBeNull();
+        return found as SVGElement;
+      });
+      expect(arc.getAttribute('stroke-dasharray')).toMatch(/^4[78]\./);
+      expect(arc.getAttribute('style') ?? '').not.toContain('transition');
+      expect(animate).not.toHaveBeenCalled();
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
   });
 });

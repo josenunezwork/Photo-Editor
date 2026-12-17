@@ -197,7 +197,7 @@ describe('export encode pool cancellation', () => {
 
 describe('export encode pool sizing', () => {
   it('sizes from cores and memory, with one worker on low-memory devices', () => {
-    expect(exportEncodePoolSize({ hardwareConcurrency: 16, deviceMemory: 8 })).toBe(4);
+    expect(exportEncodePoolSize({ hardwareConcurrency: 16, deviceMemory: 8 })).toBe(14);
     expect(exportEncodePoolSize({ hardwareConcurrency: 4, deviceMemory: 8 })).toBe(3);
     expect(exportEncodePoolSize({ hardwareConcurrency: 16, deviceMemory: 2 })).toBe(1);
     expect(exportEncodePoolSize({ hardwareConcurrency: 1 })).toBe(1);
@@ -208,7 +208,7 @@ describe('export encode pool sizing', () => {
 
   it('prepares ahead at full size only when memory holds two full-size photos', () => {
     expect(batchExportPrepareWindow(2048, { hardwareConcurrency: 2, deviceMemory: 2 })).toBe(3);
-    expect(batchExportPrepareWindow(1200, { hardwareConcurrency: 16, deviceMemory: 8 })).toBe(4);
+    expect(batchExportPrepareWindow(1200, { hardwareConcurrency: 16, deviceMemory: 8 })).toBe(14);
     expect(batchExportPrepareWindow(null, { hardwareConcurrency: 16, deviceMemory: 8 })).toBe(3);
     expect(batchExportPrepareWindow(4000, { hardwareConcurrency: 16, deviceMemory: 8 })).toBe(3);
     expect(batchExportPrepareWindow(null, { hardwareConcurrency: 16, deviceMemory: 4 })).toBe(0);
@@ -364,5 +364,18 @@ describe('an encode worker that stops answering', () => {
     expect(pool.state().busy).toBe(1);
     await vi.advanceTimersByTimeAsync(encodeStallTimeoutMs(0.01));
     expect(await second).toBeInstanceOf(ExportEncodeStalledError);
+  });
+});
+
+describe('export encode pool core scaling', () => {
+  it('keeps 8-core results, grows with cores when memory allows, and ignores cores when memory is low', () => {
+    const size = (hardwareConcurrency: number, deviceMemory?: number) =>
+      exportEncodePoolSize({ hardwareConcurrency, ...(deviceMemory === undefined ? {} : { deviceMemory }) });
+    expect([4, 8, 16, 30].map(c => size(c, 8))).toEqual([3, 6, 14, 14]); // before: 3, 4, 4, 4
+    expect(size(8, 8)).toBeGreaterThanOrEqual(4);
+    expect(size(30, 8)).toBeGreaterThan(4);
+    expect(size(30, 2)).toBe(1);
+    expect(size(30, 4)).toBe(Math.floor(exportEncodeByteBudget({ deviceMemory: 4 }) / (12_000_000 * 4 * 3)));
+    expect(size(30)).toBe(Math.floor(exportEncodeByteBudget({}) / (12_000_000 * 4 * 3)));
   });
 });

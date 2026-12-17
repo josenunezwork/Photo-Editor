@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import userEvent from '@testing-library/user-event';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -135,12 +136,25 @@ describe('ProjectProductListDialog', () => {
     expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.unmatchedHeading(1))).toBeTruthy();
     expect(screen.getByText(COPY.absentHeading(1))).toBeTruthy();
+    expect(document.querySelector('[data-product-list-absent="true"]')).not.toBeNull();
 
     // Exact filename and stem-equals rows are ticked by default; contained-SKU and index-prefixed rows start unticked in their own group.
-    const imgCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-img"]')!;
-    const stemCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-stem"]')!;
-    const containedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-1"]')!;
-    const prefixedCheck = document.querySelector<HTMLInputElement>('[data-product-list-check="doc-prefixed"]')!;
+    const imgCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('09-deluxe-post-custom-shot.jpg', 'MB-POST-09'),
+    });
+    const stemCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('63362BL-A', '63362BL-A'),
+    });
+    const containedCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('01-61362GY-A_f1', '61362GY-A'),
+    });
+    const prefixedCheck = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: COPY.includeMatchLabel('12-3700.jpg', '3700'),
+    });
+    expect(imgCheck.getAttribute('data-product-list-check')).toBe('doc-img');
+    expect(stemCheck.getAttribute('data-product-list-check')).toBe('doc-stem');
+    expect(containedCheck.getAttribute('data-product-list-check')).toBe('doc-1');
+    expect(prefixedCheck.getAttribute('data-product-list-check')).toBe('doc-prefixed');
     expect(imgCheck.checked).toBe(true);
     expect(stemCheck.checked).toBe(true);
     expect(containedCheck.checked).toBe(false);
@@ -152,7 +166,8 @@ describe('ProjectProductListDialog', () => {
     expect(stemCheck.checked).toBe(false);
     expect(screen.getByRole('button', { name: COPY.confirmSave(1) })).toBeTruthy();
 
-    fireEvent.click(containedCheck);
+    // Clicking the card content inside the kit Checkbox label toggles the match too.
+    fireEvent.click(screen.getByText('Standard Metal Locker Gray'));
     expect(containedCheck.checked).toBe(true);
 
     // Nothing is persisted while reviewing.
@@ -160,8 +175,29 @@ describe('ProjectProductListDialog', () => {
     expect(beforeConfirm?.documents.every((doc) => doc.product === undefined)).toBe(true);
 
     // Pick the sloping-hood SKU for the ambiguous photo.
-    const select = screen.getByLabelText(COPY.pickLabel('20-S-61362GY-A_f3')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 's-61362gy-a::sloping-locker-gray' } });
+    // The shared Select is a Radix listbox: open it and choose the sloping-hood option.
+    Element.prototype.scrollIntoView = () => undefined;
+    Element.prototype.hasPointerCapture = () => false;
+    Element.prototype.releasePointerCapture = () => undefined;
+    const pickCombobox = screen.getByRole('combobox', { name: COPY.pickLabel('20-S-61362GY-A_f3') });
+    // A 44px touch target on coarse pointers, and the product-list pick hook, both survive the Select swap.
+    expect(pickCombobox.className).toContain('[@media(pointer:coarse)]:min-h-11');
+    expect(pickCombobox.closest('[data-product-list-pick]')).not.toBeNull();
+    // Unselected ambiguous rows display the "Choose a product…" placeholder on the Select trigger.
+    expect(pickCombobox.textContent?.trim()).toBe(COPY.pickPlaceholder);
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
+    expect(screen.getByRole('button', { name: COPY.confirmSave(3) })).toBeTruthy();
+
+    // Re-selecting the placeholder clears the choice back to unassigned without inflating the save count.
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: COPY.pickPlaceholder }));
+    expect(pickCombobox.textContent?.trim()).toBe(COPY.pickPlaceholder);
+    expect(screen.getByRole('button', { name: COPY.confirmSave(2) })).toBeTruthy();
+
+    // Pick the sloping-hood SKU again before saving.
+    await userEvent.click(pickCombobox);
+    await userEvent.click(await screen.findByRole('option', { name: /sloping/i }));
 
     const confirmButton = screen.getByRole('button', { name: COPY.confirmSave(3) });
     fireEvent.click(confirmButton);
@@ -192,6 +228,56 @@ describe('ProjectProductListDialog', () => {
     expect(byId.get('doc-3')).toBeUndefined();
   });
 
+  it('hides sections whose match count is 0', async () => {
+    const base = useLibraryStore.getState().projects[0]!;
+    const fourPhotoProject: LibraryProject = {
+      ...base,
+      documents: base.documents.filter((doc) => doc.id !== 'doc-3' && doc.id !== 'doc-prefixed'),
+    };
+    await saveProject(fourPhotoProject);
+    useLibraryStore.setState({ hydrated: true, projects: [fourPhotoProject] });
+
+    render(
+      <TooltipPrimitive.Provider>
+        <ProjectProductListDialog
+          busy={false}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+          open={true}
+          project={fourPhotoProject}
+          reserveWork={() => ({ current: () => true, finish: () => undefined })}
+        />
+      </TooltipPrimitive.Provider>,
+    );
+
+    const input = document.querySelector<HTMLInputElement>('[data-product-list-file-input="true"]')!;
+    const allMatchedCsv = [
+      'Handle,Title,Variant SKU,Image Src,Image Position',
+      'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
+      'std-locker-blue,Standard Metal Locker Blue,63362BL-A,,',
+      'std-locker-gray,Standard Metal Locker Gray,61362GY-A,,',
+      'sloping-locker-gray,Sloping Hood Locker Gray,S-61362GY-A,,',
+    ].join('\n');
+    fireEvent.change(input, { target: { files: [new File([allMatchedCsv], 'products.csv', { type: 'text/csv' })] } });
+
+    await waitFor(() => expect(screen.getByText(COPY.matchedHeading(2))).toBeTruthy());
+    expect(screen.getByText(COPY.containedSkuHeading(1))).toBeTruthy();
+    expect(screen.getByText(COPY.ambiguousHeading(1))).toBeTruthy();
+    expect(screen.queryByText(COPY.unmatchedHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="unmatched"]')).toBeNull();
+
+    // Now upload a CSV that matches nothing: only the unmatched section should show.
+    const noMatchCsv = ['Handle,Title,Variant SKU', 'unmatched-sku,Other Item,OTHER-999'].join('\n');
+    fireEvent.change(input, { target: { files: [new File([noMatchCsv], 'other.csv', { type: 'text/csv' })] } });
+
+    await waitFor(() => expect(screen.getByText(COPY.unmatchedHeading(4))).toBeTruthy());
+    expect(screen.queryByText(COPY.matchedHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="matched"]')).toBeNull();
+    expect(screen.queryByText(COPY.ambiguousHeading(0))).toBeNull();
+    expect(document.querySelector('[data-product-list-group="ambiguous"]')).toBeNull();
+    expect(document.querySelector('[data-product-list-group="sku-in-name"]')).toBeNull();
+  });
+
   it('says plainly when a chosen file is not a product list', async () => {
     const project = useLibraryStore.getState().projects[0]!;
     render(
@@ -213,5 +299,62 @@ describe('ProjectProductListDialog', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(productListParseErrorMessage('not-product-list'));
+  });
+  describe('when saving changes nothing', () => {
+    const CSV = [
+      'Handle,Title,Variant SKU,Image Src,Image Position',
+      'custom-pedestal,Deluxe Mailbox Post,MB-POST-09,https://shop.example/files/09-deluxe-post-custom-shot.jpg?v=2,2',
+    ].join('\n');
+
+    async function openWithMatch() {
+      const onSaved = vi.fn();
+      const onClose = vi.fn();
+      const project = useLibraryStore.getState().projects[0]!;
+      render(
+        <TooltipPrimitive.Provider>
+          <ProjectProductListDialog
+            busy={false}
+            onClose={onClose}
+            onSaved={onSaved}
+            open={true}
+            project={project}
+            reserveWork={() => ({ current: () => true, finish: () => undefined })}
+          />
+        </TooltipPrimitive.Provider>,
+      );
+      const input = document.querySelector<HTMLInputElement>('[data-product-list-file-input="true"]')!;
+      fireEvent.change(input, { target: { files: [new File([CSV], 'products.csv', { type: 'text/csv' })] } });
+      await waitFor(() => expect(screen.getByText(COPY.matchedHeading(1))).toBeTruthy());
+      return { onSaved, onClose };
+    }
+
+    it('keeps the dialog open and says the photos already have these details', async () => {
+      const project = useLibraryStore.getState().projects[0]!;
+      await saveProject({
+        ...project,
+        documents: project.documents.map((doc) =>
+          doc.id === 'doc-img'
+            ? { ...doc, product: { sku: 'MB-POST-09', handle: 'custom-pedestal', title: 'Deluxe Mailbox Post', imagePosition: 2 } }
+            : doc,
+        ),
+      });
+      const { onSaved, onClose } = await openWithMatch();
+      fireEvent.click(screen.getByRole('button', { name: COPY.confirmSave(1) }));
+      await waitFor(() => expect(screen.getByText(COPY.alreadySaved)).toBeTruthy());
+      expect(screen.queryByText(COPY.saveConflict)).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open and shows the conflict when the project was replaced', async () => {
+      const { onSaved, onClose } = await openWithMatch();
+      const project = useLibraryStore.getState().projects[0]!;
+      await saveProject({ ...project, createdAt: 2_000 });
+      fireEvent.click(screen.getByRole('button', { name: COPY.confirmSave(1) }));
+      await waitFor(() => expect(screen.getByText(COPY.saveConflict)).toBeTruthy());
+      expect(screen.queryByText(COPY.alreadySaved)).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
   });
 });

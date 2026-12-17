@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Select } from '@/ui/primitives/Select';
 import { LayoutGrid, Table as TableIcon } from 'lucide-react';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
@@ -81,16 +82,14 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
           maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
           placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
       </label>
-      <label className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <span>{copy.filter}</span>
-        <select aria-describedby={`${id}-outcomes`} className="focus-ring min-h-8 max-w-full rounded border border-control bg-input px-3 text-primary"
-          onChange={(event) => {
-            const filter = TARGET_REVIEW_FILTERS.find((candidate) => candidate === event.currentTarget.value);
+        <Select className="min-h-8 max-w-full" describedBy={`${id}-outcomes`} label={copy.filter}
+          onChange={(next) => {
+            const filter = TARGET_REVIEW_FILTERS.find((candidate) => candidate === next);
             if (filter) changeCriteria({ ...criteria, filter });
-          }} value={criteria.filter}>
-          {TARGET_REVIEW_FILTERS.map((filter) => <option key={filter} value={filter}>{targetReviewFilterLabel(filter)}</option>)}
-        </select>
-      </label>
+          }} options={TARGET_REVIEW_FILTERS.map((filter) => ({ value: filter, label: targetReviewFilterLabel(filter) }))} value={criteria.filter} />
+      </div>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0} onClick={() => changeCriteria({ ...criteria, query: '' })} type="button">{copy.clearSearch}</button>
       <button className={CONTROL_CLASS} disabled={criteria.query.length === 0 && criteria.filter === 'all'} onClick={() => changeCriteria({ query: '', filter: initialFilter })} type="button">{copy.returnToAll}</button>
       <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>

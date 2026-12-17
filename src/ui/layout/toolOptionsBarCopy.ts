@@ -1,6 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
 
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
@@ -13,12 +13,19 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 export const GHOST_OPTION_BUTTON_CLASS =
   'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
 
+/** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
+function altModifierWord(platform?: string): 'Option' | 'Alt' {
+  return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
+}
+
 export const toolOptionsBarCopy = {
   /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
   askModeLabel: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask · Point' : 'Ask · Brush'),
   askModeRegion: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask Point marking' : 'Ask Brush marking'),
   /** Point ends itself on a click, so its button only cancels; Brush ends and keeps what was brushed. */
   askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
+  /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
+  zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
   maskHide: 'Hide · Black',
   maskReveal: 'Reveal · White',
   maskSwap: 'Swap Hide and Reveal (X)',
@@ -123,6 +130,36 @@ export const toolOptionsBarCopy = {
   gradientStopPosition: (ordinal: number) => `Gradient stop ${ordinal} position`,
   gradientStopOpacity: (ordinal: number) => `Gradient stop ${ordinal} opacity`,
   deleteGradientStop: (ordinal: number) => `Delete gradient stop ${ordinal}`,
+  deleteGradientStopTooltip: 'Delete stop',
+  gradientMinimumStops: 'A gradient needs at least 2 stops',
+  resetGradient: 'Reset gradient',
+  gradientColorModes: [
+    { value: 'fg-bg', label: 'Foreground to background' },
+    { value: 'fg-transparent', label: 'Foreground to transparent' },
+    { value: 'custom', label: 'Custom colors' },
+  ],
+  /** Select by (Magic Wand) and Fill by (Bucket): the values are stored tool options, only the labels are copy. */
+  selectCriteria: [
+    { value: 'composite', label: 'Composite' },
+    { value: 'red', label: 'Red' },
+    { value: 'green', label: 'Green' },
+    { value: 'blue', label: 'Blue' },
+    { value: 'alpha', label: 'Transparency' },
+    { value: 'hue', label: 'Hue' },
+    { value: 'saturation', label: 'Saturation' },
+    { value: 'value', label: 'Brightness' },
+  ],
+  blurSharpenModes: [
+    { value: 'blur', label: 'Blur', tooltip: 'Soften detail' },
+    { value: 'sharpen', label: 'Sharpen', tooltip: 'Bring out detail' },
+  ],
+  spongeModes: [
+    { value: 'saturate', label: 'Saturate', tooltip: 'Add color' },
+    { value: 'desaturate', label: 'Desaturate', tooltip: 'Remove color' },
+  ],
+  /** Holds the Hardness slot while an image tip is chosen. */
+  tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
+  pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
 
   /** Why a Clone drag painted nothing: no source point is set yet. */
   cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
@@ -142,5 +179,22 @@ export const toolOptionsBarCopy = {
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Healing Brush',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
-  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Heal finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+
+  /**
+   * Inline tooltips follow one rule: a single phrase in plain words, no final period, no engine names.
+   * Longer guide text (several sentences) keeps its periods.
+   */
+  blurSharpenRateTooltip: 'How much each stroke blurs or sharpens',
+  smudgeRateTooltip: 'How far each stroke drags color',
+  liquifySizeTooltip: 'Diameter of the liquify brush, in pixels',
+  liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
+  shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
+  vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
+  brushTipsHeading: 'Brush tips',
+  noDocumentRegion: 'Tool options unavailable without a document',
+  ready: 'Ready',
+  altModifier: altModifierWord,
+  directSelectGuide: (platform?: string) =>
+    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,
 } as const;

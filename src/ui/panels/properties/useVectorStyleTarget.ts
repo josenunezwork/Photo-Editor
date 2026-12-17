@@ -11,6 +11,15 @@ import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
+/**
+ * One open colour pick: every tick carries the same coalesce key and the pre-pick document,
+ * so the whole pick is one History row whose undo returns to the colour before the pick.
+ */
+export interface VectorStyleGesture {
+  key: string;
+  undoDocument: Document;
+}
+
 interface StyleOwner {
   document: WeakRef<Document>;
   history: WeakRef<EditorState['history']>;
@@ -170,7 +179,7 @@ export function useVectorStyleTarget(layer: Layer) {
     setPresentation(previous => ({ ...previous, generation: resetChooser ? owner.visit : previous.generation }));
   };
 
-  const apply = (patch: (shape: VectorShape) => void, label: string) => {
+  const apply = (patch: (shape: VectorShape) => void, label: string, gesture?: VectorStyleGesture) => {
     if (!mountedRef.current) return;
     const owner = targetRef.current;
     if (owner?.pending) return;
@@ -199,11 +208,14 @@ export function useVectorStyleTarget(layer: Layer) {
       }
     }
     // Validation runs again inside the native action. No clone survives dispatch.
+    // A coalesced tick replaces the gesture's previous row with a fresh command,
+    // so the proof below still sees a command absent from the before stacks.
     const pending: NonNullable<StyleTarget['pending']> = { content: new WeakRef(next), document: null, history: null };
     owner.pending = pending;
     let threw = false;
     try {
-      before.updateVectorContent(owner.layerId, next, label);
+      before.updateVectorContent(owner.layerId, next, label,
+        gesture ? { coalesceKey: gesture.key, undoDocument: gesture.undoDocument } : undefined);
     } catch {
       threw = true;
     }

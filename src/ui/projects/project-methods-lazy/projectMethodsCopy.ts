@@ -24,6 +24,13 @@ import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/proj
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
 
+function formatPercent(percent: number): string {
+  if (!Number.isFinite(percent)) return '0%';
+  const rounded = Math.round(percent * 10) / 10;
+  const normalized = rounded === 0 ? 0 : rounded;
+  return `${normalized.toFixed(1).replace(/\.0$/, '')}%`;
+}
+
 export const PROJECT_METHODS_COPY = Object.freeze({
   title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
@@ -176,10 +183,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   } satisfies Record<ProjectMethodAuthoringRefusal, string>,
   handTitle: 'Set Up the Look on This Device',
   handName: (background: string, margin: number, width: number, height: number) =>
-    `${background}, ${margin}% margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
+    `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
-    `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+    `${background} background, product centred with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
@@ -267,9 +274,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'top-left': 'top left',
   }),
   logoWidthLabel: 'Logo width',
-  logoWidthValue: (percent: number, shortEdge = false) => `${percent}% of ${shortEdge ? 'the short edge' : 'photo width'}`,
+  logoWidthValue: (percent: number, shortEdge = false) => `${formatPercent(percent)} of ${shortEdge ? 'the short edge' : 'photo width'}`,
   logoInsetLabel: 'Distance from edges',
-  logoInsetValue: (percent: number, pixels: number) => `${percent}% (${pixels} px)`,
+  logoInsetValue: (percent: number, pixels: number) => `${formatPercent(percent)} (${pixels} px)`,
   logoPreviewTitle: 'Placement preview',
   logoPreviewAlt: (sampleName: string, corner: string) => `Whole-frame preview of ${sampleName} with the replacement logo in the ${corner} corner`,
   logoWhiteSwatch: 'On white',
@@ -313,7 +320,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   tryNewSample: (count: number) => count === 1 ? 'Try the New Sample' : `Try the ${count} New Samples`,
   replacingHelp: 'Samples already checked keep their results. Only new ones are tried.',
   margin: 'Margin',
-  marginValue: (percent: number) => `${percent}%`,
+  marginValue: (percent: number) => formatPercent(percent),
   anchorClipped: 'Keep cut edges flush',
   anchorClippedHelp: 'Works on photos with transparent backgrounds.',
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
@@ -350,7 +357,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   editLookSettings: 'Edit Look Settings',
   sampleWouldEnlarge: 'This size and margin would enlarge the product.',
   fixSampleSize: (width: number, height: number) => `Use ${dimensionText(width, height)} for this look`,
-  fixSampleMargin: (percent: number) => `Use a wider margin (${percent}%)`,
+  fixSampleMargin: (percent: number) => `Use a wider margin (${formatPercent(percent)})`,
   fixSampleRemoveLogo: 'Remove Logo and Try Again',
   fixSampleRemoveLogoHelp: 'This changes the logo setting for the whole look and tries every sample again.',
   /** Remove refused a photo with no logo it could confirm (a set where only some photos carry a badge). */

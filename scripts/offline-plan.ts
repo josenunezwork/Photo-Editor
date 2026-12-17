@@ -1,0 +1,252 @@
+/*
+ * What a person keeps when they open the installed app with no connection.
+ *
+ * Every file the offline build ships is in one of four places, and this table is where the decision is written:
+ *
+ * - install: stored before the app reports itself installed. Anything that protects work (autosave, recovery, save,
+ *   open, export) and small tools used every day. It counts against the install budget in check-bundle-budget.ts.
+ * - background: fetched by the service worker once the app has been idle for a while, into the same cache and under
+ *   the same digest rules as the install set (public/sw.js, `GIMPSHOP_WARM`). Larger everyday tools. Skipped under
+ *   data saver; a failed or cut-off download stores nothing and is tried again on the next visit.
+ * - online-once: fetched the first time it is used, and kept. Very large models and their runtimes, and what needs a
+ *   connection anyway. A person offline sees that it needs a connection once.
+ * - unused: shipped for others (link previews, licence text); the app itself never asks for it.
+ *
+ * Files the install manifest already lists by root (`assets/`) need no line here. Everything else does:
+ * `offlineDecisionErrors` fails the bundle check for any emitted file this table does not decide, so a new worker or
+ * lazy part cannot reach people with its offline behaviour left to chance.
+ *
+ * Paths are matched without Vite's content hash. A `root/*` line decides every file of a root that holds one
+ * feature, so a chunk that feature splits off later shares its fate. The two roots that gather many features
+ * (`worker-lazy/`, `segmentation-lazy/`) and the `assets/` exceptions are named file by file instead: there a new
+ * name is a new feature, and must be decided.
+ */
+
+export type OfflineTier = 'install' | 'background' | 'online-once' | 'unused';
+
+export interface OfflineDecision {
+  readonly tier: OfflineTier;
+  /** What a person cannot do offline until this file is stored. */
+  readonly loses: string;
+}
+
+const install = (loses: string): OfflineDecision => ({ tier: 'install', loses });
+const background = (loses: string): OfflineDecision => ({ tier: 'background', loses });
+const onlineOnce = (loses: string): OfflineDecision => ({ tier: 'online-once', loses });
+const unused = (loses: string): OfflineDecision => ({ tier: 'unused', loses });
+
+const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a model of about 15 MB, and a 2.8 MB runtime)';
+
+/** Keyed by the emitted path without its content hash (`offlineStem`). */
+export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
+  // Work that must never be lost, and the tools a photo is edited with every day.
+  'worker-lazy/codec-worker-decode.js': install('opening a photo'),
+  'worker-lazy/codec-worker-pack.js': install('opening a photo'),
+  'worker-lazy/codec-worker-recovery.js': install('crash recovery: autosave and restore'),
+  'worker-lazy/tileEncode.worker.js': install('crash recovery: autosave of large layers'),
+  'worker-lazy/codec-worker-export.js': install('export'),
+  'worker-lazy/jpeg_encoder.wasm': install('JPEG export'),
+  'worker-lazy/selectionFill.worker.js': install('Content-Aware Fill and Smooth Fill'),
+  'worker-lazy/wandSelect.worker.js': install('the Magic Wand'),
+  'worker-lazy/maskSelection.worker.js': install('the selection outline'),
+  'worker-lazy/livewire.worker.js': install('Intelligent Scissors'),
+  'worker-lazy/multiLayerMerge.worker.js': install('merging layers'),
+  'worker-lazy/wholeLayerFilter.worker.js': install('the filters'),
+  'worker-lazy/filters.wasm': install('the filters'),
+  'export-dialog-lazy/*': install('the Export dialog'),
+  'image-codecs-lazy/*': install('opening and exporting PNG, JPEG and WebP'),
+  'project-photo-conflict-lazy/*': install('saving a project photo that changed elsewhere'),
+  'document-close-review-lazy/*': install('closing tabs with unsaved work'),
+  'library-snapshot-open-lazy/*': install('opening a saved version'),
+  'library-source-recovery-lazy/*': install('recovering a project photo’s source'),
+  'wand-select-host-lazy/*': install('the Magic Wand'),
+  'native-selection-lazy/*': install('the selection tools'),
+  'gpu-paint-lazy/*': install('the brush'),
+  'text-format-lazy/*': install('the Text tool'),
+  'photo-action-preview-lazy/*': install('previews in the photo-action dialogs'),
+
+  // Larger everyday tools, fetched once the app is idle.
+  'agent-lazy/*': background('Ask'),
+  'agent-provider-lazy/*': background('Ask (its provider settings and the no-provider path)'),
+  'agent-brief-lazy/*': background('Ask briefs'),
+  'agent-review-lazy/*': background('Ask review'),
+  'agent-project-lazy/*': background('Ask across a project'),
+  'agent-learn-lazy/*': background('Ask learning from edits'),
+  'agent-look-lazy/*': background('Ask looks'),
+  'editor-coach-lazy/*': background('the editor coach'),
+  'worker-lazy/askStarterThumbnailEncode.worker.js': background('Ask starter thumbnails'),
+  // Only Ask and the refinement panel reach these three, so an installed copy would be code no offline start can run.
+  'worker-lazy/areaMask.worker.js': background('marking an area in Ask'),
+  'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
+  'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
+  'heic-lazy/*': background('opening HEIC photos'),
+  'photoshop-lazy/*': background('opening Photoshop files'),
+  'photoshop-vendor-lazy/*': background('opening Photoshop files'),
+  'lut-lazy/*': background('loading a .cube colour lookup'),
+  'whole-layer-filters-lazy/*': background('the CPU filters'),
+  'content-aware-scale-lazy/*': background('Content-Aware Scale'),
+  'selection-refinement-lazy/*': background('the selection refinement panel'),
+  'shape-selection-lazy/*': background('shape selection'),
+  'layer-style-selection-lazy/*': background('selecting by layer style'),
+  'vector-anchor-geometry-lazy/*': background('editing path anchors'),
+  'saved-selection-reuse-lazy/*': background('reusing a saved selection'),
+  'saved-selection-management-lazy/*': background('managing saved selections'),
+  'mask-reuse-lazy/*': background('reusing a mask'),
+  'gradient-ramp-lazy/*': background('gradient ramps'),
+  'palette-extraction-lazy/*': background('extracting a palette'),
+  'color-comparison-lazy/*': background('comparing colours'),
+  'channel-mixer-review-lazy/*': background('the Channel Mixer review'),
+  'effect-color-review-lazy/*': background('the effect colour review'),
+  'effect-settings-reuse-lazy/*': background('reusing effect settings'),
+  'blend-if-review-lazy/*': background('the Blend If review'),
+  'layer-clipping-lazy/*': background('layer clipping'),
+  'layer-grouping-lazy/*': background('grouping layers'),
+  'layer-naming-lazy/*': background('naming layers'),
+  'layer-alignment-lazy/*': background('aligning layers'),
+  'layer-photographic-merge-lazy/*': background('photographic layer merge'),
+  'clear-history-lazy/*': background('clearing History'),
+  'history-return-lazy/*': background('returning to an earlier History state'),
+  'history-recorder-lazy/*': background('recorded edits'),
+  'menu-rare-lazy/*': background('About, Preferences and the editor handoff'),
+  'guide-workflow-lazy/*': background('guides'),
+  'export-comparison-lazy/*': background('comparing export encodings'),
+  'export-size-set-lazy/*': background('export size sets'),
+  'export-delivery-review-lazy/*': background('the export delivery review'),
+  'image-size-pack-lazy/*': background('image size packs'),
+  'batch-export-review-lazy/*': background('the batch export review'),
+  'library-organization-lazy/*': background('organizing the library'),
+  'library-version-review-lazy/*': background('reviewing saved versions'),
+  'project-duplicates-lazy/*': background('finding duplicate project photos'),
+  'project-families-lazy/*': background('project photo families'),
+  'project-automation-lazy/*': background('running a recipe on a project'),
+  'project-method-lazy/*': background('project Methods'),
+  'project-methods-lazy/*': background('project Methods'),
+  'catalogue-check-lazy/*': background('the catalogue check'),
+  'marketplace-batch-lazy/*': background('marketplace batches'),
+  'automation-panel-lazy/*': background('the Automation panel'),
+  'automation-jobs-dialog-lazy/*': background('Jobs'),
+  'job-history-lazy/*': background('Jobs history'),
+  'target-review-lazy/*': background('Jobs result review'),
+  'creative-studio-lazy/*': background('Creative Studio'),
+  'cull-lazy/*': background('culling'),
+  'cull-preview-lazy/*': background('cull previews'),
+  'provenance-lazy/*': background('the pixel provenance inspector'),
+  'worker-lazy/projectThumbnail.worker.js': background('project grid thumbnails'),
+  'worker-lazy/projectPhotoPrep.worker.js': background('preparing project photos'),
+  'worker-lazy/projectMethodBatch.worker.js': background('running a Method over a project'),
+  'worker-lazy/projectMethodKeep.worker.js': background('keeping Method results'),
+  'worker-lazy/projectMethodSampleTrial.worker.js': background('trying a Method on samples'),
+  'worker-lazy/projectMethodSampleSubject.worker.js': background('checking Method samples'),
+  'worker-lazy/projectMethodBrandMarks.worker.js': background('Method brand marks'),
+  'worker-lazy/projectMethodResultMeasure.worker.js': background('measuring Method results'),
+  'design-grammar-lazy/*': background('Designer Team'),
+  'design-council-lazy/*': background('Designer Team'),
+  'design-evaluators-lazy/*': background('Designer Team'),
+  'design-substrate-lazy/*': background('Designer Team'),
+  'design-delivery-lazy/*': background('Designer Team'),
+
+  // Fetched on first use and kept: very large models and their runtime, and what needs a connection anyway.
+  'litert-wasm/litert_wasm_internal.js': onlineOnce(SEGMENTATION_MODEL),
+  'litert-wasm/litert_wasm_internal.wasm': onlineOnce(SEGMENTATION_MODEL),
+  'litert-wasm/litert_wasm_compat_internal.js': onlineOnce(SEGMENTATION_MODEL),
+  'litert-wasm/litert_wasm_compat_internal.wasm': onlineOnce(SEGMENTATION_MODEL),
+  'litert-wasm/litert_wasm_threaded_internal.js': onlineOnce(SEGMENTATION_MODEL),
+  'litert-wasm/litert_wasm_threaded_internal.wasm': onlineOnce(SEGMENTATION_MODEL),
+  'assets/selfie_multiclass_256x256.tflite': onlineOnce(SEGMENTATION_MODEL),
+  'worker-lazy/selfie_multiclass_256x256.tflite': onlineOnce(SEGMENTATION_MODEL),
+  'assets/fsrcnn-x4-160.tflite': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
+  // The model's host, which Ask and marketplace batches import before any model is asked for.
+  'segmentation-lazy/local-segmentation.js': background('Ask and marketplace batches'),
+  'segmentation-lazy/litert-runtime.js': onlineOnce(SEGMENTATION_MODEL),
+  // Image math that Methods, marketplace batches and project families import too; it holds no model.
+  'segmentation-lazy/segmentation-worker-math.js': background('project Methods, marketplace batches and project families'),
+  'segmentation-lazy/objectSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/promptSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
+  'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
+  'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
+  // The desktop shell loads from its own package and registers no service worker.
+  'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),
+
+  // The browser reads these itself when it installs the app, not through the worker.
+  'manifest.webmanifest': unused('nothing: the browser’s own install prompt'),
+  'icon.svg': unused('nothing: the browser’s own install prompt'),
+  'icon-192.png': unused('nothing: the browser’s own install prompt'),
+  'icon-512.png': unused('nothing: the browser’s own install prompt'),
+  'icon-maskable-512.png': unused('nothing: the browser’s own install prompt'),
+  'og-image.jpg': unused('nothing: link previews on other sites'),
+  'og-image.svg': unused('nothing: link previews on other sites'),
+  'litert-wasm/NOTICE.txt': unused('nothing: the runtime’s licence text'),
+};
+
+/** A path as emitted, with Vite's `-<hash>` before the extension removed. */
+export function offlineStem(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/-[\w-]{8}(\.[a-z0-9]+)$/i, '$1');
+}
+
+/** The decision for an emitted file, or undefined when this table has none. */
+export function offlineDecision(path: string): OfflineDecision | undefined {
+  const stem = offlineStem(path);
+  const slash = stem.indexOf('/');
+  return OFFLINE_DECISIONS[stem] ?? (slash > 0 ? OFFLINE_DECISIONS[`${stem.slice(0, slash)}/*`] : undefined);
+}
+
+export const offlineTier = (path: string): OfflineTier | undefined => offlineDecision(path)?.tier;
+
+/** Files a person never asks the worker for. sw-build.ts lists none of them in the worker either. */
+export const isUnservedBuildFile = (path: string) =>
+  path.startsWith('.') || path.endsWith('.map') || !path.slice(path.lastIndexOf('/') + 1).includes('.')
+  || ['_headers', 'sw.js', 'precache-manifest.json'].includes(path);
+
+/** Static `import`/`export … from` specifiers of an emitted JavaScript file. Dynamic `import()` is a choice, not a need. */
+function staticImports(source: string): string[] {
+  return [...source.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/g)].map((match) => match[1]).filter((value) => value.startsWith('.'));
+}
+
+function resolveRelative(from: string, specifier: string): string {
+  const parts = from.split('/').slice(0, -1);
+  for (const part of specifier.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part !== '.' && part !== '') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+const RANK: Readonly<Record<OfflineTier, number>> = { install: 0, background: 1, 'online-once': 2, unused: 3 };
+
+/**
+ * Holds a finished offline build to this table. `files` maps each emitted path to its bytes; `installUrls` is the
+ * install manifest (`./`-relative). Returns one sentence per file that has no decision, or whose decision the build
+ * does not keep: an installed file the manifest leaves out, or a file that cannot run before something it imports
+ * has arrived.
+ */
+export function offlineDecisionErrors(files: ReadonlyMap<string, Uint8Array>, installUrls: readonly string[]): string[] {
+  const installed = new Set(installUrls.map((url) => url.replace(/^\.\//, '')));
+  const tierOf = (path: string): OfflineTier | undefined => (installed.has(path) ? 'install' : offlineTier(path));
+  const errors: string[] = [];
+  for (const path of [...files.keys()].sort()) {
+    if (isUnservedBuildFile(path) || path === 'index.html') continue;
+    const decision = offlineDecision(path);
+    if (!installed.has(path) && !decision) {
+      errors.push(`${path} has no offline decision. Add "${offlineStem(path)}" to OFFLINE_DECISIONS in scripts/offline-plan.ts: install if it protects work or is a small everyday tool, background if it is a larger everyday tool, online-once if it is a very large model or a rare tool, and say what a person cannot do offline without it.`);
+      continue;
+    }
+    if (decision?.tier === 'install' && !installed.has(path)) {
+      errors.push(`${path} is decided install (${decision.loses}) but the install manifest leaves it out, so ${decision.loses} fails offline. Check isInstallPrecachedImageDecodeAssetPath in scripts/sw-build.ts.`);
+    }
+    if (decision && decision.tier !== 'install' && installed.has(path)) {
+      errors.push(`${path} is decided ${decision.tier} but the install manifest lists it. Change its decision to install, or stop listing it.`);
+    }
+    const tier = tierOf(path);
+    if (tier === undefined || !path.endsWith('.js')) continue;
+    for (const target of staticImports(new TextDecoder().decode(files.get(path)))) {
+      const resolved = resolveRelative(path, target);
+      const needed = tierOf(resolved);
+      if (!files.has(resolved) || needed === undefined || RANK[needed] <= RANK[tier]) continue;
+      errors.push(`${path} (${tier}) cannot start offline: it imports ${resolved}, which is ${needed}. Give ${offlineStem(resolved)} the same decision or an earlier one.`);
+    }
+  }
+  return errors;
+}

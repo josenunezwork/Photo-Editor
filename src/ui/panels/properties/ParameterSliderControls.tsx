@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 
+import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
+import { numberText } from '@/lib/shell/copyFormat';
 import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
-import type { ParamSpec } from '@/engine/ops/registry';
-import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
+import { DraftNumberInput, Slider } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
@@ -17,10 +21,18 @@ interface EffectDraftSliderProps {
   min: number;
   step: number;
   value: number;
+  /** Spoken value with its unit; omitted, the slider announces the bare number. */
+  valueText?: string;
+  /** Centre-zero fill, tick and detent (see `Slider`). */
+  origin?: number;
+  /** The softer range the track spans; typed values keep `min`/`max`. */
+  trackSpan?: readonly [number, number];
+  /** Double-click on the thumb, e.g. reset to the default. */
+  onThumbDoubleClick?: () => void;
 }
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, onThumbDoubleClick }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
   // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
   // slider's own token; a committed or refused gesture already dropped its handle.
@@ -49,7 +61,8 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
         finish(true);
         return;
       }
-      if (!event.defaultPrevented && !event.nativeEvent.isComposing
+      // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
+      if (!event.defaultPrevented && !event.nativeEvent.isComposing && !documentHistoryShortcut(event)
         && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
         && event.key.toLowerCase() === 'z' && (gesture.current.handle || gesture.current.refused)
         && gesture.current.keys.size > 0 && gesture.current.pointer === null) {
@@ -88,7 +101,8 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
-    <Slider deferKeyboardCommit label={label} max={max} min={min} step={step} value={value}
+    <Slider deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
+      origin={origin} trackSpan={trackSpan} onThumbDoubleClick={onThumbDoubleClick}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;
         if (constrained === value) return;
@@ -118,29 +132,131 @@ interface ScalarSliderControlProps {
   onSet: (value: number) => void;
 }
 
-export function EffectParameterLabel({ createGesture, defaultValue, label, value }: {
+/** The range a label drag moves through, in the units the readout shows. */
+export interface EffectLabelScrub { min: number; max: number; step: number }
+
+/**
+ * The parameter name. Double-click resets to the default (one gesture, one Undo step); with `scrub`, pressing the name
+ * and dragging sideways changes the value like the readout does: Shift x10, Alt x0.1, Escape restores the start value,
+ * and release commits once. A press that never travels is a plain click and opens no gesture.
+ */
+export function EffectParameterLabel({ createGesture, defaultValue, label, scrub, value }: {
   createGesture: EffectGestureFactory<number>;
   defaultValue: number | undefined;
   label: string;
+  scrub?: EffectLabelScrub;
   value: number;
 }) {
-  const reset = () => {
-    if (defaultValue === undefined || value === defaultValue) return;
-    const handle = createGesture();
-    if (handle?.preview(defaultValue)) handle.commit();
+  const drag = useRef<{ pointerId: number; x: number; value: number; handle: EffectGesture<number> | null; retire?: () => void } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const reset = () => resetEffectParameter(createGesture, defaultValue, value);
+  useEffect(() => () => {
+    const current = drag.current;
+    drag.current = null;
+    current?.retire?.();
+    current?.handle?.cancel();
+  }, []);
+  const settle = (event: PointerEvent<HTMLButtonElement> | null, pointerId: number, cancel: boolean) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== pointerId) return;
+    drag.current = null;
+    current.retire?.();
+    setScrubbing(false);
+    if (event?.currentTarget.hasPointerCapture?.(pointerId)) event.currentTarget.releasePointerCapture(pointerId);
+    if (current.handle) { if (cancel) current.handle.cancel(); else current.handle.commit(); }
   };
-  return <button aria-label={COPY.resetLabel(label)} className="focus-ring rounded text-left"
-    disabled={defaultValue === undefined} title={COPY.resetHelp} type="button"
-    onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}>{label}</button>;
+  // Without a default there is nothing to reset to, but a scrubbable label stays a live target.
+  const inert = defaultValue === undefined;
+  const scrubs = scrub !== undefined;
+  return <button aria-label={COPY.resetLabel(label)}
+    aria-disabled={inert && scrubs ? 'true' : undefined}
+    className={'focus-ring rounded text-left' + (scrubs ? ' cursor-ew-resize touch-none select-none' + (scrubbing ? '' : ' hover:text-secondary') : '') + (scrubbing ? ' text-accent' : '')}
+    data-scrubbing={scrubbing ? '' : undefined}
+    disabled={inert && !scrubs} title={COPY.resetHelp} type="button"
+    onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}
+    onPointerDown={scrub ? event => {
+      if (event.button !== 0 || drag.current) return;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      drag.current = { pointerId: event.pointerId, x: event.clientX, value, handle: null };
+    } : undefined}
+    onPointerMove={scrub ? event => {
+      const current = drag.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      const dx = event.clientX - current.x;
+      if (!current.handle) {
+        if (!isScrubGesture(dx, 0)) return;
+        current.handle = createGesture();
+        // Refused (or no gesture to open): the label stays inert for this press.
+        if (!current.handle) { settle(event, event.pointerId, true); return; }
+        const pointerId = event.pointerId;
+        const target = event.currentTarget;
+        const keydown = (key: globalThis.KeyboardEvent) => {
+          if (key.key !== 'Escape' || drag.current !== current || key.isComposing) return;
+          key.preventDefault(); key.stopImmediatePropagation();
+          drag.current = null; current.retire?.(); setScrubbing(false);
+          if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
+          current.handle?.cancel();
+        };
+        window.addEventListener('keydown', keydown, true);
+        current.retire = () => window.removeEventListener('keydown', keydown, true);
+        setScrubbing(true);
+      }
+      event.preventDefault();
+      const next = scrubValue(current.value, dx, scrub, { shift: event.shiftKey, alt: event.altKey });
+      if (!current.handle.preview(next)) { current.retire?.(); drag.current = null; setScrubbing(false); }
+    } : undefined}
+    onPointerUp={scrub ? event => settle(event, event.pointerId, false) : undefined}
+    onPointerCancel={scrub ? event => settle(event, event.pointerId, true) : undefined}
+    onLostPointerCapture={scrub ? event => settle(event, event.pointerId, false) : undefined}>{label}</button>;
+}
+
+/** Reset to the default as one gesture, so it is one Undo step. A parameter already at its default spends none. */
+export function resetEffectParameter(createGesture: EffectGestureFactory<number>, defaultValue: number | undefined, value: number): void {
+  if (defaultValue === undefined || value === defaultValue) return;
+  const handle = createGesture();
+  if (handle?.preview(defaultValue)) handle.commit();
+}
+
+/**
+ * UI-only soft spans, keyed by operation and parameter: the track covers the useful range while typing keeps the
+ * operation's legal range (dialog-language.md "Adjustment sliders"). Never a change to registry.ts or stored values.
+ */
+const UI_SLIDER_SPANS: Partial<Record<AdjustmentOpType, Record<string, readonly [number, number]>>> = {
+  exposure: { exposure: [-4, 4] },
+};
+
+let uiSpanBySpec: WeakMap<ParamSpec, readonly [number, number]> | null = null;
+
+/** The soft span for this registry param, if the UI map names one. Looked up by the spec object itself. */
+export function sliderUiSpan(spec: ParamSpec): readonly [number, number] | undefined {
+  if (!uiSpanBySpec) {
+    uiSpanBySpec = new WeakMap();
+    for (const [type, params] of Object.entries(UI_SLIDER_SPANS) as Array<[AdjustmentOpType, Record<string, readonly [number, number]>]>) {
+      for (const param of getOpDefinition(type).params) {
+        const span = params[param.name];
+        if (span) uiSpanBySpec.set(param, span);
+      }
+    }
+  }
+  return uiSpanBySpec.get(spec);
+}
+
+/** Centre-zero parameters (the legal range straddles 0) fill from 0. */
+export function sliderOrigin(spec: { min: number; max: number }): number | undefined {
+  return spec.min < 0 && spec.max > 0 ? 0 : undefined;
 }
 
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, exact = false, label, max, min, onSet, step, value }: {
+export function EffectNumberInput({ createGesture, exact = false, inline = false, label, max, min, onClamp, onSet, step, value }: {
   createGesture: EffectGestureFactory<number>;
   exact?: boolean;
+  /** The label-row figure: no fill at rest (see `NumberInput` `variant`). */
+  inline?: boolean;
   label: string;
   max: number;
   min: number;
+  /** Told when a typed entry was moved into min/max (see DraftNumberInput). */
+  onClamp?: (typed: number, committed: number) => void;
   onSet: (value: number) => void;
   step: number;
   value: number;
@@ -165,15 +281,28 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
     handle?.cancel();
   }, []);
   return <span onBlurCapture={() => finish()} onKeyDownCapture={event => {
+    // A plain arrow steps the typed figure as a draft: Enter or leaving the field commits it once. Shift and Alt arrows
+    // belong to DraftNumberInput; taking them here as well moved the figure twice per press.
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && event.target instanceof HTMLInputElement && !event.target.readOnly
+      && !event.nativeEvent.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !drag.current) {
+      event.preventDefault();
+      const field = event.target;
+      const base = Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : value;
+      const delta = (event.key === 'ArrowUp' ? 1 : -1) * step;
+      const next = Math.min(max, Math.max(min, Number((base + delta).toFixed(6))));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, String(next));
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     if (!drag.current?.handle || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
     else if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
       if (!finish()) { event.preventDefault(); event.stopPropagation(); }
     }
   }}>
-    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step}
-      className={scrubbing ? 'cursor-ew-resize select-none' : undefined}
-      value={exact ? value : Number(value.toFixed(3))} onCommit={onSet}
+    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step} variant={inline ? 'inline' : 'field'}
+      className={scrubbing ? 'cursor-ew-resize select-none' : inline ? 'cursor-ew-resize' : undefined}
+      value={exact ? value : Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
       onPointerDown={event => {
         if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -200,33 +329,37 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
 }
 
 export function ScalarSliderControl({ createGesture, spec, value, onSet }: ScalarSliderControlProps) {
+  // Why a typed figure became the parameter's min or max, until the next typed commit.
+  const [clampNotice, setClampNotice] = useState(null as string | null);
+  const defaultValue = typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined;
+  const suffix = spec.suffix?.trim();
+  // One value, on the label row: drag it to scrub, click it to type (Enter commits, Esc reverts). The track below
+  // spans the soft range; the field keeps the legal one.
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] text-muted">
-        <EffectParameterLabel createGesture={createGesture} defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined} label={spec.label} value={value} />
-        <ScrubValue
-          createGesture={createGesture}
-          className="-mr-1"
-          defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined}
-          format={formatNumber}
-          label={spec.label}
-          max={spec.max}
-          min={spec.min}
-          pointerOnly
-          step={spec.step}
-          suffix={spec.suffix ?? ''}
-          value={value}
-        />
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
+          scrub={{ min: spec.min, max: spec.max, step: spec.step }} value={value} />
+        <span className="flex min-w-0 items-center gap-0.5">
+          <EffectNumberInput createGesture={createGesture} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
+            onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
+            onSet={(next) => { setClampNotice(null); onSet(next); }} step={spec.step} value={value} />
+          {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
+        </span>
       </div>
-      <div className="grid grid-cols-[1fr_68px] items-center gap-2">
-        <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value} />
-        <EffectNumberInput createGesture={createGesture} label={spec.label + ' value'} max={spec.max} min={spec.min} onSet={onSet} step={spec.step} value={value} />
-      </div>
+      <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value}
+        origin={sliderOrigin(spec)} trackSpan={sliderUiSpan(spec)}
+        valueText={formatNumber(value, spec.step) + (suffix ? ' ' + suffix : '')}
+        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />
+      <ClampNotice text={clampNotice} />
     </div>
   );
 }
 
-export function formatNumber(value: number): string {
+export function formatNumber(value: number, step?: number): string {
+  if (step !== undefined && Number.isInteger(step) && step > 0) {
+    return numberText(value, 0);
+  }
   if (Math.abs(value) >= 10) {
     return value.toFixed(1);
   }
