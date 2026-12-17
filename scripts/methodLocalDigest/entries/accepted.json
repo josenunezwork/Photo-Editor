@@ -940,7 +940,7 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "5eba25ba8ee2b96c88ffcd8687b6559cc80c71af6679791de16761427d1b584d",
-      "accepted": "5eba25ba8ee2b96c88ffcd8687b6559cc80c71af6679791de16761427d1b584d"
+      "accepted": "21504e92388d4fa2987f66446c6db3959f2f0bd7eccf55f047a799415f375e49"
     },
     {
       "file": "src/engine/ops/presets.ts",
@@ -1080,7 +1080,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
       "row": "8aba79f028283df10d866a598dbe9ae5143fd6934c2db457cf0cd80a05b23af5",
-      "accepted": "8aba79f028283df10d866a598dbe9ae5143fd6934c2db457cf0cd80a05b23af5"
+      "accepted": "63bb7a228d0f5a4541719e532e7d7cf03bfc9c58e4f71d6f0a94dab7cfb61760"
     },
     {
       "file": "src/lib/automation/generalImage/nativeMaskReplay.ts",
@@ -1166,6 +1166,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/engine/ops/edgeSafeDetail.ts",
+      "accepted": "62b2dce43c29c1e0e4e963cb619866551704b80d7005088f379d491281e86414"
     }
   ]
 }

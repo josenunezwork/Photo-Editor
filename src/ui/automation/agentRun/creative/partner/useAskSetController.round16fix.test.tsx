@@ -178,6 +178,17 @@ function productOf(value: number, cut = false) {
   return rgba;
 }
 
+async function productInteriorBalance(png: Uint8Array) {
+  const { decodePngPixels } = await vi.importActual<typeof import('@/lib/image/pngDecoder')>('@/lib/image/pngDecoder');
+  const { width, data } = await decodePngPixels(png);
+  let red = 0, blue = 0;
+  for (let y = 6; y < 14; y += 1) for (let x = 7; x < 13; x += 1) {
+    red += data[(y * width + x) * 4]!;
+    blue += data[(y * width + x) * 4 + 2]!;
+  }
+  return (red - blue) / (red + blue);
+}
+
 it('r16 point fix: a Retry of a point-fixed photo reproduces the fix\'s tone; both match the product group', async () => {
   const { alpha } = productOnPlainBackdrop();
   useLibraryStore.setState({ projects: [makeProject(3, ['mug_1', 'mug_2', 'mug_3'])], hubProjectId: 'project' });
@@ -191,6 +202,14 @@ it('r16 point fix: a Retry of a point-fixed photo reproduces the fix\'s tone; bo
       options?.onPersonMatte?.(new Uint8Array(20 * 20));
       return { alpha: alpha.slice(), seedAlpha: alpha.slice(), method: 'contrast' } as never;
     });
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const renderedPngs: Uint8Array[] = [];
+  let failRender = false;
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    const out = failRender ? null : await realRender(payload, signal);
+    if (out) renderedPngs.push(out.afterPng);
+    return out;
+  });
   const hook = renderHook(() => useAskSetController({ actions: null }));
   await act(() => hook.result.current.startSetDraft(request('put them on white and match the tones', 3)));
   expect(hook.result.current.view.tiles.map(tile => tile.toneOutcome?.matchedGroup ?? null)).toEqual([null, 'sku:mug', 'sku:mug']);
@@ -200,11 +219,9 @@ it('r16 point fix: a Retry of a point-fixed photo reproduces the fix\'s tone; bo
   const fixed = hook.result.current.view.tiles[0]!;
   expect(fixed.productChosen).toBe(true);
   expect(fixed.toneOutcome).toMatchObject({ matched: true, matchedGroup: 'sku:mug' });
+  const fixedPng = renderedPngs.at(-1)!;
 
-  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
-  let failRender = true;
-  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) =>
-    failRender ? null : realRender(payload, signal));
+  failRender = true;
   await send(hook, 'make #1 sharper');
   expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'error', prepRetry: true });
   failRender = false;
@@ -215,5 +232,10 @@ it('r16 point fix: a Retry of a point-fixed photo reproduces the fix\'s tone; bo
   expect(retried.toneOutcome).toEqual(fixed.toneOutcome);
   // The scores are read from the rendered draft, which also carries the '#1 sharper' words: equal to rounding.
   expect(retried.brightnessScore).toBeCloseTo(fixed.brightnessScore!, 9);
-  expect(retried.warmthScore).toBeCloseTo(fixed.warmthScore!, 9);
+  // Sharpening may move only the product's 1 px edge (kept mid-tone, so the photo-wide warmth score counts it): balance is read inside it.
+  const retriedPng = renderedPngs.at(-1)!;
+  expect(retriedPng).not.toEqual(fixedPng);
+  const fixedBalance = await productInteriorBalance(fixedPng);
+  expect(fixedBalance).toBeGreaterThan(0.05);
+  expect(await productInteriorBalance(retriedPng)).toBeCloseTo(fixedBalance, 9);
 });
