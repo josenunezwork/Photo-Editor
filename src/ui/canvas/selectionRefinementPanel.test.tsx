@@ -25,7 +25,7 @@ describe('Refine Selection panel', () => {
     const workflow = renderPanel('grow', 8);
     const slider = screen.getByRole('slider', { name: COPY.radius });
     expect(slider.closest('[data-radius-glyph="blur"]')).not.toBeNull();
-    expect([slider.getAttribute('aria-valuemin'), slider.getAttribute('aria-valuemax'), slider.getAttribute('aria-valuenow')]).toEqual(['0', '1024', '8']);
+    expect([slider.getAttribute('aria-valuemin'), slider.getAttribute('aria-valuemax'), slider.getAttribute('aria-valuenow')]).toEqual(['0', '50', '8']);
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 9);
     fireEvent.keyDown(slider, { key: 'Escape' });

@@ -18,6 +18,8 @@ import type { EffectGesture } from './properties/useEffectDraftGesture';
 
 /** A held key repeats many presses; the bar commits each one, so the burst is joined into one History entry. */
 const KEY_BURST_MS = 350;
+/** The feather glyph spans the useful range so 24 px already looks soft; typing keeps the full legal range. */
+const GLYPH_SPAN = 50;
 
 /**
  * A typed value outside [0, max] is held to the bound, and the line under the field says so, naming the number typed.
@@ -138,18 +140,18 @@ function MaskNumber({
             value={sliderValue}
           />
         ) : (
-          // The glyph is the control; its own label and field are hidden because the header above has both.
-          <div className="w-full [&_[data-radius-glyph]>div>div:last-child]:hidden">
+          // A row like the density bar: the glyph is the control; its own label and field are hidden because the header has both.
+          <div className="w-full rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent">
             <RadiusGlyph
               createGesture={createGesture}
               defaultValue={defaultValue}
               label={label}
-              max={max}
+              max={Math.min(max, GLYPH_SPAN)}
               min={0}
               onSet={(next) => { setNotice(null); onCommit(next); }}
               step={1}
               suffix={unit}
-              value={sliderValue}
+              value={Math.min(GLYPH_SPAN, sliderValue)}
               variant="blur"
             />
           </div>
