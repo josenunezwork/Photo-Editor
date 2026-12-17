@@ -207,13 +207,13 @@ describe('CatalogueBand: batch track', () => {
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: ready }))).toBeNull();
   });
 
-  it('draws one segment per photo: finished filled, one live, the rest empty, with the count in numbers', () => {
-    const { container } = render(<CatalogueBand model={catalogueStage(importing(12, 40))} details={{}} handlers={handlers()} />);
+  it('draws one segment per photo up to 16: finished filled, one live, the rest empty, and no second count', () => {
+    const { container } = render(<CatalogueBand model={catalogueStage(importing(5, 12))} details={{}} handlers={handlers()} />);
     expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('segments');
-    expect(segs(container, 'done')).toBe(12);
+    expect(segs(container, 'done')).toBe(5);
     expect(segs(container, 'live')).toBe(1);
-    expect(segs(container, 'todo')).toBe(27);
-    expect(container.querySelector('[data-catalogue-band-count]')!.textContent).toBe('12 of 40');
+    expect(segs(container, 'todo')).toBe(6);
+    expect(container.querySelector('[data-catalogue-band-count]')).toBeNull();
     expect(container.querySelector('[data-catalogue-band-track]')!.getAttribute('aria-hidden')).toBe('true');
   });
 
@@ -223,11 +223,22 @@ describe('CatalogueBand: batch track', () => {
     expect(segs(container, 'done')).toBe(3);
   });
 
-  it('switches to one bar with a tick every 10% past 40 photos', () => {
+  it('switches to one bar with a 1px gap every 10% past 16 photos', () => {
     const { container } = render(<CatalogueBand model={catalogueStage(importing(30, 120))} details={{}} handlers={handlers()} />);
     expect(container.querySelector('[data-catalogue-band-batch]')!.getAttribute('data-catalogue-band-batch')).toBe('bar');
-    expect(container.querySelectorAll('[data-tick]')).toHaveLength(9);
+    expect(container.querySelectorAll('mask [data-tick]')).toHaveLength(9);
     expect(container.querySelectorAll('[data-segment="todo"]')).toHaveLength(0);
+  });
+
+  it('takes the row own tone: accent for import and export, the Ask hue for prepare and keep', () => {
+    const fillOf = (inputs: Partial<CatalogueStageInputs>) => {
+      const { container, unmount } = render(<CatalogueBand model={catalogueStage({ ...base, ...inputs })} details={{}} handlers={handlers()} />);
+      const value = container.querySelector<SVGElement>('[data-segment="done"]')!.style.fill;
+      unmount();
+      return value;
+    };
+    expect(fillOf({ importing: { label: 'Adding 3 of 10…', stopping: false } })).toBe('var(--accent)');
+    expect(fillOf({ waiting: { ...live, label: 'Preparing 3 of 11…', progress: 0.3 } })).toBe('var(--ask)');
   });
 
   it('draws no track without a count, or at rest', () => {
