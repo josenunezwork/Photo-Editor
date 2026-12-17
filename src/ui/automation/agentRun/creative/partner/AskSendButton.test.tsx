@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ASK_COPY } from './askCopy';
+import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { AskSendButton, type AskSendButtonProps } from './AskSendButton';
@@ -268,5 +269,81 @@ describe('AskSendButton mounted in the composer', () => {
     cleanup();
     renderUnwrapped(<AskComposer {...composer({ text: 'warmer' })} />, { wrapper: TooltipProvider });
     expect(document.querySelector('[data-ask-route-slide-line]')!.childNodes).toHaveLength(0);
+  });
+});
+
+describe('AskSendButton as Stop while an engine turn runs', () => {
+  const stopButton = () => screen.getByRole('button', { name: ASK_LIVE_LINE_COPY.stop }) as HTMLButtonElement;
+
+  it('is named Stop, sits in Send’s place, and a click stops instead of sending', () => {
+    const onStop = vi.fn();
+    render(props({ empty: false, sendable: true, onStop }));
+    expect(screen.queryByTestId('drive-ask-send')).toBeNull();
+    const button = stopButton();
+    expect(button.getAttribute('type')).toBe('button');
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('Escape');
+    expect(button.disabled).toBe(false);
+    expect(document.querySelector('[data-ask-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-stop');
+    // The same 28px seat as Send, with the disc kept but not in the action colour.
+    expect(button.className).toContain('h-7 w-7');
+    expect(button.className).toContain('before:opacity-100');
+    expect(button.className).not.toContain('before:bg-ask-action');
+    fireEvent.click(button);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('stops once: after the press it says Stopping and ignores further presses', () => {
+    const onStop = vi.fn();
+    render(props({ onStop }));
+    const button = stopButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-label')).toBe(ASK_LIVE_LINE_COPY.stopping);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.querySelector('[data-ask-send-stop-square]')!.getAttribute('data-ask-send-stop-square')).toBe('pressed');
+  });
+
+  it('is Stop even with an empty box, and never shows the held ring or a refusal reason', () => {
+    render(props({ onStop: vi.fn(), held: { sinceMs: Date.now(), forMs: 4000 }, reason: 'Wait for the photo' }));
+    expect(stopButton().disabled).toBe(false);
+    expect(ring()).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Wait for the photo' })).toBeNull();
+  });
+
+  it('morphs Send into Stop and back by scale, with literal easings, and is Send again for the next turn', () => {
+    vi.useFakeTimers();
+    const onStop = vi.fn();
+    const view = render(props({ empty: false, sendable: true }));
+    animate.mockClear();
+    view.rerender(tree(props({ empty: false, sendable: true, onStop })));
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')!.getAttribute('data-ask-send-glyph-leaving')).toBe('show');
+    const morphs = animate.mock.calls.filter(call => String(call[0][0]?.transform ?? '').startsWith('scale') || String(call[0][1]?.transform ?? '').startsWith('scale'));
+    expect(morphs).toHaveLength(2);
+    for (const [, options] of animate.mock.calls) expect(String(options.easing)).toMatch(/^(?:linear|cubic-bezier\()/u);
+    act(() => { vi.advanceTimersByTime(160); });
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
+    fireEvent.click(stopButton());
+    view.rerender(tree(props({ empty: false, sendable: true })));
+    expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
+    expect(send().getAttribute('type')).toBe('submit');
+    // The next turn's Stop is not still locked by the last one.
+    view.rerender(tree(props({ empty: false, sendable: true, onStop })));
+    expect(stopButton().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(stopButton());
+    expect(onStop).toHaveBeenCalledTimes(2);
+  });
+
+  it('changes face without movement under reduced motion', () => {
+    reducedMotion(true);
+    const view = render(props({ empty: false, sendable: true }));
+    animate.mockClear();
+    view.rerender(tree(props({ empty: false, sendable: true, onStop: vi.fn() })));
+    expect(animate).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-ask-send-glyph-leaving]')).toBeNull();
+    expect(document.querySelector('[data-ask-glyph]')!.getAttribute('data-ask-glyph')).toBe('send-stop');
+    fireEvent.click(stopButton());
+    expect(document.querySelector<SVGRectElement>('[data-ask-send-stop-square]')!.style.transition).toBe('');
   });
 });
