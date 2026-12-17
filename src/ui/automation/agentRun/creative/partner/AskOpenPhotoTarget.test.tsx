@@ -232,4 +232,12 @@ describe('AskOpenPhotoTarget', () => {
     expect(spark!.style.opacity).toBe('1');
     expect(spark!.style.transform).toBe('scale(1)');
   });
+
+  it('gives the primary its own row with the two others side by side under it', () => {
+    render(<AskOpenPhotoTarget onOpenPhoto={() => undefined} onCreateDocument={() => undefined} onTrySample={() => undefined} waitingWords={false} />);
+    const actions = document.querySelector('[data-ask-photo-actions]')!;
+    expect(actions.children).toHaveLength(2);
+    expect(actions.children[0]!.textContent).toBe(ASK_COPY.openPhoto);
+    expect([...actions.children[1]!.children].map(button => button.textContent)).toEqual([ASK_COPY.createDocument, ASK_COPY.trySample]);
+  });
 });

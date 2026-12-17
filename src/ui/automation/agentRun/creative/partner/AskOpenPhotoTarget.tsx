@@ -162,10 +162,13 @@ export function AskOpenPhotoTarget({ onOpenPhoto, onCreateDocument, onTrySample,
       <p data-ask-photo-line="true" className={`text-[12px] leading-5 ${ready ? 'font-medium text-primary' : 'text-secondary'}`}>
         {ready ? ASK_OPEN_PHOTO_COPY.dropNow : ASK_OPEN_PHOTO_COPY.invite}
       </p>
-      <div className="flex flex-wrap justify-center gap-2">
+      {/* The primary has its own row and the two others sit side by side under it: three in one wrapping row left the last alone on a second line. */}
+      <div data-ask-photo-actions="true" className="grid justify-items-center gap-2">
         {onOpenPhoto ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onOpenPhoto}>{ASK_COPY.openPhoto}</button> : null}
-        {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
-        {onTrySample ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onTrySample}>{ASK_COPY.trySample}</button> : null}
+        {onCreateDocument || onTrySample ? <div className="flex flex-wrap justify-center gap-2">
+          {onCreateDocument ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onCreateDocument}>{ASK_COPY.createDocument}</button> : null}
+          {onTrySample ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onTrySample}>{ASK_COPY.trySample}</button> : null}
+        </div> : null}
       </div>
       {waitingWords ? <p data-ask-words-waiting="true" className="text-[12px] leading-5 text-secondary">{ASK_OPEN_PHOTO_COPY.wordsWaiting}</p> : null}
     </div>
