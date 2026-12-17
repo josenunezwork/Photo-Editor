@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 
+import { askKeyTitle } from '@/lib/shell/askKeys';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { ASK_CONTROL_CLASS } from './askCopy';
@@ -35,7 +36,7 @@ export function AskStopControl({ onStop, label, stoppingLabel, compact = false, 
   const animate = locked && !reduced;
   const ease = { transitionTimingFunction: 'var(--ease-out)' } as const;
   return <button type="button" data-ask-stop="true" aria-disabled={locked || undefined} onClick={press}
-    aria-keyshortcuts={keyHint ? 'Escape' : undefined} title={keyHint ? 'Stop (Esc)' : undefined}
+    aria-keyshortcuts={keyHint ? 'Escape' : undefined} title={keyHint ? askKeyTitle(label, 'Esc') : undefined}
     className={`${ASK_CONTROL_CLASS} group gap-1.5 ${compact ? 'text-[11px]' : ''} ${locked ? 'cursor-default' : ''}`}>
     <svg data-ask-stop-glyph="true" viewBox="0 0 16 16" width={12} height={12} aria-hidden="true" focusable="false"
       fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round"
