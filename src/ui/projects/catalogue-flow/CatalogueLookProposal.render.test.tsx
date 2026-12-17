@@ -5,6 +5,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { lookChipView } from './catalogueLookChips';
 import { CatalogueLookProposal } from './CatalogueLookProposal';
 
@@ -303,4 +304,19 @@ it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it
   fireEvent.keyDown(preview, { key: 'ArrowRight' });
   fireEvent.blur(preview);
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
+});
+
+it('waits on six house-sheen frames, not grey pulses, before any sample exists', () => {
+  (mocks.proposal.authoring as { samples: string[] }).samples = [];
+  const { container } = renderPanel();
+  expect(container.querySelectorAll('[data-skeleton-sheen]')).toHaveLength(6);
+  expect(container.querySelector('.animate-pulse, [class*="animate-pulse"]')).toBeNull();
+});
+
+it('speaks the preview words from the copy module', () => {
+  expect(PREVIEW_COPY.label).toBe('Preview of the look, before and after');
+  expect([0, 4, 50, 96, 100].map(PREVIEW_COPY.valueText)).toEqual(['After', 'After', 'Before 50% across', 'Before', 'Before']);
+  withPassedSample();
+  renderPanel();
+  expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe(PREVIEW_COPY.valueText(0));
 });
