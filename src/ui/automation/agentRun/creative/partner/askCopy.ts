@@ -55,6 +55,7 @@ export const ASK_COPY = Object.freeze({
   connectEngine: 'Set Up Image Engine… (needs Docker)',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   onDeviceVersionUnavailable: 'I couldn’t make an on-device version of this photo, so nothing changed. The image engine can make this change.',
+  onDeviceVersionUnavailableNoEngine: 'I couldn’t make an on-device version of this photo, so nothing changed.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
   clickSpot: 'Click each spot you want to heal, then choose Keep.',
