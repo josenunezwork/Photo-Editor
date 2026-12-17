@@ -51,6 +51,7 @@ import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
 import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
+import { bindAskAreaLinkSection } from './askAreaLink';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -1121,7 +1122,9 @@ export function AskAreaCanvasOverlay({
     <section
       aria-label={ASK_AREA_COPY.canvasOverlayRegion}
       data-ask-area-overlay={area.toolMode}
-      className="pointer-events-none absolute inset-0 z-[7] overflow-hidden"
+      // `askAreaLink` sets `data-ask-area-linked` here while the composer chip or the photo tag is hovered or focused.
+      ref={bindAskAreaLinkSection}
+      className="pointer-events-none absolute inset-0 z-[7] overflow-hidden [&_[data-ask-area-wash]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] [&_[data-ask-area-vector-edge]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] motion-reduce:[&_[data-ask-area-wash]]:[transition:none] motion-reduce:[&_[data-ask-area-vector-edge]]:[transition:none] [&[data-ask-area-linked]_[data-ask-area-wash]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))] [&[data-ask-area-linked]_[data-ask-area-vector-edge]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))]"
     >
       <div
         ref={surfaceRef}
