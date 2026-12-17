@@ -32,6 +32,17 @@ function product(w, h, x, y, tilt = 0) {
 const pattern = (x, y) => { const s = (((x >> 4) + (y >> 4)) % 3) * 25, n = noise(x, y); return [50 + s + n, 80 + s / 2 + n, 130 + s + n]; };
 const mix = (a, b, t) => a.map((v, k) => Math.round(v * (1 - t) + b[k] * t));
 const plain = (w, h) => png(w, h, (x, y) => mix([226, 226, 228], pattern(x, y), product(w, h, x, y)));
+/**
+ * A white cabinet of six panels on pure white: faces of 246 inside a faint one-pixel line, panels with faint bevels and
+ * a dark lock. Its faces are close to the background, which a mask grown from the photo's edge once took for it.
+ */
+const cabinet = (x, y) => {
+  if (x < 230 || x >= 670 || y < 90 || y >= 510) return [255, 255, 255];
+  const u = x - 230, v = y - 90, rim = u === 0 || u === 439 || v === 0 || v === 419;
+  const lock = Math.abs(x - 450) < 9 && Math.abs(y - 300) < 14;
+  const level = lock ? 95 : rim ? 228 : u % 147 === 4 || v % 210 === 4 ? 253 : u % 147 === 142 || v % 210 === 205 ? 232 : 245 + (noise(x, y) >> 1);
+  return [level, level, level];
+};
 
 const MAKE = {
   plain: () => plain(900, 600),
@@ -45,7 +56,11 @@ const MAKE = {
   huge: () => plain(4240, 2830),
   /** A product on pure white, which a look asked for alone must leave white. Only known sequences use it. */
   white: () => png(900, 600, (x, y) => mix([255, 255, 255], pattern(x, y), product(900, 600, x, y))),
+  /** A white product on pure white; a look kept to it changes all of it, never some of its faces. */
+  cabinet: () => png(900, 600, cabinet),
 };
+/** Where the product lies, a little inside its edges, on photos whose product a look must change whole. */
+export const PRODUCT_BOXES = { cabinet: { x: 240, y: 100, w: 420, h: 400 } };
 export const PHOTO_NAMES = Object.keys(MAKE);
 const made = new Map();
 export function photo(name) {

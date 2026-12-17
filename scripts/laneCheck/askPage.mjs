@@ -70,6 +70,17 @@ function installReaders(barSelector) {
     shots.push({ w: box.width, h: box.height, data, masks: [], framed: !!frame });
     return shots.length - 1;
   };
+  /** The share of a box's pixels that changed by more than 2/255 in a colour between two shots of one size. */
+  lane.changed = (a, b, box) => {
+    const [x, y] = [shots[a], shots[b]];
+    if (x.w !== y.w || x.h !== y.h) return null;
+    let changed = 0;
+    for (let row = box.y; row < box.y + box.h; row++) for (let column = box.x; column < box.x + box.w; column++) {
+      const at = (row * x.w + column) * 4;
+      if (Math.max(Math.abs(x.data[at] - y.data[at]), Math.abs(x.data[at + 1] - y.data[at + 1]), Math.abs(x.data[at + 2] - y.data[at + 2])) > 2) changed++;
+    }
+    return changed / (box.w * box.h);
+  };
   /** The most any pixel became more or less see-through. */
   lane.alpha = (a, b) => {
     const [x, y] = [shots[a], shots[b]];
@@ -187,6 +198,7 @@ export class AskPage {
   compare(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.compare(x, y), [a, b]); }
   alpha(a, b) { return this.page.evaluate(([x, y]) => __laneCheck.alpha(x, y), [a, b]); }
   corners(id) { return this.page.evaluate((x) => __laneCheck.corners(x), id); }
+  changed(a, b, box) { return this.page.evaluate(([x, y, z]) => __laneCheck.changed(x, y, z), [a, b, box]); }
   wait(test, arg, limit = SLACK_MS) { return this.page.waitForFunction(test, arg, { timeout: limit, polling: 30 }).then(() => true, () => false); }
 
   /** Types a request and sends it: 'sent', 'ignored' (not even refused), or 'locked' (Ask takes no request at all). */

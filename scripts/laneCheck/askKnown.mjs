@@ -93,4 +93,9 @@ export const KNOWN = [
   'white: make it warmer > Keep > crop to square > Keep',
   'plain: make it warmer and crop to square > Keep',
   'large: make it warmer and crop to square > Keep',
+  // 2026-12-16: a look on a white product changed only the faces its mask held, with hard steps between them.
+  'cabinet: darken it > Keep > Undo > Redo',
+  'cabinet: make it warmer > Keep',
+  'cabinet: darken it and crop to square > Keep',
+  'cabinet: crop to square > brighten it > Keep',
 ];

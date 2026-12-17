@@ -1,5 +1,5 @@
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundSubjectMask, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, expandLightBackgroundMask, lightBackgroundLookMaskV1, lookRequestsMood, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { subjectPhotoModelKey, subjectPhotoContentKey } from '@/lib/selection/subjectPhotoKey';
@@ -982,7 +982,7 @@ export async function renderAskStarterThumbnailsBatchV1(
       }
     } else {
       const lightReference = analyseLightBackground(plainPixels);
-      lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
+      lightMask = lightReference ? lightBackgroundLookMaskV1(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
     }
     need = measureAskStarterNeed(plainPixels, lightMask !== null);
 
@@ -1144,7 +1144,7 @@ export async function renderAskQuickVersionV1(input: RenderAskQuickVersionInputV
       if (plain && reference && protectedLook) {
         variant = protectedLook.document;
         mask = { layerId: protectedLook.maskLayerId, coverage: Float32Array.from(expandLightBackgroundMask(
-          lightBackgroundSubjectMask(plain, reference, input.peekSubjectCutout?.()), sampler.width, sampler.height, document.selection), value => value / 255) };
+          lightBackgroundLookMaskV1(plain, reference, input.peekSubjectCutout?.()), sampler.width, sampler.height, document.selection), value => value / 255) };
       }
     }
     if (mask) sampler.setMask!(mask.layerId, mask.coverage);

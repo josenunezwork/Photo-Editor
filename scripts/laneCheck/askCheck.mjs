@@ -1,6 +1,7 @@
 // Runs one sequence on one build and checks the rules that are always true after every step.
 /* global __laneCheck */
 import { AskPage } from './askPage.mjs';
+import { PRODUCT_BOXES } from './photos.mjs';
 import { PLAIN_REQUESTS, geometryOf, keptAsDrafted, lookTwice, sameAfterSaving } from './askSequence.ts';
 
 /** What Ask says when it will not do a request, and the answers that are right to refuse. */
@@ -109,6 +110,12 @@ export async function runSequence(browser, url, { photo, steps }, { shot, log } 
         for (const [shot, which] of [[draft, 'draft'], [now.id, 'kept photo']]) {
           const corner = shot === null ? null : await page.corners(shot);
           if (corner && corner.min < 250) await fail('white background changes', asked, `a corner of the ${which} is ${corner.rgb.join(',')}, not 255,255,255`);
+        }
+        // A look kept to a white product changes all of it: a mask that took some of its faces for background leaves them.
+        const box = PRODUCT_BOXES[photo];
+        if (box && unkept && geometryOf(before.draft) === '[]') {
+          const share = await page.changed(unkept.id, now.id, box);
+          if (share !== null && share > 0.03 && share < 0.95) await fail('a look changes part of the white product', asked, `${(share * 100).toFixed(0)}% of the product changed`);
         }
       }
       if (hides) { const most = await page.alpha(now.id, unkept.id); if (most > 1) await fail('the mask no longer hides the same part', asked, `the kept photo is up to ${most}/255 more or less see-through`); }

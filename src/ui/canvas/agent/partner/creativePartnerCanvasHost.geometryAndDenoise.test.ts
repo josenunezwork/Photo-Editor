@@ -1740,6 +1740,47 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect([...ask.h.layerStore.get('base')!.data.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
   });
 
+  /**
+   * A white cabinet on a white background: faces of 246 in a faint 228 outline, panels with faint bevels and a dark lock.
+   * With `fades` its right side brightens into the background with no edge, so no mask can hold it whole.
+   */
+  const whiteCabinet = (fades = false) => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
+    for (let y = 60; y < 240; y++) for (let x = 110; x < 290; x++) {
+      const rim = x === 110 || x === 289 || y === 60 || y === 239;
+      const bevel = (x - 110) % 60 === 2 || (y - 60) % 90 === 2;
+      const lock = Math.abs(x - 200) < 4 && Math.abs(y - 150) < 6;
+      const v = fades ? Math.min(255, 244 + Math.max(0, x - 200) / 4) : lock ? 95 : rim ? 228 : bevel ? 253 : 246;
+      pixels.set([v, v, v, 255], (y * 400 + x) * 4);
+    }
+    return pixels;
+  };
+  // A look asked alone and one said with a crop take the same product mask: all of the cabinet, never some of its faces.
+  it.each(['darken it', 'darken it and crop to square'])('keeps "%s" on the whole white cabinet and the background white', async words => {
+    const ask = await conversing(whiteCabinet());
+    await ask.say(words);
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(1);
+    const shown = ask.h.shownPreview()!;
+    whiteStays(shown, ask.h.maskStore);
+    const look = shown.layers.find(layer => layer.hasMask && layer.effects.length > 0)!;
+    const { width, height, data } = ask.h.maskStore.get(look.id)!;
+    // A panel face, left of and above the lock, is held; the backdrop beside the cabinet is not.
+    expect(data[(height - 1 - (height / 2 - 50)) * width + width / 2 - 60]).toBeGreaterThan(0.99);
+    expect(data[(height - 1 - height / 2) * width + width / 2 - 100]).toBe(0);
+    const kept = await keepsInOneStep(ask, words.includes('square') ? [300, 300] : null);
+    whiteStays(kept, ask.h.maskStore);
+  });
+
+  // When the mask cannot hold the product whole, the look goes on the whole photo for both, as one message did before.
+  it.each(['darken it', 'darken it and crop to square'])('puts "%s" on the whole photo when a white product fades into the background', async words => {
+    const ask = await conversing(whiteCabinet(true));
+    await ask.say(words);
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.regions).toHaveLength(0);
+    expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
+  });
+
   // Said in one message, a crop and a look keep the order asked, so Ask draws no crop frame: the draft itself is the
   // square Keep makes, not the whole photo.
   it.each(['make it warmer and crop to square', 'crop to square and make it warmer'])('shows "%s" cropped to the square Keep makes', async words => {
