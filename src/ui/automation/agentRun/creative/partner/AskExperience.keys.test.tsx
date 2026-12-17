@@ -33,7 +33,8 @@ const chip = () => document.querySelector<HTMLButtonElement>('[data-ask-follow-u
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
-  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo') }));
+  // More Options' view switcher, Latest Request and Keys list are Pro's; Essentials keeps three rows (options test).
+  act(() => useEditorStore.setState({ document: createBlankDocument(9, 5, 'Photo'), experienceMode: 'pro' }));
 });
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState(initialEditor)); });
 
@@ -248,13 +249,10 @@ describe('Ask review keys', () => {
     expect(document.activeElement).toBe(options.querySelector('summary'));
   });
 
-  it('a settled Stop in More Options keeps its stop shape but not the danger tone, and rows lead with a drawing', () => {
+  it('lists no Stop in More Options for a settled request, and its rows lead with a drawing', () => {
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
     const popover = document.querySelector<HTMLElement>('[data-ask-options-popover="true"]')!;
-    const stop = within(popover).getByRole('button', { name: ASK_COPY.stop });
-    expect(stop.getAttribute('data-ask-option-tone')).toBe('stop');
-    expect(stop.className).not.toContain('text-danger');
-    expect(stop.querySelector('[data-ask-option-glyph="stop"]')).not.toBeNull();
+    expect(within(popover).queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
     expect(within(popover).getByRole('button', { name: ASK_COPY.latestRequest }).querySelector('[data-ask-option-glyph="latest-request"]')).not.toBeNull();
     const summary = document.querySelector('[data-ask-advanced="true"] > summary')!;
     expect(summary.querySelector('[data-ask-option-glyph="more-options"]')).not.toBeNull();

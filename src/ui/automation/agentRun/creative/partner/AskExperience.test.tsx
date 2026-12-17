@@ -14,9 +14,9 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { creativeAssignmentRefusalExamplesV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
@@ -36,6 +36,13 @@ afterEach(() => {
   cleanup();
   resetAskAreaState();
 });
+
+/** More Options' view switcher, involvement, This Request and Reuse are Pro's; Essentials keeps three rows (options test). */
+function asPro() {
+  const initialMode = useEditorStore.getState().experienceMode;
+  useEditorStore.setState({ experienceMode: 'pro' });
+  onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
+}
 
 function props(overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
   return { view: creativeAssignmentViewFixtureV1(), draft: { text: '', context: null }, onDraftChange: vi.fn(), onInput: vi.fn(), onKeep: vi.fn(),
@@ -162,6 +169,7 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('keeps the older workspace, the switcher and involvement inside More Options after a request exists too', () => {
+    asPro();
     render(<AskExperience {...props({ slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section> } })} />);
     const advanced = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
     expect(advanced.open).toBe(false);
@@ -367,6 +375,7 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {
+    asPro();
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     const onDraftChange = vi.fn();
     const onInput = vi.fn();
@@ -539,6 +548,7 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('preserves the textarea, selection and conversation scroll across Context and Activity', () => {
+    asPro();
     function Controlled() {
       const [body, setBody] = useState<AskBodyView>('conversation');
       const [draft, setDraft] = useState<AskDraft>({ text: 'keep this light', context: null });
@@ -636,6 +646,7 @@ describe('Ask controlled continuity and admission', () => {
   });
 
   it('offers Mark Area in More Options, and above the box only when the runtime asks for an area', async () => {
+    asPro();
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onMarkArea = vi.fn();
     const rendered = render(<AskExperience {...props({ view, onMarkArea })} />);
@@ -858,7 +869,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(askCanvasStatusNeedsPersonV1({ ...idle, presentation: 'progressive-draft' })).toBe(true);
   });
 
-  it('withholds the column Stop before an assignment exists and keeps it for a settled one', () => {
+  it('withholds the column Stop before an assignment exists and for a settled one, and lists it nowhere else', () => {
     // G18: on first open the column offered an enabled Stop beside a correctly greyed Mark
     // Area. The opening view is idle with no brief, so there was nothing to stop; once an
     // assignment exists Stop is also how it is abandoned, so the column keeps it there.
@@ -869,12 +880,12 @@ describe('Ask controlled continuity and admission', () => {
     const rendered = render(<AskExperience {...input} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
 
-    // A settled assignment is idle too, and Stop there revokes Keep and leaves the draft unkept. UX10 A2: beside the
-    // box Stop shows only while something runs, so the settled one is one step away, inside More Options.
+    // A settled assignment is idle too: nothing runs, so Stop is not offered there either, in the column or in More
+    // Options (Discard answers a draft waiting on the person).
     const settled = creativeAssignmentViewFixtureV1();
     expect(settled.brief).not.toBeNull();
     rendered.rerender(<AskExperience {...input} view={settled} />);
-    expect(screen.getByRole('button', { name: ASK_COPY.stop }).closest('details[data-ask-advanced="true"]')).toBe(document.querySelector('details[data-ask-advanced="true"]'));
+    expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
 
     rendered.rerender(<AskExperience {...input} view={{ ...opening, execution: 'rendering' }} />);
     expect(screen.getAllByRole('button', { name: ASK_COPY.stop })).toHaveLength(1);
@@ -960,6 +971,7 @@ describe('Ask after a request (UX10)', () => {
   const outsideOptions = (element: Element) => element.closest('details[data-ask-advanced="true"]') === null;
 
   it('keeps the view switcher, involvement and the launchers in More Options, with one status sentence above the box', () => {
+    asPro();
     const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
     render(<AskExperience {...props({ view, messages, onMarkArea: vi.fn(), sourceLabel: 'Sample',
       slots: { optionActions: <button type="button">Reviewed Areas…</button>, sourceActions: <p>Held protection</p> } })} />);
@@ -1112,6 +1124,7 @@ describe('Ask after a request (UX10)', () => {
   const summaryOf = (options: HTMLDetailsElement) => options.querySelector('summary')!;
 
   it('closes More Options when an option starts something in the conversation or the decision area', async () => {
+    asPro();
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onMarkArea = vi.fn();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
@@ -1122,7 +1135,6 @@ describe('Ask after a request (UX10)', () => {
 
     // Each closes the disclosure and leaves focus on its summary, not on a control that is no longer shown.
     for (const [name, effect] of [[ASK_COPY.markArea, () => expect(onMarkArea).toHaveBeenCalledOnce()],
-      [ASK_COPY.stop, () => expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' })],
       ['Series From Kept', () => expect(onSeries).toHaveBeenCalledOnce()]] as const) {
       const options = openOptions();
       const option = within(options).getByRole('button', { name });
@@ -1155,6 +1167,7 @@ describe('Ask after a request (UX10)', () => {
   });
 
   it('closes More Options onto a picked view, and leaves it open while a person changes involvement or reads an option it holds', async () => {
+    asPro();
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onBodyChange = vi.fn();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
@@ -1871,14 +1884,14 @@ it('offers engine setup without advertising a multi-image request', () => {
   expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
 });
 
-it('mounts engine setup only while More Options is open', () => {
+it('never mounts the engine’s status or setup in More Options: Engine… opens its door instead', () => {
   render(<AskExperience {...props({ slots: { engineStatus: <p>Engine setup</p> } })} />);
   const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
   expect(screen.queryByText('Engine setup')).toBeNull();
   expect(options.open).toBe(false);
   options.open = true;
   fireEvent(options, new Event('toggle'));
-  expect(options.contains(screen.getByText('Engine setup'))).toBe(true);
+  expect(screen.queryByText('Engine setup')).toBeNull();
   options.open = false;
   fireEvent(options, new Event('toggle'));
   expect(screen.queryByText('Engine setup')).toBeNull();
@@ -2102,7 +2115,7 @@ it('answers an extension with a one-click on-device extension and never an engin
   fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
   await act(async () => {});
   expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(describeImageEngineFallback(words));
-  expect(describeImageEngineFallback(words)).toContain('Extend to Square');
+  expect(describeImageEngineFallback(words)).toContain('extend the canvas');
   expect(screen.getByRole('button', { name: 'Extend to Square' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Canvas Size' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
@@ -2117,89 +2130,15 @@ it('answers an extension with a one-click on-device extension and never an engin
   expect(screen.queryByRole('button', { name: 'Extend to Square' })).toBeNull();
 });
 
-describe('an engine-only request with no engine drafts its on-device version', () => {
+// What it gets with no engine (one answer and offers, nothing sent for the person) is in AskExperience.offers.test.tsx.
+describe('an engine-only request', () => {
   const base = creativeAssignmentViewFixtureV1();
   const hintFor = (words: string, revision: number): CreativeAssignmentViewV1 => ({ ...base, viewRevision: revision, currentDraft: null, refusal: 'unsupported', execution: 'idle',
     reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words) ?? 'Not drafted.' } });
-  function Harness({ words, answer, onConnectEngine, onKeep = vi.fn(), sent }: Readonly<{ words: string; answer: (text: string, revision: number) => Promise<CreativeAssignmentViewV1> | CreativeAssignmentViewV1;
-    onConnectEngine?: (text: string) => void; onKeep?: () => void; sent: string[] }>) {
-    const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
-    const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
-    const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-    // As the host does: a reply is stored on the newest request at the moment Ask reports it.
-    const onReply = useCallback((text: string, drafted: boolean) => setMessages(current => {
-      const index = current.map(message => message.role).lastIndexOf('user');
-      return index < 0 || current[index]!.reply === text && current[index]!.replyDrafted === drafted ? current
-        : current.map((message, at) => at === index ? { ...message, reply: text, replyDrafted: drafted } : message);
-    }), []);
-    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onConnectEngine, onKeep, onReply,
-      onInput: input => {
-        if (input.type !== 'submit' && input.type !== 'steer') return;
-        sent.push(`${input.type}:${input.text}`);
-        setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
-        setDraft({ text: '', context: null });
-        void Promise.resolve(answer(input.text, sent.length + 1)).then(setView);
-      } })} />;
-  }
   const send = async (container: HTMLElement) => {
     fireEvent.click(container.querySelector('form button[type="submit"]')!);
     for (let i = 0; i < 6; i += 1) await act(async () => {});
   };
-
-  it('drafts the subject on white for a background request, labelled, with the engine as a secondary action', async () => {
-    const words = 'Replace the background with a beach at sunset';
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const sent: string[] = [], onConnectEngine = vi.fn(), onKeep = vi.fn();
-    const mounted = render(<Harness words={words} sent={sent} onConnectEngine={onConnectEngine} onKeep={onKeep}
-      answer={(text, revision) => text === words ? hintFor(words, revision)
-        : { ...checked, viewRevision: revision, reply: { kind: 'draft', text: 'White background', parts: [] } }} />);
-    await send(mounted.container);
-    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white']);
-    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('White background'));
-    const connect = screen.getByRole('button', { name: ASK_COPY.connectEngine });
-    expect(connect.className).not.toContain('bg-ask-action');
-    fireEvent.click(connect);
-    expect(onConnectEngine).toHaveBeenCalledWith(words);
-    expect(onKeep).not.toHaveBeenCalled();
-  });
-
-  it('falls back to a blurred background when the plain background cannot be drafted', async () => {
-    const words = 'Swap the background for a city street';
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const sent: string[] = [];
-    const mounted = render(<Harness words={words} sent={sent}
-      answer={(text, revision) => text === 'Blur the background'
-        ? { ...checked, viewRevision: revision, reply: { kind: 'draft', text: 'Blurred background', parts: [] } }
-        : hintFor(words, revision)} />);
-    await send(mounted.container);
-    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white', 'submit:Blur the background']);
-    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Blurred background'));
-  });
-
-  it('says no draft was made, and offers the engine, when no on-device version can be drafted', async () => {
-    const words = 'Replace the background with a sunny beach';
-    const sent: string[] = [], onConnectEngine = vi.fn();
-    const mounted = render(<Harness words={words} sent={sent} onConnectEngine={onConnectEngine} answer={(_text, revision) => hintFor(words, revision)} />);
-    await send(mounted.container);
-    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white', 'submit:Blur the background']);
-    // Nothing is on the photo, so nothing in the thread may say it is.
-    expect(document.body.textContent).not.toMatch(/here is the on-device version/iu);
-    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersionUnavailable);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
-    expect(onConnectEngine).toHaveBeenCalledWith(words);
-  });
-
-  it('drafts warmer, brighter light and then keeps it to the named side', async () => {
-    const words = 'Add soft morning light from left and realistic cast shadow';
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const sent: string[] = [];
-    const mounted = render(<Harness words={words} sent={sent}
-      answer={(text, revision) => text === words ? hintFor(words, revision)
-        : { ...checked, viewRevision: revision, reply: { kind: 'draft', text: text === 'Only the left side' ? 'Warmer and brighter on the left side' : 'Warmer and brighter', parts: [] } }} />);
-    await send(mounted.container);
-    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make it warmer and brighter', 'steer:Only the left side']);
-    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Warmer and brighter on the left side'));
-  });
 
   it('leaves an engine that is offered to answer the request instead', async () => {
     const words = 'Replace the background with a beach at sunset';

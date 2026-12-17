@@ -361,7 +361,7 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       const unpaused = handOffs();
       expect(unpaused).toHaveLength(1);
       FAMILY_SINKS.push(unpaused[0]!.split(':')[0]!);
-      if (family.viaAsk) expect(document.body.textContent).toContain(`“${family.words.at(-1)!}”`);
+      if (family.viaAsk) expect(document.body.textContent).toContain(family.words.at(-1)!);
       reset();
 
       await run(family, true);
@@ -586,6 +586,9 @@ describe('Connect Engine is the person\'s own click (round 5)', () => {
     const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
     options.open = true;
     fireEvent(options, new Event('toggle'));
+    await settle();
+    // Until the host gives Ask the engine's door, Engine… shows the engine's status, with Connect, in place.
+    fireEvent.click(screen.getByRole('button', { name: 'Engine…' }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Connect Engine' }));
     await settle();

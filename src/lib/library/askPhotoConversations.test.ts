@@ -70,3 +70,18 @@ it('retains only bounded saved-photo navigation references for set results in a 
   expect(readAskPhotoConversation(key('photo'))[0]?.savedPhotos).toEqual([{ projectId: 'project', photoId: 'photo-1' }]);
   expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).not.toContain('receipt');
 });
+
+it('keeps a picked request’s label as a display field, and reads older and typed turns as typed', () => {
+  writeAskPhotoConversation(key('photo'), [
+    { ...message('typed', 'Replace the background with a beach'), via: 'typed' as const },
+    { ...message('picked', 'Make the background white'), via: 'picked' as const, label: 'White Background' },
+    message('older'),
+  ]);
+  expect(readAskPhotoConversation(key('photo'))).toEqual([
+    message('typed', 'Replace the background with a beach'),
+    { ...message('picked', 'Make the background white'), via: 'picked', label: 'White Background' },
+    message('older'),
+  ]);
+  localStorage.setItem(ASK_PHOTO_CONVERSATIONS_KEY, JSON.stringify([{ key: key('bad'), messages: [{ ...message('x'), via: 'spoken' }] }]));
+  expect(readAskPhotoConversation(key('bad'))).toEqual([]);
+});

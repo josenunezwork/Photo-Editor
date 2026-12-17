@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -291,7 +291,10 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
 });
 
 describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
-  it('reads as the person’s words, then Ask’s line; reuse and the interpretation live in More Options', async () => {
+  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Use as Draft rows', async () => {
+    const initialMode = useEditorStore.getState().experienceMode;
+    useEditorStore.setState({ experienceMode: 'pro' });
+    onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
     const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48 %', parts: [] } };
     render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
     for (const gone of [ASK_COPY.fullSizeDraft, 'Request 1', 'Review This Draft']) {
@@ -303,7 +306,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(within(options).getByRole('button', { name: 'Use as Draft: Request 1' })).not.toBeNull();
+    expect(within(options).queryByRole('button', { name: 'Use as Draft: Request 1' })).toBeNull();
     expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
     expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
     // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
