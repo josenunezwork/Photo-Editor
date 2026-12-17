@@ -90,7 +90,6 @@ export const ASK_COPY = Object.freeze({
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
-  dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Describe a change, or pick one below. Nothing changes until you Keep.',
   areaStarters: 'What should change here? Nothing changes until you Keep.',
@@ -143,7 +142,6 @@ export const ASK_COPY = Object.freeze({
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
-  noSourceDraft: 'Open a photo, then send these words.',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */

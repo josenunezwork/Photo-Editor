@@ -467,10 +467,10 @@ describe('AskComposer reference image attachment', () => {
 
     pick(png('northwind-badge.png'));
     await waitFor(() => expect(pill()).not.toBeNull());
-    // The attachment shows as a thumbnail named by its file; the pixel size is no longer printed.
+    // The attachment shows as a thumbnail named by its file, with its name and pixel size beside it.
     expect(pill()!.querySelector('[data-ask-reference-thumbnail]')!.getAttribute('title')).toBe('northwind-badge.png');
     expect(pill()!.textContent).toContain('northwind-badge.png');
-    expect(pill()!.textContent).not.toContain(dimensionText(640, 320));
+    expect(pill()!.textContent).toContain(dimensionText(640, 320, ''));
     expect(pills()).toBe(1);
     remove();
     expect(pill()).toBeNull();
@@ -857,7 +857,7 @@ describe('AskComposer surface', () => {
     render(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
     const surface = document.querySelector('[data-ask-composer-surface]')!;
     expect(sendButton().className).toContain('bg-ask-action');
-    expect(surface.querySelectorAll('.bg-ask-action').length).toBe(1);
+    expect(surface.querySelectorAll('[class*="bg-ask-action"]').length).toBe(1);
   });
 
   it('keeps the send button neutral beside another primary action', () => {
@@ -901,7 +901,7 @@ describe('AskComposer alive controls', () => {
     expect(glyph.getAttribute('aria-hidden')).toBe('true');
     expect(glyph.getAttribute('stroke-width')).toBe('1.5');
     expect(glyph.querySelectorAll('path')).toHaveLength(3);
-    expect(glyph.querySelector('path[transform*="scale(0.5)"]')).not.toBeNull();
+    expect(glyph.querySelector('path[data-ask-send-spark]')!.getAttribute('stroke-width')).toBe('0.75');
     expect(screen.getByTestId('drive-ask-send').className).toContain('enabled:hover:-translate-y-px');
     expect(screen.getByTestId('drive-ask-send').className).toContain('motion-reduce:enabled:hover:translate-y-0');
   });

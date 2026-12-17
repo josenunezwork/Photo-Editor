@@ -2,12 +2,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { openProjectHub } from '@/lib/shell/projectHub';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { ASK_CONTROL_CLASS } from './askCopy';
+import { AskReturnArrow, returnToProjectReview } from './AskProjectArrival';
 import { askProjectNextStep, type AskProjectNextStep as NextStep } from './askProjectNextStepModel';
 import { ASK_PROJECT_NEXT_STEP_COPY as COPY } from './askProjectNextStepCopy';
 
@@ -99,9 +98,9 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources 
   return (
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
       <p>{step.label}</p>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
-        openProjectHub({ section: 'projects', projectId, onApplied: () => { requestProjectMethodReview(projectId, step.jobId); onLeave(); } });
-      }}>{COPY.backToReview}</button>
+      <button type="button" className={`${ASK_CONTROL_CLASS} gap-1.5 pl-2`} onClick={() => returnToProjectReview(projectId, step.jobId, onLeave)}>
+        <AskReturnArrow size={16} />{COPY.backToReview}
+      </button>
     </div>
   );
 }

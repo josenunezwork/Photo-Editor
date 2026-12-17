@@ -2317,7 +2317,8 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    if (base === undefined || specifier.includes('?')) return [];
+    // A side-effect stylesheet import evaluates no module, so it adds no load edge.
+    if (base === undefined || specifier.includes('?') || specifier.endsWith('.css')) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }
