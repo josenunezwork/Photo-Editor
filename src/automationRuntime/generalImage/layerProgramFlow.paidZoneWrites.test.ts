@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import type { Layer, Raster, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteExpr, Raster, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { paidMarkSourceScope, paidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
@@ -110,26 +110,25 @@ it('pixels outside the zone, and a pixel the person did not permit, keep the sou
 
 // A combined target (a cable and its plug) whose parts were each found inside a search box. Main read the whole
 // combination as one wall, so the paid zone was cut at both boxes (ADR 0228).
-function combined(reply: (request: GenerativeSourceRequest) => RgbCrop) {
+function combined(reply: (request: GenerativeSourceRequest) => RgbCrop, where: MatteExpr = { union: [{ part: 's1' }, { part: 's2' }] }, boxed: readonly string[] = ['s1', 's2']) {
   const base = setup();
   const boxes: Record<string, readonly [number, number, number, number]> = { s1: [28, 26, 68, 42], s2: [28, 40, 68, 54] };
-  const label = rect(44, 80, 10, 12);
+  const label = rect(44, 80, 10, 12), mug = rect(68, 36, 12, 16);
   const mask = Uint8Array.from(rect(32, 30, 32, 10), (value, i) => value || rect(32, 42, 32, 10)[i]!);
   for (let i = 0; i < mask.length; i++) if (mask[i]) base.source.data.set([18, 28, 28, 255], i * 4);
-  const where = { union: [{ part: 's1' }, { part: 's2' }] };
-  const masks: Record<string, Uint8Array> = { s1: rect(32, 30, 32, 10), s2: rect(32, 42, 32, 10), label };
+  const masks: Record<string, Uint8Array> = { s1: rect(32, 30, 32, 10), s2: rect(32, 42, 32, 10), label, mug, shelf: rect(28, 40, 40, 14) };
   const read = (ref: Parameters<NonNullable<typeof base.input.atlas.getMask>>[0]) => 'part' in ref ? masks[ref.part] : undefined;
   const input: LayerProgramFlowInput = { ...base.input, sceneModel: undefined,
     atlas: { ...base.input.atlas, listParts: () => Object.keys(masks), listEdgeProtectedParts: () => ['label'],
       getMask: (ref, _grid, roi) => { const m = read(ref); return m ? roi ? projectWriteScope(m, size, size, roi) : m : null; },
       getWriteScope: ref => {
-        const box = 'part' in ref ? boxes[ref.part] : undefined;
+        const box = 'part' in ref && boxed.includes(ref.part) ? boxes[ref.part] : undefined;
         return box && withContainmentFence((_grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) => {
           const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
           return x >= box[0] && x < box[2] && y >= box[1] && y < box[3] ? 255 : 0;
         }), null);
       } },
-    propose: async context => context.mode === 'plan' ? { ...plan, pre: [{ ...removal, where }], queries: [...plan.queries, { ...plan.queries[0]!, id: 's2' }] }
+    propose: async context => context.mode === 'plan' ? { ...plan, pre: [{ ...removal, where }], queries: [...plan.queries, ...['s2', 'mug', 'shelf'].map(id => ({ ...plan.queries[0]!, id }))] }
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' },
     runSource: (operation, crop, alpha, ring) => {
       if ('generative' in operation) {
@@ -142,16 +141,19 @@ function combined(reply: (request: GenerativeSourceRequest) => RgbCrop) {
       }
       return { ...crop, data };
     } };
-  return { input, paid: base.paid, source: base.source, label };
+  return { input, paid: base.paid, source: base.source, label, mug };
 }
 const clean = (at: number) => { const t = 120 + (at * 7) % 31; return [t + RELIT, t + 3 + RELIT, t - 5 + RELIT, 255]; };
-/** A worker that answers inside the mask it was sent and, where it is told it may follow, on `follows` too. */
-const worker = (seen: GenerativeSourceRequest[], follows: (at: number) => boolean, strays = false) => (request: GenerativeSourceRequest): RgbCrop => {
+/**
+ * A worker that answers where the request lets the reply be written (`paste` when it carries one, else the sent mask)
+ * and, where it is told it may follow, on `follows` too. `strays` answers everywhere.
+ */
+const worker = (seen: GenerativeSourceRequest[], follows: (at: number) => boolean = () => false, strays = false) => (request: GenerativeSourceRequest): RgbCrop => {
   seen.push(request);
   const { rgbCrop: crop, alpha } = request, data = crop.data.slice();
   for (let i = 0; i < alpha.length; i++) {
     const at = (Math.floor(i / crop.width) + crop.roi.y) * size.width + i % crop.width + crop.roi.x;
-    if (strays || alpha[i] || request.softZone?.follow?.[i] && follows(at)) data.set(clean(at), i * 4);
+    if (strays || (request.softZone?.paste ?? alpha)[i] || request.softZone?.follow?.[i] && follows(at)) data.set(clean(at), i * 4);
   }
   return { ...crop, data };
 };
@@ -166,6 +168,51 @@ it('a combined target is written past the search boxes of its parts', async () =
   }
 });
 
+/** Pixels of `mask` the run changed. */
+const changed = (raster: Raster, source: Raster, mask: Uint8Array) =>
+  mask.reduce((sum, value, i) => sum + (value && pixel(raster, i % size.width, Math.floor(i / size.width)).some((v, c) => v !== source.data[i * 4 + c]) ? 1 : 0), 0);
+
+it('the request of a combined target still stops at the search boxes; only the paste-back goes past them', async () => {
+  const seen: GenerativeSourceRequest[] = [];
+  await runLayerProgramFlow(combined(worker(seen)).input);
+  const { rgbCrop: { roi }, alpha, softZone } = seen[0]!;
+  const bounds = (plane: Uint8Array) => {
+    const at = [...plane.keys()].filter(i => plane[i]), xs = at.map(i => roi.x + i % roi.width), ys = at.map(i => roi.y + Math.floor(i / roi.width));
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs) + 1, Math.max(...ys) + 1];
+  };
+  expect(bounds(alpha), 'sent').toEqual([28, 26, 68, 54]);
+  const wide = bounds(softZone!.paste!);
+  expect(wide[0]! < 22 && wide[2]! > 74 && wide[3]! > 60, `paste-back ${wide.join()}`).toBe(true);
+});
+
+it('a worker that knows no paste-back area, and answers inside the sent mask, leaves everything past it untouched', async () => {
+  const { input, source } = combined(request => worker([])({ ...request, softZone: undefined }));
+  const raster = finalRaster(await runLayerProgramFlow(input))!;
+  expect(pixel(raster, 48, 35)).toEqual(clean(35 * size.width + 48));
+  expect(pixel(raster, 22, 40)).toEqual(pixel(source, 22, 40));
+});
+
+it('a part the target leaves out keeps the photo, and is still sent as before', async () => {
+  const union = { union: [{ part: 's1' }, { part: 's2' }] }, mug = { part: 'mug' };
+  for (const where of [{ minus: [union, mug] }, { union: [{ minus: [{ part: 's1' }, mug] }, { part: 's2' }] }, { minus: [{ part: 's1' }, mug] }] satisfies MatteExpr[]) {
+    const seen: GenerativeSourceRequest[] = [];
+    const f = combined(worker(seen), where);
+    const raster = finalRaster(await runLayerProgramFlow(f.input))!;
+    expect(seen, JSON.stringify(where)).toHaveLength(1);
+    expect(changed(raster, f.source, f.mug), JSON.stringify(where)).toBe(0);
+    expect(pixel(raster, 24, 35), 'past the box, beside the cable').toEqual(clean(35 * size.width + 24));
+  }
+});
+
+it('a part limited to another one keeps that limit beside a boxed part', async () => {
+  const limited: MatteExpr = { union: [{ part: 's1' }, { intersect: [{ part: 's2' }, { part: 'shelf' }] }] };
+  const f = combined(worker([]), limited, ['s1']);
+  const raster = finalRaster(await runLayerProgramFlow(f.input))!;
+  expect(changed(raster, f.source, rect(0, 54, size.width, size.height - 54)), 'below the shelf').toBe(0);
+  expect(pixel(raster, 48, 47)).toEqual(clean(47 * size.width + 48));
+  expect(pixel(raster, 24, 35)).toEqual(clean(35 * size.width + 24));
+});
+
 it('a followed shadow reaches the draft and Keep at native size; the mask sent, the protected part and a stray reply do not widen', async () => {
   const seen: GenerativeSourceRequest[] = [];
   const first = combined(worker(seen, () => false));
@@ -174,7 +221,8 @@ it('a followed shadow reaches the draft and Keep at native size; the mask sent, 
   const at = (i: number) => (Math.floor(i / roi.width) + roi.y) * size.width + i % roi.width + roi.x;
   const allowed = new Set([...softZone!.follow!.keys()].filter(i => softZone!.follow![i]).map(at));
   expect(allowed.size).toBeGreaterThan(100);
-  for (const i of alpha.keys()) if (alpha[i]) expect(allowed.has(at(i)), 'the allowance is never in the mask').toBe(false);
+  const written = softZone!.paste ?? alpha;
+  for (const i of alpha.keys()) if (alpha[i] || written[i]) expect(allowed.has(at(i)), 'the allowance is never in the mask').toBe(false);
   expect([...allowed].filter(i => first.label[i])).toEqual([]);
 
   const native = { width: size.width * 2, height: size.height * 2 };
@@ -197,7 +245,7 @@ it('a followed shadow reaches the draft and Keep at native size; the mask sent, 
       const x = i % size.width, y = Math.floor(i / size.width), before = pixel(run.source, x, y), now = pixel(raster, x, y);
       const o = (y * 2 * native.width + x * 2) * 4, keptNow = [...kept.data.subarray(o, o + 4)];
       const changed = now.some((v, c) => v !== before[c]), keptChanged = keptNow.some((v, c) => v !== before[c]);
-      const sent = alpha[(y - roi.y) * roi.width + x - roi.x];
+      const sent = written[(y - roi.y) * roi.width + x - roi.x];
       if (first.label[i] || !allowed.has(i) && !(x >= roi.x && y >= roi.y && x < roi.x + roi.width && y < roi.y + roi.height && sent)) {
         expect([changed, keptChanged], `(${x},${y}) is outside the zone, the allowance or on the protected label`).toEqual([false, false]);
       } else if (allowed.has(i)) { followed += Number(changed); followedNative += Number(keptChanged); }

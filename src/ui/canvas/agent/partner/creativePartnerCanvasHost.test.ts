@@ -54,7 +54,7 @@ function fixture(width = 9, height = 5, deferPreparation = false) {
     captureProviderImage: vi.fn<CreativePartnerCandidateAdapterV1['captureProviderImage']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     captureComparison: vi.fn<CreativePartnerCandidateAdapterV1['captureComparison']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     getSource: () => source, isFrameCurrent: candidate => candidate === frame,
-    getSubjectBackgroundCapability: () => undefined,
+    maskHidesPhoto: false, getSubjectBackgroundCapability: () => undefined,
     adoptLocalSubjectBackground: vi.fn<CreativePartnerCandidateAdapterV1['adoptLocalSubjectBackground']>(async () => ({ code: 'refused', reason: 'unsupported' })),
     adoptRegion: vi.fn<CreativePartnerCandidateAdapterV1['adoptRegion']>(async () => ({ code: 'refused', reason: 'unsupported' })), releaseRegion: vi.fn(),
     freezeProtection: vi.fn<CreativePartnerCandidateAdapterV1['freezeProtection']>(async () => ({ code: 'refused', reason: 'unsupported' })),
@@ -295,6 +295,14 @@ describe('source-bound subject proposals through the canvas host', () => {
     await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
     if (layers === 1) await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
     else expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
+  });
+
+  it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
+    const f = fixture(64, 64); Object.assign(f.adapter, { maskHidesPhoto: true });
+    await f.session.admitSource(f.environment.document!);
+    f.session.client.dispatch({ type: 'submit', text, context: f.session.client.getView().inputContext });
+    await vi.waitFor(() => expect(f.session.client.getView().refusal).toBe('mask-hides-photo'));
+    expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   });
 
   it('puts the object a brush stroke points at on white, and records that the edit used the object', async () => {
@@ -1535,7 +1543,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
   }
 
   let activeMask: Float32Array | null = null;
-  const captureCompositeSample = vi.fn(() => ({ width: previewW, height: previewH, data: previewRgba }));
+  const captureCompositeSample = vi.fn((_document: unknown, _longEdge: number) => ({ width: previewW, height: previewH, data: previewRgba }));
   f.environment.renderer = {
     captureCompositeSample,
     deepColorReadbackSupported: () => false,
@@ -1638,7 +1646,7 @@ it('computes a 24 MP subject cutout once during idle starter thumbnails and reus
     ).toBe('accepted');
     await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(captureCompositeSample).toHaveBeenCalledTimes(1);
+    expect(captureCompositeSample.mock.calls.filter(([, longEdge]) => longEdge === 1500)).toHaveLength(1);
   } finally {
     if (!origCreateElement) {
       vi.unstubAllGlobals();

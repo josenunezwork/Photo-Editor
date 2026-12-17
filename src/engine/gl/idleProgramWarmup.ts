@@ -1,6 +1,6 @@
 import { registerProgramWarmup } from '@/lib/shell/programWarmupRequest';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
-import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode } from '@/engine/ops/registry';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { programsForNode, sharedPreviewPrograms, type ProgramRecipe } from '@/engine/ops/programPreparation';
 import type { ProgramCache } from './programCache';
@@ -66,16 +66,16 @@ export class IdleProgramWarmup {
     const priority: AdjustmentOpType[] = ['color-temperature', 'vibrance', 'exposure', 'brightness-contrast',
       'clarity', 'sharpen', 'gaussian-blur', 'levels', 'channel-mixer', 'vignette', 'film-grain', 'sepia', 'glow', 'invert-perceptual'];
     // Ask uses an 8px clarity radius and a 1.5px sharpening radius; menus use registry defaults.
-    const askClarity = createAdjustmentNode('clarity');
+    const askClarity = createNewAdjustmentNode('clarity');
     askClarity.params.radius = 8;
-    const askSharpen = createAdjustmentNode('sharpen');
+    const askSharpen = createNewAdjustmentNode('sharpen');
     askSharpen.params.stdDev = 1.5;
     for (const recipe of sharedPreviewPrograms) {
       this.requested.add(recipe.key);
       this.queue.set(recipe.key, recipe);
     }
     this.enqueue(priority.map(type => type === 'clarity' ? askClarity : type === 'sharpen' ? askSharpen : createAdjustmentNode(type)), 4096, 4096);
-    this.enqueue([createAdjustmentNode('clarity'), createAdjustmentNode('sharpen')], 4096, 4096);
+    this.enqueue([createNewAdjustmentNode('clarity'), createNewAdjustmentNode('sharpen')], 4096, 4096);
     this.enqueue(OP_PRESETS.flatMap(preset => preset.nodes.map(entry => ({
       ...createAdjustmentNode(entry.type), params: { ...createAdjustmentNode(entry.type).params, ...entry.params },
     }))), 4096, 4096);

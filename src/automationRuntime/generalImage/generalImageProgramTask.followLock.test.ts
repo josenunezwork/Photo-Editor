@@ -1,25 +1,33 @@
 import { expect, it } from 'vitest';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { followedLockMask } from './generalImageProgramTask';
+import { PASTE_ZONE_MAX_RUNS, PASTE_ZONE_TOO_COMPLEX, pasteZoneLabels, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { encodeCropPasteZone, followedWriteArea } from './generalImageProgramTask';
 
-// Six pixels in a row: in the mask | allowed and changed | allowed, unchanged | allowed but protected, changed | not allowed, changed | idle
-const image = (rgba: readonly (readonly number[])[]) => encodeGeneralImagePixels(6, 1, Uint8Array.from(rgba.flat()))!;
-const grey = [90, 90, 90, 255], lit = [140, 140, 140, 255], none = [0, 0, 0, 0];
-const mask = { ...image([[255, 255, 255, 255], none, none, none, none, none]), id: 'mask', name: 'Mask', role: 'mask' as const };
-const before = image([grey, grey, grey, grey, grey, grey]), after = image([lit, lit, grey, lit, lit, grey]);
-const soft = (blue: number) => image([[255, 0, 0, 255], [0, 0, blue, 255], [0, 0, blue, 255], [0, 255, blue, 255], [0, 0, 0, 255], [0, 0, 0, 255]]);
-const open = (rgba: Uint8Array) => [0, 1, 2, 3, 4, 5].filter(i => rgba[i * 4 + 3]! > 0);
+// A 6 x 1 crop at (1, 1) of an 8 x 2 photo: written | may follow, changed | may follow, unchanged | protected | neither, changed | idle
+const crop = { width: 6, height: 1, roi: { x: 1, y: 1, width: 6, height: 1 } }, stage = { width: 8, height: 2 };
+const write = Uint8Array.from([255, 0, 0, 0, 0, 0]), follow = Uint8Array.from([0, 255, 255, 0, 0, 0]);
+const photo = (tones: readonly number[]) => { const data = new Uint8Array(64).fill(90); tones.forEach((tone, i) => data.fill(tone, (9 + i) * 4, (9 + i) * 4 + 3)); return data; };
+const before = photo([90, 90, 90, 90, 90, 90]), pixels = (tones: readonly number[]) => encodeGeneralImagePixels(8, 2, photo(tones))!;
 
-it('the lock opens only for an allowed, unprotected pixel the composition really changed', () => {
-  const lock = followedLockMask(mask, soft(40), before, after)!;
-  expect(open(lock.rgba)).toEqual([0, 1]);
-  expect(open(decodeGeneralImagePixels(lock.asset)!)).toEqual([0, 1]);
-  expect(open(decodeGeneralImagePixels(mask)!), 'the sent mask is not edited').toEqual([0]);
+it('the lock opens only for an allowed pixel the composition really changed', () => {
+  expect([...followedWriteArea(write, follow, crop, before, pixels([140, 140, 90, 140, 140, 90]))!]).toEqual([255, 255, 0, 0, 0, 0]);
+  expect([...write], 'the write area itself is not edited').toEqual([255, 0, 0, 0, 0, 0]);
 });
 
-it('the sent mask is the lock when no allowance was given, nothing was followed, or the grids differ', () => {
-  expect(followedLockMask(mask, soft(0), before, after)).toBeNull();
-  expect(followedLockMask(mask, null, before, after)).toBeNull();
-  expect(followedLockMask(mask, soft(40), before, before)).toBeNull();
-  expect(followedLockMask(mask, soft(40), before, encodeGeneralImagePixels(3, 2, new Uint8Array(24))!)).toBeNull();
+it('the write area stays as it was when nothing may be or was followed, or the grids differ', () => {
+  expect(followedWriteArea(write, undefined, crop, before, pixels([140, 140, 90, 140, 140, 90]))).toBeUndefined();
+  expect(followedWriteArea(write, follow, crop, before, pixels([140, 90, 90, 90, 90, 90]))).toBeUndefined();
+  expect(followedWriteArea(write, follow, crop, before, encodeGeneralImagePixels(3, 2, new Uint8Array(24))!)).toBeUndefined();
+});
+
+it('labels the crop on the photo, with protection over everything and the paste area over the sent mask', () => {
+  const zone = { core: write, protect: Uint8Array.from([0, 0, 0, 255, 0, 0]), follow: Uint8Array.from([0, 255, 255, 255, 0, 0]) };
+  const of = (value: ReturnType<typeof encodeCropPasteZone>) => [...pasteZoneLabels(value as GeneralImagePasteZone)].slice(8);
+  expect(of(encodeCropPasteZone(zone, write, crop, stage))).toEqual([0, 5, 8, 8, 2, 0, 0, 0]);
+  expect(of(encodeCropPasteZone({ ...zone, paste: Uint8Array.from([255, 255, 0, 255, 0, 0]) }, write, crop, stage))).toEqual([0, 5, 4, 8, 2, 0, 0, 0]);
+});
+
+it('says so when the zone is over the cap, instead of sending half of it', () => {
+  const width = 2 * PASTE_ZONE_MAX_RUNS + 2, every = Uint8Array.from({ length: width }, (_, i) => i % 2 ? 255 : 0), none = new Uint8Array(width);
+  expect(encodeCropPasteZone({ core: none, protect: none }, every, { width, height: 1, roi: { x: 0, y: 0, width, height: 1 } }, { width, height: 1 })).toBe(PASTE_ZONE_TOO_COMPLEX);
 });

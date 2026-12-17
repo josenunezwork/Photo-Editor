@@ -113,7 +113,7 @@ describe('Gemini outbound request bytes', () => {
     const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
     expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
     expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect/u);
-    expect(digest).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
+    expect(digest).toBe('1143b47e850e24cae6b9b951623912f8b29f0e97b48e276fb2fc96ddb8aa9439');
   });
 
   it('sends Nano Banana 3 the same regional removal wire shape on its own model, with no max_output_tokens', async () => {
@@ -172,7 +172,7 @@ describe('Gemini outbound request bytes', () => {
       imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
       softZone: encodeGeneralImagePixels(width, height, zoneBytes)!,
     };
-    expect(await outboundDigest(adapter, request, sent)).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
+    expect(await outboundDigest(adapter, request, sent)).toBe('1143b47e850e24cae6b9b951623912f8b29f0e97b48e276fb2fc96ddb8aa9439');
     sent.length = 0;
     const offGrid = { ...request, softZone: encodeGeneralImagePixels(1, 1, new Uint8Array([255, 0, 0, 255]))! };
     await expect(adapter.imageEdit(offGrid, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });

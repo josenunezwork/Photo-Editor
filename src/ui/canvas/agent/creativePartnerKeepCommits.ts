@@ -1,7 +1,6 @@
 // Keep commits for Ask's denoise, subject frame / floor shadow and mark-removal drafts. Only Keep
 // reaches these. `vite.config.ts` pins them to `agent-run`, Ask's own chunk, so a Keep never needs
 // another download: the person may be offline, or a deploy may have replaced the files.
-import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
@@ -78,61 +77,14 @@ export function createCreativePartnerKeepGuardV1(input: Readonly<{
 
 type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
 
-const NLM_FULL_RES_WORKING_EDGE = 1024;
-
-/**
- * Full-size denoise for Keep: exact NLM at <= 1024 px, and Laplacian-band NLM + high-frequency
- * grain soft-thresholding above 1024 px so 12-50 MP photographs keep full-resolution sharp edges.
- */
+/** Noise reduction for Keep: the menu's filter on every pixel of the photo, so kept edges are as sharp as they were. */
 export async function computeFullSizeDenoiseV1(
   source: ReadbackPixels,
   denoisePermille: number,
   signal: AbortSignal,
   runDenoise: DenoiseKernelRunnerV1,
 ): Promise<Uint8Array | null> {
-  const { width, height, data } = source;
-  const h = denoiseFilterStrengthHV1(denoisePermille);
-  const longEdge = Math.max(width, height);
-  if (longEdge <= NLM_FULL_RES_WORKING_EDGE) {
-    return runDenoise(data, width, height, h, signal);
-  }
-  const scale = NLM_FULL_RES_WORKING_EDGE / longEdge;
-  const workW = Math.max(1, Math.round(width * scale));
-  const workH = Math.max(1, Math.round(height * scale));
-  const downsampled = resampleBilinearUncached(
-    { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) },
-    workW,
-    workH,
-  );
-  if (signal.aborted) return null;
-  const denoisedLow = await runDenoise(
-    new Uint8Array(downsampled.data.buffer, downsampled.data.byteOffset, downsampled.data.byteLength),
-    workW,
-    workH,
-    h,
-    signal,
-  );
-  if (!denoisedLow || signal.aborted) return null;
-  const upsampledOrig = resampleBilinearUncached(downsampled, width, height);
-  const upsampledLow = resampleBilinearUncached(
-    { width: workW, height: workH, data: new Uint8ClampedArray(denoisedLow.buffer, denoisedLow.byteOffset, denoisedLow.byteLength) },
-    width,
-    height,
-  );
-  const out = new Uint8Array(data.length);
-  const threshold = Math.max(1, Math.round(h * 0.55));
-  const origBytes = upsampledOrig.data;
-  const lowBytes = upsampledLow.data;
-  for (let i = 0; i < data.length; i += 4) {
-    for (let c = 0; c < 3; c += 1) {
-      const detail = data[i + c]! - origBytes[i + c]!;
-      const shrunk = detail > threshold ? detail - threshold : detail < -threshold ? detail + threshold : 0;
-      const sum = lowBytes[i + c]! + shrunk;
-      out[i + c] = sum <= 0 ? 0 : sum >= 255 ? 255 : sum;
-    }
-    out[i + 3] = data[i + 3]!;
-  }
-  return out;
+  return runDenoise(source.data, source.width, source.height, denoiseFilterStrengthHV1(denoisePermille), signal);
 }
 
 function maskCoverage(alpha8: Uint8Array): 'none' | 'some' | 'all' {
@@ -748,7 +700,8 @@ export interface CreativePartnerAdapterKeepV1 {
   readonly readHistoryEnvironment: () => Readonly<{ document: Document | null; bridge: LayerResourceBridge | null }> | null;
   readonly initialBridge: LayerResourceBridge;
   readonly storage: 'rgba16f-float32' | 'rgba8';
-  readonly singleLayerCutoutCandidate: boolean;
+  /** The photo may be see-through: a cutout, or a photo whose own mask hides part of it. */
+  readonly photoSeeThrough: boolean;
   readonly committedResources: Map<string, CreativePartnerRetainedResourceV1>;
   pendingResources: Map<string, CreativePartnerRetainedResourceV1> | null;
   pendingOwner: CreativePartnerResourceOwnerV1 | null;
@@ -771,7 +724,7 @@ export interface CreativePartnerAdapterKeepV1 {
 
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
-  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
+  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, photoSeeThrough } = a;
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -871,10 +824,10 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       // With every look dropped the Keep is a crop alone: no look means no edge outside which the photo must be unchanged.
       const cropAlone = c.split.changesDocumentPixelsOrGeometry && built.proofStages.length === 0;
       if (!cropAlone && !await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
-        sourceAllowsTranslucent: singleLayerCutoutCandidate,
+        sourceAllowsTranslucent: photoSeeThrough,
         isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
         onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
-      const allowTranslucent = singleLayerCutoutCandidate
+      const allowTranslucent = photoSeeThrough
         || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
           && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
           && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
@@ -897,7 +850,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
 export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKeepV1, review: CreativeAssignmentPublicationReviewV1,
   signal?: AbortSignal): Promise<CreativePartnerKeepOutcomeV1> {
   const { reviews, claims, claimCandidates, refinedMasks, current, absent, displayedCurrent, clear, localMaskedCrop, compiler, renderer, registry,
-    block, storage, singleLayerCutoutCandidate, keptTransparentBackdrop, ports, denoiseRunner, initialBridge, initialDocumentEpoch,
+    block, storage, photoSeeThrough, keptTransparentBackdrop, ports, denoiseRunner, initialBridge, initialDocumentEpoch,
     initialContextGeneration, rebaseGeometryKeep } = a;
     const ticket = reviews.get(review); reviews.delete(review);
     if (!ticket) return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
@@ -953,7 +906,7 @@ export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKe
             masks: c.keepMasks ?? c.masks, anchorDocument: claimed.anchor.document, anchorHistory: claimed.anchor.history,
             globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document,
             resourcePlan: built.resourcePlan, onRecovery: block, renderer,
-            bridge: initialBridge, storage, allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+            bridge: initialBridge, storage, allowTranslucent: photoSeeThrough || keptTransparentBackdrop,
             commitDocumentGeometry: ports.commitDocumentGeometry, runDenoise: denoiseRunner.run,
             keepCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c) });
           if (made.code === 'changed-since') return { code: 'committed' as const, historyCommand: made.historyCommand };

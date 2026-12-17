@@ -9,7 +9,7 @@ import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structura
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   buildRemovalZone,
@@ -1906,18 +1906,17 @@ export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer:
 }
 
 /**
- * The one regional paid call's brief for a reviewer finding, from structured fields only (paidRemovalBrief): the grounded
- * target noun, else the target part's label, plus the reliable neighbours the crop shows. A finding describes what is
- * wrong ("the cable and both plugs remain clearly visible as ghosts"); an image model given that sentence can redraw the
- * parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them), and its wording changed every run.
- * The finding is used only when the target has neither a noun nor a label.
+ * The regional paid call's brief from structured fields only (paidRemovalBrief): the grounded target noun, else the target
+ * part's label, plus the reliable neighbours the crop shows. A finding describes what is wrong ("the cable and both plugs
+ * remain clearly visible as ghosts"); an image model given that sentence can redraw the parts it names (live 2026-12-07:
+ * both plugs redrawn inside a matte that held them), and its wording changed every run.
+ * Neither the request nor the layer's intent is read: either can name another object or carry personal details.
  */
 function regionalRemovalInstruction(
-  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, note: string,
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size,
 ): string {
   const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
   const noun = removalTargetNoun(program, layer);
-  if (!noun && fields.target === PAID_REMOVAL_FALLBACK_TARGET) return `surrounding surface texture with no trace of ${note}`;
   return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
 }
 
@@ -2058,7 +2057,8 @@ function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): vo
 /**
  * The paid `remove` detail for a witness escalation: one positive clause naming the grounded target noun and the
  * neighbours it must leave alone (the layer's protected parts, then reliable product parts touching the target), never
- * a reviewer's prose about what went wrong.
+ * a reviewer's prose about what went wrong. With no name the target is the fallback paidPatchPrompt recognises, so no
+ * stand-in noun reaches the image model.
  */
 export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
   const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
@@ -2068,18 +2068,16 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const nounOf = (ref: PartRef): string | null => {
     const query = 'part' in ref ? program.queries.find(item => item.id === ref.part)?.query : undefined;
     if (query?.kind === 'find') return clean(query.noun) || null;
-    if (query?.kind === 'mark-stroke') return 'mark';
-    const label = partOf(ref)?.label;
+    const label = plainPartLabel(partOf(ref)?.label ?? '');
     return label ? clean(label) || null : null;
   };
   const targets: Array<PartRef> = [];
   collectMatteParts(layer?.where, targets);
   const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
-  // The same grounded noun the review-finding route names (every included text find); part labels only without one.
   const named = layer ? removalTargetNoun(program, layer) : null;
   const target = named ? `the ${clean(named, 120).replace(/^(?:the|a|an)\s+/iu, '')}`
     : targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
-      : 'the removed object';
+      : `the ${PAID_REMOVAL_FALLBACK_TARGET}`;
   const protectedRefs: Array<PartRef> = [];
   collectMatteParts(layer?.protect, protectedRefs);
   const targetParts = targets.map(partOf).filter(part => part !== undefined);
@@ -2091,7 +2089,7 @@ export function regionalRemovalBrief(program: LayerProgram, layerId: string, sce
   const neighbours = [...new Set([
     ...protectedRefs.map(nounOf),
     ...scene.parts.filter(part => part.reliable && BRIEF_NEIGHBOUR_KINDS.has(part.kind) && !targetIds.has(part.id) && touches(part.box))
-      .map(part => clean(part.label) || null),
+      .map(part => clean(plainPartLabel(part.label) ?? '') || null),
   ].filter((noun): noun is string => noun !== null && !targetNouns.includes(noun)))].slice(0, 3);
   const keep = neighbours.length
     ? `, keeping ${neighbours.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(', ')} unchanged` : '';
@@ -3634,7 +3632,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const carriedPass1Read = (read: RemovalWitnessRead | null | undefined): { pass1Read?: RemovalWitnessRead } =>
     read && shouldEscalateRemoval(read.defects).escalate ? { pass1Read: read } : {};
   /**
-   * `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence.
+   * `instruction` `{ note }`: a finding, a follow-up or the planner's own prompt. It only asks for the call; the brief
+   * is regionalRemovalInstruction's, never its sentence. A string is regionalRemovalBrief's own wording.
    * `pass1Read`: the pass-1 witness read of `draft` for the layer; carried to the comparison only when it flagged the draft.
    */
   const dispatchRegionalRepair = async (
@@ -3669,7 +3668,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
     const brief = typeof instruction === 'string' ? instruction
-      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, instruction.note);
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize);
     const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
@@ -5040,6 +5039,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             && reviewerDecidesPaidShowdown(evidence.regionalRoute, comparison.reason);
           if (comparison.winner === 'local' && !reviewerDecides) {
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
+              : comparison.reason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
               : 'The paid patch did not improve the checked removal.';
             if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             const wasEvaluating = evaluatingRepair;
@@ -5701,7 +5701,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (regionalFollowupLayerId && !candidateWasPaid && !measured.fastFailed) {
           const layerId = regionalFollowupLayerId;
           regionalFollowupLayerId = null;
-          const dispatched = await dispatchRegionalRepair('followup', activeProgram, layerId, input.regionalRepairInstruction!, execution);
+          const dispatched = await dispatchRegionalRepair('followup', activeProgram, layerId, { note: input.regionalRepairInstruction! }, execution);
           const halted = checkLive(program);
           if (halted) return halted;
           if (dispatched) {
@@ -6982,10 +6982,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (parsedRepair.kind === 'layer-program-repair') {
       const generativeReplacement = parsedRepair.replacementLayers.find(layer => layer.kind === 'patch' && 'generative' in layer.source);
       if (generativeReplacement?.kind === 'patch' && 'generative' in generativeReplacement.source) {
-        // The planner's own generative layer is never dispatched: its matte and frame are unchecked. The host sends
-        // its prompt as one regional call on the target removal layer's registered matte, or refuses it.
+        // The planner's own generative layer is never dispatched: its matte, frame and wording are unchecked. The host
+        // sends one regional call, in its own words, on the target removal layer's registered matte, or refuses it.
         const dispatched = await dispatchRegionalRepair('planner-repair', program, parsedRepair.targetLayerId,
-          generativeReplacement.source.generative.prompt, repairDraft);
+          { note: generativeReplacement.source.generative.prompt }, repairDraft);
         const dispatchHalted = checkLive(program);
         if (dispatchHalted) return dispatchHalted;
         if (dispatched) {

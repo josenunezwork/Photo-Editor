@@ -326,6 +326,6 @@ export async function createMultiLayerMergeWorkerHost(): Promise<MultiLayerMerge
   if (typeof Worker !== 'function') {
     return null;
   }
-  const { default: MultiLayerMergeWorker } = await import('./multiLayerMerge.worker?worker');
-  return new MultiLayerMergeWorkerHost(() => new MultiLayerMergeWorker());
+  const { createMultiLayerMergeWorker } = await import('./multiLayerMergeWorkerFactory');
+  return new MultiLayerMergeWorkerHost(createMultiLayerMergeWorker);
 }

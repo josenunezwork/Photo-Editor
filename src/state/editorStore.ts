@@ -122,7 +122,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -6033,7 +6033,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const node = createAdjustmentNode(type);
+      const node = createNewAdjustmentNode(type);
       const label = getOpDefinition(type).label;
       const after = updateLayer(before, layer.id, (current) => ({
         ...current,
@@ -6917,7 +6917,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedLayerIds = [...get().selectedLayerIds];
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
-      const node = createAdjustmentNode(type);
+      const node = createNewAdjustmentNode(type);
       const label = getOpDefinition(type).label;
       const layer = createAdjustmentLayer({
         name: label,

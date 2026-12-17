@@ -9,7 +9,8 @@ import {
   validateRawSnapshotByteLimit,
   type RawTextureSnapshot,
 } from './gl/rawTextureSnapshot';
-import type { DocumentGeometryOperation, DocumentGeometryPlan, DocumentGeometryResourceEntry } from '@/lib/document/documentGeometry';
+import { resampleWeights } from '@/lib/export/resampleWeights';
+import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan, DocumentGeometryResourceEntry } from '@/lib/document/documentGeometry';
 
 /**
  * UI-neutral resource work for a manually initiated whole-document geometry
@@ -20,6 +21,8 @@ export interface DocumentGeometryResourceWork {
   readonly beforePlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly afterPlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly operation: DocumentGeometryOperation;
+  /** For the masks that were moved, by layer: the crop that cuts them instead of `operation`. */
+  readonly movedMaskCrops?: ReadonlyMap<string, CropOperation>;
 }
 
 export type InvertibleDocumentGeometryOperation = Extract<
@@ -65,6 +68,7 @@ export function sliceDocumentGeometryResourceWork(
     beforePlan: work.beforePlan.slice(start, end),
     afterPlan: work.afterPlan.slice(start, end),
     operation: work.operation,
+    movedMaskCrops: work.movedMaskCrops,
   });
 }
 
@@ -118,6 +122,7 @@ export function planDocumentGeometryResources(plan: DocumentGeometryPlan): Docum
     beforePlan: normalizeAgentDocumentGeometryResourcePlan(beforePlan),
     afterPlan: normalizeAgentDocumentGeometryResourcePlan(afterPlan),
     operation: plan.operation,
+    movedMaskCrops: new Map(plan.resourceEntries.flatMap(entry => entry.movedMaskCrop ? [[entry.layerId, entry.movedMaskCrop] as const] : [])),
   });
 }
 
@@ -205,33 +210,138 @@ function writeSample(target: Float32Array | Uint8Array, index: number, value: nu
   target[index] = float ? quantizeDocumentGeometryHalf(value) : Math.max(0, Math.min(255, Math.round(value)));
 }
 
+/**
+ * Resizes as the export does: Lanczos over every source pixel when shrinking, with ringing held to the range under
+ * the pixel, and interpolation when enlarging. Photo colour counts by its alpha, so a cut-out edge takes nothing from
+ * the hidden colour beyond it; a mask's channels are filtered as they are. `gl/separableResample.ts` is the GPU twin.
+ */
+function resampleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, frame: SnapshotFrame): RawTextureSnapshot {
+  const output = outputData(snapshot, width, height);
+  const float = output instanceof Float32Array;
+  const coverage = snapshot.role !== 'resource-mask';
+  const unit = float ? 1 : 255;
+  const columns = resampleWeights(frame.width, width), rows = resampleWeights(frame.height, height);
+  const limitRows = height < frame.height, limitColumns = width < frame.width;
+  const row = new Float64Array(frame.width * 4);
+  const low = new Float64Array(row.length), high = new Float64Array(row.length);
+  const lowColour = new Float64Array(row.length), highColour = new Float64Array(row.length);
+  const value = new Float64Array(4), min = new Float64Array(4), max = new Float64Array(4);
+  const minColour = new Float64Array(3), maxColour = new Float64Array(3);
+  const clamp = (sample: number, from: number, to: number) => Math.min(to, Math.max(from, sample));
+  for (let y = 0; y < height; y += 1) {
+    const vertical = rows[y]!;
+    row.fill(0);
+    if (limitRows) { low.fill(Infinity); high.fill(-Infinity); lowColour.fill(Infinity); highColour.fill(-Infinity); }
+    for (let k = 0; k < vertical.values.length; k += 1) {
+      const sourceY = vertical.start + k, weight = vertical.values[k]!;
+      const core = limitRows && sourceY >= vertical.coreStart && sourceY < vertical.coreEnd;
+      let at = ((frame.y + sourceY) * snapshot.width + frame.x) * 4;
+      for (let p = 0; p < row.length; p += 4, at += 4) {
+        const alpha = snapshot.data[at + 3]!;
+        const scale = coverage ? alpha / unit : 1;
+        for (let channel = 0; channel < 4; channel += 1) {
+          const raw = snapshot.data[at + channel]!;
+          const part = channel < 3 ? raw * scale : raw;
+          row[p + channel]! += part * weight;
+          if (!core) continue;
+          if (part < low[p + channel]!) low[p + channel] = part;
+          if (part > high[p + channel]!) high[p + channel] = part;
+          if (channel < 3 && alpha > 0) {
+            if (raw < lowColour[p + channel]!) lowColour[p + channel] = raw;
+            if (raw > highColour[p + channel]!) highColour[p + channel] = raw;
+          }
+        }
+      }
+    }
+    if (limitRows) for (let p = 0; p < row.length; p += 4) {
+      for (let channel = 3; channel >= 0; channel -= 1) row[p + channel] = clamp(row[p + channel]!, low[p + channel]!, high[p + channel]!);
+      const alpha = row[p + 3]! / unit;
+      if (coverage && alpha > 0) for (let channel = 0; channel < 3; channel += 1) {
+        row[p + channel] = clamp(row[p + channel]!, lowColour[p + channel]! * alpha, highColour[p + channel]! * alpha);
+      }
+    }
+    for (let x = 0; x < width; x += 1) {
+      const horizontal = columns[x]!;
+      value.fill(0); min.fill(Infinity); max.fill(-Infinity); minColour.fill(Infinity); maxColour.fill(-Infinity);
+      for (let k = 0; k < horizontal.values.length; k += 1) {
+        const sourceX = horizontal.start + k, weight = horizontal.values[k]!, at = sourceX * 4;
+        const core = limitColumns && sourceX >= horizontal.coreStart && sourceX < horizontal.coreEnd;
+        const alpha = row[at + 3]! / unit;
+        for (let channel = 0; channel < 4; channel += 1) {
+          const part = row[at + channel]!;
+          value[channel]! += part * weight;
+          if (!core) continue;
+          if (part < min[channel]!) min[channel] = part;
+          if (part > max[channel]!) max[channel] = part;
+          if (coverage && channel < 3 && alpha > 0) {
+            minColour[channel] = Math.min(minColour[channel]!, part / alpha);
+            maxColour[channel] = Math.max(maxColour[channel]!, part / alpha);
+          }
+        }
+      }
+      if (limitColumns) for (let channel = 0; channel < 4; channel += 1) value[channel] = clamp(value[channel]!, min[channel]!, max[channel]!);
+      const at = (y * width + x) * 4;
+      if (coverage) {
+        const alpha = value[3]! / unit;
+        const hidden = ((frame.y + Math.floor((y + .5) * frame.height / height)) * snapshot.width + frame.x + Math.floor((x + .5) * frame.width / width)) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          // A clear pixel keeps the colour beneath it for tools that bring it back.
+          if (!(alpha > 0)) value[channel] = snapshot.data[hidden + channel]!;
+          else {
+            value[channel]! /= alpha;
+            if (limitColumns) value[channel] = clamp(value[channel]!, minColour[channel]!, maxColour[channel]!);
+          }
+        }
+      }
+      for (let channel = 0; channel < 4; channel += 1) writeSample(output, at + channel, value[channel]!, float);
+    }
+  }
+  return copyMetadata(snapshot, width, height, output);
+}
+
+interface SnapshotFrame { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
 function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, sampling: 'bilinear' | 'nearest',
-  frame = { x: 0, y: 0, width: snapshot.width, height: snapshot.height }): RawTextureSnapshot {
+  frame: SnapshotFrame = { x: 0, y: 0, width: snapshot.width, height: snapshot.height }): RawTextureSnapshot {
+  if (sampling !== 'nearest') return resampleSnapshot(snapshot, width, height, frame);
   const output = outputData(snapshot, width, height);
   const float = output instanceof Float32Array;
   for (let y = 0; y < height; y += 1) {
-    const sourceY = Math.max(0, Math.min(frame.height - 1, (y + .5) * frame.height / height - .5));
+    const nearestY = frame.y + Math.floor(Math.max(0, Math.min(frame.height - 1, (y + .5) * frame.height / height - .5)) + .5);
     for (let x = 0; x < width; x += 1) {
-      const sourceX = Math.max(0, Math.min(frame.width - 1, (x + .5) * frame.width / width - .5));
-      const outputIndex = (y * width + x) * 4;
-      if (sampling === 'nearest') {
-        const nearestX = frame.x + Math.floor(sourceX + .5);
-        const nearestY = frame.y + Math.floor(sourceY + .5);
-        for (let channel = 0; channel < 4; channel += 1) writeSample(output, outputIndex + channel, sample(snapshot, nearestX, nearestY, channel), float);
-        continue;
-      }
-      const floorX = Math.floor(sourceX);
-      const floorY = Math.floor(sourceY);
-      const left = frame.x + floorX;
-      const top = frame.y + floorY;
-      const right = frame.x + Math.min(frame.width - 1, floorX + 1);
-      const bottom = frame.y + Math.min(frame.height - 1, floorY + 1);
-      const tx = sourceX - floorX;
-      const ty = sourceY - floorY;
+      const nearestX = frame.x + Math.floor(Math.max(0, Math.min(frame.width - 1, (x + .5) * frame.width / width - .5)) + .5);
+      for (let channel = 0; channel < 4; channel += 1) writeSample(output, (y * width + x) * 4 + channel, sample(snapshot, nearestX, nearestY, channel), float);
+    }
+  }
+  return copyMetadata(snapshot, width, height, output);
+}
+
+/** Whether a crop reads between pixels or past the edges, which a copy or a scaled copy of whole pixels cannot do. */
+export function cropResamples(crop: CropOperation, before: { readonly width: number; readonly height: number }): boolean {
+  const scaled = crop.outputSquarePixels !== undefined && crop.outputSquarePixels !== crop.width;
+  return Boolean(crop.angle) || !Number.isInteger(crop.x) || !Number.isInteger(crop.y)
+    || scaled && (crop.x < 0 || crop.y < 0 || crop.x + crop.width > before.width || crop.y + crop.height > before.height);
+}
+
+/** Turns the snapshot about its middle and crops it. Between pixels and outside the old edges it reads as a photo layer's own mask does when drawn. */
+function turnedCropSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, crop: CropOperation): RawTextureSnapshot {
+  const output = outputData(snapshot, width, height);
+  const float = output instanceof Float32Array;
+  const cosine = Math.cos(crop.angle ?? 0), sine = Math.sin(crop.angle ?? 0);
+  const centerX = snapshot.width / 2, centerY = snapshot.height / 2;
+  for (let y = 0; y < height; y += 1) {
+    const fromCenterY = (height - y - .5) * crop.height / height + crop.y - centerY;
+    for (let x = 0; x < width; x += 1) {
+      const fromCenterX = (x + .5) * crop.width / width + crop.x - centerX;
+      const sourceX = centerX + cosine * fromCenterX + sine * fromCenterY;
+      const sourceY = centerY - sine * fromCenterX + cosine * fromCenterY;
+      if (sourceX < 0 || sourceY < 0 || sourceX >= snapshot.width || sourceY >= snapshot.height) continue;
+      const left = Math.floor(sourceX - .5), bottom = Math.floor(snapshot.height - sourceY - .5);
+      const tx = sourceX - .5 - left, ty = snapshot.height - sourceY - .5 - bottom;
       for (let channel = 0; channel < 4; channel += 1) {
-        const topValue = sample(snapshot, left, top, channel) * (1 - tx) + sample(snapshot, right, top, channel) * tx;
-        const bottomValue = sample(snapshot, left, bottom, channel) * (1 - tx) + sample(snapshot, right, bottom, channel) * tx;
-        writeSample(output, outputIndex + channel, topValue * (1 - ty) + bottomValue * ty, float);
+        const low = sample(snapshot, left, bottom, channel) * (1 - tx) + sample(snapshot, left + 1, bottom, channel) * tx;
+        const high = sample(snapshot, left, bottom + 1, channel) * (1 - tx) + sample(snapshot, left + 1, bottom + 1, channel) * tx;
+        writeSample(output, (y * width + x) * 4 + channel, low * (1 - ty) + high * ty, float);
       }
     }
   }
@@ -286,6 +396,7 @@ function resizeOffset(operation: Extract<DocumentGeometryOperation, { readonly k
 function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number): RawTextureSnapshot {
   if (operation.kind === 'scale-image') return scaleSnapshot(snapshot, width, height, operation.sampling ?? 'bilinear');
   if (operation.kind === 'crop') {
+    if (cropResamples(operation, snapshot)) return turnedCropSnapshot(snapshot, width, height, operation);
     if (operation.outputSquarePixels === undefined || operation.outputSquarePixels === operation.width) {
       return translatedSnapshot(snapshot, width, height, -operation.x, -operation.y);
     }
@@ -303,6 +414,7 @@ function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeom
 function transformedEntry(
   entry: ResourceSnapshotEntry,
   operation: DocumentGeometryOperation,
+  maskOperation: DocumentGeometryOperation,
   after: AgentDocumentGeometryResourcePlanEntry,
   transform: (snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number) => RawTextureSnapshot,
 ): ResourceSnapshotEntry {
@@ -310,7 +422,7 @@ function transformedEntry(
   let mask: RawTextureSnapshot | null = null;
   try {
     source = entry.source ? transform(entry.source, operation, after.width, after.height) : null;
-    mask = entry.mask ? transform(entry.mask, operation, after.width, after.height) : null;
+    mask = entry.mask ? transform(entry.mask, maskOperation, after.width, after.height) : null;
     return Object.freeze({ layerId: entry.layerId, source, mask });
   } catch (error) {
     source?.data.fill(0);
@@ -345,7 +457,7 @@ export function transformDocumentGeometryResourceBundle(
   const entries: ResourceSnapshotEntry[] = [];
   try {
     for (let index = 0; index < before.entries.length; index += 1) {
-      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!, transformSnapshot));
+      entries.push(transformedEntry(before.entries[index]!, work.operation, work.movedMaskCrops?.get(before.entries[index]!.layerId) ?? work.operation, work.afterPlan[index]!, transformSnapshot));
     }
     return normalizeAgentDocumentGeometryResourceBundle(work.afterPlan, { entries, byteLength: expectedAfterBytes }, limit);
   } catch (error) {

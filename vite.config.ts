@@ -85,6 +85,7 @@ import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { minifyLiteRtRuntime } from './scripts/minify-litert-runtime';
+import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
 const exportJpegEncoderSpecifier = 'jpeg-js/lib/encoder.js';
 const require = createRequire(import.meta.url);
@@ -582,6 +583,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/perspectiveStraighten.ts',
     'src/lib/automation/generalImage/photoPhysicsProfile.ts',
     'src/lib/automation/generalImage/recolorNamedSwatches.ts',
+    // paidPatchPrompt's name shortener; unpinned it lands in agent-image-task and the kernels import the task back.
+    'src/lib/automation/generalImage/removalTargetWords.ts',
     'src/lib/automation/generalImage/roleProgramTypes.ts',
     'src/lib/automation/generalImage/sceneModelTypes.ts',
     'src/lib/automation/generalImage/screenedPoissonBlend.ts',
@@ -1135,6 +1138,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/median.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/nlm.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDenoise.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/retinex.ts' },
@@ -2414,7 +2418,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently

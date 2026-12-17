@@ -1,11 +1,11 @@
 import type { Document } from '@/model/Document';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Command, HistoryState } from '@/state/history';
-import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { canonicalNativeModelV1 as canonical } from '@/lib/automation/agent/creativePartner/existingGraphSnapshot';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 
 export type DemonstrationValueV1 = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' }>;
@@ -38,8 +38,6 @@ export interface DemonstrationClassifiedV1 {
   readonly changed: boolean;
 }
 
-const budget = Object.freeze({ maxDepth: 20, maxNodes: 100_000, maxStringCodeUnits: 1_048_576, maxUtf8Bytes: 2_097_152 });
-const canonical = (value: unknown): string => canonicalStableJson(value, budget);
 const refuse = (reason: DemonstrationRefusalV1): DemonstrationRefusedV1 => Object.freeze({ code: 'refused', reason });
 
 /** Called only in response to explicit history selection, never by a passive edit observer. */

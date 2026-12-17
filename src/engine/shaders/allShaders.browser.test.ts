@@ -16,6 +16,7 @@ import * as blur from './ops/blur';
 import * as color from './ops/color';
 import * as composite from './ops/composite';
 import * as distort from './ops/distort';
+import * as edgeSafeDetail from './ops/edgeSafeDetail';
 import * as maskedColorFill from './ops/maskedColorFill';
 import * as maskedGaussianBlur from './ops/maskedGaussianBlur';
 import * as noise from './ops/noise';
@@ -50,6 +51,7 @@ const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'ops/color.ts': color,
   'ops/composite.ts': composite,
   'ops/distort.ts': distort,
+  'ops/edgeSafeDetail.ts': edgeSafeDetail,
   'ops/maskedColorFill.ts': maskedColorFill,
   'ops/maskedGaussianBlur.ts': maskedGaussianBlur,
   'ops/noise.ts': noise,

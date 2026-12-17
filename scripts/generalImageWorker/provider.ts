@@ -20,6 +20,7 @@ import { prepareGeneralImageModelContract, validateGeneralImageModelProposal, ge
 import { createHash } from 'node:crypto';
 import { parseProviderUsage, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
 import { matchesProviderRoutingPolicy } from './policyIdentity';
+import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
 
 import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, generalImageModelRefusalCauseForStatus } from '@/lib/automation/generalImage/errors';
@@ -169,12 +170,17 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   const unavailableCore = { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, critic: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, 'expert-critic': { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 24, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
   const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair), critic: Object.freeze(unavailableCore.critic), 'expert-critic': Object.freeze(unavailableCore['expert-critic']) });
   let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
+  let newerModel = null as string | null;
+  // Planner, critic, repair, sample choice and the variant selector share one memory of models that answered as another.
+  const answered = createAnsweredModelGuard();
+  const replacedModel = (receipt: GeneralImageModelReceipt | null = null) => new GeneralImageModelTurnError('provider-refused', receipt, 'the reply named another model', 'model-replaced');
+  const refuseReplaced = (model: string) => { if (answered.replaced(model)) throw replacedModel(); };
   const routing = async (signal: AbortSignal): Promise<GeneralImageModelRoutingPolicy> => {
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     if (!resolution) {
       const controller = new AbortController();
       const state = { controller, promise: Promise.resolve(unavailablePolicy), waiters: 0, settled: false };
-      state.promise = resolveRoutingPolicy(fetcher, key, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), configuration).then(
+      state.promise = resolveRoutingPolicy(fetcher, key, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), configuration, newer => { newerModel = newer; }).then(
         value => { state.settled = true; return value; },
         error => { state.settled = true; if (resolution === state) resolution = null; throw error; },
       );
@@ -198,7 +204,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
   };
 
   return {
-    ...(key ? createImageVariantSelectorProvider({ key, fetcher, routing }) : {}),
+    ...(key ? createImageVariantSelectorProvider({ key, fetcher, routing, answered }) : {}),
     async status(signal) {
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       let modelRouting = unavailablePolicy; let providerReady = false;
@@ -211,6 +217,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         providerReady,
         collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: providerReady },
         imageService: providerReady && imageService ? await imageService.status(signal) : null,
+        ...(providerReady && newerModel ? { newerModels: [newerModel] } : {}),
       };
     },
     async propose(request, signal, deadlineAt) {
@@ -226,6 +233,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       if (!matchesProviderRoutingPolicy(request, modelRouting.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(request.routing.route) : !['routine', 'repair'].includes(request.routing.route))) throw new GeneralImageModelTurnError('provider-refused', null, 'the request names a different routing policy or route than the worker serves');
       const selected = modelRouting[request.routing.route];
+      refuseReplaced(selected.model);
       const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: contract.schema } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField(request.role, request.routing.route, request.taskId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       let countValue: unknown;
@@ -238,6 +246,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (reservedMicros > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the per-call limit is ${String(selected.maxCostMicrosPerCall)}`, 'call-over-limit');
       if (reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused', null, `this call would reserve ${String(reservedMicros)} micro-dollars; the task has ${String(request.maxModelCostMicros)} left`, 'allowance-exhausted');
       active();
+      refuseReplaced(selected.model);
       const send = () => fetcher(OPENAI_RESPONSES_ENDPOINT, {
         method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]), redirect: 'error', headers, body: JSON.stringify(body),
       });
@@ -281,8 +290,11 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-json');
         throw new GeneralImageModelTurnError('provider-refused');
       }
+      // A reply from another model is remembered before Stop is honoured, so the next call is refused either way.
+      const redirected = isRecord(payload) && answered.record(selected.model, payload.model);
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      if (!isRecord(payload) || payload.model !== selected.model || (payload.status !== 'completed' && payload.status !== 'incomplete') || (payload.service_tier !== undefined && payload.service_tier !== 'default')) throw new GeneralImageModelTurnError('provider-refused');
+      if (redirected) throw replacedModel();
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.model) || (payload.status !== 'completed' && payload.status !== 'incomplete') || (payload.service_tier !== undefined && payload.service_tier !== 'default')) throw new GeneralImageModelTurnError('provider-refused');
       const usage = parseProviderUsage(payload.usage, selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
       if (payload.usage !== undefined && usage === null) throw new GeneralImageModelTurnError('provider-refused');
       const receipt: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: modelRouting.policyId, route: request.routing.route, model: selected.model, reservedMicros: usage && payload.service_tier === 'default' ? reservedMicros : selected.maxCostMicrosPerCall, usage: payload.service_tier === 'default' ? usage : null };
@@ -308,12 +320,14 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       const selected = policy.routine;
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      refuseReplaced(selected.model);
       const content = [{ type: 'input_text', text: contract.metadata }, { type: 'input_text', text: contract.preview.metadata }, { type: 'input_image', image_url: contract.preview.dataUrl, detail: 'high' }];
       const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_cohort_selection', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('cohort-selection', 'routine', request.selectionId) };
       const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, maximumResponseBytes: 65_536 });
       active();
       if (!isRecord(count) || !finiteInteger(count.input_tokens, 0, policy.maxInputTokens) || upperModelCostMicros(selected.model, count.input_tokens, policy.maxOutputTokens) > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      refuseReplaced(selected.model);
       const hold: GeneralImageModelReceipt = { taskId: request.selectionId, intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
       let payload: unknown;
       try {
@@ -325,8 +339,10 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         if (!sample || error instanceof GeneralImageModelTurnError) throw error;
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
+      const redirected = isRecord(payload) && answered.record(selected.model, payload.model);
       if (!sample) active();
-      if (!isRecord(payload) || payload.model !== selected.model || (!sample && payload.status !== 'completed') || payload.service_tier !== 'default') throw new GeneralImageModelTurnError('provider-refused', sample ? hold : undefined);
+      if (redirected) throw replacedModel(sample ? hold : null);
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.model) || (!sample && payload.status !== 'completed') || payload.service_tier !== 'default') throw new GeneralImageModelTurnError('provider-refused', sample ? hold : undefined);
       const usage = parseProviderUsage(payload.usage, selected.model, count.input_tokens, policy.maxOutputTokens)
         ?? (sample ? collectionRepairUsageOverage(payload.usage, 'openai', (input, output) => upperModelCostMicros(selected.model, input, output)) : null);
       const receipt: GeneralImageModelReceipt = { ...hold, usage };
@@ -351,6 +367,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       active();
       const selected = policy.routine;
       if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      refuseReplaced(selected.model);
       const content: Array<Record<string, string>> = [{ type: 'input_text', text: contract.metadata }];
       for (const preview of contract.previews) content.push({ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
       const body = { model: selected.model, ...(selected.reasoningEffort ? { reasoning: { effort: selected.reasoningEffort } } : {}), instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false, ...generalImagePromptCacheField('collection-repair', 'routine', request.taskId) };
@@ -358,6 +375,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const count = await requestProviderPreflight({ operation: { kind: 'input-token-count', key, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) }, fetcher, signal, deadlineAt, maximumResponseBytes: 65_536 });
       active();
       if (!isRecord(count) || !finiteInteger(count.input_tokens, 0, policy.maxInputTokens) || upperModelCostMicros(selected.model, count.input_tokens, policy.maxOutputTokens) > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      refuseReplaced(selected.model);
       const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
       let payload: unknown;
       try {
@@ -368,7 +386,8 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         if (error instanceof GeneralImageModelTurnError) throw error;
         throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
       }
-      if (!isRecord(payload) || payload.model !== selected.model || payload.service_tier !== 'default') throw new GeneralImageModelTurnError('provider-refused', hold);
+      if (isRecord(payload) && answered.record(selected.model, payload.model)) throw replacedModel(hold);
+      if (!isRecord(payload) || !isAnsweredAsModel(selected.model, payload.model) || payload.service_tier !== 'default') throw new GeneralImageModelTurnError('provider-refused', hold);
       const usage = parseProviderUsage(payload.usage, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? collectionRepairUsageOverage(payload.usage, 'openai', (input, output) => upperModelCostMicros(selected.model, input, output));
       const receipt: GeneralImageModelReceipt = { ...hold, usage };
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);

@@ -32,8 +32,8 @@ import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneMod
 import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, SceneSamSourceStore, type SceneSamQuestion } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
-import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_PROVIDER_STATE_HEADER } from '@/lib/automation/generalImage/providerState';
+import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -230,7 +230,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
-    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER,
+    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER,
     GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
@@ -238,6 +238,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
     GENERAL_IMAGE_PROVIDER_STATE_HEADER,
+    GENERAL_IMAGE_NEWER_MODELS_HEADER,
     REQUEST_ID_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -1722,7 +1723,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,...visibleBackendStatus}=backendStatus;
+          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,pasteZone:_backendPasteZone,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,newerModels:backendNewerModels,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
@@ -1736,6 +1737,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (backendProviderState) {
             try { response.setHeader(GENERAL_IMAGE_PROVIDER_STATE_HEADER, formatGeneralImageProviderStateHeader(backendProviderState)); } catch { /* A malformed advisory state is dropped, never the status. */ }
           }
+          const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
+          if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
+          response.setHeader(GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE);
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);

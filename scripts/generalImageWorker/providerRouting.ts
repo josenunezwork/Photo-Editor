@@ -1,6 +1,8 @@
 import { requestProviderPreflight } from './providerPreflight';
 import { createPlannerRoutingPolicy } from './policyIdentity';
 import { isRecord } from '@/lib/guards';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { newestListedModel } from './modelCatalog';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage, GeneralImageModelRoute, GeneralImageReasoningEffort } from '@/lib/automation/generalImage/types';
 
 /**
@@ -41,18 +43,17 @@ export function upperModelCostMicros(model: string, inputTokens: number, outputT
   return Math.ceil(inputTokens * (price.cacheWrite ?? price.input) + outputTokens * price.output);
 }
 function ceiling(model: string, value: number): number { const unit = model === 'gpt-6-luna' ? 1000 : 10000; return Math.ceil(value / unit) * unit; }
-export function latestOpenAIModelAlias(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string | null {
-  const matches = ids.flatMap(id => {
-    const match = new RegExp(`^gpt-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(id);
-    return match ? [{ id, major: Number(match[1]), minor: Number(match[2] ?? 0) }] : [];
-  });
-  matches.sort((a, b) => b.major - a.major || b.minor - a.minor);
-  return matches[0]?.id ?? null;
-}
-function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string {
-  const selected = latestOpenAIModelAlias(ids, family);
-  if (!selected || !prices[selected]) throw new Error(`Current ${family} model or its price is unavailable.`);
-  return selected;
+/**
+ * The Sol model to run. The newest listed one when its price is reviewed; otherwise the reviewed default, for as long as it
+ * is listed, with the unpriced newer one named only as a notice. Null when neither holds: an older priced Sol never stands in
+ * for a default that has gone while a newer one is listed, because nobody chose it.
+ */
+export function resolveOpenAISol(ids: readonly string[]): Readonly<{ model: string; newerModel: string | null }> | null {
+  const newest = newestListedModel(ids, /^gpt-(\d{1,3})(?:\.(\d{1,3}))?-sol$/);
+  if (newest === null) return null;
+  if (Object.hasOwn(prices, newest)) return { model: newest, newerModel: null };
+  return ids.includes(OPENAI_AUTOMATION_DEFAULT_MODEL) && Object.hasOwn(prices, OPENAI_AUTOMATION_DEFAULT_MODEL)
+    ? { model: OPENAI_AUTOMATION_DEFAULT_MODEL, newerModel: newest } : null;
 }
 export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = repair, expertCritic = repair): GeneralImageModelRoutingPolicy {
   const effort = (route: GeneralImageModelRoute, model: string) => {
@@ -81,15 +82,18 @@ export async function readOpenAIModelIds(fetcher: typeof fetch, key: string, sig
   if (!isRecord(data) || !Array.isArray(data.data) || data.data.length > 10000 || data.data.some(item => !isRecord(item) || typeof item.id !== 'string' || item.id.length > 128)) throw new Error('Model catalog is invalid.');
   return data.data.map(item => item.id as string);
 }
-export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
+export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}, onNewerModel?: (model: string | null) => void): Promise<GeneralImageModelRoutingPolicy> {
   const ids = await readOpenAIModelIds(fetcher, key, signal);
-  // Every route runs the newest flagship; a configured routine model (one a person saved) is still honoured.
-  const latest = resolveFamily(ids, 'sol');
+  // Every route runs the newest priced flagship; a configured routine model (one a person saved) is still honoured.
+  const sol = resolveOpenAISol(ids);
+  if (!sol) throw new Error('Current sol model or its price is unavailable.');
+  const latest = sol.model;
   const routine = configuration.model?.trim() || latest;
   const critic = configuration.criticModel?.trim() || latest;
   if (!ids.includes(routine) || !prices[routine]) throw new Error('Configured model or its price is unavailable.');
   if (!ids.includes(critic) || !prices[critic]) throw new Error('Configured critic model or its price is unavailable.');
   if (signal.aborted) throw new DOMException('Model catalog cancelled.', 'AbortError');
+  onNewerModel?.(sol.newerModel);
   return createRoutingPolicy(routine, latest, configuration, critic, critic);
 }
 export function parseProviderUsage(value: unknown, model: string, counted: number, outputLimit: number): GeneralImageModelUsage | null {

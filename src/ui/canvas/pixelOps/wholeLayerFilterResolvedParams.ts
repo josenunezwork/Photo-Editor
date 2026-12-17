@@ -24,6 +24,9 @@ import {
  *    `structuredClone` cannot fail and nothing carrying identity or authority can be smuggled
  *    through a parameter.
  *
+ * One undeclared name passes: `savedKernel`, and only with the value the table's `savedDefaults` holds. It keeps a
+ * saved recipe on the kernel it was saved with.
+ *
  * `equalizeImage` declares no parameters and therefore resolves to `{}` — the same empty record
  * its kernel has always been handed.
  */
@@ -45,5 +48,7 @@ export function resolveWholeLayerFilterParams(
       resolved[spec.name] = enumParam(method, params, spec.name);
     }
   }
+  const savedKernel = table.savedDefaults?.savedKernel;
+  if (savedKernel !== undefined && params.savedKernel === savedKernel) resolved.savedKernel = savedKernel;
   return resolved;
 }

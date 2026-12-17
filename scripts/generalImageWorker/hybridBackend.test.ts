@@ -247,6 +247,12 @@ describe('hybrid planner + critic model backend', () => {
       critic: backendOf(status('agy-cli', criticPolicy)),
     }).status(new AbortController().signal);
     expect(neither).not.toHaveProperty('providerState');
+    expect(neither).not.toHaveProperty('newerModels');
+    const newer = await createGeneralImageHybridBackend({
+      planner: backendOf({ ...status('codex-cli', plannerPolicy), newerModels: ['gpt-7-sol'] }),
+      critic: backendOf({ ...status('agy-cli', criticPolicy), newerModels: ['gpt-7-sol', 'gemini-5-carbon'] }),
+    }).status(new AbortController().signal);
+    expect(newer.newerModels).toEqual(['gpt-7-sol', 'gemini-5-carbon']);
   });
 
   it('reports only an unready side\'s provider state when the hybrid is not ready', async () => {

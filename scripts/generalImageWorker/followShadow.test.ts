@@ -34,20 +34,20 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const zone = plane((x, y) => inside(ZONE, x, y) && !options.protect?.(x, y)), core = plane((x, y) => inside(CORE, x, y));
   const roi = { x: 0, y: 0, width: W, height: H };
   // The app's allowance at four times its reach, so this small scene measures the rule and not the limit.
-  const follow = removalFollowPlane(zone, protectedPixels, roi, { width: W, height: H }).map((value, i) => value || (!zone[i] && !protectedPixels[i] ? 255 : 0));
+  const follow = removalFollowPlane(zone, protectedPixels, roi).map((value, i) => value || (!zone[i] && !protectedPixels[i] ? 255 : 0));
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
   for (let i = 0; i < N; i++) if (zone[i]) mask.fill(255, i * 4, i * 4 + 4);
   const compose = (withFollow: boolean) => composePaidCarrierResult({ source, frame: generated.slice(), mask, width: W, height: H,
     target: { source, mask, width: W, height: H }, focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true,
-    patchKind: 'remove', prompt: 'Remove it.', softZone: { core, protectedPixels, ...(withFollow ? { follow } : {}) } });
+    patchKind: 'remove', prompt: 'Remove it.', softZone: { core, protectedPixels }, ...(withFollow ? { follow } : {}) });
   const count = (test: (x: number, y: number) => boolean) => followed ? followed.followed.reduce((n, v, i) => n + (v && test(i % W, Math.floor(i / W)) ? 1 : 0), 0) : 0;
   const changed = (pixels: Uint8Array, test: (x: number, y: number) => boolean) => {
     let n = 0;
     for (let i = 0; i < N; i++) if (test(i % W, Math.floor(i / W)) && [0, 1, 2, 3].some(c => pixels[i * 4 + c] !== source[i * 4 + c])) n++;
     return n;
   };
-  return { source, zone, follow, followed, count, compose, changed };
+  return { source, generated, zone, follow, followed, count, compose, changed };
 }
 /** Mean remaining shadow just outside and just inside the zone's old edge at x = 190. */
 const meanTone = (pixels: Uint8Array, x0: number, x1: number) => {
@@ -78,7 +78,7 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(scene.count(product)).toBe(0);
     expect(scene.changed(scene.compose(true).pixels, product)).toBe(0);
     // An allowance that covers the product by mistake changes nothing: protection wins.
-    const wide = followLiftedShadow({ source: scene.source, generated: raster(plain, 2), zone: scene.zone,
+    const wide = followLiftedShadow({ source: scene.source, generated: scene.generated, zone: scene.zone,
       follow: new Uint8Array(N).fill(255), protectedPixels: plane(product), width: W, height: H })!;
     expect(wide.followed.some((value, i) => value && product(i % W, Math.floor(i / W)))).toBe(false);
   }, 30_000);
@@ -108,6 +108,29 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(darker.followed, 'a new shadow is not a lifted one').toBeNull();
   });
 
+  it('a hard-edged shadow on grain is followed to its tip; one that light alone cannot explain is not', () => {
+    // A spoon's shadow: an even dark blade with a sharp rim, running out of the zone onto wood.
+    const blade = (x: number, y: number) => x >= 170 && x < 236 && Math.abs(y - 110) < 16 * (236 - x) / 66 + 4;
+    const wood = (x: number, y: number) => 150 + 12 * Math.sin(y / 1.6 + Math.sin(x / 19)) + (y % 23 < 2 ? -20 : 0);
+    const spoon = (light: readonly [number, number, number]): Tone => (x, y) => inside(CORE, x, y) ? 235
+      : light.map(v => wood(x, y) * (blade(x, y) ? v : 1)) as unknown as readonly [number, number, number];
+    const scene = run({ surface: wood, source: spoon([0.5, 0.5, 0.5]) });
+    const outside = plane((x, y) => blade(x, y) && x >= 192).reduce((n, v) => n + (v ? 1 : 0), 0);
+    expect(scene.count((x, y) => blade(x, y) && x >= 192)).toBeGreaterThan(0.95 * outside);
+    expect(scene.count((x, y) => Math.abs(y - 110) > 32)).toBe(0);
+    // Sunlight taken away leaves bluer light: still one light.
+    expect(run({ surface: wood, source: spoon([0.47, 0.5, 0.53]) }).count(x => x >= 192)).toBeGreaterThan(0.9 * outside);
+    expect(run({ surface: wood, source: spoon([0.35, 0.6, 0.7]) }).followed, 'a tinted thing is not a shadow').toBeNull();
+    // The same darkness with another surface in it is a dark object, though its tone and colour fit a shadow exactly.
+    const other = (x: number, y: number) => 150 + 16 * Math.sin(x / 1.7 + Math.sin(y / 13));
+    expect(run({ surface: wood, source: (x, y) => inside(CORE, x, y) ? 235 : blade(x, y) ? other(x, y) * 0.5 : wood(x, y) }).followed, 'another texture').toBeNull();
+  }, 30_000);
+
+  it('a shadow that runs into a repainted object is left alone with it, not followed up to a guess', () => {
+    const box = (x: number, y: number) => inside({ x: 212, y: 70, w: 40, h: 80 }, x, y);
+    expect(run({ source: (x, y) => inside(CORE, x, y) ? 235 : box(x, y) ? [120, 70, 60] : 170 * shadow(x, y) }).count(box)).toBe(0);
+  });
+
   it('is byte-identical to today without an allowance, and when there is nothing to follow', () => {
     const still = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 });
     expect(still.compose(true).pixels).toEqual(still.compose(false).pixels);
@@ -115,15 +138,11 @@ describe('a removal zone follows the shadow the reply lifted', () => {
 });
 
 describe('removalFollowPlane', () => {
-  it('is bounded, fades out at its limit and at a crop side inside the photo, and never covers the zone or protection', () => {
+  it('is bounded, and never covers the zone or protection', () => {
     const zone = plane((x, y) => inside(ZONE, x, y)), protect = plane((x, y) => inside({ x: 192, y: 0, w: 6, h: H }, x, y));
     const at = (p: Uint8Array, x: number, y: number) => p[y * W + x]!;
-    const allowance = removalFollowPlane(zone, protect, { x: 10, y: 0, width: W, height: H }, { width: W + 20, height: H });
-    expect([at(allowance, 150, 110), at(allowance, 194, 110)]).toEqual([0, 0]);
-    expect(at(allowance, 105, 110)).toBe(255);
-    const reach = 128 * W / 1024;
-    expect(at(allowance, 110 - reach + 2, 110)).toBeGreaterThan(0);
-    expect(at(allowance, 110 - reach + 2, 110)).toBeLessThan(80);
-    expect(at(allowance, 110 - reach - 2, 110)).toBe(0);
+    const allowance = removalFollowPlane(zone, protect, { width: W, height: H }), reach = 128 * W / 1024;
+    expect([at(allowance, 150, 110), at(allowance, 194, 110), at(allowance, 110 - reach - 2, 110)]).toEqual([0, 0, 0]);
+    expect([at(allowance, 105, 110), at(allowance, 110 - reach + 2, 110)]).toEqual([255, 255]);
   });
 });

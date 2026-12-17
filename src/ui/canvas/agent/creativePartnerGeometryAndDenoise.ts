@@ -20,10 +20,11 @@ import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackgr
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
-/** Draft preview edge for destructive denoise, matching desktop viewport width inside NLM's 1024 cap. */
-export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 896;
+/** Draft size for noise reduction: about twice a desktop view of the photo, so fine texture that Keep leaves also shows in the draft. */
+export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 1792;
 
 export type DenoiseKernelRunnerV1 = (
   pixels: Uint8Array,
@@ -177,12 +178,13 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       const identity = host.nextIdentity('ask-denoise', 'base', 0);
       const copy = new Uint8ClampedArray(pixels.length);
       copy.set(pixels);
-      const searchRadius = Math.max(width, height) <= CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 ? 4 : 5;
       const outcome = await host.run(
         {
           identity,
           method: 'denoiseImage',
-          params: { patchRadius: 2, searchRadius, h },
+          // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
+          // the closest a smaller picture comes to the kept one.
+          params: { patchRadius: 2, searchRadius: 5, h },
           width,
           height,
           pixels: copy,
@@ -202,7 +204,7 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
 
 /**
  * Applies straighten rotation to a transient preview document. Without an explicit crop rect,
- * raster layers scale uniformly so the inscribed auto-cropped rectangle fills the frame.
+ * raster layers and the masks of looks scale uniformly so the inscribed auto-cropped rectangle fills the frame.
  */
 export function applyStraightenPreviewTransformV1(
   document: Document,
@@ -219,8 +221,9 @@ export function applyStraightenPreviewTransformV1(
   const center = { x: document.width / 2, y: document.height / 2 };
   return {
     ...rotated,
-    layers: rotated.layers.map(layer => {
-      if (layer.type !== 'raster') return layer;
+    layers: rotated.layers.map(rotatedLayer => {
+      if (rotatedLayer.type !== 'raster' && !rotatedLayer.hasMask) return rotatedLayer;
+      const layer = mapLayerMaskOffset(rotatedLayer, offset => ({ x: offset.x * zoomFactor, y: offset.y * zoomFactor }));
       if (layer.quad) {
         const quad = layerQuadFromCorners(
           layer.quad.corners.map(point => ({

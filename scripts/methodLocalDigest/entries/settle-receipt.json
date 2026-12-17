@@ -1,14 +1,16 @@
 {
-  "base": "2412ced20d49015ebb494cb070a84217ec59ff7844ecd3e21f6cca8df3cc994e",
-  "accepted": "e77cee7b8fc385038af4c241ce7867f7a34fcc92ce8031e264b58bf06bd2dbc9",
+  "base": "70e3e0fa2e4d703e627d0f5eaec8191348ebc875974b3a4170193faab983f4ee",
+  "accepted": "a356fc8aa48568f66389503ba2d1a9963e218bc92abe5d102909d035ada4929f",
   "declarations": [
     {
-      "lane": "pf-recoverypool",
+      "lane": "mb-sharpen",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/engine/ops/registry.ts",
+        "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+        "src/engine/ops/edgeSafeDetail.ts"
       ],
       "kind": "equivalent",
-      "reason": "Pipelining project snapshot encode/decode across the bounded recovery worker pool preserves deterministic resource ordering, knownHashes deduplication, and bit-identical CAS rows and decoded pixels (same pure codec, verified by projectDocuments.codecCompat.test.ts and projectDocuments.test.ts)."
+      "reason": "registry.ts adds createNewAdjustmentNode and the hidden versioned setting edgeSafe: 1 on Sharpen and Clarity (OpDefinition.versionedParams, read through opVersionedParam / usesEdgeSafeDetail); createAdjustmentNode, which built-in Looks, presets, recipes and methods rebuild through, is unchanged. layerProgramAdjustments.ts adds a branch taken only by Sharpen/Clarity nodes with params.edgeSafe === 1, and edgeSafeDetail.ts (added to the list because that branch imports it) is only reached there. Saved Looks made before this change carry no edgeSafe key and render exactly as before (layerProgramAdjustments.edgeSafe.test.ts pins main's bytes for old Sharpen, Unsharp Mask and Clarity nodes). Looks saved from new Sharpen or Clarity nodes do carry edgeSafe: 1 and render with the new rule; that is new content, not a changed output for any existing saved Look. Engine planners cannot add the key: the layer-program contract does not admit it."
     }
   ],
   "legacyIdentity": []

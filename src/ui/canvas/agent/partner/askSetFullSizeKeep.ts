@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import { withNewOpVersionedParams } from '@/engine/ops/registry';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
@@ -76,6 +77,8 @@ function buildAdjustmentLayerForDocument(
     const node = mapCreativeAssignmentTreatmentV1(op, crypto.randomUUID());
     if (!node) throw new Error('Unsupported adjustment in set draft.');
     scaleCreativeAssignmentNodeV1(node, scale);
+    // A set Keep is a new edit: the op's newer rules (edge-safe Sharpen, Clarity) apply, as on one photo.
+    node.params = withNewOpVersionedParams(node.type, node.params);
     return node;
   });
   return createAdjustmentLayer({

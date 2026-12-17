@@ -254,27 +254,18 @@ export interface PaidRemovalZone {
   readonly follow?: Uint8Array;
 }
 
-/** How far past the zone a lifted shadow may be followed, and over how many of those pixels it fades to the source. */
+/** How far past the zone a lifted shadow may be followed, per 1024 px of the crop's long side. */
 const REMOVAL_FOLLOW_PER_1024_PX = 128;
-const REMOVAL_FOLLOW_FADE_PER_1024_PX = 32;
 
 /**
- * The bounded allowance for following a cast shadow past the zone: 255 near the zone, falling to 1 at the reach limit or
- * at a crop side inside the photo, 0 in the zone, on protected pixels and beyond. The fall-off matters: a shadow longer
- * than the allowance must fade out, not end in a line. Which of these pixels are written is the reply's to show.
+ * The bounded allowance for following a cast shadow past the zone: 255 up to the reach limit, 0 in the zone, on protected
+ * pixels and beyond. Which of these pixels are written is the reply's to show, and the worker fades a longer shadow out
+ * where the allowance ends.
  */
-export function removalFollowPlane(zone: Uint8Array, protect: Uint8Array, roi: PixelRect, frame: Readonly<{ width: number; height: number }>): Uint8Array {
-  const { width, height } = roi, long = Math.max(width, height) / 1024;
-  const reach = REMOVAL_FOLLOW_PER_1024_PX * long, fade = Math.max(1, REMOVAL_FOLLOW_FADE_PER_1024_PX * long);
+export function removalFollowPlane(zone: Uint8Array, protect: Uint8Array, size: Readonly<{ width: number; height: number }>): Uint8Array {
+  const { width, height } = size, reach = REMOVAL_FOLLOW_PER_1024_PX * Math.max(width, height) / 1024;
   const distance = chamferDistance(zone, width, { x: 0, y: 0, width, height });
-  return Uint8Array.from(zone, (value, i) => {
-    if (value || protect[i]) return 0;
-    const x = i % width, y = (i - x) / width;
-    const side = Math.min(roi.x > 0 ? x : Infinity, roi.y > 0 ? y : Infinity,
-      roi.x + width < frame.width ? width - 1 - x : Infinity, roi.y + height < frame.height ? height - 1 - y : Infinity);
-    const left = Math.min(reach - distance[i]! / 3, side);
-    return left <= 0 ? 0 : Math.max(1, Math.round(255 * Math.min(1, left / fade)));
-  });
+  return Uint8Array.from(zone, (value, i) => !value && !protect[i] && distance[i]! / 3 < reach ? 255 : 0);
 }
 
 function erodeSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
@@ -391,7 +382,7 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
   };
   const zoneCrop = crop(zone, value => value > 0), protectCrop = crop(protect, value => value > 0);
   // A zone that already fell back for covering the photo may not grow again behind that limit.
-  const follow = input.followShadow && grownPx > 0 ? removalFollowPlane(zoneCrop, protectCrop, roi, { width, height }) : null;
+  const follow = input.followShadow && grownPx > 0 ? removalFollowPlane(zoneCrop, protectCrop, roi) : null;
   return Object.freeze({
     roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(grownPx > 0 ? { relightPx: grownPx } : {}),
     core: crop(core, value => value > 0), zone: zoneCrop, protect: protectCrop, ...(follow?.some(Boolean) ? { follow } : {}),
@@ -434,6 +425,22 @@ export function splitPaidFollow(source: Source, permitted: Uint8Array): Uint8Arr
 /** Where a reply's lifted shadow may take this source's zone further, inside every wall; none until it is dispatched. */
 export function paidFollowAllowance(source: Source): Uint8Array | undefined {
   return followAllowances.get(source);
+}
+
+const paidRequestMasks = new WeakMap<Source, Uint8Array>();
+
+/**
+ * Records the mask this paid removal sends, on its zone's grid, when the runner may write more or less than that
+ * (`paidZoneWriteScope`). The crop, the image size and the hold are all planned from the mask that is sent, so the
+ * wider paste-back zone must never reach a provider as the mask.
+ */
+export function registerPaidRequestMask(source: Source, mask: Uint8Array): void {
+  paidRequestMasks.set(source, mask);
+}
+
+/** The mask this paid Source sends; undefined when it sends exactly what it may write. */
+export function paidRequestMask(source: Source): Uint8Array | undefined {
+  return paidRequestMasks.get(source);
 }
 
 /** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */

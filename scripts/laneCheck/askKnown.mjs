@@ -45,4 +45,27 @@ export const KNOWN = [
   'plain: remove the background > Keep > Reload > crop tighter > Keep > Undo > Redo > Reload',
   'large: brighten it > Keep > Reload > crop to 4:5 > Keep > Undo > Redo > Reload',
   'tilted: crop to 4:5 > Keep > make it warmer > Keep > Reload > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  // 2026-12-16: a photo with a masked look on it could not be turned, in Ask or with the crop tool.
+  'masked: rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  'masked: Mask off > rotate it 3 degrees > Keep > Reload',
+  'plain: remove the background > Keep > Reload > rotate it 3 degrees > make it warmer > Keep > Undo > Redo > Reload',
+  'large: brighten it > Keep > Reload > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  'large: brighten it > Keep > Reload > rotate it 3 degrees > Keep while opacity at 30 > Undo > Redo',
+  // 2026-12-16: a photo with its own mask was refused after it was reopened, undone or edited.
+  'plain: Mask add > brighten it > Keep > Undo > Redo > Reload > make it warmer > Keep',
+  'plain: Mask add > Mask off > brighten it > Keep > Undo > Redo > Reload > make it warmer > Keep',
+  'plain: Mask add > Mask feather 8 > Mask density 60 > brighten it > Keep > Undo > Redo > Reload > sharpen it > Keep',
+  'plain: Mask add > Mask paint > Mask off > brighten it > Keep > Undo > Redo > Reload',
+  'textured: Mask add > crop to square > Keep > make it warmer > Keep > Undo > Undo > Redo > Redo > Reopen',
+  'large: Mask add > brighten it > Strength 50 > Keep > Opacity 60 > Undo > Reload',
+  'plain: brighten it > Keep > Mask add > make it warmer > Keep > Undo > Redo',
+  'plain: Mask add > Mask invert > Mask off > brighten it > Keep > Undo > Redo > Reload',
+  'tilted: Mask add > rotate it 3 degrees > Keep > Undo > Redo > Reload',
+  // 2026-12-16: a photo whose own mask hides part of it was refused.
+  'plain: Mask add > Mask paint > brighten it > Keep > Undo > Redo > Reload > make it warmer > Keep',
+  'plain: Mask add > Mask paint > Mask invert > sharpen it > Keep > Undo > Redo > Reload',
+  'transparent: Mask add > brighten it > Keep > Undo > Redo > Reload',
+  'large: Mask add > Mask paint > make it warmer > Strength 50 > Keep > Undo > Redo > Reload > brighten it > Keep',
+  'textured: Mask add > Mask paint > crop to square > Keep > brighten it > Keep > Undo > Undo > Redo > Redo > Reload',
+  'tilted: Mask add > Mask paint > rotate it 3 degrees > Keep > Undo > Redo > Reload',
 ];

@@ -64,13 +64,24 @@ describe('Gemini image model option', () => {
     expect(selectGeminiFullFramePlan(1000, 1250, null, 'Recolor.', '1K', 'off', DEFAULT_MODEL)?.canvas).toMatchObject({ ratio: '4:5', width: 895, height: 1120 });
   });
 
-  it('resolves the default only while it is the newest listed Nano Banana, and 2.1 only when a configuration names it', async () => {
+  it('resolves the default while it is listed, newer Nano Banana or not, and 2.1 only when a configuration names it', async () => {
     const status = (names: string[], model?: GeminiImageModel) => createExperimentalGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher: recorder(names).fetcher, ...(model ? { model } : {}) }).status(new AbortController().signal);
-    await expect(status([PREVIOUS_MODEL])).rejects.toThrow('Latest Gemini image model or price is unavailable.');
-    await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'])).rejects.toThrow('Latest Gemini image model or price is unavailable.');
+    await expect(status([PREVIOUS_MODEL])).rejects.toThrow('Gemini image model is unavailable.');
+    await expect(status([PREVIOUS_MODEL, 'gemini-nano-banana-4'])).rejects.toThrow('Gemini image model is unavailable.');
+    await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'])).resolves.toMatchObject({ model: DEFAULT_MODEL });
     await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL])).resolves.toMatchObject({ model: DEFAULT_MODEL });
     await expect(status([PREVIOUS_MODEL, DEFAULT_MODEL, 'gemini-nano-banana-4'], GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)).resolves.toMatchObject({ model: PREVIOUS_MODEL });
     await expect(status([DEFAULT_MODEL], GEMINI_IMAGE_NANO_BANANA_2_1_MODEL)).rejects.toThrow('Gemini image model is unavailable.');
+  });
+
+  it('names a newer listed Nano Banana without calling it', async () => {
+    for (const [names, newer] of [[[DEFAULT_MODEL, 'gemini-nano-banana-3.1', 'gemini-nano-banana-4', 'gemini-nano-banana-5-preview'], 'gemini-nano-banana-4'], [[PREVIOUS_MODEL, DEFAULT_MODEL], null]] as const) {
+      const onNewerModel = vi.fn();
+      const { fetcher } = recorder([...names]);
+      await createGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher, onNewerModel }).status(new AbortController().signal);
+      expect(onNewerModel.mock.calls).toEqual([[newer]]);
+      expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
+    }
   });
 
   it('decodes a Nano Banana 3 reply at its own canvas and settles the reported usage at the reviewed price', async () => {
@@ -98,6 +109,26 @@ describe('Gemini image model option', () => {
     // Twice the 131,072-token input limit raises the full-photo bound; it stays under the unchanged $1.50 hold.
     expect(geminiImageCostBound(DEFAULT_MODEL, '2K')).toBe(812_256);
     expect(geminiImageCostBound(PREVIOUS_MODEL, '2K')).toBe(615_648);
+  });
+
+  it.each([
+    ['an image and usage', 200, { status: 'completed', steps: [], usage: { total_input_tokens: 10 } }],
+    ['nothing else', 200, {}],
+    ['an error', 503, { error: { code: 'unavailable' } }],
+  ])('stops calling an image model after one reply names another, with %s', async (_with, status, reply) => {
+    const { fetcher } = recorder();
+    const answer = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => init?.method === 'POST' ? new Response(JSON.stringify({ ...reply, model: 'gemini-nano-banana-4' }), { status }) : answer(url, init));
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const edit = () => adapter.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'redirect', intentEpoch: 0, prompt: 'Recolor the whole photo warmer.', ...fixture(240, 240), mask: null, maxCostMicros: cap, imageService }, new AbortController().signal);
+    const first = await edit().catch((error: unknown) => error) as { receipt?: { chargedMicros: number } };
+    expect(first).toMatchObject({ dispatch: 'sent', ...(status === 200 ? { kind: 'model-unavailable', reason: 'model-replaced', receipt: { costStatus: 'upper-bound' } } : {}) });
+    if (status === 200) expect(first.receipt!.chargedMicros).toBe(geminiImageCostBound(DEFAULT_MODEL, '1K'));
+    await expect(edit()).rejects.toMatchObject({ kind: 'model-unavailable', reason: 'model-replaced', dispatch: 'notSent' });
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    // The service stays the named recipient: a listed second provider never takes its place.
+    expect(await adapter.status(new AbortController().signal)).toEqual(imageService);
   });
 
   it('gives Lite its own model, revision suffix and hold, and otherwise the same full-frame body as 2.1', async () => {

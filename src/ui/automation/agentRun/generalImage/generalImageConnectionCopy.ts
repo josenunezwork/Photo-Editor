@@ -188,3 +188,10 @@ export function engineProviderStateSentence(
       : `${name} paused after a cleanup problem until ${new Date(state.until).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}.`;
   }
 }
+
+/** Says a provider has a newer model the engine cannot price yet. Null when there is none. The engine stays ready. */
+export function engineNewerModelSentence(worker: Pick<GeneralImageWorkerStatus, 'newerModels'> | null | undefined): string | null {
+  const models = worker?.newerModels;
+  if (!models?.length) return null;
+  return `The engine is ready. ${models.length === 1 ? 'A newer model is' : 'Newer models are'} available (${models.join(', ')}). The engine keeps using the current one until an update adds the new price.`;
+}

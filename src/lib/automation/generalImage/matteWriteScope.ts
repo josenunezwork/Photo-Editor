@@ -1,8 +1,6 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { backdropBridgeWriteScope, containmentFenceOf, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
-
-export { containmentFenceOf, withContainmentFence } from './matteExpr';
+import { backdropBridgeWriteScope, evaluateExpr, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 export interface BevelRimExclusion {
   readonly personMask: Uint8Array | null;
@@ -312,21 +310,132 @@ export function paidMarkWriteScope(
   return combineScopes(bounds.filter((bound): bound is MatteWriteScope => bound !== undefined));
 }
 
+const containmentFences = new WeakMap<MatteWriteScope, MatteWriteScope | null>();
+
+/**
+ * Records which part of a write scope is a containment fence (stay inside this part, this permission) as opposed to a
+ * box hint (where to look). `null` means the scope has no containment fence: all of it is a hint.
+ */
+export function withContainmentFence(scope: MatteWriteScope, containment: MatteWriteScope | null): MatteWriteScope {
+  containmentFences.set(scope, containment);
+  return scope;
+}
+
+/**
+ * The containment fence of a write scope: what a paid removal zone may not leave. A scope with no record is all fence,
+ * so an unmarked bound (a compound matte, an older scope) keeps clipping as before.
+ */
+export function containmentFenceOf(scope: MatteWriteScope): MatteWriteScope | null {
+  return containmentFences.has(scope) ? containmentFences.get(scope)! : scope;
+}
+
+/** 255 where a working pixel is nearer (chamfer 3-4) to `free` than to `held`; a tie stays with `held`. */
+function nearerTo(free: Uint8Array, held: Uint8Array, width: number, height: number): Uint8Array {
+  const distance = (mask: Uint8Array) => {
+    const d = Float32Array.from(mask, value => value ? 0 : 1e9);
+    const read = (x: number, y: number, cost: number) => x < 0 || y < 0 || x >= width || y >= height ? 1e9 : d[y * width + x]! + cost;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (d[i]) d[i] = Math.min(d[i]!, read(x - 1, y, 3), read(x, y - 1, 3), read(x - 1, y - 1, 4), read(x + 1, y - 1, 4));
+    }
+    for (let y = height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x;
+      if (d[i]) d[i] = Math.min(d[i]!, read(x + 1, y, 3), read(x, y + 1, 3), read(x + 1, y + 1, 4), read(x - 1, y + 1, 4));
+    }
+    return d;
+  };
+  const toFree = distance(free), toHeld = distance(held);
+  return Uint8Array.from(toFree, (value, i) => value < toHeld[i]! ? 255 : 0);
+}
+
+/** What a paid reply's paste-back may not cross: `stay` is the area to stay inside, `leave` is open except on parts the target leaves out. */
+interface TargetWalls { readonly stay: MatteWriteScope | null; readonly leave: MatteWriteScope | null }
+
+/**
+ * The walls of a target expression, read from its parts; a part's search box (a hint) is never one of them.
+ * - A part left out (`minus`, `not`) is a wall, except where another part of a union covers the same pixel.
+ * - union: each part keeps its own wall. When only some parts have one, the pixels nearer to a part without a wall are
+ *   open and the rest stay behind the walls, so a free part never opens its neighbour's wall.
+ * - intersect: every wall holds, and so does the coverage of a branch with no write scope. When no branch has one, that
+ *   holds only inside a union with a scoped part (`joined`): on its own such a target has never had a bound, and its
+ *   exact coverage would cut the halo off every one of them.
+ */
+function targetWalls(expr: MatteExpr, atlas: PartAtlas, joined = false): TargetWalls {
+  const { workingSize } = atlas;
+  const coverage = (part: MatteExpr) => evaluateExpr(part, atlas, 'working', workingSize.width, workingSize.height).alpha;
+  const masked = (build: () => Uint8Array): MatteWriteScope => {
+    let mask: Uint8Array | null = null;
+    return (grid, roi, size) => projectWriteScope(mask ??= build(), workingSize, size ?? (grid === 'working' ? workingSize : atlas.nativeSize), roi);
+  };
+  const all = (scopes: readonly (MatteWriteScope | null)[]): MatteWriteScope | null => {
+    const held = scopes.filter((scope): scope is MatteWriteScope => scope !== null);
+    return held.length > 1 ? combineScopes(held) : held[0] ?? null;
+  };
+  // Any trace of a left-out part is held, not only its solid half: but a soft edge the target itself mostly covers is the target's.
+  const without = (left: MatteExpr) => masked(() => {
+    const own = coverage(expr);
+    return coverage(left).map((value, i) => value && own[i]! < 128 ? 0 : 255);
+  });
+  if ('part' in expr || 'pick' in expr) {
+    const scope = atlas.getWriteScope?.(expr);
+    return { stay: scope ? containmentFenceOf(scope) : null, leave: null };
+  }
+  if ('rect' in expr) return { stay: matteWriteScope(expr, atlas) ?? null, leave: null };
+  if ('not' in expr) return 'not' in expr.not ? targetWalls(expr.not.not, atlas, joined) : { stay: null, leave: without(expr.not) };
+  if ('holesOf' in expr) return targetWalls(expr.holesOf, atlas, joined);
+  if ('ring' in expr) return targetWalls(expr.ring, atlas, joined);
+  if ('minus' in expr) {
+    const kept = targetWalls(expr.minus[0], atlas, joined);
+    return { stay: kept.stay, leave: all([kept.leave, without(expr.minus[1])]) };
+  }
+  const union = 'union' in expr;
+  const children = union ? expr.union : expr.intersect;
+  const scoped = children.map(child => matteWriteScope(child, atlas) !== undefined);
+  const bounded = joined || scoped.some(Boolean);
+  const walls = children.map(child => targetWalls(child, atlas, union ? bounded : joined));
+  if (!union) {
+    return {
+      stay: all(children.map((child, i) => scoped[i] || !bounded || 'not' in child ? walls[i]!.stay
+        : all([walls[i]!.stay, masked(() => coverage(child).map(value => value >= 128 ? 255 : 0))]))),
+      leave: all(walls.map(wall => wall.leave)),
+    };
+  }
+  const leave = all(walls.map(({ leave: left }, i) => left && combineScopes([left,
+    ...children.filter((_, other) => other !== i).map(child => masked(() => coverage(child).map(value => value >= 128 ? 255 : 0)))], true)));
+  const fences = walls.flatMap(({ stay }) => stay ? [stay] : []);
+  if (!fences.length) return { stay: null, leave };
+  const open = fences.length === children.length ? [] : [masked(() => {
+    const free = new Uint8Array(workingSize.width * workingSize.height), held = new Uint8Array(free.length);
+    for (const [index, child] of children.entries()) {
+      const into = walls[index]!.stay ? held : free, alpha = coverage(child);
+      for (let i = 0; i < into.length; i++) if (alpha[i]) into[i] = 255;
+    }
+    return nearerTo(free, held, workingSize.width, workingSize.height);
+  })];
+  return { stay: combineScopes([...fences, ...open], true), leave };
+}
+
 /**
  * The write scope of a paid layer admitted with a removal zone: the zone itself is the positive extent (core and any
  * attached shadow, halo and relight band, already minus protected pixels), so the target's box hint and grounded mark
  * do not clip it; a hint's edge drew a straight line across a shadow (live check 10, ADR draft paid-zone-crosses-hint).
- * The target's containment fence (a part to stay inside) and every independent exclusion still apply: the layer's
+ * The target's walls (a part to stay inside, a part left out) and every independent exclusion still apply: the layer's
  * protected parts, other protected parts and products, and each permission.
+ *
+ * `request` is the narrower scope of the mask a provider is sent: there a combined target counts as one wall, search
+ * boxes included. Sending the `paste-back` scope instead would widen the crop, so more of the photo would leave the
+ * device at a higher hold; that is the person's to agree to, not this function's.
  */
 export function paidZoneWriteScope(
   layer: Layer, atlas: PartAtlas,
   permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+  extent: 'paste-back' | 'request' = 'paste-back',
 ): MatteWriteScope {
-  const targetScope = matteWriteScope(layer.where, atlas);
+  const requestScope = extent === 'request' ? matteWriteScope(layer.where, atlas) : undefined;
+  const walls = extent === 'request' ? [requestScope && containmentFenceOf(requestScope)]
+    : Object.values(targetWalls(layer.where, atlas));
   const bounds = [
-    // The target's containment fence (a part it must stay inside, a permission) still bounds the zone; its box hint does not.
-    targetScope ? containmentFenceOf(targetScope) ?? undefined : undefined,
+    ...walls.map(wall => wall ?? undefined),
     layer.protect ? exactMatteScope(layer.protect, atlas, true) : undefined,
     protectedMarkWriteScope(layer.where, atlas, true, { admitHostSurface: true }),
     ...permissions.flatMap(permission => permission ? [

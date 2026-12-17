@@ -287,3 +287,9 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0278 | [Draft ADR: Enter applies in Create Shape Selection and Edit Anchor](0278-draft-adr-enter-applies-in-create-shape-selection-and-edit.md) |
 | 0279 | [Draft ADR: a new request starts after Stop without Continue](0279-draft-adr-a-new-request-starts-after-stop-without-continue.md) |
 | 0280 | [Draft — What a background change takes back from the subject matte](0280-draft-what-a-background-change-takes-back-from-the-subject.md) |
+| 0281 | [A newer model or one model's price change no longer stops the engine](0281-a-newer-model-or-one-model-s-price-change-no-longer-stops.md) |
+| 0282 | [Content-Aware Fill and Smooth Fill finish at full size](0282-content-aware-fill-and-smooth-fill-finish-at-full-size.md) |
+| 0283 | [Draft ADR — Prepare Image Sizes and Marketplace export use clamped linear-light Lanczos-3](0283-draft-adr-prepare-image-sizes-and-marketplace-export-use.md) |
+| 0284 | [Draft ADR: noise reduction works on the photo's own pixels](0284-draft-adr-noise-reduction-works-on-the-photo-s-own-pixels.md) |
+| 0285 | [Paid removal requests always name the object](0285-paid-removal-requests-always-name-the-object.md) |
+| 0286 | [ADR — Draft — Sharpen and Clarity draw no coloured or dark outlines](0286-adr-draft-sharpen-and-clarity-draw-no-coloured-or-dark.md) |
