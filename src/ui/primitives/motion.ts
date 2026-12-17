@@ -191,8 +191,8 @@ export function watchMotionVisibility(): () => void {
 
 /**
  * Plays an endless loop on `el`, one beat of the loop tempo unless `duration` says otherwise, paused while the tab
- * is hidden. Null under reduced motion or without Web Animations. The caller cancels it when the work it shows ends;
- * cancelling also releases the hidden-tab watch.
+ * is hidden. Null under reduced motion or without Web Animations. The caller must `cancel()` it when the work it shows
+ * ends or its element leaves: cancelling is the only release of the hidden-tab watch, and a dropped loop keeps it.
  */
 export function playLoop(el: Element, frames: Keyframe[], options: { duration?: number; easing?: string; delay?: number } = {}): Animation | null {
   if (motionStill() || typeof el.animate !== 'function') return null;
