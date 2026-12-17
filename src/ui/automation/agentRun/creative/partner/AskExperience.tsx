@@ -45,9 +45,10 @@ import { coverAskPhotoForRequest, playAskDiscardWipe } from './AskBeforePreview'
 import { setHistoryCommandTitle } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
-import { ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader';
-import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
+import { AskOptionAction, AskOptionsCloseContext, playAskOptionsEntry, useAskOptionsDismissal } from './askOptionsClose';
+import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits } from './askExperienceHelpers';
@@ -1314,6 +1315,7 @@ export function AskExperience(props: AskExperienceProps) {
   const reuseShown = !setReviewOpen && (props.subjectBackgroundDraft && slots?.sourceActions || !simplifiedEmpty && slots?.optionActions) ? true : false;
   const engineStatusShown = optionsOpen && !taskWorkspaceActive && !nativeSpotRequest && Boolean(slots?.engineStatus);
   const engineShown = engineStatusShown || Boolean(slots?.legacySwitch) || Boolean(slots?.advanced);
+  const optionsDismissal = useAskOptionsDismissal(closeOptions);
   const optionsDisclosure = <>
   {/* Ask's one disclosure (UX10 A1, A2), a popover under its icon in the header since E1-4: the view switcher and
       involvement, then the launchers a person reaches for, then the older workspace. It is no longer in the composer
@@ -1321,24 +1323,25 @@ export function AskExperience(props: AskExperienceProps) {
       header's options and Advanced Details became. Closed, everything in it stays mounted, so an open review keeps
       its state. */}
   <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
-    onToggle={event => setOptionsOpen(event.currentTarget.open)}>
+    onKeyDown={optionsDismissal.onKeyDown} onKeyDownCapture={optionsDismissal.onKeyDownCapture} onPointerDownCapture={optionsDismissal.onPointerDownCapture}
+    onToggle={event => { setOptionsOpen(event.currentTarget.open); playAskOptionsEntry(event.currentTarget); }}>
     <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>
-      <SlidersHorizontal aria-hidden="true" className="h-4 w-4" /><span className="sr-only">{ASK_COPY.moreOptions}</span>
+      <AskOptionsGlyph open={optionsOpen} /><span className="sr-only">{ASK_COPY.moreOptions}</span>
     </summary>
     {/* An option that starts something in the conversation or the decision area closes the disclosure (Latest
-        Request, Mark Area, Stop here; Compare and the series action through the context). The switcher and
-        involvement are settings and leave it open, as do Reviewed Areas… and Follow This Edit…, which open their
-        review inside it. */}
+        Request, Mark Area, Stop here; Compare and the series action through the context), as does a view picked in the
+        switcher, so the body it changes is seen. Involvement is a setting and leaves it open, as do Reviewed Areas… and
+        Follow This Edit…, which open their review inside it. Escape closes it from anywhere inside. */}
     <AskOptionsCloseContext.Provider value={closeOptions}>
     <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-30 mt-1 grid max-h-[calc(100vh-96px)] w-80 max-w-[calc(100%-24px)] gap-2 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
-      <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+      <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={body => { changeBody(body); optionsDismissal.afterViewPick(); }} onInput={input => { emit(input); }}
         bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
       {/* ASKTOUR: three labelled groups of menu rows: what acts on this request, what reuses it, and the engine. */}
       {requestActionsShown || requestToolsShown ? <section role="group" aria-labelledby={`${id}-options-request`} data-ask-option-group="request" className={ASK_OPTION_GROUP_CLASS}>
         <p id={`${id}-options-request`} className={ASK_OPTION_GROUP_LABEL_CLASS}>{ASK_COPY.optionGroups.request}</p>
         {requestActionsShown ? <div data-ask-option-actions="true" className="grid gap-0.5">
-        {displayBody === 'conversation' && hasRequests ? <AskOptionAction onAction={latestRequest}>{ASK_COPY.latestRequest}</AskOptionAction> : null}
-        {markOffered && !markAnswers ? <AskOptionAction onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
+        {displayBody === 'conversation' && hasRequests ? <AskOptionAction glyph={<AskLatestRequestGlyph />} onAction={latestRequest}>{ASK_COPY.latestRequest}</AskOptionAction> : null}
+        {markOffered && !markAnswers ? <AskOptionAction glyph={<AskMarkAreaGlyph />} onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
         {stopSettled ? <AskOptionAction tone="stop" onAction={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</AskOptionAction> : null}
       </div> : null}
       {requestToolsShown ? <AskRequestOptions view={view} messages={messages}
