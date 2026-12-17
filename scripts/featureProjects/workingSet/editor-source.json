@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "32dd0985ddc27ea41072c23322ef7e5c4f8b4921",
-  "editorRevision": "32dd0985ddc27ea41072c23322ef7e5c4f8b4921",
+  "qualifiedBase": "f1f7ac7cb2a6ecb6c2d04508d2c0479f8480d817",
+  "editorRevision": "f1f7ac7cb2a6ecb6c2d04508d2c0479f8480d817",
   "files": [
     {
       "path": "index.html",
@@ -16911,8 +16911,8 @@
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/ChannelMixerReview.tsx",
-      "sha256": "19c88132ea3f84eaecec0fa99e6cf7ef74f1cccec63927a746f6c6f88ddf4467",
-      "bytes": 20588
+      "sha256": "23e79076157cc6daa0ff8c280ca8a76a544246a4b69c1e40d7ef76221fe8f9d1",
+      "bytes": 20967
     },
     {
       "path": "src/ui/panels/channel-mixer-review-lazy/channelMixerReviewApply.ts",
@@ -17871,8 +17871,8 @@
     },
     {
       "path": "src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx",
-      "sha256": "09f2c4ee969135b5de851f26ecffd78d8bd86a92e3378e2fe6b3b46fcbcb5d35",
-      "bytes": 13865
+      "sha256": "40931c5229e3a7c57303f4792770e5e6ec469f027e38ff6c21ac7748a4935a35",
+      "bytes": 19267
     },
     {
       "path": "src/ui/panels/text-format-lazy/textFormatCopy.ts",
