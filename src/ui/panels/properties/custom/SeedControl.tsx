@@ -1,4 +1,4 @@
-import { Dice5, Lock, LockOpen } from 'lucide-react';
+import { Lock, LockOpen } from 'lucide-react';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 
 import { clampFinite } from '@/lib/mathUtils';
@@ -39,6 +39,17 @@ function randomSeed(current: number, min: number, max: number, step: number): nu
     if (next !== current) return next;
   }
   return snap(current + step > max ? current - step : current + step, min, max, step);
+}
+
+/** A crisp 16-unit die: a 1.5px rounded square with solid pips at the button's full text colour. */
+export function DiceGlyph() {
+  return <svg aria-hidden="true" data-seed-die="" width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false">
+    <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+    <g fill="currentColor" data-seed-pips="">
+      <circle cx="5.75" cy="5.75" r="1" /><circle cx="10.25" cy="5.75" r="1" /><circle cx="8" cy="8" r="1" />
+      <circle cx="5.75" cy="10.25" r="1" /><circle cx="10.25" cy="10.25" r="1" />
+    </g>
+  </svg>;
 }
 
 function useReducedMotion(): boolean {
@@ -97,10 +108,10 @@ export function SeedControl({ label, value, min, max, step = 1, defaultValue, cr
       </span>
       <button type="button" aria-label={'Roll a new ' + label.toLowerCase()} aria-disabled={locked || undefined}
         title={locked ? 'Seed locked' : 'Roll a new seed'}
-        className={button + ' text-secondary hover:text-primary' + (locked ? ' cursor-not-allowed opacity-45 hover:shadow-none' : '')} onClick={roll}>
+        className={button + ' text-secondary ' + (locked ? 'cursor-not-allowed opacity-45 hover:shadow-none hover:text-secondary' : 'hover:text-primary')} onClick={roll}>
         <span className="grid place-items-center transition-transform duration-200 ease-pro motion-reduce:transition-none" data-testid="seed-dice"
           style={{ transform: 'rotate(' + turns * 180 + 'deg)' }}>
-          <Dice5 {...iconProps} />
+          <DiceGlyph />
         </span>
       </button>
       <button type="button" aria-label={'Lock ' + label.toLowerCase()} aria-pressed={locked}

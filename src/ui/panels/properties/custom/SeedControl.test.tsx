@@ -120,6 +120,21 @@ describe('SeedControl', () => {
     expect([log.created, log.commits]).toEqual([1, 1]);
   });
 
+  it('draws a crisp 16px die with solid pips in the button colour', () => {
+    setup();
+    const die = screen.getByTestId('seed-dice').querySelector('svg[data-seed-die]')!;
+    expect([die.getAttribute('width'), die.getAttribute('viewBox')]).toEqual(['16', '0 0 16 16']);
+    expect(die.querySelector('rect')!.getAttribute('stroke-width')).toBe('1.5');
+    const pips = die.querySelector('[data-seed-pips]')!;
+    expect(pips.getAttribute('fill')).toBe('currentColor');
+    expect(pips.querySelectorAll('circle')).toHaveLength(5);
+    const roll = screen.getByRole('button', { name: 'Roll a new seed' });
+    expect(roll.className).toContain('text-secondary');
+    expect(roll.className).toContain('hover:text-primary');
+    expect(roll.className).not.toContain('--ask');
+    expect(screen.getByTestId('seed-dice').className).toContain('duration-200');
+  });
+
   describe('motion', () => {
     const media = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -20,6 +20,22 @@ function setupMask() {
     view.rerender(<MaskProperties layer={latest} documentId={doc.id} maskActive />);
   };
   return { doc, rerender };
+}
+/** The glyph scrubs by distance from its centre; pointer events are sent to the slider with a fixed 32 px box. */
+function glyph(slider: HTMLElement) {
+  vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
+    left: 0, right: 32, width: 32, top: 0, bottom: 32, height: 32, x: 0, y: 0, toJSON: () => ({}),
+  });
+  let captured = false;
+  slider.setPointerCapture = () => { captured = true; };
+  slider.hasPointerCapture = () => captured;
+  slider.releasePointerCapture = () => { captured = false; };
+  const send = (type: string, clientX: number) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY: 16 });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    fireEvent(slider, event);
+  };
+  return { send };
 }
 const feather = () => useEditorStore.getState().document!.layers[0]!.maskProperties?.feather ?? 0;
 
@@ -66,28 +82,72 @@ describe('MaskProperties slider commits', () => {
     const { rerender } = setupMask();
     const slider = screen.getByRole('slider', { name: COPY.feather });
     const spin = screen.getByRole('spinbutton', { name: COPY.feather }) as HTMLInputElement;
-    const root = slider.parentElement!.parentElement as HTMLElement;
-    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-      left: 0, right: 1000, width: 1000, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON: () => ({}),
-    });
-    const track = root.querySelector('[data-slider-track]') as HTMLElement;
-    let captured = false;
-    track.setPointerCapture = () => { captured = true; };
-    track.hasPointerCapture = () => captured;
-    track.releasePointerCapture = () => { captured = false; };
-    const pointer = (type: string, clientX: number) => {
-      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX });
-      Object.defineProperty(event, 'pointerId', { value: 1 });
-      fireEvent(track, event);
-    };
-    pointer('pointerdown', 50);
-    expect(spin.value).toBe('50');
-    pointer('pointermove', 0);
-    pointer('pointerup', 0);
+    const pointer = glyph(slider);
+    pointer.send('pointerdown', 16);
+    pointer.send('pointermove', 40);
+    expect(spin.value).toBe('25');
+    pointer.send('pointermove', 16);
+    pointer.send('pointerup', 16);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     useEditorStore.getState().setLayerMaskProperties(useEditorStore.getState().document!.layers[0]!.id, { feather: 25 });
     rerender();
     expect(spin.value).toBe('25');
     expect(slider.getAttribute('aria-valuenow')).toBe('25');
+  });
+
+  it('a feather above the glyph span reports and steps from its real value', () => {
+    const doc = createBlankDocument(2, 2, 'white');
+    doc.layers[0]!.hasMask = true;
+    doc.layers[0]!.maskProperties = { feather: 200 };
+    useEditorStore.getState().setDocument(doc);
+    function Host() {
+      const live = useEditorStore((state) => state.document);
+      return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(COPY.properties));
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    expect(slider.getAttribute('aria-valuenow')).toBe('200');
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    fireEvent.keyUp(slider, { key: 'ArrowUp' });
+    expect(feather()).toBe(201);
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyUp(slider, { key: 'ArrowDown' });
+    expect(feather()).toBe(200);
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
+    fireEvent.keyUp(slider, { key: 'ArrowDown' });
+    expect(feather()).toBe(199);
+  });
+
+  it('a feather drag is one History entry, written on release', () => {
+    setupMask();
+    const slider = screen.getByRole('slider', { name: COPY.feather });
+    const pointer = glyph(slider);
+    pointer.send('pointerdown', 16);
+    pointer.send('pointermove', 28);
+    pointer.send('pointermove', 40);
+    expect(feather()).toBe(0);
+    pointer.send('pointerup', 40);
+    expect(feather()).toBe(25);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('density is a fill bar: a burst of arrow presses is one History entry', () => {
+    vi.useFakeTimers();
+    try {
+      setupMask();
+      const bar = screen.getByRole('slider', { name: COPY.density });
+      expect(bar.closest('[data-fill-bar]')).not.toBeNull();
+      expect(bar.getAttribute('aria-valuenow')).toBe('100');
+      bar.focus();
+      for (let i = 0; i < 4; i++) fireEvent.keyDown(bar, { key: 'ArrowLeft', repeat: i > 0 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(bar.getAttribute('aria-valuenow')).toBe('96');
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.density).toBeCloseTo(0.96);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
   });
 });
 
@@ -105,23 +165,11 @@ function setupConnected() {
 }
 
 function dragAndCancel(slider: HTMLElement, clientX: number) {
-  const root = slider.parentElement!.parentElement as HTMLElement;
-  vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
-    left: 0, right: 1000, width: 1000, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON: () => ({}),
-  });
-  const track = root.querySelector('[data-slider-track]') as HTMLElement;
-  let captured = false;
-  track.setPointerCapture = () => { captured = true; };
-  track.hasPointerCapture = () => captured;
-  track.releasePointerCapture = () => { captured = false; };
-  const send = (target: HTMLElement, type: string, init: MouseEventInit) => {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
-    Object.defineProperty(event, 'pointerId', { value: 1 });
-    fireEvent(target, event);
-  };
-  send(track, 'pointerdown', { button: 0, clientX });
-  send(root, 'pointercancel', {});
-  send(root, 'lostpointercapture', {});
+  const pointer = glyph(slider);
+  pointer.send('pointerdown', 16);
+  pointer.send('pointermove', 16 + clientX);
+  pointer.send('pointercancel', 16 + clientX);
+  pointer.send('lostpointercapture', 16 + clientX);
 }
 
 describe('MaskProperties slider gestures (round 2 findings)', () => {

@@ -11,11 +11,11 @@
 // against the package file's SHA-256 on every load, and points emscripten's `mainScriptUrlOrBlob` at it. A `.cjs`
 // file is CommonJS whatever the nearest package.json says, so no folder copy or package.json shim is needed.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInThisContext } from 'node:vm';
 
 export interface LiteRtNodeTensor { delete(): void; data(): Promise<Float32Array | Uint8Array | Int32Array> }
@@ -29,6 +29,81 @@ export interface LiteRtNodeModule {
 }
 
 const THREADED_JS = 'litert_wasm_threaded_internal.js';
+const HOLDOUT_PATH_RE = /held-?out|hold-?out/iu;
+
+/** Opt-in switch for the macOS native PyTorch MPS IS-Net runner on CLI Method runs; defaults off (LiteRT WASM). */
+export const OBJECT_MODEL_NATIVE_ENV = 'GIMPSHOP_OBJECT_MODEL_NATIVE';
+/** Optional explicit Python executable for the native IS-Net runner; otherwise `sam31-python` from engine.json is used. */
+export const OBJECT_MODEL_NATIVE_PYTHON_ENV = 'GIMPSHOP_OBJECT_MODEL_NATIVE_PYTHON';
+
+function isTrustedAbsolutePath(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 1024 && isAbsolute(value)
+    && !value.includes('\0') && !HOLDOUT_PATH_RE.test(value) && normalize(value) === value;
+}
+
+/**
+ * True only on macOS when `GIMPSHOP_OBJECT_MODEL_NATIVE` is explicitly enabled (`on`, `1`, or `true`).
+ * Defaults off everywhere so LiteRT WASM remains the byte-identical reference until saved-Look equivalence is settled.
+ */
+export function isNativeObjectModelEnabled(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'darwin') return false;
+  const raw = env[OBJECT_MODEL_NATIVE_ENV]?.trim().toLowerCase();
+  return raw === 'on' || raw === '1' || raw === 'true';
+}
+
+export interface NativeObjectModelLookupDeps {
+  readonly isFile?: (path: string) => boolean;
+  readonly readText?: (path: string) => string | null;
+  readonly home?: string;
+}
+
+const defaultIsFile = (path: string): boolean => {
+  try { return statSync(path).isFile(); } catch { return false; }
+};
+const defaultReadText = (path: string): string | null => {
+  try { return readFileSync(path, 'utf8'); } catch { return null; }
+};
+
+/**
+ * Resolves the Python executable for the CLI native IS-Net runner, or null when the switch is off, non-macOS, or no
+ * trusted executable is configured. Checks `GIMPSHOP_OBJECT_MODEL_NATIVE_PYTHON` first, then `sam31-python` /
+ * `lama-python` in `~/.config/gimpshop/engine.json` (`GIMPSHOP_ENGINE_SETTINGS`).
+ */
+export function resolveNativeObjectModelPython(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  deps: NativeObjectModelLookupDeps = {},
+): string | null {
+  if (!isNativeObjectModelEnabled(env, platform)) return null;
+  const isFile = deps.isFile ?? defaultIsFile;
+  const explicit = env[OBJECT_MODEL_NATIVE_PYTHON_ENV]?.trim();
+  if (explicit) return isTrustedAbsolutePath(explicit) && isFile(explicit) ? explicit : null;
+  const settingsPath = env.GIMPSHOP_ENGINE_SETTINGS?.trim() || join(deps.home ?? homedir(), '.config', 'gimpshop', 'engine.json');
+  if (HOLDOUT_PATH_RE.test(settingsPath)) return null;
+  const text = (deps.readText ?? defaultReadText)(settingsPath);
+  if (text === null) return null;
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  for (const key of ['sam31-python', 'lama-python'] as const) {
+    const candidate = record[key];
+    if (isTrustedAbsolutePath(candidate) && isFile(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolves the repository's read-only `desktop/native/isnetNative.py` script, or null when absent or untrusted.
+ */
+export function resolveNativeObjectModelRunnerPath(
+  repoRoot?: string,
+  isFile: (path: string) => boolean = defaultIsFile,
+): string | null {
+  const root = repoRoot ? resolve(repoRoot) : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+  const candidate = normalize(join(root, 'desktop', 'native', 'isnetNative.py'));
+  return isTrustedAbsolutePath(candidate) && isFile(candidate) ? candidate : null;
+}
 
 /** `GIMPSHOP_MODEL_CACHE` moves the cache; otherwise it sits beside other per-user caches. */
 export function localModelCacheDirectory(env: NodeJS.ProcessEnv = process.env): string {

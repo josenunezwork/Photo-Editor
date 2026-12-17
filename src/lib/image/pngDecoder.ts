@@ -1,14 +1,27 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
+import { Unzlib } from 'fflate';
 
 export class PngDecodeError extends Error {}
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
-});
+/** Slicing-by-8 CRC32 tables: 8 x 256 entries; table 0 is the classic byte table. */
+const CRC_TABLES = (() => {
+  const tables = new Uint32Array(8 * 256);
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    tables[index] = value >>> 0;
+  }
+  for (let index = 0; index < 256; index += 1) {
+    let value = tables[index]!;
+    for (let table = 1; table < 8; table += 1) {
+      value = tables[value & 255]! ^ (value >>> 8);
+      tables[table * 256 + index] = value >>> 0;
+    }
+  }
+  return tables;
+})();
 
 /**
  * Adam7 pass geometry: x origin, y origin, x step, y step. A pass with no
@@ -35,8 +48,8 @@ const SUPPORTED_DEPTHS: Readonly<Record<number, readonly number[]>> = {
 };
 
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
-/** Deflate expands at most about 1032:1, so one 16 KiB slice can emit at most about 16 MiB before the size check. */
-const INFLATE_SLICE_BYTES = 16 * 1024;
+/** Deflate expands at most about 1032:1, so one 64 KiB slice can emit at most about 64 MiB before the size check. */
+const INFLATE_SLICE_BYTES = 64 * 1024;
 const MAX_DEFLATE_EXPANSION = 1_032;
 
 interface PngHeader {
@@ -68,8 +81,16 @@ interface Pass {
 }
 
 function crc32(bytes: Uint8Array): number {
+  const t = CRC_TABLES;
   let crc = 0xffffffff;
-  for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 255]! ^ (crc >>> 8);
+  let i = 0;
+  const end8 = bytes.length - 7;
+  for (; i < end8; i += 8) {
+    const lo = crc ^ (bytes[i]! | (bytes[i + 1]! << 8) | (bytes[i + 2]! << 16) | (bytes[i + 3]! << 24));
+    crc = t[1792 + (lo & 255)]! ^ t[1536 + ((lo >>> 8) & 255)]! ^ t[1280 + ((lo >>> 16) & 255)]! ^ t[1024 + (lo >>> 24)]!
+      ^ t[768 + bytes[i + 4]!]! ^ t[512 + bytes[i + 5]!]! ^ t[256 + bytes[i + 6]!]! ^ t[bytes[i + 7]!]!;
+  }
+  for (; i < bytes.length; i += 1) crc = t[(crc ^ bytes[i]!) & 255]! ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 
@@ -126,7 +147,10 @@ export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
   const rows = new ScanlineRows(passes, unit, direct ? data : null, (raw, pass, y) => {
     expandRow(raw, pass, y, header, palette, transparency, keyed, data);
   });
-  await inflateImageData(bytes, parsed.firstDataOffset, expected, part => { rows.write(part); });
+  // The inflate is synchronous now; yield one macrotask first, as the old stream reads did, so a caller that
+  // staged several decodes (collection runtime, UI) keeps its scheduling order and the page can paint.
+  await new Promise<void>(resolve => { setTimeout(resolve, 0); });
+  inflateImageData(bytes, parsed.firstDataOffset, expected, parsed.compressedLength, part => { rows.write(part); });
   rows.finish();
 
   return { width, height, data };
@@ -255,68 +279,70 @@ function passLayout(width: number, height: number, interlace: number, bitsPerPix
 }
 
 /**
- * A second pass over the IDAT payloads avoids retaining one JS object per
- * chunk. Native streaming decompression validates the zlib checksum and the
- * exact end of stream, so a truncated or tampered payload cannot decode.
+ * Synchronous bounded inflate of the IDAT payloads (a second pass avoids retaining one JS object per chunk).
+ * Input is pushed in 64 KiB slices and output is size-checked before it is consumed, so a small bomb cannot
+ * expand past the declared dimensions. fflate's Unzlib neither verifies the zlib Adler-32 nor detects
+ * trailing bytes, so the Adler-32 of the output is computed here and compared with the last four payload
+ * bytes: a tampered, truncated or over-long stream cannot decode.
  */
-async function inflateImageData(
+function inflateImageData(
   bytes: Uint8Array,
   firstDataOffset: number,
   expected: number,
+  compressedLength: number,
   consume: (part: Uint8Array) => void,
-): Promise<void> {
+): void {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let written = 0;
-  let dataOffset = firstDataOffset;
-  let payloadOffset = 0;
-  const compressed = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    pull(controller) {
-      while (dataOffset + 12 <= bytes.length) {
-        const length = view.getUint32(dataOffset);
-        if (
-          bytes[dataOffset + 4] !== 0x49 ||
-          bytes[dataOffset + 5] !== 0x44 ||
-          bytes[dataOffset + 6] !== 0x41 ||
-          bytes[dataOffset + 7] !== 0x54
-        ) {
-          break;
-        }
-        // Browsers inflate a whole input chunk before the reader can check the size, so bounded slices keep a
-        // small decompression bomb from expanding past the declared dimensions in one step.
-        if (payloadOffset < length) {
-          const size = Math.min(INFLATE_SLICE_BYTES, length - payloadOffset);
-          const start = dataOffset + 8 + payloadOffset;
-          const chunkView = bytes.subarray(start, start + size);
-          const payload = bytes.buffer instanceof ArrayBuffer
-            ? (chunkView as Uint8Array<ArrayBuffer>)
-            : new Uint8Array(chunkView);
-          payloadOffset += size;
-          controller.enqueue(payload);
-          return;
-        }
-        dataOffset += length + 12;
-        payloadOffset = 0;
+  let a = 1;
+  let b = 0;
+  const tail = new Uint8Array(4);
+  let fed = 0;
+  const stream = new Unzlib((chunk) => {
+    if (written + chunk.length > expected) throw new PngDecodeError('PNG decoded data exceeds its dimensions.');
+    // Adler-32, reduced every 5,552 bytes (the largest span that cannot overflow 32 bits).
+    for (let start = 0; start < chunk.length; start += 5552) {
+      const end = Math.min(chunk.length, start + 5552);
+      for (let i = start; i < end; i += 1) {
+        a += chunk[i]!;
+        b += a;
       }
-      controller.close();
-    },
-  });
-  const reader = compressed.pipeThrough(new DecompressionStream('deflate')).getReader();
-  try {
-    while (true) {
-      const part = await reader.read().catch((error: unknown) => {
-        if (error instanceof TypeError) throw new PngDecodeError('Invalid compressed PNG data.', { cause: error });
-        throw error;
-      });
-      if (part.done) break;
-      if (written + part.value.length > expected) throw new PngDecodeError('PNG decoded data exceeds its dimensions.');
-      consume(part.value);
-      written += part.value.length;
+      a %= 65521;
+      b %= 65521;
     }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
+    consume(chunk);
+    written += chunk.length;
+  });
+  try {
+    let dataOffset = firstDataOffset;
+    while (dataOffset + 12 <= bytes.length) {
+      const length = view.getUint32(dataOffset);
+      if (
+        bytes[dataOffset + 4] !== 0x49 || bytes[dataOffset + 5] !== 0x44 ||
+        bytes[dataOffset + 6] !== 0x41 || bytes[dataOffset + 7] !== 0x54
+      ) break;
+      for (let payloadOffset = 0; payloadOffset < length;) {
+        const size = Math.min(INFLATE_SLICE_BYTES, length - payloadOffset);
+        const start = dataOffset + 8 + payloadOffset;
+        const slice = bytes.subarray(start, start + size);
+        for (let i = Math.max(0, size - 4); i < size; i += 1) {
+          tail[0] = tail[1]!; tail[1] = tail[2]!; tail[2] = tail[3]!; tail[3] = slice[i]!;
+        }
+        fed += size;
+        payloadOffset += size;
+        stream.push(slice, fed === compressedLength);
+      }
+      dataOffset += length + 12;
+    }
+    if (fed !== compressedLength || fed < 6) throw new PngDecodeError('Invalid compressed PNG data.');
+  } catch (error) {
+    if (error instanceof PngDecodeError) throw error;
+    throw new PngDecodeError('Invalid compressed PNG data.', { cause: error });
   }
   if (written !== expected) throw new PngDecodeError('PNG decoded data does not match its dimensions.');
+  const adler = (((b << 16) | a) >>> 0);
+  const stored = ((tail[0]! << 24) | (tail[1]! << 16) | (tail[2]! << 8) | tail[3]!) >>> 0;
+  if (adler !== stored) throw new PngDecodeError('Invalid compressed PNG data.');
 }
 
 /**
@@ -451,11 +477,14 @@ function unfilterSpan(
       const left = raw[row + x - unit]!;
       const up = above[prev + x]!;
       const corner = above[prev + x - unit]!;
-      const estimate = left + up - corner;
-      const dl = Math.abs(estimate - left);
-      const du = Math.abs(estimate - up);
-      const dc = Math.abs(estimate - corner);
-      raw[row + x] = source[read++]! + (dl <= du && dl <= dc ? left : du <= dc ? up : corner);
+      // |p-left| = |up-corner|, |p-up| = |left-corner|, |p-corner| = |(up-corner)+(left-corner)|.
+      const pa0 = up - corner;
+      const pb0 = left - corner;
+      const pc0 = pa0 + pb0;
+      const pa = (pa0 ^ (pa0 >> 31)) - (pa0 >> 31);
+      const pb = (pb0 ^ (pb0 >> 31)) - (pb0 >> 31);
+      const pc = (pc0 ^ (pc0 >> 31)) - (pc0 >> 31);
+      raw[row + x] = source[read++]! + (pa <= pb && pa <= pc ? left : pb <= pc ? up : corner);
     }
   }
 }
