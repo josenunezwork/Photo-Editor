@@ -1,4 +1,4 @@
-# ADR 0288 — Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and follows a lifted shadow
+# ADR 0288 — Draft ADR (mb-pasteback): a paid removal's paste zone travels as labels at every size, and can follow a lifted shadow
 
 Status: draft. The integrator numbers it. Extends ADR 0228.
 
@@ -25,7 +25,11 @@ ADR 0228 stopped search boxes cutting the area a reply is pasted into. Two gaps 
 - The soft-zone picture stays, where it fits, because the Gemini request is built with its target and protected parts
   (`geminiHardMaskPlane`, the crop's component boxes). Dropping it would change what is sent below 2.8 megapixels; adding
   it above would change what is sent there. Composition reads one route, the labels, whenever they are present.
-- The worker follows a shadow region by region (`followShadow.ts`): a changed region that touches the area is followed
+- Following a lifted shadow is built but off (`FOLLOW_LIFTED_SHADOWS` in `composePaidCarrierResult.ts`), and the receipt
+  has `followedShadowOff`. It judges a region as a whole, so in trials with small detailed things placed in or beside real
+  followed shadows it took text, coins, crumbs, seams and cables the reply had erased along with the shadow. Removing
+  something nobody named is worse than leaving a shadow's tip.
+- When on, the worker follows a shadow region by region (`followShadow.ts`): a changed region that touches the area is followed
   whole when light alone explains it, that is, it only got lighter, by one light in all three channels, over the same
   surface detail. A region that fails any test is left alone, and so is a picture that was relit as a whole. A rule per
   pixel was tried first and stepped onto an object beside the target.
@@ -36,4 +40,5 @@ ADR 0228 stopped search boxes cutting the area a reply is pasted into. Two gaps 
 
 - Above 2.8 megapixels the checks that need the target and protected parts now run as they do below it, so a reply they
   refuse on a smaller photo is refused there too.
-- A shadow whose surface is too dark to read, or that runs into something the reply repainted, stays cut as before.
+- While following is off, a cast shadow longer than the area is still cut at its edge.
+- With it on, a shadow whose surface is too dark to read, or that runs into something the reply repainted, stays cut as before.

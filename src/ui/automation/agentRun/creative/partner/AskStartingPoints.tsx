@@ -87,9 +87,17 @@ export const ASK_STARTER_RANKING_WAIT_MS = 3000;
 /** A look wipes in over the plain photo, left to right, one tile after another. */
 export const ASK_STARTER_DEVELOP_MS = 250;
 export const ASK_STARTER_DEVELOP_STAGGER_MS = 60;
+/** A thumbnail arrives with a fade and a 4 px rise, one tile after another. */
+export const ASK_STARTER_ENTER_MS = 220;
+export const ASK_STARTER_ENTER_STAGGER_MS = 40;
+/** The chosen tile's badge pops in once, right after the click. */
+export const ASK_STARTER_BADGE_MS = 180;
+/** One sheen crosses a placeholder tile every 1.4 s while its look is being made. */
+export const ASK_STARTER_SHEEN_SECONDS = 1.4;
 
-interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean }
-const AskStarterTileSlotContext = createContext<AskStarterTileSlot>({ plainUrl: null, index: 0, develop: false });
+interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean;
+  readonly enter: boolean; readonly id: string | null; readonly chosen: boolean }
+const AskStarterTileSlotContext = createContext<AskStarterTileSlot>({ plainUrl: null, index: 0, develop: false, enter: false, id: null, chosen: false });
 
 function prefersReducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
@@ -102,8 +110,24 @@ function prefersReducedMotion(): boolean {
  */
 export const ASK_STARTER_TILE_CLASS = 'focus-ring group grid w-full min-w-0 content-start gap-1 rounded p-0 text-left';
 export function AskStarterTileFace({ label, lookUrl, placeholder = false, previews = false }: Readonly<{ label: string; lookUrl: string | null; placeholder?: boolean; previews?: boolean }>) {
-  const { plainUrl, index, develop } = useContext(AskStarterTileSlotContext);
+  const { plainUrl, index, develop, enter, id, chosen } = useContext(AskStarterTileSlotContext);
   const lookRef = useRef<HTMLImageElement | null>(null);
+  const thumbRef = useRef<HTMLSpanElement | null>(null);
+  const badgeRef = useRef<HTMLSpanElement | null>(null);
+  // The thumbnail arrives with a fade and a small rise, 40 ms apart, only when its tile is new on screen.
+  useLayoutEffect(() => {
+    const thumb = thumbRef.current;
+    if (!thumb || !enter || placeholder || typeof thumb.animate !== 'function' || prefersReducedMotion()) return;
+    thumb.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: ASK_STARTER_ENTER_MS, delay: index * ASK_STARTER_ENTER_STAGGER_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the tile first appears
+  }, []);
+  useLayoutEffect(() => {
+    const badge = badgeRef.current;
+    if (!badge || !chosen || typeof badge.animate !== 'function' || prefersReducedMotion()) return;
+    badge.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1)' }],
+      { duration: ASK_STARTER_BADGE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' });
+  }, [chosen]);
   const shownLook = useRef<string | null>(null);
   useLayoutEffect(() => {
     const previous = shownLook.current;
@@ -113,17 +137,40 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
     image.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }],
       { duration: ASK_STARTER_DEVELOP_MS, delay: index * ASK_STARTER_DEVELOP_STAGGER_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' });
   }, [lookUrl, develop, plainUrl, index]);
+  const sheenId = useId().replace(/:/g, '');
+  const reduced = prefersReducedMotion();
   const state = placeholder ? 'placeholder' : lookUrl ? 'ready' : 'empty';
   return <>
-    <span aria-hidden="true" data-ask-starter-thumb={state}
-      className={`relative block aspect-square w-full overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+    <span ref={thumbRef} aria-hidden="true" data-ask-starter-thumb={state} data-ask-starter-id={id ?? undefined}
+      data-ask-starter-chosen={chosen ? 'true' : undefined}
+      className={`relative block aspect-square w-full overflow-hidden rounded transition-[transform,box-shadow] duration-150 ease-pro motion-safe:group-hover:-translate-y-0.5 group-hover:shadow-lg group-focus-visible:shadow-lg ${chosen ? 'shadow-[0_0_0_2px_var(--ask)]' : ''} ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
       {/* The look comes first and stacks above the plain photo it wipes over. */}
       {lookUrl ? <img ref={lookRef} src={lookUrl} alt="" decoding="async"
         className="absolute inset-0 z-[1] size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
       {plainUrl ? <img src={plainUrl} alt="" decoding="async" data-ask-starter-plain="true" className="absolute inset-0 size-full object-cover" /> : null}
       {/* Drawn from the attribute, so the tile's text stays its label alone. */}
       {lookUrl && previews ? <span data-ask-starter-caption={ASK_STARTING_POINTS_COPY.tilePreviewCaption}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-black/55 px-1 py-0.5 text-center text-[10px] leading-3 truncate text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
+        className="pointer-events-none absolute inset-x-0 top-0 z-[2] bg-gradient-to-b from-black/55 to-transparent px-1 pb-2 pt-0.5 text-center text-[10px] leading-3 truncate text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
+      {/* The label rises over a soft scrim on hover; drawn from the attribute so the tile's text stays its label alone. */}
+      {lookUrl ? <span data-ask-starter-scrim={label}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-center text-[11px] font-medium leading-4 truncate text-white opacity-0 transition-[opacity,transform] duration-200 ease-pro after:content-[attr(data-ask-starter-scrim)] motion-safe:translate-y-1 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:group-hover:translate-y-0 motion-safe:group-focus-visible:translate-y-0 [@media(pointer:coarse)]:hidden" /> : null}
+      {placeholder ? <svg data-ask-starter-sheen="true" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] size-full" preserveAspectRatio="none" viewBox="0 0 100 100">
+        <defs><linearGradient id={`${sheenId}-g`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.35" stopColor="var(--ask)" stopOpacity="0" />
+          <stop offset="0.5" stopColor="var(--ask)" stopOpacity="0.22" />
+          <stop offset="0.65" stopColor="var(--ask)" stopOpacity="0" />
+        </linearGradient></defs>
+        {/* A diagonal band sweeping corner to corner; still, and centred, under reduced motion. */}
+        <rect x="-100" y="-100" width="300" height="300" fill={`url(#${sheenId}-g)`}>
+          {reduced ? null : <animateTransform attributeName="transform" type="translate" values="-60 -60;60 60" dur={`${ASK_STARTER_SHEEN_SECONDS}s`} repeatCount="indefinite" />}
+        </rect>
+      </svg> : null}
+      {chosen ? <span ref={badgeRef} data-ask-starter-badge="true"
+        className="pointer-events-none absolute right-1 top-1 z-[3] grid size-4 place-items-center rounded-full bg-[var(--ask-action,var(--ask))]">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="white" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M8 2.5C8.4 5.4 10.6 7.6 13.5 8C10.6 8.4 8.4 10.6 8 13.5C7.6 10.6 5.4 8.4 2.5 8C5.4 7.6 7.6 5.4 8 2.5Z" />
+        </svg>
+      </span> : null}
     </span>
     <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
   </>;
@@ -167,6 +214,7 @@ export function AskStartingPoints({
   const [explainNoSubject, setExplainNoSubject] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [rankingTimedOut, setRankingTimedOut] = useState(false);
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const noSubjectReasonId = useId();
   const gridId = useId();
   const tileDescriptionId = useId();
@@ -214,8 +262,8 @@ export function AskStartingPoints({
       if (!tile.hasAttribute('aria-describedby')) tile.setAttribute('aria-describedby', tileDescriptionId);
     }
   });
-  const tile = (starter: AskStarter, index: number) => <AskStarterTileSlotContext.Provider key={starter.id}
-    value={{ plainUrl, index, develop: developing.current }}>
+  const tile = (starter: AskStarter, index: number, more = false) => <AskStarterTileSlotContext.Provider key={starter.id}
+    value={{ plainUrl, index, develop: developing.current, enter: developing.current || more, id: starter.id, chosen: chosenId === starter.id }}>
     {renderTileStarter(starter, 'featured')}
   </AskStarterTileSlotContext.Provider>;
   const toggleMore = () => {
@@ -263,15 +311,20 @@ export function AskStartingPoints({
     {introduced ? <p data-ask-intro="true" className="text-[13px] leading-5 text-primary">{intro}</p> : null}
     {/* Three equal columns across the panel: a tile's size comes from its column, never from its look. */}
     <div id={gridId} ref={gridRef} className="grid grid-cols-3 content-start gap-2" data-ask-starter-tiles="recommended"
-      aria-busy={waiting || undefined}>
+      aria-busy={waiting || undefined}
+      onClick={event => {
+        // Choosing a tile rings it; the host's own click handler does the choosing.
+        const id = (event.target as Element).closest('button[data-ask-starter-tile]')?.querySelector('[data-ask-starter-thumb]')?.getAttribute('data-ask-starter-id');
+        if (id) setChosenId(id);
+      }}>
       {waiting ? Array.from({ length: placeholderCount }, (_, index) => <div key={`placeholder-${index}`} aria-hidden="true"
         data-ask-starter-placeholder="true" className="grid w-full min-w-0 content-start gap-1">
-        <AskStarterTileSlotContext.Provider value={{ plainUrl, index, develop: false }}>
+        <AskStarterTileSlotContext.Provider value={{ plainUrl, index, develop: false, enter: false, id: null, chosen: false }}>
           <AskStarterTileFace label="" lookUrl={null} placeholder />
         </AskStarterTileSlotContext.Provider>
       </div>) : shown.map((starter, index) => tile(starter, index))}
       {!waiting && expanded && extra.length > 0 ? <div className="contents" data-ask-starter-tiles="more-moods">
-        {extra.map((starter, index) => tile(starter, index))}
+        {extra.map((starter, index) => tile(starter, index, true))}
       </div> : null}
     </div>
     <p id={tileDescriptionId} className="sr-only">{ASK_STARTING_POINTS_COPY.tileDescription}</p>
