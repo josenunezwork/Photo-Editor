@@ -48,10 +48,16 @@ it('shows a typed change’s answer under the field for a few seconds, hidden fr
   expect(echo.getAttribute('aria-hidden')).toBe('true');
   expect(echo.dataset.lookRequestEcho).toBe('shown');
   expect(echo.className).toContain('animate-slide-up-fade');
+  // It sits in its own fixed-height line, never floating over the chips below.
+  const line = document.querySelector<HTMLElement>('[data-look-request-echo-line]')!;
+  expect(line.contains(echo)).toBe(true);
+  expect(line.className).toContain('h-4');
+  expect(echo.className).not.toMatch(/\babsolute\b/u);
   act(() => { vi.advanceTimersByTime(LOOK_REQUEST_ECHO_MS); });
   expect(document.querySelector<HTMLElement>('[data-look-request-echo]')!.dataset.lookRequestEcho).toBe('leaving');
   act(() => { vi.advanceTimersByTime(120); });
   expect(document.querySelector('[data-look-request-echo]')).toBeNull();
+  expect(document.querySelector('[data-look-request-echo-line]')).not.toBeNull();
 });
 
 it('under reduced motion the answer and the button do not move: the answer is simply there, then gone', () => {

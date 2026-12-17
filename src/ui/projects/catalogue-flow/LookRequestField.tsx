@@ -29,7 +29,7 @@ function SendGlyph({ reduced }: { readonly reduced: boolean }) {
  * The look's "tell it what to change" field, drawn as Ask: the spark inside its left edge and a round send button at
  * its right that turns coral once there are words. Enter and the button run the same `onSubmit`; the field is never
  * disabled, so focus stays in it while the samples are tried again. `echo` is the answer to the last typed change:
- * it shows under the field for a few seconds, a copy for the eye only (`aria-hidden`), because the panel's reply line,
+ * it shows on its own reserved line under the field for a few seconds, a copy for the eye only (`aria-hidden`), because the panel's reply line,
  * far to the left, is the one assistive tech hears.
  */
 export function LookRequestField({ inputRef, words, onWords, onSubmit, echo }: {
@@ -75,10 +75,12 @@ export function LookRequestField({ inputRef, words, onWords, onSubmit, echo }: {
         <SendGlyph reduced={reduced} />
       </button>
     </div>
-    {/* Floats over the row below rather than pushing it: the tiles must keep their place on a 720 px window. */}
-    {phase && echo ? <p aria-hidden="true"
-      className={`pointer-events-none absolute right-0 top-full z-10 mt-1 max-w-full rounded bg-[var(--bg-floating)] px-1.5 text-[11px] leading-4 text-primary ${
-        phase === 'leaving' ? 'translate-y-1 opacity-0 transition-[opacity,transform] duration-[120ms] ease-[var(--ease-in)]' : reduced ? '' : 'animate-slide-up-fade'}`}
-      data-look-request-echo={phase}>{echo.reply}</p> : null}
+    {/* Its own reserved line, always there while the field is: the answer covers nothing and nothing moves when it comes or goes. */}
+    <div aria-hidden="true" className="mt-1 flex h-4 min-w-0 justify-end" data-look-request-echo-line>
+      {phase && echo ? <p aria-hidden="true"
+        className={`min-w-0 truncate text-[11px] leading-4 text-primary ${
+          phase === 'leaving' ? 'translate-y-1 opacity-0 transition-[opacity,transform] duration-[120ms] ease-[var(--ease-in)]' : reduced ? '' : 'animate-slide-up-fade'}`}
+        data-look-request-echo={phase} title={echo.reply}>{echo.reply}</p> : null}
+    </div>
   </div>;
 }
