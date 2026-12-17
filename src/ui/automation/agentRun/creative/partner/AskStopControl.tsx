@@ -42,12 +42,12 @@ export function AskStopControl({ onStop, label, stoppingLabel, compact = false, 
       fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round"
       className={`shrink-0 ${locked ? '' : 'transition-colors group-hover:text-[color-mix(in_srgb,var(--danger)_80%,transparent)] group-focus-visible:text-[color-mix(in_srgb,var(--danger)_80%,transparent)]'}`}
       style={{ transitionDuration: `${MO.swap}ms`, ...ease }}>
-      <circle cx="8" cy="8" r="5.75" pathLength="1" strokeDasharray="1" strokeDashoffset={animate ? 1 : 0}
+      <circle cx="8" cy="8" r="5.75" pathLength="1" strokeDasharray="1" strokeDashoffset={animate ? -1 : 0} transform="rotate(-90 8 8)"
         style={animate ? { transition: `stroke-dashoffset ${MO.ring}ms var(--ease-out)` } : undefined} />
       <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1.25" fill="currentColor"
         className="[transform-box:fill-box] origin-center"
-        style={{ transform: animate ? 'scale(0.4)' : 'scale(1)', transition: animate ? `transform ${MO.swap}ms var(--ease-out)` : undefined }} />
+        style={{ transform: animate ? 'scale(0.6)' : 'scale(1)', transition: animate ? `transform ${MO.swap}ms var(--ease-out)` : undefined }} />
     </svg>
-    <span>{locked ? stoppingLabel : label}</span>
+    <span data-reserve={stoppingLabel} className="inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">{locked ? stoppingLabel : label}</span>
   </button>;
 }

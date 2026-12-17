@@ -20,7 +20,7 @@ describe('AskStopControl', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.textContent).toBe('Stopping…');
-    expect(button.querySelector('rect')?.getAttribute('style')).toContain('scale(0.4)');
+    expect(button.querySelector('rect')?.getAttribute('style')).toContain('scale(0.6)');
     expect(document.activeElement === button || document.activeElement === document.body).toBe(true);
   });
 
