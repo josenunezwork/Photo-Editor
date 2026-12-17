@@ -70,6 +70,7 @@ const WORKER_ONLY_SOURCES = [
   '../../src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
   '../../src/lib/selection/areaMaskFeather.ts',
   '../../src/lib/selection/contactShadowRoi.ts',
+  '../../src/lib/marketplace/pointObjectParts.ts',
 ];
 
 function artifact(): string {
