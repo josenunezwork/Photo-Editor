@@ -1,15 +1,14 @@
 {
-  "base": "8f129fedfc2de2821e851e288f085ca160ba3a4dd571b02e26239fee57af9233",
-  "accepted": "3729e9d0002a3e1d52f77027e3215c81a04a81735eca29e136336acef3a55519",
+  "base": "3729e9d0002a3e1d52f77027e3215c81a04a81735eca29e136336acef3a55519",
+  "accepted": "8aa55439ca937b14de5d3d3491fbda5933acee9ce00491459f0b180669fead1d",
   "declarations": [
     {
-      "lane": "pf-isnetnative",
+      "lane": "pf-demosaic",
       "files": [
-        "scripts/marketplaceBatch/liteRtNode.ts",
-        "scripts/marketplaceBatch/localObjectModel.ts"
+        "src/lib/image/rawImageDecode.ts"
       ],
       "kind": "equivalent",
-      "reason": "The macOS native PyTorch MPS IS-Net path is gated behind GIMPSHOP_OBJECT_MODEL_NATIVE, which defaults off everywhere. With the switch unset or off, openLocalModelRunner and openLocalObjectModel execute the exact same LiteRT WASM runtime, preprocessing, model weights and output decoding as before, so saved Looks produce byte-identical outputs, masks, holds and digests. Turning the switch on is opt-in only and falls back to LiteRT WASM on any missing dependency or error; saved-Look methodDigest and catalogDigest remain unchanged, while ±1 alpha rounding differences under MPS can change maskDigest/outputPixelDigest, which is why the switch stays off by default."
+      "reason": "Added optional demosaic mode flag ('bilinear' | 'rcd', defaulting to 'bilinear') and updated RAW_WASM_SHA256 for the rebuilt native/raw-wasm/raw_decoder.wasm containing clean-room tiled RCD behind decode_raw_with_demosaic. The default decode_raw / bilinear path is untouched and verified byte-identical against the pre-change baseline binary in src/lib/image/rawImageDecode.demosaic.test.ts and src/lib/image/rawImageDecode.parity.test.ts; no saved-Look or CLI caller enables 'rcd'."
     }
   ],
   "legacyIdentity": []
