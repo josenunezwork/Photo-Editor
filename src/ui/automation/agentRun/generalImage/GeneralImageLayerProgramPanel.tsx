@@ -11,7 +11,6 @@ import {
   type AssetPlacementMap,
   type AssetSteerEdit,
   type ProgramSteerEdit,
-  type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
