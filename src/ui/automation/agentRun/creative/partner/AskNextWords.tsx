@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
@@ -23,10 +23,12 @@ export type AskNextWordsProps = Readonly<{
   describedBy?: string;
   onSend: (text: string) => void;
   onEdit: (text: string) => void;
+  /** One more chip after the steps (Apply to other photos after Keep); it shows even when there are no steps. */
+  trailing?: ReactNode;
 }>;
 
 /** Next steps under Ask's result, Keep or Discard: each chip sends its words through the box's own path. */
-export function AskNextWords({ turnId, graph, discardedWords = null, limit, moment, disabled, describedBy, onSend, onEdit }: AskNextWordsProps) {
+export function AskNextWords({ turnId, graph, discardedWords = null, limit, moment, disabled, describedBy, onSend, onEdit, trailing = null }: AskNextWordsProps) {
   const chips = askNextWords({ graph, kept: moment === 'kept', discardedWords: moment === 'discarded' ? discardedWords : null }).slice(0, limit);
   const row = useRef<HTMLDivElement | null>(null);
   const playedFor = useRef<string | null>(null);
@@ -45,9 +47,9 @@ export function AskNextWords({ turnId, graph, discardedWords = null, limit, mome
       ], { duration: MO.swap, delay: Math.min(index, MO.staggerSteps - 1) * MO.stagger, easing: MO.easeOut, fill: 'backwards' });
     });
   }, [turnId]);
-  if (chips.length === 0) return null;
+  if (chips.length === 0 && trailing === null) return null;
   return <div ref={row} role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2 px-1">
-    {moment === 'kept' ? <span aria-hidden="true" className="text-[11px] text-muted">{ASK_NEXT_WORDS_COPY.keptLead}</span> : null}
+    {moment === 'kept' && chips.length > 0 ? <span aria-hidden="true" className="text-[11px] text-muted">{ASK_NEXT_WORDS_COPY.keptLead}</span> : null}
     {chips.map(chip => <button type="button" key={chip.id} className={`${ASK_CHIP_CLASS} gap-1.5`} data-ask-next-word={chip.id}
       disabled={chip.id === 'edit-words' ? false : disabled} aria-describedby={chip.id === 'edit-words' ? undefined : describedBy}
       onClick={() => (chip.id === 'edit-words' ? onEdit : onSend)(chip.text)}>
@@ -56,5 +58,6 @@ export function AskNextWords({ turnId, graph, discardedWords = null, limit, mome
       </span>
       {chip.label}
     </button>)}
+    {trailing}
   </div>;
 }
