@@ -77,7 +77,7 @@ describe('Search Commands understands requests the device serves', () => {
     typeQuery('brighter');
     await waitFor(() => expect(servedRow()).not.toBeNull());
     expect(screen.getAllByRole('option')[0]).toBe(servedRow());
-    expect(servedRow()!.textContent).toContain('Brighter, +0.35 EV');
+    expect(servedRow()!.textContent).toContain('Brighter, a little');
 
     // "blur" is a request the planner serves, and also Gaussian Blur's title: the search stays a search.
     typeQuery('blur');

@@ -121,7 +121,7 @@ describe('on-device Ask refusal for compositing, matching, shadows, and edge ble
     expect(reply).not.toBeNull();
     expect(reply?.text).toContain('Brighter');
     expect(reply?.text).toContain('image engine');
-    expect(reply?.text).toContain('add soft shadows under the boots');
+    expect(reply?.text).toContain('One part needs the image engine.');
   });
 
   it.each([
