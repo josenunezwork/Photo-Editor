@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2cae9122f0cf767d15bca7dd4999bb3b32188d12",
-  "editorRevision": "2cae9122f0cf767d15bca7dd4999bb3b32188d12",
+  "qualifiedBase": "06de53be7a9beb6af343bce7181aaa8441d2f530",
+  "editorRevision": "06de53be7a9beb6af343bce7181aaa8441d2f530",
   "files": [
     {
       "path": "index.html",
@@ -11245,6 +11245,11 @@
       "bytes": 3006
     },
     {
+      "path": "src/lib/shell/windowTitle.ts",
+      "sha256": "3ddd3ff4d73389e1046995a6b9cd584719c7f8d53ea542a9c06f49d1a1994b4c",
+      "bytes": 1104
+    },
+    {
       "path": "src/lib/shell/workspaceReset.ts",
       "sha256": "bf902dd8e6086d7a884ed6a9e5b9881b825c11977d9c7bd18b5d38ff1293517b",
       "bytes": 5389
@@ -11976,18 +11981,18 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "5b7d49940ecd377590d516c358e126a998542487c1a788795a656c1286fe377c",
-      "bytes": 34419
+      "sha256": "3e2ef7e4b8585ed5c95886198613222a5643e4d973b4355ab71de8041e36af77",
+      "bytes": 34442
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposerRest.tsx",
-      "sha256": "f38862f21c673ea5c71b0b6515b9e70b23da5a1dcd68fdb4dbf4890f575f413c",
-      "bytes": 6701
+      "sha256": "f98350f5bcea162a750f67844d83d8025f88d71027155ce2a66397c1dc7d29cf",
+      "bytes": 7042
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
-      "sha256": "5c811567eb0fb65cec2645bcf9e99cb53b3d5e1ae29394dc32b043c079e726e1",
-      "bytes": 44127
+      "sha256": "462c41a33e401dcd908f890359312d5df994a97cb2f42ffb2a1c0a7212eec8b1",
+      "bytes": 44467
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx",
@@ -12166,8 +12171,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskTurnGlyph.tsx",
-      "sha256": "edebd21281ad2278628e6a54f57952663a9c895c676c8b01ebcccdc468268305",
-      "bytes": 9117
+      "sha256": "d9ce8c6d4d561349a5f4a4f2081e1d1d8c291f06eb888ad1a102254108232465",
+      "bytes": 9548
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskWorkspaceFrame.tsx",
@@ -12371,8 +12376,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askComposerRestLines.ts",
-      "sha256": "692f3d36fdf18fea38ab3e8911e059ace03f5fe6ffb0d7b546d98dc15cacaedb",
-      "bytes": 1835
+      "sha256": "1868657240517c64486cbb2c6c25e5a96f25386f95806e2905e172dbdf44005f",
+      "bytes": 2777
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askConversationStyle.ts",
@@ -12911,8 +12916,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
-      "sha256": "f5c0ded89f2194dc8acb313195297ce364b03d300164a557335db8631b920e86",
-      "bytes": 27176
+      "sha256": "c870937c7f34df02a8d6e94beba2b655a6aa861342fca561102789d6ebf8bf1f",
+      "bytes": 27922
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentCopy.ts",
@@ -13156,8 +13161,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskThreadScroll.ts",
-      "sha256": "2c6367b0e48bec69234983e4b0cc367053c31aed080ae578e5ee8b94ef1a3acd",
-      "bytes": 2118
+      "sha256": "652031b73c455fe49b32080ff238aa0f0373f78f751044a49c155b4428eb02f1",
+      "bytes": 2937
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useDeferredAskSet.tsx",
@@ -13266,8 +13271,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFailureCard.tsx",
-      "sha256": "708fdcbf3b8708e009d8485050e219bf31d99db0a1bc7989bf02a1b12de37ee9",
-      "bytes": 8193
+      "sha256": "0814167d3e0d09d9ad4215df89ec5a25a6e1292c9898704051abfe7b8f6b2e14",
+      "bytes": 8281
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx",
@@ -13346,8 +13351,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx",
-      "sha256": "84ac1cf3b6687a92639ccab0853c785ae4e214294438266d6efc4c27c72b2580",
-      "bytes": 25939
+      "sha256": "67fe2b2d513b0372a672adc0afd63bc63b81b04ac796fcef0b86bc82331a3141",
+      "bytes": 26083
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageQueuedDirection.tsx",
@@ -14451,8 +14456,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "a83e27627e2ab2814f902c2f82ac06fc33fb86643385e6c9d2c66f89444936d4",
-      "bytes": 578053
+      "sha256": "891802dc20caf6426344e290dc94144457c0e92963fa2316408bbfa0eeeb3b05",
+      "bytes": 578314
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
