@@ -1,8 +1,8 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { MOTION_LOOP_DUR, MOTION_MS, playLoop, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 
-/** One loop period for every glyph and the spine light: the grammar's loop tempo. */
+/** One loop period for every glyph: the grammar's loop tempo. The live glyph is the rail's only loop. */
 const LOOP = { dur: MOTION_LOOP_DUR.tempo, repeatCount: 'indefinite' } as const;
 // SMIL keySplines take bare control points, so the grammar's curves are spelled out here.
 const EASE_OUT = '0.2 0 0 1';
@@ -110,26 +110,4 @@ export function GeneralImagePhaseGlyph({ step, status, paused, still }: Readonly
     data-general-image-rail-glyph={step} data-general-image-rail-glyph-status={live ? (paused ? 'paused' : 'live') : 'todo'}>
     <Glyph moving={moving} />
   </svg>;
-}
-
-const HEARTBEAT_PX = 6;
-
-/**
- * The light on the live step's spine segment: a short Ask-hue dash that travels the segment top to bottom once per
- * loop. It fills its parent (which must clip) and moves by `transform` alone, so the segment's unknown height never
- * enters a keyframe. Mount it only while the step is live, not paused and motion is allowed; it has no still form
- * because the still rail shows the live step by its glyph's colour.
- */
-export function GeneralImageRailHeartbeat() {
-  const light = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const element = light.current;
-    if (!element) return undefined;
-    const run = playLoop(element, [{ transform: 'translateY(-100%)' }, { transform: `translateY(${String(HEARTBEAT_PX)}px)` }]);
-    return () => { run?.cancel(); };
-  }, []);
-  return <span ref={light} aria-hidden="true" data-general-image-rail-heartbeat="true" className="pointer-events-none absolute inset-0 flex items-end"
-    style={{ transform: 'translateY(-100%)' }}>
-    <span className="block w-full bg-ask" style={{ height: HEARTBEAT_PX, opacity: 0.55 }} />
-  </span>;
 }

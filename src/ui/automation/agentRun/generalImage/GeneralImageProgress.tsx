@@ -7,7 +7,7 @@ import { Clock3 } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { EngineStateMark } from './EngineStateMark';
-import { GeneralImagePhaseGlyph, GeneralImageRailHeartbeat } from './GeneralImagePhaseGlyph';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
@@ -202,7 +202,6 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
         {index < lastIndex ? <span aria-hidden="true" data-general-image-rail-spine="true" className="pointer-events-none absolute left-[7.5px] w-px overflow-hidden" style={{ top: status === 'done' ? 15 : 13, height: `calc(100% + 11px - ${status === 'done' ? 15 : 13}px)`, background: 'var(--text-secondary)' }}>
           <span data-general-image-rail-fill={status === 'done' ? 'full' : 'empty'} className="block h-full w-full bg-ask"
             style={{ transform: `scaleY(${status === 'done' ? 1 : 0})`, transformOrigin: 'top', transition: still ? 'none' : 'transform 320ms var(--ease-ai-settle)' }} />
-          {status === 'live' && !paused && !still ? <GeneralImageRailHeartbeat /> : null}
         </span> : null}
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />

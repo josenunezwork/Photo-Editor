@@ -45,7 +45,8 @@ describe('the live list of what was asked', () => {
     expect(marks(view.container)).toEqual(['open', 'active', 'open']);
     expect(view.container.querySelector('[data-general-image-requirement-mark="active"]')?.getAttribute('class')).toContain('text-ask');
     expect(view.container.querySelector('[data-general-image-requirement-mark="active"] circle')?.getAttribute('stroke-dasharray')).toBe('3 3.02');
-    expect(view.container.querySelector('[data-general-image-requirement-mark="active"] animateTransform')?.getAttribute('dur')).toBe('2400ms');
+    // A still ring: the rail's live glyph is the column's one loop.
+    expect(view.container.querySelector('animateTransform, animate')).toBeNull();
     view.rerender(<GeneralImageLiveRequirements requirements={three(['open', 'met', 'open'])} activeRequirementIds={['r3']} />);
     expect(marks(view.container)).toEqual(['open', 'done', 'active']);
   });

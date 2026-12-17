@@ -120,14 +120,15 @@ describe('GeneralImageProgress', () => {
     // Three spine segments join four dots; none is filled while the first step is live.
     expect(fills(rendered.container)).toEqual(['empty', 'empty', 'empty']);
     expect(marks(rendered.container)).toEqual(['todo', 'todo', 'todo']);
-    // The live row wears its own step's glyph, moving, with a light on its spine segment and an unseen energy mark
+    // The live row wears its own step's glyph, moving, and an unseen energy mark
     // that keeps the top-bar Ask button lit.
     const liveRow = () => rendered.container.querySelector('[data-general-image-rail-status="live"]')!;
     expect(liveRow().querySelector('[data-general-image-rail-glyph]')?.getAttribute('data-general-image-rail-glyph')).toBe('reading');
     expect(liveRow().querySelector('[data-general-image-rail-glyph-status="live"] animate')).toBeTruthy();
     expect(liveRow().querySelector('[data-energy-mark="working"]')).toBeTruthy();
-    expect(rendered.container.querySelectorAll('[data-general-image-rail-heartbeat]')).toHaveLength(1);
-    expect(liveRow().querySelector('[data-general-image-rail-spine] [data-general-image-rail-heartbeat]')).toBeTruthy();
+    // The live glyph is the rail's one loop: no second light travels the 1 px spine.
+    expect(rendered.container.querySelector('[data-general-image-rail-heartbeat]')).toBeNull();
+    expect(liveRow().querySelector('[data-general-image-rail-spine]')!.children).toHaveLength(1);
     expect([...rendered.container.querySelectorAll('[data-general-image-rail-glyph]')].map(item => item.getAttribute('data-general-image-rail-glyph'))).toEqual(['reading', 'planning', 'painting', 'checking']);
     for (const spine of rendered.container.querySelectorAll('[data-general-image-rail-spine]')) expect(spine.getAttribute('aria-hidden')).toBe('true');
     for (const [at, kind] of [[20_000, 'planner'], [32_000, 'experiment']] as const) {
