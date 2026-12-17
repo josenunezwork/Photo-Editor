@@ -1,14 +1,14 @@
 {
-  "base": "ea96e78feec7a22e8a6552093625899159b7fc8523d9dd07c6e1887a7ddd429b",
-  "accepted": "4ebc4861e55e51f25fadf5915d64d9ed2f1ddb83930e671ec5d0b69067f84e60",
+  "base": "4ebc4861e55e51f25fadf5915d64d9ed2f1ddb83930e671ec5d0b69067f84e60",
+  "accepted": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
   "declarations": [
     {
-      "lane": "revert-0306887cd",
+      "lane": "pf-pngdec",
       "files": [
         "src/lib/image/pngDecoder.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 0306887cd (Merge branch cx/pf-pngdec) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
     }
   ],
   "legacyIdentity": []
