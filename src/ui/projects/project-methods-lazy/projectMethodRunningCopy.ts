@@ -21,6 +21,11 @@ export const PROJECT_METHOD_RUNNING_COPY = {
   notifyOn: 'You will get a notice when the run finishes.',
   notifyUnavailable: 'This browser will not send notices from this site, so check back here.',
   recentHeading: 'Just prepared',
+  makingHeading: 'Being made',
+  making: (titles: readonly string[]) => titles.length === 1 ? `Making ${titles[0]}` : `Making ${countNoun(titles.length, 'photo')}`,
+  slotMaking: (title: string) => `${title} · Being made`,
+  slotReady: (title: string) => `${title} · Ready`,
+  slotHeld: (title: string) => `${title} · Needs a check`,
   runInBackground: 'Run in Background',
   watchHere: 'Watch Here',
 } as const;
