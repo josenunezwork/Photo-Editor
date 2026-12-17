@@ -5,7 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
-import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/energyEdge';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
 import {
   AlertCircle,
   AlertTriangle,

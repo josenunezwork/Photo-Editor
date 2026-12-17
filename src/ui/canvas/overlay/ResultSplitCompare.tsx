@@ -10,7 +10,7 @@ import {
 } from './resultSplitGeometry';
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
 import { RESULT_SPLIT_COMPARE_COPY as COPY } from './resultSplitCompareCopy';
-import { CompareGripGlyph } from '@/ui/primitives/energyEdge';
+import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 /** A press on the handle glides the divider to its place; a drag and a view change never wait for it. */
