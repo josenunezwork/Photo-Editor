@@ -239,6 +239,18 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
       expect(animate.mock.calls.some(call => keyframesOf(call) === JSON.stringify(CARD_ARRIVAL_KEYFRAMES.fade))).toBe(true);
     });
 
+    it('keeps the photo that is leaving on screen as an inert copy while the next one arrives', async () => {
+      await setup(3);
+      press('o');
+      await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
+      const ghost = strip().querySelector('[data-catalogue-check-ghost]');
+      expect(ghost?.getAttribute('aria-hidden')).toBe('true');
+      expect(ghost?.hasAttribute('inert')).toBe(true);
+      expect(ghost?.querySelector('[data-catalogue-check-photo]')).toBeNull();
+      expect(document.querySelectorAll('[data-catalogue-check-photo]')).toHaveLength(1);
+      expect(shown()).toBe('p1');
+    });
+
     it('does not animate on first open, and is still under reduced motion', async () => {
       reduce(true);
       await setup(3);
@@ -247,6 +259,7 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
       await waitFor(() => expect(progress()).toBe(COPY.progress(1, 2)));
       press('ArrowRight');
       expect(animate).not.toHaveBeenCalled();
+      expect(strip().querySelector('[data-catalogue-check-ghost]')).toBeNull();
     });
 
     it('shows a dot per photo with the current one a pill, and a mini bar past twelve photos', async () => {
