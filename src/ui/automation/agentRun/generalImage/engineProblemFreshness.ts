@@ -10,21 +10,20 @@ const checkable = (problem: GeneralImageEngineProblem | null | undefined): probl
   Boolean(problem && !problem.checked && problem.kind === 'cli-signed-out' && problem.tool && Object.hasOwn(ACCOUNT_IDS, problem.tool));
 
 /**
- * A remembered sign-out made fresh by the desktop app's own offline sign-in check: signed in now drops it, signed out
- * now makes it `checked` (so it may hold Send back), and anything else leaves it remembered (a warning, Send stays).
+ * A remembered sign-out after the desktop app's own offline sign-in check: signed in now drops the warning; anything
+ * else leaves it a warning. The check never holds Send back: its answer goes stale while the card stays open (the app
+ * reprobes only after a click in Accounts), and a stale "no" would keep Send off after the person signed in.
  */
 export function freshEngineProblem(problem: GeneralImageEngineProblem | null, list: DesktopAccountList | null): GeneralImageEngineProblem | null {
   if (!checkable(problem) || !list) return problem;
   const cli = list.clis.find(entry => entry.id === ACCOUNT_IDS[problem.tool]);
-  if (!cli?.installed) return problem;
-  if (cli.signedIn === 'yes') return null;
-  return cli.signedIn === 'no' ? Object.freeze({ ...problem, checked: true as const }) : problem;
+  return cli?.installed && cli.signedIn === 'yes' ? null : problem;
 }
 
 /**
- * The engine's problem as the Send card should treat it. Only on the desktop app and only for a remembered Claude or
+ * The engine's problem as the Send card should show it. Only on the desktop app and only for a remembered Claude or
  * Codex sign-out, the app's check runs again (sandboxed, network denied: no turn, no provider call), and its later
- * changes (the person signing in from Accounts) are followed.
+ * changes are followed, so a sign-in the app sees clears the warning.
  */
 export function useFreshEngineProblem(
   problem: GeneralImageEngineProblem | null, accounts: PlatformAccountsSection | null = getPlatformHost().accounts,

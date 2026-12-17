@@ -98,7 +98,8 @@ describe('engine side: the problem the status reports before Send', () => {
 
 describe('whether Send is offered', () => {
   it('is withheld only for a problem checked just now', () => {
-    for (const kind of ['cli-signed-out', 'cli-missing', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
+    for (const kind of ['cli-missing', 'key-missing', 'sandbox-down'] as const) expect(generalImageEngineProblemBlocksSend({ kind, checked: true })).toBe(true);
+    expect(parseGeneralImageEngineProblemHeader('cli-signed-out;tool=claude-cli;checked')).toBeUndefined();
   });
   it('is offered on remembered news of every kind, and with no problem', () => {
     for (const kind of GENERAL_IMAGE_ENGINE_PROBLEM_KINDS) expect(generalImageEngineProblemBlocksSend({ kind })).toBe(false);

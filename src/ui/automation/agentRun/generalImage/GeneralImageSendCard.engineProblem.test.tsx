@@ -29,17 +29,18 @@ function card(status: GeneralImageWorkerStatus) {
   return { ...view, onSend, send, wordsOnly, line };
 }
 
-/** The desktop app's Accounts section, answering its offline sign-in check with `signedIn`. */
-function desktopAccounts(signedIn: 'yes' | 'no' | 'unknown' | Error) {
+/** The desktop app's Accounts section: its offline sign-in check answers `answer.state` (changeable later). */
+function desktopAccounts(initial: 'yes' | 'no' | 'unknown' | Error) {
+  const answer = { state: initial };
   let changed: ((list: DesktopAccountList) => void) | null = null;
   const list = (state: 'yes' | 'no' | 'unknown'): DesktopAccountList => ({ clis: [{ id: 'claude', installed: true, signedIn: state }, { id: 'codex', installed: true, signedIn: state }] });
   const accounts = {
     list: vi.fn(), signIn: vi.fn(),
-    refresh: vi.fn(async () => { if (signedIn instanceof Error) throw signedIn; return { ok: true, value: list(signedIn) }; }),
+    refresh: vi.fn(async () => { if (answer.state instanceof Error) throw answer.state; return { ok: true, value: list(answer.state) }; }),
     onChanged: vi.fn((listener: (next: DesktopAccountList) => void) => { changed = listener; return () => { changed = null; }; }),
   } as unknown as PlatformAccountsSection;
   installPlatformHost({ ...webHost, accounts });
-  return { accounts, signInNow: () => act(() => { changed?.(list('yes')); }) };
+  return { accounts, answer, announce: (state: 'yes' | 'no') => act(() => { changed?.(list(state)); }) };
 }
 
 describe('Send card: remembered news is a warning and never holds Send back', () => {
@@ -87,8 +88,18 @@ describe('Send card: remembered news is a warning and never holds Send back', ()
   });
 });
 
-describe('Send card on the desktop app: its offline sign-in check makes a remembered sign-out fresh', () => {
+describe('Send card on the desktop app: its sign-in check clears the warning on "yes" and never holds Send back', () => {
   const remembered: GeneralImageEngineProblem = { kind: 'cli-signed-out', tool: 'claude-cli' };
+  const warning = 'The Claude command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for Claude, then send again.';
+  const signedOutCard = async () => {
+    const desktop = desktopAccounts('no');
+    const view = card(worker('claude-cli', { engineProblem: remembered }));
+    await waitFor(() => expect(desktop.accounts.refresh).toHaveBeenCalledTimes(1));
+    expect(view.line()?.getAttribute('data-general-image-send-engine-problem')).toBe('warning');
+    expect(view.line()?.textContent).toBe(warning);
+    expect(view.send().disabled).toBe(false);
+    return { ...desktop, ...view };
+  };
 
   it('signed in now: no warning, Send on', async () => {
     const { accounts } = desktopAccounts('yes');
@@ -98,15 +109,53 @@ describe('Send card on the desktop app: its offline sign-in check makes a rememb
     expect(accounts.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('signed out now: says where to sign in and holds Send back, then lets it go once the person signs in, without a restart', async () => {
-    const { signInNow } = desktopAccounts('no');
-    const { line, send } = card(worker('codex-cli', { engineProblem: { kind: 'cli-signed-out', tool: 'codex-cli' } }));
-    await waitFor(() => expect(line()?.getAttribute('data-general-image-send-engine-problem')).toBe('blocking'));
-    expect(line()?.textContent).toBe('The Codex command-line tool isn’t signed in. In Preferences › Accounts…, choose Sign in… for Codex, then send again.');
-    expect(send().disabled).toBe(true);
-    signInNow();
+  it('signs in via Accounts: Send was on all along, and the announced sign-in clears the warning', async () => {
+    const { announce, line, send } = await signedOutCard();
+    announce('yes');
     await waitFor(() => expect(line()).toBeNull());
     expect(send().disabled).toBe(false);
+  });
+
+  it('signs in from their own Terminal, with nothing announced: the warning stays and Send is on', async () => {
+    const { answer, line, send, onSend } = await signedOutCard();
+    answer.state = 'yes';
+    send().click();
+    expect(onSend).toHaveBeenCalledWith(true);
+    expect(line()?.getAttribute('data-general-image-send-engine-problem')).toBe('warning');
+  });
+
+  it('signs in 16 minutes later, after the app stopped re-checking: Send is on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { answer, send, rerender } = await signedOutCard();
+      answer.state = 'yes';
+      await act(async () => { await vi.advanceTimersByTimeAsync(16 * 60_000); });
+      rerender(<GeneralImageSendCard goal="Remove the sticker" worker={worker('claude-cli', { engineProblem: remembered })} photoUrl={null} maxModelCostMicros={0}
+        sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+      expect(send().disabled).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a stale "no" announced after the change, or fresh status reads: Send stays on', async () => {
+    const { announce, send, line, rerender } = await signedOutCard();
+    announce('no');
+    rerender(<GeneralImageSendCard goal="Remove the sticker" worker={worker('claude-cli', { engineProblem: { ...remembered } })} photoUrl={null} maxModelCostMicros={0}
+      sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+    expect(line()?.getAttribute('data-general-image-send-engine-problem')).toBe('warning');
+    expect(send().disabled).toBe(false);
+  });
+
+  it('card reopened: Send is on whether the check now says no or yes', async () => {
+    const first = await signedOutCard();
+    first.unmount();
+    const again = card(worker('claude-cli', { engineProblem: remembered }));
+    await waitFor(() => expect(first.accounts.refresh).toHaveBeenCalledTimes(2));
+    expect(again.send().disabled).toBe(false);
+    again.unmount();
+    first.answer.state = 'yes';
+    const signedIn = card(worker('claude-cli', { engineProblem: remembered }));
+    await waitFor(() => expect(signedIn.line()).toBeNull());
+    expect(signedIn.send().disabled).toBe(false);
   });
 
   it('no answer from the check: the warning stays and Send stays on', async () => {

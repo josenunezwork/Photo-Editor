@@ -23,7 +23,7 @@ export type GeneralImageEngineProblemTool = typeof GENERAL_IMAGE_ENGINE_PROBLEM_
 /**
  * `until` is epoch milliseconds and is set only on `usage-limit`, when the tool said when its limit resets.
  * `checked` is set only when the engine found the problem by a check it repeats on every status read (a missing tool or
- * key, a stopped sandbox, an offline sign-in check), so it stops the moment the person fixes it. Anything the engine
+ * key, a stopped sandbox), so it stops the moment the person fixes it. Anything the engine
  * only remembers from an earlier turn (a refused sign-in or key, a used-up quota) is never `checked`: it may already be
  * fixed, and only a turn can tell.
  */
@@ -34,7 +34,7 @@ export const GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS = 8 * 86_400_000;
 
 const CLI_TOOLS: ReadonlySet<GeneralImageEngineProblemTool> = new Set(['claude-cli', 'codex-cli', 'agy-cli']);
 /** The kinds a status read can find by itself, so only they can be `checked`. */
-const CHECKABLE: ReadonlySet<GeneralImageEngineProblemKind> = new Set(['cli-signed-out', 'cli-missing', 'key-missing', 'sandbox-down']);
+const CHECKABLE: ReadonlySet<GeneralImageEngineProblemKind> = new Set(['cli-missing', 'key-missing', 'sandbox-down']);
 const validTime = (value: number) => Number.isSafeInteger(value) && value > 0;
 const isKind = (value: unknown): value is GeneralImageEngineProblemKind => (GENERAL_IMAGE_ENGINE_PROBLEM_KINDS as readonly unknown[]).includes(value);
 

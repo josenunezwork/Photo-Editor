@@ -304,7 +304,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     }
   }, [editingLimit]);
   // A problem only the person can fix (engineProblem.ts) is said in the footer. Send is withheld only while the engine
-  // (or the desktop app's offline sign-in check) has just checked it; remembered news is a warning and Send stays on.
+  // has just checked it (a missing tool or key, a stopped sandbox); remembered news is a warning and Send stays on.
   const engineProblem = useFreshEngineProblem(worker?.engineProblem ?? null);
   const problemBlocks = generalImageEngineProblemBlocksSend(engineProblem);
   const connected = worker !== null && worker.runtime === 'ready' && worker.providerReady && !problemBlocks;
