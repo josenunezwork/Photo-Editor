@@ -50,7 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { encodeDeepRasterAsset, parseDeepLayerFields, readProjectDeepRasterAsset, validateDeepLayerAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
+import { encodeDeepRasterAsset, parseDeepLayerFields, validateDeepLayerAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
 import { reissueRepeatedEntryIds } from './projectEntryIds';
