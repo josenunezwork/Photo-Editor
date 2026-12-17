@@ -20,9 +20,10 @@ const WARN_SURFACE_CLASS = 'rounded border border-warn-border bg-warn-surface p-
 const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
- * Whether a usage limit that stopped the request has yet to lift: the sentence then says to try again at a time, so
- * the retry is drawn quiet until that time passes. It stays pressable throughout (the person may know better); only
- * its emphasis follows the clock. One timer, set for the reset itself.
+ * Whether a usage limit that stopped the request has yet to lift: the sentence then says to try again at a time and the
+ * fix row beside the retry counts down to it, so the retry is disabled until that time passes (a pressable Try Again
+ * beside "Back in 47 min" said two things at once). One timer, set for the reset itself; a limit with no known reset
+ * never holds the retry.
  */
 function useUsageLimitWaiting(view: GeneralImageTaskView): boolean {
   const problem = view.terminalReason === 'provider-unavailable' && view.engineProblem?.kind === 'usage-limit' ? view.engineProblem : null;
@@ -84,7 +85,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
         stays beside it as quiet text, and the support disclosure waits at the far end of the same row. */}
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
       {help ? <button type="button" data-general-image-failure-action={help.action} data-general-image-failure-action-look={onKeepAndFinish || waiting ? 'quiet' : 'primary'} className={`${onKeepAndFinish || waiting ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
-        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
+        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled) || waiting} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
       {view.terminalReason === 'provider-unavailable' && view.engineProblem ? <EngineProblemFixRow problem={view.engineProblem} blocking={false} /> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
