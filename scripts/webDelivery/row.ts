@@ -2,7 +2,7 @@ import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { decodeSource, inspectSource, type Raster } from '../graphicsPack/decode';
 import { outputIdentity } from '../graphicsPack/files';
 import { accuracy } from './quality';
-import { LIMIT, POLICY, policyFor, profilesFor, geometry, need, sha256, type Policy, type Result, type Row, type Trial } from './contract';
+import { LIMIT, POLICY, optimizesHuffman, policyFor, profilesFor, geometry, need, sha256, type Policy, type Result, type Row, type Trial } from './contract';
 import { readFile, inventory, writeExclusive, running } from './io';
 import { join, dirname } from 'node:path';
 
@@ -55,7 +55,7 @@ export async function runRow(row: Row, folder: string, mode: 'prepare' | 'verify
       await running([dirname(row.path), folder]); memory();
       const file = 'q' + quality + '.jpg'; files.push(file);
       const encodeStart = performance.now();
-      const encoded = mode === 'prepare' ? encodeOutput(source.data, source.width, source.height, 'jpeg', quality).bytes
+      const encoded = mode === 'prepare' ? encodeOutput(source.data, source.width, source.height, 'jpeg', quality, undefined, { optimizeHuffman: optimizesHuffman(policy) }).bytes
         : await readFile(join(folder, file), LIMIT.image);
       const bytes = Buffer.from(encoded.buffer, encoded.byteOffset, encoded.byteLength);
       need(bytes.length > 0 && bytes.length <= LIMIT.image, 'encoded-buffer-ceiling');

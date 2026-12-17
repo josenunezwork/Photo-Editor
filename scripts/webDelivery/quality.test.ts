@@ -11,7 +11,7 @@ describe('frozen quality and closed input', () => {
       const policy = policyFor(mode);
       expect(parsePolicy(JSON.parse(JSON.stringify(policy)))).toEqual(policy);
       expect(profilesFor(policy)).toBe(mode);
-      for (const [key, value] of Object.entries(POLICY)) if (key !== 'version') expect(Reflect.get(policy, key)).toEqual(value);
+      for (const [key, value] of Object.entries(POLICY)) if (key !== 'version' && key !== 'codec') expect(Reflect.get(policy, key)).toEqual(value);
       for (const patch of [{ whole: 37 }, { qualities: [95, 92, 88] }, { profiles: 'skip-large' }, { version: 'web-delivery-v3' }, { extra: true }]) {
         expect(() => parsePolicy({ ...policy, ...patch })).toThrow('unsupported');
       }
