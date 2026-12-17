@@ -244,7 +244,7 @@ it('holds a second drag released during the first call and sends only its latest
   expect(sliderValue(slider)).toBe('100');
 });
 
-it('draws Strength as the Ask dose track: a notch at 100, a muted fill back from it, the spark thumb, no kit slider', () => {
+it('draws Strength as the Ask dose track: a notch at 100, a fill from 0, the spark thumb, no kit slider', () => {
   const fake = steering();
   const { container } = render(<Live fake={fake} />);
   const slider = screen.getByRole('slider');
@@ -253,9 +253,9 @@ it('draws Strength as the Ask dose track: a notch at 100, a muted fill back from
   expect(container.querySelector('[data-general-image-dose-fill]')).toBeNull();
   expect(container.querySelector('[data-radix-collection-item], [data-orientation]')).toBeNull();
   step(slider, 3, false);
-  const fill = container.querySelector('[data-general-image-dose-fill="less"]') as HTMLElement;
-  expect(fill.style.left).toBe('70%');
-  expect(fill.style.width).toBe('30%');
+  const fill = container.querySelector('[data-general-image-dose-fill="made"]') as HTMLElement;
+  expect(fill.style.left).toBe('');
+  expect(fill.style.width).toBe('70%');
   expect(slider.getAttribute('aria-valuetext')).toBe('70%');
   expect(container.querySelector('[data-general-image-strength-value]')!.textContent).toBe('70%');
   expect(strengthThumbScale(100)).toBe(0.9);

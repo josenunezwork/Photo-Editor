@@ -21,6 +21,8 @@ export interface FillBarProps {
   /** Live ticks, for hosts that mirror the value while a gesture is open. */
   onChange?: (value: number) => void;
   suffix?: string;
+  /** Text for the value, in the bar and in `aria-valuetext`. Default: the number at the step's precision plus `suffix`. */
+  format?: (value: number) => string;
   disabled?: boolean;
   className?: string;
 }
@@ -55,7 +57,7 @@ function snapTo(value: number, min: number, max: number, grid: number): number {
  * relative to where it started (no jump), click without dragging to type, double-click to reset. A range that straddles
  * zero fills from zero. Shift snaps to ten steps, Alt moves ten times finer.
  */
-export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', disabled = false, className }: FillBarProps) {
+export function FillBar({ label, value, min, max, step, defaultValue, createGesture, onChange, suffix = '', format, disabled = false, className }: FillBarProps) {
   const reduced = useReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const shimmerRef = useRef<HTMLDivElement>(null);
@@ -67,7 +69,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
   const span = max - min;
   const origin = min < 0 && max > 0 ? 0 : min;
   const originFraction = span > 0 ? (origin - min) / span : 0;
-  const formatted = formatNumber(value, step) + suffix;
+  const formatted = format ? format(value) : formatNumber(value, step) + suffix;
   const positive = origin < max ? clampFinite((value - origin) / (max - origin), 0, 1) : 0;
   const negative = origin > min ? clampFinite((origin - value) / (origin - min), 0, 1) : 0;
 
