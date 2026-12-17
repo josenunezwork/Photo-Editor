@@ -96,6 +96,49 @@ describe('energy for work that is not Ask\'s', () => {
   });
 });
 
+describe('EnergyMark spark and comet', () => {
+  const stillQuery = (matches: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches && query.includes('reduce'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const parts = (container: HTMLElement) => ({
+    spark: container.querySelector<SVGElement>('[data-energy-mark-spark]'),
+    comet: container.querySelector('[data-energy-mark-comet]'),
+    fill: container.querySelector('[data-energy-mark-fill]'),
+    animations: container.querySelectorAll('animate, animateTransform').length,
+  });
+
+  it('breathes the spark and orbits a comet only while unknown-progress work runs', () => {
+    stillQuery(false);
+    const { container } = render(<EnergyMark view={energyView('working')} />);
+    const found = parts(container);
+    expect(found.spark?.dataset.energyMarkSpark).toBe('breathing');
+    expect(found.comet).not.toBeNull();
+    expect(found.animations).toBe(2);
+    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('values')).toBe('1;0.85;1');
+    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('dur')).toBe('1.6s');
+  });
+
+  it('keeps a still spark in the grey ring when drained, and fills the ring around a still spark for known progress', () => {
+    stillQuery(false);
+    const drained = render(<EnergyMark view={energyView('drained')} />);
+    expect(parts(drained.container)).toMatchObject({ comet: null, fill: null, animations: 0 });
+    expect(parts(drained.container).spark?.dataset.energyMarkSpark).toBe('still');
+    drained.unmount();
+    const known = render(<EnergyMark view={energyView('working', 0.4)} />);
+    const found = parts(known.container);
+    expect(found).toMatchObject({ comet: null, animations: 0 });
+    expect(found.spark?.dataset.energyMarkSpark).toBe('still');
+    expect(known.container.querySelector('[data-energy-mark-fill]')?.getAttribute('stroke-dasharray')).toBe('40 100');
+  });
+
+  it('draws nothing that moves under reduced motion, and shows the working state by colour', () => {
+    stillQuery(true);
+    const { container } = render(<EnergyMark view={energyView('working')} />);
+    expect(parts(container)).toMatchObject({ comet: null, animations: 0 });
+    expect(parts(container).spark?.dataset.energyMarkSpark).toBe('still');
+    expect(container.querySelector<SVGElement>('[data-energy-mark-spark] path')?.style.fill).toBe('var(--ask)');
+  });
+});
+
 describe('EnergyEdge shapes', () => {
   it('names its frame kind, cuts round bands on request, and follows an outline image when given one', () => {
     const view = render(<EnergyEdge view={energyView('working')} on="area" shape="round" />);
