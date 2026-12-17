@@ -482,3 +482,36 @@ describe('the outcome row mark', () => {
     expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).not.toBeNull();
   });
 });
+
+describe('Ask conversation: Ask this again on a request bubble', () => {
+  const requests = [
+    { id: 'r1', role: 'user' as const, text: 'Make it warmer' },
+    { id: 'a1', role: 'assistant' as const, text: 'Warmer, +38 %.' },
+    { id: 'r2', role: 'user' as const, text: 'Brighten the sky' },
+  ];
+  const again = (rowId: string) => document.querySelector(`[data-ask-row-id="${rowId}"] [data-ask-turn-again]`);
+
+  it('offers the action on an earlier request and reuses that request through the given path', () => {
+    const onUseRequestAsDraft = vi.fn();
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={onUseRequestAsDraft}
+      working={{ line: 'Reading…', action: null }} />);
+    expect(again('a1')).toBeNull();
+    fireEvent.click(again('r1')!);
+    expect(onUseRequestAsDraft).toHaveBeenCalledWith('r1', again('r1'));
+    // The request still running has no words Ask has finished with.
+    expect(again('r2')).toBeNull();
+  });
+
+  it('offers it on the latest request once it is no longer running, but never on one only acknowledged', () => {
+    const shown = render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} />);
+    expect(again('r2')).not.toBeNull();
+    shown.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} onUseRequestAsDraft={vi.fn()} acknowledged={{ id: 'r3', text: 'Crop it square' }} />);
+    expect(again('r2')).not.toBeNull();
+    expect(again('r3')).toBeNull();
+  });
+
+  it('is not rendered where no reuse path is bound', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={requests} />);
+    expect(document.querySelector('[data-ask-turn-again]')).toBeNull();
+  });
+});
