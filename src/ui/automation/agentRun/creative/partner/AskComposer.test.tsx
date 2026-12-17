@@ -901,6 +901,7 @@ describe('AskComposer alive controls', () => {
     expect(glyph.getAttribute('aria-hidden')).toBe('true');
     expect(glyph.getAttribute('stroke-width')).toBe('1.5');
     expect(glyph.querySelectorAll('path')).toHaveLength(3);
+    expect(glyph.querySelector('path[transform*="scale(0.5)"]')).not.toBeNull();
     expect(screen.getByTestId('drive-ask-send').className).toContain('enabled:hover:-translate-y-px');
     expect(screen.getByTestId('drive-ask-send').className).toContain('motion-reduce:enabled:hover:translate-y-0');
   });
@@ -928,7 +929,7 @@ describe('AskComposer alive controls', () => {
   it('lights the surface focus ring in the Ask hue, and the energy edge only while a request runs', () => {
     render(<AskComposer {...props()} />);
     const surface = document.querySelector('[data-ask-composer-surface]')!;
-    expect(surface.className).toContain('shadow-[0_0_0_1.5px_var(--ask)');
+    expect(surface.className).toContain('shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)]');
     expect(surface.querySelector('.energy-edge')).toBeNull();
     cleanup();
     render(<><EnergyMark view={energyView('working')} /><AskComposer {...props()} /></>);
@@ -936,7 +937,7 @@ describe('AskComposer alive controls', () => {
     const edge = live.querySelector('.energy-edge')!;
     expect(live.getAttribute('data-ask-composer-energy')).toBe('working');
     expect(edge.getAttribute('data-energy')).toBe('working');
-    expect(edge.getAttribute('data-energy-shape')).toBe('round');
+    expect(edge.getAttribute('data-energy-shape')).toBe('frame');
     expect(edge.getAttribute('data-energy-size')).toBe('small');
   });
 });
