@@ -121,6 +121,8 @@ async function hasSpareRoom(cache) {
     await cache.put(ROOM_REFUSED, new Response(String(Date.now()))).catch(() => {});
     return false;
   } finally {
+    // Chromium keeps counting an entry deleted only with its cache for about 30 s, refusing saves meanwhile.
+    await caches.open(ROOM_TEST_CACHE).then((test) => test.delete(`${SCOPE}.room-test`)).catch(() => {});
     await caches.delete(ROOM_TEST_CACHE).catch(() => {});
   }
 }

@@ -175,10 +175,9 @@ function makeBrowser() {
           return open(name);
         },
         keys: async () => [...storage.keys()],
-        delete: async (name: string) => {
-          for (const entry of storage.get(name)?.values() ?? []) release(entry);
-          return storage.delete(name);
-        },
+        // As in Chromium, entries still in a deleted cache keep counting for a while (about 30 s): no room comes back
+        // here. Deleting an entry first gives its room back at once.
+        delete: async (name: string) => storage.delete(name),
       },
       fetch: async (target: string | { url: string }, init: RequestInit = {}) => {
         const url = typeof target === 'string' ? target : target.url;
@@ -419,6 +418,14 @@ describe('the larger everyday tools, stored in the background', () => {
     browser.clockOffset = 25 * 60 * 60 * 1000;
     expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
     expect(browser.freeBytes).toBeGreaterThan(199 * 1024 * 1024);
+  });
+
+  it('give the test write’s 40 MB back at once, not only when the browser gets round to the deleted cache', async () => {
+    const browser = await installed();
+    browser.freeBytes = 50 * 1024 * 1024;
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    expect(browser.storage.has(`gimpshop-room-test:${encodeURIComponent(scope)}`)).toBe(false);
+    expect(browser.freeBytes).toBeGreaterThan(49 * 1024 * 1024);
   });
 
   it('give every one back when storage fills up midway, without costing the build in use anything', async () => {
