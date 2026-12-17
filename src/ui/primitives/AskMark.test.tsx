@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_MARK_WAITING_PATH, AskMark } from './AskMark';
+import { MOTION_MS } from './motion';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete (SVGElement.prototype as { animate?: unknown }).animate; });
 
@@ -69,6 +70,7 @@ describe('AskMark live', () => {
     const view = render(<AskMark live={{ working: true }} />);
     expect(animate).toHaveBeenCalledTimes(1);
     expect((animate.mock.calls[0] as unknown as [unknown, { iterations: number }])[1].iterations).toBe(Infinity);
+    expect((animate.mock.calls[0] as unknown as [unknown, { duration: number }])[1].duration).toBe(MOTION_MS.tempo);
     view.rerender(<AskMark live={{ working: false }} />);
     expect(animate).toHaveBeenCalledTimes(1);
   });
