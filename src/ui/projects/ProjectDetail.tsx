@@ -726,10 +726,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
   const askResults = useMemo(() => askSet ? askSetGridResults(askSet.tiles) : null, [askSet]);
-  // The project whose look proposal is folded: asking Ask for something folds it, and it stays folded until Show.
+  // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
+  // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
   const askedHere = askSet !== null;
-  useEffect(() => { if (askedHere) setLookFoldedFor(project.id); }, [askedHere, project.id]);
+  useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
   const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
