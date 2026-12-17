@@ -1,13 +1,10 @@
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import type { GeneralImageRequirement } from '@/lib/automation/generalImage/types';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImagePlainNote } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_LIVE_REQUIREMENTS_COPY as COPY, type GeneralImageLiveRequirementState } from './generalImageLiveRequirementsCopy';
 
-/** Motion tokens this list uses; a later lane swaps the const for the shared motion module. */
-const MO = { reveal: 520, tick: 220, tempo: 2400 } as const;
-// Web Animations cannot read CSS variables in `easing`, so the `--ease-out` curve is spelled out here.
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
 /** Rows shown at most; past that the last row counts the rest, and Details keeps the full ledger. */
 const MAX_ROWS = 4;
 const GLYPH = 12;
@@ -28,12 +25,15 @@ function rowState(requirement: GeneralImageRequirement, active: ReadonlySet<stri
  * reduced motion no animate node exists and the dashes alone say "in progress".
  */
 function RequirementMark({ state, still, tick }: Readonly<{ state: GeneralImageLiveRequirementState; still: boolean; tick: RefObject<SVGPathElement> }>) {
+  const svg = useRef<SVGSVGElement>(null);
+  const orbiting = state === 'active' && !still;
+  useSvgLoopsPauseWhenHidden(svg, orbiting);
   const tone = state === 'done' ? 'text-success' : state === 'active' ? 'text-ask' : state === 'declined' ? 'text-muted' : 'text-secondary';
-  return <svg viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
+  return <svg ref={svg} viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false" className={`shrink-0 ${tone}`} data-general-image-requirement-mark={state}>
     {state === 'declined' ? <path d="M5 8H11" /> : state === 'active' ? <g>
       <circle cx="8" cy="8" r="5.75" strokeDasharray="3 3.02" />
-      {still ? null : <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MO.tempo)}ms`} repeatCount="indefinite" />}
+      {orbiting ? <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={MOTION_LOOP_DUR.tempo} repeatCount="indefinite" /> : null}
     </g> : RING}
     {state === 'done' ? <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} /> : null}
   </svg>;
@@ -51,9 +51,9 @@ function RequirementRow({ row, still }: Readonly<{ row: Row; still: boolean }>) 
     if (!turnedDone || still) return;
     const runs = [
       tick.current && typeof tick.current.animate === 'function'
-        ? tick.current.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MO.tick, easing: EASE_OUT, fill: 'backwards' }) : null,
+        ? tick.current.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: MOTION_MS.tick, easing: MOTION_EASE.out, fill: 'backwards' }) : null,
       wash.current && typeof wash.current.animate === 'function'
-        ? wash.current.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MO.reveal, easing: EASE_OUT }) : null,
+        ? wash.current.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.reveal, easing: MOTION_EASE.out }) : null,
     ];
     return () => { for (const run of runs) run?.cancel(); };
   }, [done, still]);

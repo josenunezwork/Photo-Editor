@@ -181,3 +181,22 @@ describe('ProjectMethodSampleSkeletons', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 });
+
+describe('the pulsing pip', () => {
+  it('breathes on half the loop tempo, pauses while the tab is hidden and stops when writing ends', () => {
+    const loop = { playState: 'running', cancel: vi.fn(), pause: vi.fn(), play: vi.fn(), addEventListener: vi.fn() };
+    animate.mockImplementation(((_frames: unknown, options: { iterations?: number }) => (options.iterations === Infinity ? loop : { cancel: vi.fn() })) as never);
+    const { rerender } = render(<ProjectMethodEngineSteps {...idle} activity="writing" call={PROJECT_ENGINE_PIP_CAP + 1} />);
+    expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: 1200, iterations: Infinity }));
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    setVisibility('hidden');
+    expect(loop.pause).toHaveBeenCalledTimes(1);
+    setVisibility('visible');
+    rerender(<ProjectMethodEngineSteps {...idle} activity="trial" call={PROJECT_ENGINE_PIP_CAP + 1} />);
+    expect(loop.cancel).toHaveBeenCalled();
+    animate.mockImplementation(() => ({ cancel: vi.fn() }));
+  });
+});
