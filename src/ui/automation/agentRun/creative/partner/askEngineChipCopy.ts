@@ -3,11 +3,14 @@ import type { AskEngineChipKind } from './askEngineChipKind';
 export const ASK_ENGINE_CHIP_COPY = Object.freeze({
   label: Object.freeze({
     device: 'On this device',
-    attention: 'On this device',
-    ready: 'Using a model',
+    // Three of the attention states are a connected engine that Send still goes to, so this makes no device claim.
+    attention: 'Needs attention',
+    // Connected says a model can be used, not that these words go to it: the device may still draft them.
+    ready: 'Model available',
     working: 'Using a model',
     linking: 'Connecting',
     unchecked: 'Not checked yet',
+    checking: 'Checking…',
   } satisfies Record<AskEngineChipKind, string>),
   imagesOn: 'Images on',
   imagesOff: 'Images off',

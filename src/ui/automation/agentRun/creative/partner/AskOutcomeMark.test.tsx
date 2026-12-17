@@ -110,16 +110,15 @@ describe('the outcome seat after Try Again', () => {
   const line = ASK_REFUSAL_COPY['internal-failure'];
   const seat = () => document.querySelector('[data-ask-outcome-seat]')!;
 
-  it('gives the seat to the working mark and still lets the chip send (the still form: no Web Animations here)', () => {
+  it('never shows the working mark from the press alone, and still lets the chip send (the still form: no Web Animations here)', () => {
     const onSend = vi.fn();
     render(<Row line={line} onSend={onSend} />);
     expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
     expect(seat().querySelector('[data-ask-outcome-mark="retry"]')).not.toBeNull();
     fireEvent.click(document.querySelector('[data-ask-outcome-retry]')!);
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('working');
-    expect(seat().querySelector('[data-working]')).not.toBeNull();
-    expect(seat().querySelector('[data-ask-outcome-mark]')).toBeNull();
+    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
+    expect(seat().querySelector('[data-working]')).toBeNull();
   });
 
   it('does not move for a chip that cannot send, or for another control in the row', () => {
@@ -129,7 +128,7 @@ describe('the outcome seat after Try Again', () => {
     expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
   });
 
-  it('turns once before the swap where it can animate', () => {
+  it('turns once where it can animate, then rests on the still mark', () => {
     const turn: { onfinish: (() => void) | null; cancel: () => void } = { onfinish: null, cancel: vi.fn() };
     const animate = vi.fn(() => turn);
     Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
@@ -140,23 +139,25 @@ describe('the outcome seat after Try Again', () => {
       expect(seat().getAttribute('data-ask-outcome-seat')).toBe('turning');
       expect(animate).toHaveBeenLastCalledWith([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], expect.objectContaining({ duration: 320 }));
       act(() => { turn.onfinish?.(); });
-      expect(seat().getAttribute('data-ask-outcome-seat')).toBe('working');
+      expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
+      expect(seat().querySelector('[data-working]')).toBeNull();
     } finally {
       delete (HTMLElement.prototype as { animate?: unknown }).animate;
     }
   });
 
-  it('returns to the still mark when the row is still there and nothing started, and for a new line', () => {
-    vi.useFakeTimers();
-    const view = render(<Row line={line} onSend={vi.fn()} />);
-    fireEvent.click(document.querySelector('[data-ask-outcome-retry]')!);
-    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('working');
-    act(() => { vi.advanceTimersByTime(2400); });
-    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
-    fireEvent.click(document.querySelector('[data-ask-outcome-retry]')!);
-    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('working');
-    view.rerender(<Row line={ASK_REFUSAL_COPY['provider-unavailable']} onSend={vi.fn()} />);
-    expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
+  it('starts a new line with its own still mark, even mid-turn', () => {
+    const turn: { onfinish: (() => void) | null; cancel: () => void } = { onfinish: null, cancel: vi.fn() };
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: vi.fn(() => turn) });
+    try {
+      const view = render(<Row line={line} onSend={vi.fn()} />);
+      fireEvent.click(document.querySelector('[data-ask-outcome-retry]')!);
+      expect(seat().getAttribute('data-ask-outcome-seat')).toBe('turning');
+      view.rerender(<Row line={ASK_REFUSAL_COPY['provider-unavailable']} onSend={vi.fn()} />);
+      expect(seat().getAttribute('data-ask-outcome-seat')).toBe('still');
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
   });
 });
 

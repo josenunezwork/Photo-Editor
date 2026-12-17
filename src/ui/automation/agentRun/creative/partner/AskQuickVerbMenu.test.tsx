@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render as renderUnwrapped, screen } from '@tes
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY } from './askCopy';
-import { ASK_QUICK_VERBS_COPY } from './askQuickVerbs';
+import { ASK_QUICK_VERBS_COPY } from './askQuickVerbsCopy';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 
@@ -31,7 +31,8 @@ describe('AskQuickVerbMenu in the composer', () => {
     field.focus();
     typeInto(field, '/');
     const list = screen.getByRole('listbox', { name: ASK_QUICK_VERBS_COPY.list });
-    expect(field.getAttribute('aria-expanded')).toBe('true');
+    // A textbox has no expanded state: the list is tied to the field by aria-controls and the active option.
+    expect(field.getAttribute('aria-expanded')).toBeNull();
     expect(field.getAttribute('aria-controls')).toBe(list.id);
     typeInto(field, '/wa');
     const options = screen.getAllByRole('option');
@@ -53,7 +54,7 @@ describe('AskQuickVerbMenu in the composer', () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it('wraps Up from the first row to the last, and Tab chooses too', () => {
+  it('wraps Up from the first row to the last, and leaves Tab to move focus', () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -61,7 +62,10 @@ describe('AskQuickVerbMenu in the composer', () => {
     typeInto(field, '/key');
     fireEvent.keyDown(field, { key: 'ArrowUp' });
     expect(screen.getAllByRole('option')[1]!.getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(field, { key: 'Tab' });
+    const tab = fireEvent.keyDown(field, { key: 'Tab' });
+    expect(tab).toBe(true);
+    expect(field.value).toBe('/key');
+    fireEvent.keyDown(field, { key: 'Enter' });
     expect(field.value).toBe('low key');
     expect(onSubmit).not.toHaveBeenCalled();
   });

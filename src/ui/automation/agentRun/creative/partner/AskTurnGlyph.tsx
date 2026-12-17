@@ -101,12 +101,12 @@ export function AskTurnGlyph({ kind, size, drawn = false, label, className }: As
   </svg>;
 }
 
-/** The request words of the Ask Keeps in the photo's Undo and Redo stacks, read from History and never written. */
+/** The turns the Ask Keeps in the photo's Undo and Redo stacks settled, read from History and never written. */
 export function useAskKeepStanding(): AskKeepStanding {
   const undoStack = useEditorStore(state => state.history.undoStack);
   const redoStack = useEditorStore(state => state.history.redoStack);
   return useMemo(() => {
-    const words = (stack: readonly Parameters<typeof askKeepReceipt>[0][]) => new Set(stack.flatMap(command => askKeepReceipt(command)?.requests ?? []));
+    const words = (stack: readonly Parameters<typeof askKeepReceipt>[0][]) => new Set(stack.flatMap(command => askKeepReceipt(command)?.turns ?? []));
     return { standing: words(undoStack), undone: words(redoStack) };
   }, [undoStack, redoStack]);
 }

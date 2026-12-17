@@ -26,9 +26,12 @@ function prefersReducedMotionNow(): boolean {
     && window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }
 
+/** A drag of files, and of an image where the browser lists the dragged items: a drop the window would not open never lights. */
 function carriesFiles(event: Event): boolean {
-  const types = (event as DragEvent).dataTransfer?.types;
-  return types ? Array.from(types).includes('Files') : false;
+  const transfer = (event as DragEvent).dataTransfer;
+  if (!transfer?.types || !Array.from(transfer.types).includes('Files')) return false;
+  const items = Array.from(transfer.items ?? []);
+  return items.length === 0 || items.some(item => item.kind === 'file' && item.type.startsWith('image/'));
 }
 
 /**

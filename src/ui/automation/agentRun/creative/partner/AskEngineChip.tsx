@@ -24,7 +24,7 @@ const DEVICE_SPARK = 'M8 4.75Q8.51 7.49 11.25 8Q8.51 8.51 8 11.25Q7.49 8.51 4.75
  */
 const TRAVEL_DOTS = [{ cx: 6, cy: 10, r: 0.9 }, { cx: 7.6, cy: 8.4, r: 0.7 }] as const;
 const GLYPH_COLOUR: Readonly<Record<AskEngineChipKind, string>> = {
-  unchecked: 'text-muted', device: 'text-secondary', linking: 'text-secondary', ready: 'text-primary', working: 'text-primary', attention: 'text-secondary',
+  unchecked: 'text-muted', checking: 'text-secondary', device: 'text-secondary', linking: 'text-secondary', ready: 'text-primary', working: 'text-primary', attention: 'text-secondary',
 };
 
 export interface AskEngineChipProps {
@@ -40,7 +40,12 @@ export interface AskEngineChipProps {
 export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const state = engineConnectionState(connection, connection.working === true);
-  const kind = askEngineChipKind(state);
+  // A check is known to run after this chip's own click, or when `checking` returns after the engine was seen
+  // (Disconnect publishes it and checks at once). The very first `checking` is "Not checked yet" unless clicked.
+  const [ownCheck, setOwnCheck] = useState(false);
+  const looked = useRef(false);
+  if (connection.phase !== 'checking') looked.current = true;
+  const kind = askEngineChipKind(state, connection.phase === 'checking' && (ownCheck || looked.current));
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
   const tip = kind === 'unchecked' ? ASK_ENGINE_CHIP_COPY.uncheckedTip : askEngineChipTip(ENGINE_CONNECTION_STATES[state].label, images);
@@ -49,7 +54,10 @@ export function AskEngineChip({ onOpenEngineOptions }: AskEngineChipProps) {
   return <AskTip content={tip} side="bottom">
     <button ref={buttonRef} type="button" data-ask-engine-chip-button={kind} aria-label={askEngineChipName(kind, tip)} onClick={() => {
         // The person asked: an engine nobody has checked yet is checked now, with the same probe the options run.
-        if (generalImageConnection.get().phase === 'checking') void generalImageConnection.discover();
+        if (generalImageConnection.get().phase === 'checking') {
+          setOwnCheck(true);
+          void Promise.resolve(generalImageConnection.discover()).finally(() => setOwnCheck(false));
+        }
         onOpenEngineOptions();
       }}
       className="focus-ring inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[8px] px-1.5 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11">
@@ -103,7 +111,7 @@ export function AskEngineChipGlyph({ kind, imagesOn = false }: Readonly<{ kind: 
       <path d={FRAME_OPEN} />
       <path d={CORNER_SPARK} strokeWidth={0.75} />
     </> : null}
-    {kind === 'linking' ? <>
+    {kind === 'linking' || kind === 'checking' ? <>
       <path d={FRAME_OPEN} strokeDasharray="2.5 2.1">
         {loop ? <animate attributeName="stroke-dashoffset" values="0;-4.6" dur={`${MO.tempo}ms`} calcMode="linear" repeatCount="indefinite" /> : null}
       </path>

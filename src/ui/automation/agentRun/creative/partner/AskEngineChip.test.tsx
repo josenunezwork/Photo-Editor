@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe('askEngineChipKind', () => {
-  it('folds every engine state into one of six kinds', () => {
+  it('folds every engine state, and a running check, into one of seven kinds', () => {
     const expected: Readonly<Record<EngineConnectionState, AskEngineChipKind>> = {
       absent: 'device',
       checking: 'unchecked', found: 'linking', 'proof-required': 'linking',
@@ -57,7 +57,15 @@ describe('askEngineChipKind', () => {
     const states = Object.keys(ENGINE_CONNECTION_STATES) as EngineConnectionState[];
     expect(states).toHaveLength(13);
     for (const state of states) expect(askEngineChipKind(state), state).toBe(expected[state]);
-    expect(new Set(states.map(askEngineChipKind))).toEqual(new Set(ASK_ENGINE_CHIP_KINDS));
+    expect(askEngineChipKind('checking', true)).toBe('checking');
+    for (const state of states) if (state !== 'checking') expect(askEngineChipKind(state, true), state).toBe(expected[state]);
+    expect(new Set([...states.map(state => askEngineChipKind(state)), askEngineChipKind('checking', true)])).toEqual(new Set(ASK_ENGINE_CHIP_KINDS));
+  });
+
+  it('never says "On this device" for any state where an engine is connected', () => {
+    const connected: readonly EngineConnectionState[] = ['connected', 'replay', 'working', 'model-missing', 'provider-limited', 'runtime-unavailable'];
+    for (const state of connected) expect(ASK_ENGINE_CHIP_COPY.label[askEngineChipKind(state)], state).not.toBe(ASK_ENGINE_CHIP_COPY.label.device);
+    expect(new Set(Object.values(ASK_ENGINE_CHIP_COPY.label)).size).toBe(ASK_ENGINE_CHIP_KINDS.length);
   });
 });
 
@@ -124,6 +132,34 @@ describe('AskEngineChip', () => {
     expect(store.connection.discover).toHaveBeenCalledOnce();
     expect(onOpenEngineOptions).toHaveBeenCalledOnce();
     for (const [name, fn] of Object.entries(store.connection)) if (name !== 'discover' && vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
+  });
+
+  it('says "Checking…" with the linking look while its own check runs, then shows what the check found', async () => {
+    reduceMotion(false);
+    let finish = () => {};
+    store.connection.discover.mockImplementationOnce(() => new Promise<undefined>(resolve => { finish = () => resolve(undefined); }));
+    const { button } = mount({ phase: 'checking', worker: null });
+    fireEvent.click(button);
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.checking);
+    expect(button.getAttribute('aria-label')).toBe(askEngineChipName('checking', ENGINE_CONNECTION_STATES.checking.label));
+    const svg = button.querySelector('svg[data-ask-engine-chip]')!;
+    expect(svg.getAttribute('data-ask-engine-chip')).toBe('checking');
+    expect(svg.querySelector('path[stroke-dasharray] animate')).not.toBeNull();
+    await act(async () => { store.set({ phase: 'absent', worker: null }); finish(); await Promise.resolve(); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.device);
+  });
+
+  it('says "Checking…" when the engine goes back to checking after it was seen (Disconnect checks at once)', () => {
+    const { button } = mount({ phase: 'connected', worker: worker() });
+    act(() => { store.set({ phase: 'checking', worker: null }); });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.checking);
+    for (const [name, fn] of Object.entries(store.connection)) if (vi.isMockFunction(fn)) expect(fn, name).not.toHaveBeenCalled();
+  });
+
+  it('makes no device claim while a connected engine reports a problem', () => {
+    const { button } = mount({ phase: 'connected', worker: worker({ runtime: 'unavailable' } as Partial<GeneralImageWorkerStatus>) });
+    expect(button.textContent).toBe(ASK_ENGINE_CHIP_COPY.label.attention);
+    expect(button.textContent).not.toBe(ASK_ENGINE_CHIP_COPY.label.device);
   });
 
   it('loops only while linking or working, and renders no animation under reduced motion', () => {

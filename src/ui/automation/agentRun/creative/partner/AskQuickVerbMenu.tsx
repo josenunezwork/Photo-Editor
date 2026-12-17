@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import type { AskStarter } from './askCopy';
-import { ASK_QUICK_VERBS_COPY, askQuickVerbs } from './askQuickVerbs';
+import { askQuickVerbs } from './askQuickVerbs';
+import { ASK_QUICK_VERBS_COPY } from './askQuickVerbsCopy';
 import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_MS } from '@/ui/primitives/motion';
 
 /** The motion grammar's tokens this menu uses; its 4 px travel is the exit drop, used both ways. */
@@ -82,7 +83,7 @@ export function useAskQuickVerbs(text: string, area: boolean, fieldRef: RefObjec
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const step = event.key === 'ArrowDown' ? 1 : -1;
       setCursor({ text, index: (active + step + rows.length) % rows.length });
-    } else if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+    } else if (event.key === 'Enter' && !event.shiftKey) {
       choose(rows[active]!);
     } else if (event.key === 'Escape') {
       setDismissed(text);

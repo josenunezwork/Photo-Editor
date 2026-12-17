@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation, askSpokenDurationMs } from './AskConversation';
+import { askTurnKey } from './askTurnFate';
 import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
@@ -390,18 +391,18 @@ describe('the mark on each reply', () => {
   });
 
   /** Puts one Ask Keep for these words in History's Undo (or Redo) stack, as a Keep and its Undo would. */
-  const keepInHistory = async (stack: 'undoStack' | 'redoStack', words: readonly string[]) => {
+  const keepInHistory = async (stack: 'undoStack' | 'redoStack', words: readonly string[], turns: readonly string[] = []) => {
     const { useEditorStore } = await import('@/state/editorStore');
     const { rememberAskKeepReceipt } = await import('./host/askDocumentConversations');
     const before = useEditorStore.getState().history;
     const command = { label: 'Keep' } as unknown as (typeof before.undoStack)[number];
-    rememberAskKeepReceipt(command, { restorable: null, requests: words });
+    rememberAskKeepReceipt(command, { restorable: null, requests: words, turns });
     useEditorStore.setState({ history: { ...before, [stack]: [command] } });
     return () => useEditorStore.setState({ history: before });
   };
 
   it('marks each earlier turn with its fate, and reads the kept one a step stronger', async () => {
-    const restore = await keepInHistory('undoStack', ['Make it warmer']);
+    const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     onTestFinished(restore);
     render(<AskConversation view={view} messages={[
       { id: 'kept', role: 'user', text: 'Make it warmer', reply: 'Warmer, +38 %', replyDrafted: true, unkept: false },
@@ -430,7 +431,7 @@ describe('the mark on each reply', () => {
     const focusPanel = vi.spyOn(editor, 'focusPanel').mockImplementation(() => undefined);
     const requestPanelDockFocus = vi.spyOn(editor, 'requestPanelDockFocus').mockImplementation(() => undefined);
     useAgentWorkspaceStore.setState({ askDockExpanded: false });
-    const restore = await keepInHistory('undoStack', ['Make it warmer']);
+    const restore = await keepInHistory('undoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     const history = useEditorStore.getState().history;
     try {
       render(<AskConversation view={view} messages={[
@@ -451,7 +452,7 @@ describe('the mark on each reply', () => {
       { id: 'latest', role: 'user' as const, text: 'Latest request' },
     ];
     // Undone plainly: the Keep waits in Redo, the turn's flags still read kept.
-    const restore = await keepInHistory('redoStack', ['Make it warmer']);
+    const restore = await keepInHistory('redoStack', ['Make it warmer'], [askTurnKey({ id: 'kept', text: 'Make it warmer' })]);
     const shown = render(<AskConversation view={view} messages={turns} reply={null} />);
     expect(document.querySelector<HTMLElement>('[data-ask-turn-fate]')!.dataset.askTurnFate).toBe('undone');
     expect(screen.getByRole('img', { name: 'Kept, then undone' })).toBeTruthy();
@@ -506,7 +507,7 @@ describe('the outcome row mark', () => {
     expect(sentence.className).toContain('text-primary');
   });
 
-  it('turns the mark into the working mark when Try Again is pressed, without stopping the press', () => {
+  it('keeps the still mark when Try Again is pressed (only a real run shows working), without stopping the press', () => {
     const onRetry = vi.fn();
     render(<AskConversation view={view} messages={messages} outcome={{ line: 'Something went wrong while preparing this edit. Try again.',
       action: <button type="button" data-ask-outcome-retry="true" onClick={onRetry}>{ASK_COPY.tryAgain}</button> }} />);
@@ -514,8 +515,8 @@ describe('the outcome row mark', () => {
     expect(row.querySelector('[data-ask-outcome-mark]')?.getAttribute('data-ask-outcome-mark')).toBe('retry');
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
     expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(row.querySelector('[data-ask-outcome-seat]')?.getAttribute('data-ask-outcome-seat')).toBe('working');
-    expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).not.toBeNull();
+    expect(row.querySelector('[data-ask-outcome-seat]')?.getAttribute('data-ask-outcome-seat')).toBe('still');
+    expect(row.querySelector('[data-ask-outcome-seat] [data-energy-mark="working"]')).toBeNull();
   });
 });
 

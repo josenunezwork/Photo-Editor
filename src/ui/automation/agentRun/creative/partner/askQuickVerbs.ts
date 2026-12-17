@@ -5,10 +5,6 @@ import { askStarterAvailableInArea } from './AskStartingPoints';
 /** The most words the `/` list offers at once; more typing narrows it. */
 export const ASK_QUICK_VERB_LIMIT = 6;
 
-export const ASK_QUICK_VERBS_COPY = Object.freeze({
-  list: 'Words Ask understands',
-});
-
 export type AskQuickVerbOptions = Readonly<{
   /** An area is marked: only words that work inside an area are offered. */
   area: boolean;

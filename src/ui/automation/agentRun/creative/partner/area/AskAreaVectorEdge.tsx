@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import {
   askAreaContourRings,
@@ -93,9 +93,26 @@ function canAnimate(element: Element | null): element is SVGPathElement {
  * `vector-effect="non-scaling-stroke"` over a viewBox in document units, so its width is screen pixels however far
  * the photo is zoomed. A fresh Point mark draws itself on along the contour from the click, then one band of light
  * runs round it; the quick pick's dashes march while the object finder works. Under reduced motion the outline is
- * simply there (and the dashes are still).
+ * simply there (and the dashes are still). Memoised with a shallow `style` compare: the overlay re-renders on every
+ * pointer move and pan frame, and an outline's path data can be hundreds of kB.
  */
-export function AskAreaVectorEdge({ mask, docWidth, docHeight, variant, traceFrom, traceSince, className, style }: AskAreaVectorEdgeProps) {
+export const AskAreaVectorEdge = memo(AskAreaVectorEdgeOutline, sameVectorEdgeProps);
+
+/** Props equal by identity, except `style`, which callers write inline and is equal by its entries. */
+export function sameVectorEdgeProps(a: AskAreaVectorEdgeProps, b: AskAreaVectorEdgeProps): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof AskAreaVectorEdgeProps)[]);
+  for (const key of keys) {
+    if (key === 'style') continue;
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  if (a.style === b.style) return true;
+  if (!a.style || !b.style) return false;
+  const styleKeys = new Set([...Object.keys(a.style), ...Object.keys(b.style)] as (keyof CSSProperties)[]);
+  for (const key of styleKeys) if (!Object.is(a.style[key], b.style[key])) return false;
+  return true;
+}
+
+function AskAreaVectorEdgeOutline({ mask, docWidth, docHeight, variant, traceFrom, traceSince, className, style }: AskAreaVectorEdgeProps) {
   const reducedPreference = usePrefersReducedMotion();
   const rings = useMemo(
     () => (maskIsValid(mask) ? askAreaContourRings(mask.data, mask.width, mask.height, undefined, docWidth, docHeight) : []),
@@ -103,7 +120,7 @@ export function AskAreaVectorEdge({ mask, docWidth, docHeight, variant, traceFro
   );
   const tracing = traceFrom !== null && variant !== 'dashed';
   const paths = useMemo(() => rings.map((ring) => askAreaRingPathData(ring, tracing ? traceFrom : null)), [rings, traceFrom, tracing]);
-  const pathKey = paths.join('|');
+  const pathKey = useMemo(() => paths.join('|'), [paths]);
   const groupRef = useRef<SVGGElement | null>(null);
   const lightRef = useRef<SVGGElement | null>(null);
   /** The trace whose light pass is on screen; null once it has run. */

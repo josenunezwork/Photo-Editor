@@ -1147,6 +1147,8 @@ export function AskAreaCanvasOverlay({
         onBlur={() => { setKeyboardRect(null); setAskAreaSurfaceFocused(false); }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
+        // The drawn cursor leaves with the pointer; a stroke in progress keeps its ring.
+        onPointerLeave={() => { if (!strokeRef.current) setCursorDoc(null); }}
         onPointerUp={(event) => {
           if (interactive) {
             event.stopPropagation();
@@ -1262,10 +1264,10 @@ export function AskAreaCanvasOverlay({
             left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
             width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
-        {interactive && area.toolMode === 'point' && cursorDoc ? (
+        {interactive && area.toolMode === 'point' && cursorDoc && !passesToCanvas ? (
           <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom} />
         ) : null}
-        {area.toolMode === 'brush' && cursorDoc ? (
+        {area.toolMode === 'brush' && cursorDoc && !passesToCanvas ? (
           <AskAreaCursor mode="brush" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={erasing}
             pressed={liveBrushMask !== null} zoom={viewport.zoom} />
         ) : null}

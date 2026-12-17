@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, type AskTurnGlyphKind } from './AskTurnGlyph';
-import { askTurnFate } from './askTurnFate';
+import { askTurnFate, askTurnKey } from './askTurnFate';
 import { ASK_TURN_MARKS_COPY } from './askTurnMarksCopy';
 
 const KINDS: readonly AskTurnGlyphKind[] = ['kept', 'undone', 'draft', 'discarded', 'said'];
@@ -34,8 +34,8 @@ function strokeCentres(d: string): readonly (readonly [number, number])[] {
 }
 
 describe('askTurnFate', () => {
-  const standing = { standing: new Set(['Warmer please']), undone: new Set<string>() };
-  const turn = { text: 'Warmer please' };
+  const turn = { id: 'ask-message-1', text: 'Warmer please' };
+  const standing = { standing: new Set([askTurnKey(turn)]), undone: new Set<string>() };
   it('reads what became of a request from the flags the session sets', () => {
     expect(askTurnFate(turn, standing)).toBeNull();
     expect(askTurnFate({ ...turn, replyDrafted: true }, standing)).toBeNull();
@@ -54,9 +54,20 @@ describe('askTurnFate', () => {
   it('never says Kept for a Keep that was undone without its draft coming back', () => {
     const kept = { ...turn, reply: 'Warmer', replyDrafted: true, unkept: false };
     // The Keep waits in Redo: the turn says it was undone.
-    expect(askTurnFate(kept, { standing: new Set(), undone: new Set(['Warmer please']) })).toBe('undone');
+    expect(askTurnFate(kept, { standing: new Set(), undone: new Set([askTurnKey(turn)]) })).toBe('undone');
     // The Keep left History both ways (Redo cleared): whether it stands cannot be known, so no Kept mark.
     expect(askTurnFate(kept, { standing: new Set(), undone: new Set() })).toBe('said');
+  });
+
+  it('matches a Keep to the exact turn it settled, never to another turn with the same words', () => {
+    const first = { ...turn, reply: 'Warmer', replyDrafted: true, unkept: false };
+    const second = { ...first, id: 'ask-message-3' };
+    // The second "Warmer please" was kept, then undone; the first one's Keep still stands.
+    const keeps = { standing: new Set([askTurnKey(first)]), undone: new Set([askTurnKey(second)]) };
+    expect(askTurnFate(first, keeps)).toBe('kept');
+    expect(askTurnFate(second, keeps)).toBe('undone');
+    // A reused id with other words (a cleared thread) is another turn.
+    expect(askTurnFate({ ...first, text: 'Cooler please' }, keeps)).toBe('said');
   });
 });
 
