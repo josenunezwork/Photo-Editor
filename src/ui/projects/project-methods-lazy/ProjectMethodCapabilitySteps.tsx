@@ -6,7 +6,7 @@
  * and never mutate a document or saved look directly. Only type-imports `SavedCapability` so
  * `project-method-capability` stays off the entry and top-level dialog chunks.
  */
-import { useId } from 'react';
+import { useId, type CSSProperties, type ReactElement } from 'react';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import {
   isMethodCapabilityBindingEnabled,
@@ -17,6 +17,111 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
+
+type StepKind = GeneralImageMethodCapabilityBinding['outputKind'];
+
+/** Crisp 1.5px strokes on a 16-unit grid, one idea per kind. Decorative: the kind label carries the meaning. */
+const GLYPH_PATHS: Readonly<Record<StepKind, ReactElement>> = {
+  'exclusion-mask': (
+    <>
+      <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" />
+      <path d="M5.5 10.5l5-5" />
+    </>
+  ),
+  'subject-mask': (
+    <>
+      <rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" strokeDasharray="2 2" />
+      <circle cx="8" cy="8" r="2.25" />
+    </>
+  ),
+  measurement: (
+    <>
+      <path d="M2.75 10.5h10.5v2.75H2.75z" />
+      <path d="M5.5 10.5V8.5M8 10.5V7M10.5 10.5V8.5" />
+    </>
+  ),
+  verdict: (
+    <>
+      <circle cx="8" cy="8" r="5.25" />
+      <path d="M5.5 8.25l1.75 1.75 3.25-3.5" />
+    </>
+  ),
+};
+
+function StepGlyph({ kind }: { readonly kind: StepKind }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="shrink-0"
+      data-project-method-step-glyph={kind}
+      fill="none"
+      height="16"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.5"
+      viewBox="0 0 16 16"
+      width="16"
+    >
+      {GLYPH_PATHS[kind]}
+    </svg>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * 1.5px join in the gap above a step, centred on the glyph column and running card edge to card edge, with a
+ * chevron node in the middle. Dashed and muted where it passes a switched-off step.
+ */
+function StepConnector({ bridged }: { readonly bridged: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-4 left-[18px] flex h-4 w-3 -translate-x-1/2 flex-col items-center text-secondary"
+      data-project-method-step-connector={bridged ? 'bridged' : 'direct'}
+      style={{ opacity: bridged ? 0.55 : 1 }}
+    >
+      <span
+        className="block w-0 flex-1"
+        style={{ borderLeft: `1.5px ${bridged ? 'dashed' : 'solid'} currentColor` }}
+      />
+      <svg
+        className="absolute top-1/2 -translate-y-1/2 rounded-full bg-panel"
+        fill="none" height="10" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" viewBox="0 0 10 10" width="10"
+      >
+        <path d="M2.5 3.5L5 6.5l2.5-3" />
+      </svg>
+    </span>
+  );
+}
+
+const SWITCH_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+
+/** 28x16 switch visual; the knob springs 160ms, the track fills with the action hue. */
+function SwitchVisual({ enabled }: { readonly enabled: boolean }) {
+  const still = prefersReducedMotion();
+  const track: CSSProperties = {
+    transition: still ? 'none' : 'background-color 160ms ease-out',
+  };
+  const knob: CSSProperties = {
+    transform: `translateX(${enabled ? 12 : 0}px)`,
+    transition: still ? 'none' : `transform 160ms ${SWITCH_EASE}`,
+  };
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 ${enabled ? 'bg-action' : 'bg-border'}`}
+      data-project-method-switch-track={enabled ? 'on' : 'off'}
+      style={track}
+    >
+      <span className="block h-3 w-3 rounded-full bg-white shadow-sm" data-project-method-switch-knob="" style={knob} />
+    </span>
+  );
+}
 
 export interface ProjectMethodCapabilityStepsProps {
   readonly capabilities?: readonly GeneralImageMethodCapabilityBinding[];
@@ -71,8 +176,8 @@ export function ProjectMethodCapabilitySteps({
         <div className="grid gap-1.5">
           <p className="font-medium text-primary">{COPY.stepsHeading}</p>
           {editableSteps ? <p id={versionEffectId}>{TEACH_COPY.changeStepVersionEffect}</p> : null}
-          <ul className="grid gap-1.5">
-            {capabilities.map(binding => {
+          <ul className="grid gap-4">
+            {capabilities.map((binding, index) => {
               const enabled = isMethodCapabilityBindingEnabled(binding);
               const savedProof = capabilityProofs?.[binding.capabilityId]?.proof;
               const provenText = savedProof
@@ -92,17 +197,23 @@ export function ProjectMethodCapabilitySteps({
 
               return (
                 <li
-                  className="grid gap-1 rounded border border-border bg-input px-2.5 py-2"
+                  className={`relative grid gap-1 rounded border px-2.5 py-2 ${enabled ? 'border-border bg-input' : 'border-dashed border-border bg-panel'}`}
                   data-project-method-step={binding.capabilityId}
                   data-project-method-step-enabled={enabled ? 'true' : 'false'}
                   key={binding.capabilityId}
                 >
+                  {index > 0 ? (
+                    <StepConnector bridged={!enabled || !isMethodCapabilityBindingEnabled(capabilities[index - 1]!)} />
+                  ) : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-primary">
+                    <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] text-primary ${enabled ? '' : 'opacity-70'}`}>
+                      <span className="inline-flex items-center text-secondary">
+                        <StepGlyph kind={binding.outputKind} />
+                      </span>
                       <span className="font-medium text-secondary">{COPY.stepKindLabel[binding.outputKind]}</span>
                       <span aria-hidden="true" className="text-muted">·</span>
                       <span className={enabled ? 'font-medium text-primary' : 'text-secondary'}>{binding.name}</span>
-                      {!enabled ? (
+                      {!enabled && !(editableSteps && onToggleCapability) ? (
                         <span
                           className="rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] font-medium text-secondary"
                           data-project-method-step-off="true"
@@ -143,14 +254,7 @@ export function ProjectMethodCapabilitySteps({
                             role="switch"
                             type="button"
                           >
-                            <span
-                              aria-hidden="true"
-                              className={`inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors ${enabled ? 'bg-action' : 'bg-border'}`}
-                            >
-                              <span
-                                className={`block h-2.5 w-2.5 rounded-full bg-white transition-transform ${enabled ? 'translate-x-2.5' : 'translate-x-0'}`}
-                              />
-                            </span>
+                            <SwitchVisual enabled={enabled} />
                             <span>{isToggling ? COPY.updatingStep : enabled ? COPY.stepOn : COPY.stepOff}</span>
                           </button>
                         ) : null}

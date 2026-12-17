@@ -76,6 +76,21 @@ describe('one state per grid card', () => {
   });
 });
 
+describe('look-state glyphs', () => {
+  it('gives each state its own shape, not just its own colour', () => {
+    const shapes = (['ready', 'kept', 'needs-check', 'fixed'] as const).map(state => {
+      const { container, unmount } = renderTile(photo(state), state);
+      const glyph = container.querySelector(`[data-project-look-state="${state}"] svg[data-project-look-glyph="${state}"]`);
+      const shape = glyph ? `${glyph.querySelectorAll('circle').length}c${glyph.querySelectorAll('path').length}p${glyph.querySelector('[stroke-dasharray]') ? 'd' : ''}` : null;
+      unmount();
+      return shape;
+    });
+    expect(shapes.every(shape => shape !== null)).toBe(true);
+    expect(new Set(shapes).size).toBe(4);
+    expect(shapes[0]).toContain('d');
+  });
+});
+
 describe('projectGridHoldReason', () => {
   it('names the common holds in a few words and never shows a raw token', () => {
     expect(projectGridHoldReason(['shadow-policy-conflict'], null).short).toBe('Hard shadow');

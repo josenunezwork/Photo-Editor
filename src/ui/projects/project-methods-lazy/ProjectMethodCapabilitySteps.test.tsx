@@ -168,4 +168,51 @@ describe('ProjectMethodCapabilitySteps', () => {
       expect(step.textContent).not.toContain(COPY.stepAddedInVersion(4));
     }
   });
+
+  it('draws a glyph per step kind, joins steps with connectors that bridge a switched-off step, and keeps the switch visual 28x16', () => {
+    const a = makeBinding({ capabilityId: 'a', name: 'First', outputKind: 'exclusion-mask', stage: 'pre-check' });
+    const b = makeBinding({ capabilityId: 'b', name: 'Second', outputKind: 'measurement', enabled: false });
+    const c = makeBinding({ capabilityId: 'c', name: 'Third', outputKind: 'verdict' });
+    const { container } = render(<ProjectMethodCapabilitySteps
+      capabilities={[a, b, c]}
+      onToggleCapability={vi.fn()}
+    />);
+    expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-glyph="exclusion-mask"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-method-step="c"] [data-project-method-step-glyph="verdict"]')).toBeTruthy();
+    expect(container.querySelector('[data-project-method-step="b"] [data-project-method-step-connector]')?.getAttribute('data-project-method-step-connector')).toBe('bridged');
+    expect(container.querySelector('[data-project-method-step="b"]')?.className).toContain('border-dashed');
+    // No connector above the first step; one above each later step.
+    expect(container.querySelectorAll('[data-project-method-step-connector]')).toHaveLength(2);
+    expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-connector]')).toBeNull();
+    const track = container.querySelector('[data-project-method-step="a"] [data-project-method-switch-track]') as HTMLElement;
+    expect(track.className).toContain('w-7');
+    expect(track.className).toContain('h-4');
+    const knob = track.querySelector('[data-project-method-switch-knob]') as HTMLElement;
+    expect(knob.style.transform).toBe('translateX(12px)');
+    expect(knob.style.transition).toContain('160ms');
+  });
+
+  it('keeps the switch and every glyph decorative and still under reduced motion', () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), media: query })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(<ProjectMethodCapabilitySteps capabilities={[makeBinding()]} onToggleCapability={vi.fn()} />);
+      const knob = container.querySelector('[data-project-method-switch-knob]') as HTMLElement;
+      expect(knob.style.transition).toBe('none');
+      expect(container.querySelector('[data-project-method-step-glyph]')?.getAttribute('aria-hidden')).toBe('true');
+      expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('shows Off once: the switch says it when editable, the pill only when there is no switch', () => {
+    const off = makeBinding({ enabled: false });
+    const editable = render(<ProjectMethodCapabilitySteps capabilities={[off]} onToggleCapability={vi.fn()} />);
+    expect(editable.container.querySelector('[data-project-method-step-off]')).toBeNull();
+    expect(screen.getAllByText(COPY.stepOff)).toHaveLength(1);
+    cleanup();
+    const readOnly = render(<ProjectMethodCapabilitySteps capabilities={[off]} readOnly />);
+    expect(readOnly.container.querySelector('[data-project-method-step-off]')?.textContent).toBe(COPY.stepOffBadge);
+  });
 });
