@@ -1,1 +1,0 @@
-{ "lane": "mb-askstack", "files": ["src/lib/automation/agent/creativePartner/assignmentValidation.ts"], "kind": "equivalent", "reason": "Only the refusal name turn-hides-backdrop was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change." }

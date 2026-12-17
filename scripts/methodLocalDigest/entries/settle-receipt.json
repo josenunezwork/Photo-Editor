@@ -1,17 +1,14 @@
 {
-  "base": "a356fc8aa48568f66389503ba2d1a9963e218bc92abe5d102909d035ada4929f",
-  "accepted": "a5dec168af25de12c5ad6a1fbcecdf0bf683dad44cc3cde456f73ff564b4be49",
+  "base": "a5dec168af25de12c5ad6a1fbcecdf0bf683dad44cc3cde456f73ff564b4be49",
+  "accepted": "964490a8e4741198ce5c7672ac1b9cabc026b5dd14fe4449e5d51b24562b9b2e",
   "declarations": [
     {
-      "lane": "mb-pasteback-follow",
+      "lane": "mb-askstack",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/paidMarkFootprint.ts",
-        "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-        "src/lib/automation/generalImage/sources/types.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only a paid removal zone can carry the new shadow-follow allowance, and only the paid image request carries the new paste zone. A local method has neither, so it takes the same branches and gives the same pixels."
+      "reason": "Only the refusal name turn-hides-backdrop was added to the accepted list. No parser, value range or pixel path changed, so no saved Look can change."
     }
   ],
   "legacyIdentity": []
