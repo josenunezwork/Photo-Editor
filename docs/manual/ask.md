@@ -54,6 +54,13 @@ checked through the local planner; whether a draft can be shown also depends on 
 | Combinations | “noir with vignette”, “golden hour with grain”, “warm it up and lift the shadows a little” | Put supported changes together in one draft. |
 | Photo-aware corrections | “enhance”, “fix the lighting”, “fix the colours”, “make it better”, “fix the white balance” | Choose corrections from the photo’s measured light and colour, instead of applying one fixed look. |
 
+A look and a crop or turn can go together, in one message (“rotate it 3 degrees and make it warmer”)
+or one after the other, and Ask applies them in the order you asked. On a light background a look
+kept to the product stays on the product through the crop or turn, so the white stays white. Some
+pairs are still refused, and Ask says why: a turn after a look was kept to the product, a turn with a
+vignette, grain or pixel pattern on a photo with a see-through background, and noise reduction with
+a crop.
+
 ### Colours by name and split toning
 
 Try “make the sky bluer”, “deeper blues”, “greener grass”, “greener leaves”, “bluer water”,
