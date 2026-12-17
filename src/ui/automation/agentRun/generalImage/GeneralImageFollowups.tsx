@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Slider } from '@/ui/primitives/Slider';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
@@ -50,8 +49,10 @@ export function GeneralImageFollowups({
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 ${state.selected === index ? 'border-action-border bg-accent-surface' : ''}`} aria-pressed={state.selected === index} disabled={state.busy} onClick={() => session.select(index)}>{index === 0 ? COPY.original : COPY.step(index)}</button>
       </span>)}
     </div>}
-    {strengthAvailable ? <div className="grid gap-1 text-[12px] text-primary">{COPY.strength}
-      <Slider label={COPY.strength} min={0} max={100} step={1} value={strengthDraft.value ?? Math.round(state.strength * 100)} disabled={(state.busy && strengthDraft.value === null) || state.selected === 0}
+    {strengthAvailable ? <div className="grid gap-1 text-[12px] text-primary">
+      <div className="flex items-center justify-between gap-2"><span>{COPY.strength}</span>
+        <span aria-hidden="true" data-general-image-strength-value="true" className="numeric text-[11px] tabular-nums text-secondary">{`${String(strengthDraft.value ?? Math.round(state.strength * 100))}%`}</span></div>
+      <StrengthDose label={COPY.strength} value={strengthDraft.value ?? Math.round(state.strength * 100)} disabled={(state.busy && strengthDraft.value === null) || state.selected === 0}
         onChange={strengthDraft.change} onCommit={strengthDraft.release} />
     </div> : null}
     {routeOffered ? <>
@@ -94,4 +95,88 @@ function useStrengthDraft(session: Followups, busy: boolean) {
     settle();
   }, [settle]);
   return { value, change, release };
+}
+
+const DOSE_MAX = 100;
+const DOSE_KEYS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+/** The four-point Ask spark on its 16-unit grid, the same path as the Ask strength thumb. */
+const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+
+const clampDose = (value: number): number => Math.min(DOSE_MAX, Math.max(0, Math.round(value)));
+
+/** The spark grows a little with its distance from 100 (0.9 at rest up to 1.2 at 0); still under reduced motion. */
+export function strengthThumbScale(value: number): number {
+  return Math.round((0.9 + 0.3 * (1 - clampDose(value) / DOSE_MAX)) * 1000) / 1000;
+}
+
+function useStillMotion(): boolean {
+  const query = () => { try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; } catch { return null; } };
+  const [still, setStill] = useState(() => query()?.matches === true);
+  useEffect(() => {
+    const list = query();
+    if (!list?.addEventListener) return undefined;
+    const change = () => setStill(list.matches);
+    list.addEventListener('change', change);
+    return () => list.removeEventListener('change', change);
+  }, []);
+  return still;
+}
+
+/**
+ * The Ask dose track for a follow-up's strength (0 to 100): a fine neutral line with a notch at 100 % ("as made"),
+ * a muted Ask fill that grows from that notch back to the thumb, and the Ask spark as the thumb. One role="slider";
+ * it changes on every step or drag move and releases (sends) on key release or pointer up, as the kit slider did.
+ */
+function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
+  label: string; value: number; disabled: boolean; onChange: (value: number) => void; onCommit: () => void;
+}>) {
+  const still = useStillMotion();
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef(null as number | null);
+  const [held, setHeld] = useState(false);
+  const clamped = clampDose(value);
+  const scale = still ? 1 : strengthThumbScale(clamped);
+  const fractionAt = (clientX: number): number | null => {
+    const rect = track.current?.getBoundingClientRect();
+    return rect && rect.width > 0 ? (clientX - rect.left) / rect.width : null;
+  };
+  const dragTo = (clientX: number) => { const fraction = fractionAt(clientX); if (fraction !== null) onChange(clampDose(fraction * DOSE_MAX)); };
+  const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (disabled || event.button > 0) return;
+    drag.current = event.pointerId; setHeld(true);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* a synthetic pointer has no capture */ }
+    dragTo(event.clientX);
+  };
+  const move = (event: PointerEvent<HTMLDivElement>) => { if (drag.current === event.pointerId) dragTo(event.clientX); };
+  const end = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag.current !== event.pointerId) return;
+    drag.current = null; setHeld(false);
+    onCommit();
+  };
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? DOSE_MAX : DOSE_KEYS[event.key] === undefined ? null : clampDose(clamped + DOSE_KEYS[event.key]!);
+    if (next === null) return;
+    event.preventDefault(); event.stopPropagation();
+    if (!disabled) onChange(next);
+  };
+  const keyUp = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled || !(event.key in DOSE_KEYS || event.key === 'Home' || event.key === 'End')) return;
+    onCommit();
+  };
+  return <div role="slider" tabIndex={disabled ? -1 : 0} aria-label={label} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={DOSE_MAX} aria-valuenow={clamped}
+    aria-valuetext={`${String(clamped)}%`} aria-disabled={disabled ? true : undefined} data-disabled={disabled ? '' : undefined} data-general-image-dose="true" data-held={held || undefined}
+    className={`focus-ring relative h-6 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${disabled ? 'cursor-not-allowed opacity-40' : 'cursor-ew-resize'}`}
+    onKeyDown={keyDown} onKeyUp={keyUp} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+    <div ref={track} aria-hidden="true" className="pointer-events-none absolute inset-x-2 inset-y-0 text-secondary">
+      <span data-general-image-dose-track="true" className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-[var(--control-track)]" />
+      {clamped < DOSE_MAX ? <span data-general-image-dose-fill="less" className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full"
+        style={{ left: `${String(clamped)}%`, width: `${String(DOSE_MAX - clamped)}%`, background: 'var(--ask-action)', opacity: 0.45 }} /> : null}
+      <span data-general-image-dose-detent="true" className="absolute right-0 top-1/2 h-2.5 w-[1.5px] -translate-y-1/2 rounded-full bg-current opacity-70" />
+      <svg data-general-image-dose-thumb="true" data-dose-scale={scale} width="16" height="16" viewBox="0 0 16 16" overflow="visible" className="absolute top-1/2"
+        style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>
+        <path d={SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
+      </svg>
+    </div>
+  </div>;
 }

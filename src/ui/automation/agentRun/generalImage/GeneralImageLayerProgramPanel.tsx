@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
-import { Slider } from '@/ui/primitives/Slider';
+import { FillBar } from '@/ui/panels/properties/custom/FillBar';
+import { RadiusGlyph, type RadiusGlyphVariant } from '@/ui/panels/properties/custom/RadiusGlyph';
+import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -9,7 +11,6 @@ import {
   type AssetPlacementMap,
   type AssetSteerEdit,
   type ProgramSteerEdit,
-  type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
@@ -37,19 +38,19 @@ function sameNormRect(a: NormRect | null | undefined, b: NormRect | null | undef
   return !!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
 }
 
-function formatSteerValue(control: SteerableProgramControl): string {
-  if (control.kind === 'adjust-opacity') return `${Math.round(control.value * 100)}%`;
-  if (control.kind === 'reframe-margin') return `${(control.value * 100).toFixed(1)}%`;
-  if (control.kind === 'reframe-rotation') return `${control.value.toFixed(1)}${control.suffix}`;
-  if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
-    return `${Math.round(control.value * 100)}%`;
-  }
-  if (control.kind === 'asset-finish') return control.value;
-  if (typeof control.value === 'number') {
-    const decimals = control.step !== undefined && control.step < 0.1 ? 2 : control.step !== undefined && control.step < 1 ? 1 : 0;
-    return `${control.value.toFixed(decimals)}${control.suffix ?? ''}`;
-  }
-  return String(control.value);
+/** Radius-like parameters get the glyph that grows with the value; every other amount gets the fill bar. */
+const GLYPH_PARAMS: Readonly<Record<string, RadiusGlyphVariant>> = { radius: 'radius', stdDev: 'radius', feather: 'blur', blur: 'blur', size: 'size' };
+
+/**
+ * One steer per tick, as the kit slider sent it. A drag or key step previews through `send`; Escape mid-drag sends the
+ * value the gesture began from, so cancelling puts the draft back.
+ */
+function steerGesture(send: (value: number) => void, restore: number): EffectGestureFactory<number> {
+  return () => ({
+    preview: value => { if (!Number.isFinite(value)) return false; send(value); return true; },
+    commit: () => true,
+    cancel: () => { send(restore); return true; },
+  });
 }
 
 function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
@@ -342,32 +343,26 @@ export function GeneralImageLayerProgramPanel({
               }
               if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
                 const shown = assetDragValues[key] ?? control.value;
+                const sendAsset = (nextVal: number) => {
+                  const edit: AssetSteerEdit = control.kind === 'asset-scale'
+                    ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
+                    : control.kind === 'asset-offset-x'
+                      ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
+                      : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
+                  sendAssetSteer(key, edit, nextVal);
+                };
                 return (
-                  <div key={key} className="grid gap-0.5 text-[12px] text-primary">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>{control.label}</span>
-                      <span className="numeric text-[11px] text-secondary">{formatSteerValue({ ...control, value: shown })}</span>
-                    </div>
-                    <div data-general-image-steer-slider={key}>
-                      <Slider
-                        label={control.label}
-                        min={control.min}
-                        max={control.max}
-                        step={control.step}
-                        value={shown}
-                        disabled={steeringDisabled}
-                        onChange={next => {
-                          const nextVal = next;
-                          if (!Number.isFinite(nextVal)) return;
-                          const edit: AssetSteerEdit = control.kind === 'asset-scale'
-                            ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
-                            : control.kind === 'asset-offset-x'
-                              ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
-                              : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
-                          sendAssetSteer(key, edit, nextVal);
-                        }}
-                      />
-                    </div>
+                  <div key={key} className="text-[12px] text-primary" data-general-image-steer-slider={key}>
+                    <FillBar
+                      label={control.label}
+                      min={control.min}
+                      max={control.max}
+                      step={control.step}
+                      value={shown}
+                      defaultValue={control.value}
+                      disabled={steeringDisabled}
+                      createGesture={steerGesture(sendAsset, control.value)}
+                    />
                   </div>
                 );
               }
@@ -409,35 +404,48 @@ export function GeneralImageLayerProgramPanel({
                 const max = control.max!;
                 const step = control.step ?? 0.01;
                 const numericValue = control.value as number;
+                const send = (nextVal: number) => {
+                  if (control.kind === 'reframe-margin') {
+                    onSteer({ kind: 'reframe-margin', margin: nextVal });
+                  } else if (control.kind === 'reframe-rotation') {
+                    onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
+                  } else if (control.kind === 'adjust-opacity') {
+                    onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
+                  } else {
+                    onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
+                  }
+                };
+                const gesture = steerGesture(send, numericValue);
+                const defaultNumber = typeof control.defaultValue === 'number' ? control.defaultValue : undefined;
+                const glyph = control.kind === 'adjust-param' ? GLYPH_PARAMS[control.paramName] : undefined;
                 return (
-                  <div key={key} className="grid gap-0.5 text-[12px] text-primary">
-                    <div className="flex items-center justify-between gap-2">
-                      <span>{control.label}</span>
-                      <span className="numeric text-[11px] text-secondary">{formatSteerValue(control)}</span>
-                    </div>
-                    <div data-general-image-steer-slider={key}>
-                      <Slider
+                  <div key={key} className="text-[12px] text-primary" data-general-image-steer-slider={key} {...(steeringDisabled ? { inert: '', 'aria-disabled': true } : {})}>
+                    {glyph ? (
+                      <RadiusGlyph
                         label={control.label}
                         min={min}
                         max={max}
                         step={step}
                         value={numericValue}
-                        disabled={steeringDisabled}
-                        onChange={next => {
-                          const nextVal = next;
-                          if (!Number.isFinite(nextVal)) return;
-                          if (control.kind === 'reframe-margin') {
-                            onSteer({ kind: 'reframe-margin', margin: nextVal });
-                          } else if (control.kind === 'reframe-rotation') {
-                            onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
-                          } else if (control.kind === 'adjust-opacity') {
-                            onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
-                          } else {
-                            onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
-                          }
-                        }}
+                        defaultValue={defaultNumber}
+                        variant={glyph}
+                        suffix={control.kind === 'adjust-param' ? control.suffix : undefined}
+                        createGesture={gesture}
+                        onSet={send}
                       />
-                    </div>
+                    ) : (
+                      <FillBar
+                        label={control.label}
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={numericValue}
+                        defaultValue={defaultNumber}
+                        suffix={control.kind === 'adjust-param' || control.kind === 'reframe-rotation' ? control.suffix : undefined}
+                        disabled={steeringDisabled}
+                        createGesture={gesture}
+                      />
+                    )}
                   </div>
                 );
               }
