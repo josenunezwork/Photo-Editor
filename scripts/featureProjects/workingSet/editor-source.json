@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0fb69641b29b1180a6ac43727df9ba06c56ea993",
-  "editorRevision": "0fb69641b29b1180a6ac43727df9ba06c56ea993",
+  "qualifiedBase": "81367ed360377999625fa302715e32ddc7b49156",
+  "editorRevision": "81367ed360377999625fa302715e32ddc7b49156",
   "files": [
     {
       "path": "index.html",
@@ -13016,8 +13016,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx",
-      "sha256": "a752790b4ff73ffe9958eca38ac525550ada65483206450b599936c5d8cab172",
-      "bytes": 20956
+      "sha256": "75bd1b496839d314092b77a2df9c17f279a297e9aaaf586b31eb63e03d20d371",
+      "bytes": 21186
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx",
