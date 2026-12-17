@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodLibrary.ts",
-  "sha256": "cd36c44c395902db13b7a9bcd6a8e2e668943179158a18e7312844150bad42d3",
-  "reason": "w-folderundokeep: Only the Undo of a Method Keep changes: a linked photo is relinked only when its file still matches the run witness, otherwise the archived original stays the head. No method execution, decode, capability or saved-Look input changes; Keep and Apply paths are unchanged."
+  "sha256": "f07cbcd8d3a5a93dbae113ab695d3e3fbfd657f9a77aff5bfa7c71abbf3cf41c",
+  "reason": "mb-shrink: Only Keep's check that the photo is unchanged was widened: a photo saved before small layers were averaged may also match its earlier drawing. The kept pixels still come from the stored candidate, and no Look step, matte, tone or hold reads this code."
 }

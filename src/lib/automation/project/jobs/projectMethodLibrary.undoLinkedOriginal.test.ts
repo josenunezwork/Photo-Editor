@@ -45,6 +45,7 @@ async function kept(source: 'folder' | 'handle' | 'snapshot') {
   const original = structuredClone((await loadProject(s.project.id))!.documents[0]!);
   useEditorStore.getState().setDocument(before);
   const renderer = { readCompositePixelsSrgb: vi.fn(() => ({ width: sample.width, height: sample.height, data: sample.rgba.slice() })),
+    readEarlierCompositePixelsSrgb: () => ({ width: sample.width, height: sample.height, data: sample.rgba.slice() }),
     uploadAndVerifyPixelsToLayerChecked: vi.fn(() => true), uploadMaskDataTopDown: () => undefined, disposeLayerResource: vi.fn(), invalidate: () => undefined };
   const captureSnapshot = vi.fn(async (): Promise<snapshots.AuthoritativeSavedProjectDocumentSnapshot> =>
     ({ tileDocumentId: String(crypto.randomUUID()), estimatedBytes: 1000, fidelity: 'editable' }));

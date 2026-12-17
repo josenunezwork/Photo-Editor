@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CanvasMutationOptions } from '@/lib/automation/agent/canvasPort';
+import { createRasterLayer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 
 import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
+import { wholeLayerFilterCoverage } from './wholeLayerFilterSelection';
+
+function partialSelection(width: number, height: number): Selection {
+  const data = new Float32Array(width * height);
+  for (let y = 2; y < height - 2; y += 1) {
+    for (let x = 2; x < width - 2; x += 1) data[y * width + x] = 1;
+  }
+  return { id: 'sel', width, height, data, bounds: { x: 2, y: 2, w: width - 4, h: height - 4 } } as Selection;
+}
 
 describe('createWholeLayerFilterActions', () => {
   it('binds every declarative filter through the shared transaction runner', async () => {
@@ -24,6 +35,7 @@ describe('createWholeLayerFilterActions', () => {
       WHOLE_LAYER_FILTER_CATALOG.dehazeImage,
       'dehazeImage',
       WHOLE_LAYER_FILTER_PARAMS.dehazeImage.defaults,
+      'whole',
       undefined,
     );
   });
@@ -62,27 +74,50 @@ describe('createWholeLayerFilterActions', () => {
 
     // `options` STAYS FIRST. This action type is structurally assigned to the agent canvas
     // gateway, whose members are `(options?) => ...`; a caller that passes only options — the
-    // agent bridge, a recipe — must keep reaching the same argument and must get defaults for
+    // agent bridge, a recipe — must keep reaching the same argument and must get the values it was saved with for
     // the parameters. That argument order is the authority boundary, not just ergonomics.
     expect(run).toHaveBeenCalledWith(
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
-      WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults,
+      { ...WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults, savedKernel: 1 },
+      'whole',
       options,
     );
   });
 
-  it('passes explicit parameters through when a human dialog supplies them', async () => {
+  it('passes explicit parameters and required selectionScope directly to the runner', async () => {
     const run = vi.fn().mockResolvedValue({ documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' });
     const actions = createWholeLayerFilterActions(run);
+    const layer = createRasterLayer({ name: 'Photo', width: 12, height: 12 });
+    const sel = partialSelection(12, 12);
 
-    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 48 });
-
-    expect(run).toHaveBeenCalledWith(
+    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 48 }, 'selection');
+    expect(run).toHaveBeenLastCalledWith(
       WHOLE_LAYER_FILTER_CATALOG.denoiseImage,
       'denoiseImage',
       { patchRadius: 2, searchRadius: 5, h: 48 },
+      'selection',
       undefined,
     );
+    expect(wholeLayerFilterCoverage('denoiseImage', run.mock.calls[0]![3], layer, { width: 12, height: 12 }, sel))
+      .toMatchObject({ rect: { x: 2, y: 2, w: 8, h: 8 } });
+
+    await actions.oilPaintImage(undefined, WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults, 'whole');
+    expect(run).toHaveBeenLastCalledWith(
+      WHOLE_LAYER_FILTER_CATALOG.oilPaintImage,
+      'oilPaintImage',
+      WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.defaults,
+      'whole',
+      undefined,
+    );
+    expect(wholeLayerFilterCoverage('oilPaintImage', run.mock.calls[1]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
+
+    await actions.oilPaintImage({ assertActive: () => {} });
+    expect(run.mock.calls[2]![3]).toBe('whole');
+    expect(wholeLayerFilterCoverage('oilPaintImage', run.mock.calls[2]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
+
+    await actions.denoiseImage(undefined, { patchRadius: 2, searchRadius: 5, h: 32, savedKernel: 1 }, 'selection');
+    expect(run.mock.calls[3]![3]).toBe('whole');
+    expect(wholeLayerFilterCoverage('denoiseImage', run.mock.calls[3]![3], layer, { width: 12, height: 12 }, sel)).toBe('whole');
   });
 });

@@ -71,6 +71,7 @@ import {
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
 import { buildPrecacheManifest } from './sw-build';
+import { offlineTier } from './offline-plan';
 
 /**
  * Every chunk name any reviewed registry reserves, plus the one first-use
@@ -799,7 +800,8 @@ describe('the reserved roots agree across all four registration files', () => {
       const manifest = JSON.parse(
         buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
       ) as string[];
-      expect(manifest).not.toContain(`./${root}/probe-abc123.js`);
+      // A root scripts/offline-plan.ts installs with the app (Export, the wand host, ...) is listed by that decision alone.
+      expect(manifest.includes(`./${root}/probe-abc123.js`), root).toBe(offlineTier(`${root}/probe-abc123.js`) === 'install');
       expect(manifest).toContain('./assets/app.js');
     }
   });
@@ -880,6 +882,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/median.ts',
   'src/lib/pixelOps/nlm.ts',
   'src/lib/pixelOps/normalMap.ts',
+  'src/lib/pixelOps/photoDenoise.ts',
   'src/lib/pixelOps/pixelArt.ts',
   'src/lib/pixelOps/pixelSort.ts',
   'src/lib/pixelOps/retinex.ts',
@@ -1312,6 +1315,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/recolorResidue.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/regionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/regionTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/removalTargetWords.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/repairInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/repairInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/reviewContract.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1404,6 +1408,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],

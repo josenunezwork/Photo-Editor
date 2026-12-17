@@ -14,7 +14,7 @@
  * materialized single-layer sources (exactly like the reviewed portable-look
  * lane), and no local layer identity survives the mint.
  */
-import { createAdjustmentNode } from '@/engine/ops/registry';
+import { createAdjustmentNode, splitOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -91,6 +91,10 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
   let op: AdjustmentOpType;
   let params: Readonly<Record<string, AdjustmentParamValue>>;
   let opacityBps: number | undefined;
+  // The closed agent grammar is the one AI providers face, and it never admits an op's hidden versioned settings
+  // (edge-safe Sharpen). A recorded node keeps them: they are checked against the registry here and re-attached
+  // after the grammar has admitted the visible settings.
+  const { settings, versioned } = splitOpVersionedParams(step.op, step.params ?? {});
 
   if (step.type === 'minted-effect-add') {
     const parsed = parseAgentManageEffectV1({
@@ -98,7 +102,7 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
       target: step.scope,
       ...(step.scope === 'layer' ? { layer: 'layer-1' } : {}),
       op: step.op,
-      ...(step.params !== undefined && Object.keys(step.params).length > 0 ? { params: step.params } : {}),
+      ...(Object.keys(settings).length > 0 ? { params: settings } : {}),
       ...(step.opacityBps !== undefined ? { opacityBps: step.opacityBps } : {}),
     });
     if (!parsed || parsed.action !== 'add') return 'invalid-minted-step';
@@ -111,7 +115,7 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
       target: step.scope,
       ...(step.scope === 'layer' ? { layer: 'layer-1' } : {}),
       op: step.op,
-      params: step.params ?? {},
+      params: settings,
       ...(step.opacityBps !== undefined ? { opacityBps: step.opacityBps } : {}),
     });
     if (!parsed) return 'invalid-minted-step';
@@ -121,7 +125,7 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
   }
 
   const node = createAdjustmentNode(op);
-  node.params = { ...node.params, ...params };
+  node.params = { ...node.params, ...params, ...versioned };
   node.opacity = (opacityBps ?? 10_000) / 10_000;
 
   if (step.scope === 'document') {

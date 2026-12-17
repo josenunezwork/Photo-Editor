@@ -16,6 +16,7 @@ import {
 } from '@/lib/selection/subjectMattePreparation';
 
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
+import { edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 export { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 
@@ -520,8 +521,9 @@ export async function renderSetTilePreviewInWorker(
 }
 
 /**
- * Applies pixel-wise set adjustments plus an unsharp-mask preview pass for `sharpen` operations,
- * which `applyOperationsPreviewRgba` leaves to the GPU Keep path.
+ * Applies pixel-wise set adjustments plus a preview pass for `sharpen` operations, which `applyOperationsPreviewRgba`
+ * leaves to the GPU Keep path. The pass uses the edge-safe rule the Keep renders (`edgeSafeDetail.ts`: Oklab lightness
+ * only, limited by the 3x3 neighbours) on a 3x3 binomial blur in place of the node's Gaussian.
  */
 export function applySetPreviewOperationsRgba(
   rgba: Uint8Array,
@@ -542,7 +544,14 @@ export function applySetPreviewOperationsRgba(
       lin[i * 3 + 1] = SRGB_TO_LIN[out[p + 1]!]!;
       lin[i * 3 + 2] = SRGB_TO_LIN[out[p + 2]!]!;
     }
+    // Oklab lightness per pixel; NaN marks a transparent pixel, which the neighbour limit leaves out.
+    const lightness = new Float32Array(n);
+    for (let i = 0; i < n; i += 1) {
+      lightness[i] = out[i * 4 + 3] === 0 ? Number.NaN : linearLightness(lin[i * 3]!, lin[i * 3 + 1]!, lin[i * 3 + 2]!);
+    }
     const next = out.slice();
+    const blurred = [0, 0, 0];
+    const pixel = new Float64Array(3);
     for (let y = 0; y < height; y += 1) {
       const y0 = Math.max(0, y - 1), y1 = Math.min(height - 1, y + 1);
       for (let x = 0; x < width; x += 1) {
@@ -551,16 +560,24 @@ export function applySetPreviewOperationsRgba(
         if (next[p + 3] === 0) continue;
         const x0 = Math.max(0, x - 1), x1 = Math.min(width - 1, x + 1);
         for (let c = 0; c < 3; c += 1) {
-          const orig = lin[idx * 3 + c]!;
-          const blur = (
+          blurred[c] = (
             lin[(y0 * width + x0) * 3 + c]! + 2 * lin[(y0 * width + x) * 3 + c]! + lin[(y0 * width + x1) * 3 + c]!
-            + 2 * lin[(y * width + x0) * 3 + c]! + 4 * orig + 2 * lin[(y * width + x1) * 3 + c]!
+            + 2 * lin[(y * width + x0) * 3 + c]! + 4 * lin[idx * 3 + c]! + 2 * lin[(y * width + x1) * 3 + c]!
             + lin[(y1 * width + x0) * 3 + c]! + 2 * lin[(y1 * width + x) * 3 + c]! + lin[(y1 * width + x1) * 3 + c]!
           ) / 16;
-          const diff = orig - blur;
-          const sharpened = Math.abs(diff) > threshold ? Math.max(0, Math.min(1, orig + scale * diff)) : orig;
-          next[p + c] = Math.round(linearToSrgbChannel(sharpened) * 255);
         }
+        let lMin = lightness[idx]!;
+        let lMax = lMin;
+        for (const ny of [y0, y, y1]) {
+          for (const nx of [x0, x, x1]) {
+            const l = lightness[ny * width + nx]!;
+            if (l < lMin) lMin = l;
+            if (l > lMax) lMax = l;
+          }
+        }
+        edgeSafeDetailLinear(lin[idx * 3]!, lin[idx * 3 + 1]!, lin[idx * 3 + 2]!, linearLightness(blurred[0]!, blurred[1]!, blurred[2]!),
+          lMin, lMax, scale, threshold, false, pixel);
+        for (let c = 0; c < 3; c += 1) next[p + c] = Math.round(linearToSrgbChannel(Math.max(0, Math.min(1, pixel[c]!))) * 255);
       }
     }
     out = next;

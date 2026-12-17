@@ -12,6 +12,7 @@ import {
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
+import { offlineDecisionErrors } from './offline-plan';
 import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
@@ -242,11 +243,11 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze) and
-    // Canny Edges (pf-canny): 94,543 B raw / 34,863 B gzip, under the precache ceiling.
+    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze),
+    // Canny Edges (pf-canny) and photo noise reduction (mb-denoise): 108,682 B raw / 40,553 B gzip, under the precache ceiling.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
-    sha256: 'a6de83ee8c9537db713a730fcd0cc3c71f5d1eba4699a7db2b1b5267e277f53e',
+    sha256: 'bf2a45de2e2720b0c3177a10999ada760d5ce5c348d17eca764266e21c3ff524',
     rawBudgetBytes: 128 * KB,
     gzipBudgetBytes: 64 * KB,
   },
@@ -3817,7 +3818,11 @@ function readPrecacheReport(dist: string): PrecacheReport {
   return { offlineArtifact, urls };
 }
 
-/** Holds the offline worker to the files it ships with; the other artifacts carry no such worker. */
+/**
+ * Holds the offline worker to the files it ships with; the other artifacts carry no such worker. Also fails any shipped
+ * file with no offline decision in scripts/offline-plan.ts, so a new worker or lazy part cannot leave a person offline
+ * without anyone having chosen that.
+ */
 export function readServiceWorkerStampErrors(dist: string, precache: PrecacheReport): string[] {
   if (!precache.offlineArtifact || !precache.urls) return [];
   const files = new Map<string, Uint8Array>();
@@ -3828,7 +3833,7 @@ export function readServiceWorkerStampErrors(dist: string, precache: PrecacheRep
   }
   const workerPath = resolve(dist, 'sw.js');
   if (!existsSync(workerPath)) return ['sw.js is missing from the offline build.'];
-  return checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls);
+  return [...checkStampedServiceWorker(readFileSync(workerPath, 'utf8'), files, precache.urls), ...offlineDecisionErrors(files, precache.urls)];
 }
 
 function readJavaScriptArtifacts(dist: string): Record<string, string> {

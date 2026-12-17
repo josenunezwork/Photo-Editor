@@ -273,6 +273,7 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
+import { wholeLayerFilterCoverage, type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -3423,6 +3424,7 @@ export function CanvasView() {
     let presentedQuickMaskGpu = false;
     let presentedQuickMaskCompositor: Compositor | null = null;
 
+    let resizingLayerDrawn = false;
     const renderFrame = (nowMs: number) => {
       const pendingPaintFlush = pendingPaintFlushRef.current;
       if (pendingPaintFlush) {
@@ -3441,6 +3443,11 @@ export function CanvasView() {
       ) {
         dirtyRef.current = true;
       }
+      // Turning or moving a layer keeps its averaged copy; only a new size would need another one each frame.
+      const transforming = interactionRef.current;
+      const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
+        ? transforming.layerId : null;
+      if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
@@ -3540,7 +3547,7 @@ export function CanvasView() {
                     window.clearTimeout(interactiveSettleTimer);
                     interactiveSettleTimer = null;
                   }
-                  compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+                  compositor.render(renderDocument, latest.viewport, latest.canvasSize, resizingLayerId);
                 }
               }
               // …and act on it immediately after `render` returns, before this
@@ -3581,6 +3588,7 @@ export function CanvasView() {
           }
 
           dirtyRef.current = false;
+          resizingLayerDrawn = resizingLayerId !== null;
           lastPresentAtRef.current = nowMs;
           if (
             latest.document
@@ -7820,6 +7828,7 @@ export function CanvasView() {
       entry: WholeLayerFilterCatalogEntry,
       method: WholeLayerFilterMethod,
       params: EditorCommandParameters,
+      selectionScope: WholeLayerFilterSelectionScope,
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
       const { noLayerMsg, successMsg } = entry;
@@ -7999,6 +8008,7 @@ export function CanvasView() {
         }
 
         const outcome = await workerHost.run({
+          coverage: wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection),
           height: sourcePixels.height,
           identity,
           method,
@@ -10104,6 +10114,7 @@ export function CanvasView() {
           invalidate: () => renderer.invalidate(),
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
+          readEarlierCompositePixelsSrgb: document => renderer.readEarlierCompositePixelsSrgb(document),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },

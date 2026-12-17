@@ -583,6 +583,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/perspectiveStraighten.ts',
     'src/lib/automation/generalImage/photoPhysicsProfile.ts',
     'src/lib/automation/generalImage/recolorNamedSwatches.ts',
+    // paidPatchPrompt's name shortener; unpinned it lands in agent-image-task and the kernels import the task back.
+    'src/lib/automation/generalImage/removalTargetWords.ts',
     'src/lib/automation/generalImage/roleProgramTypes.ts',
     'src/lib/automation/generalImage/sceneModelTypes.ts',
     'src/lib/automation/generalImage/screenedPoissonBlend.ts',
@@ -1136,6 +1138,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/median.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/nlm.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/normalMap.ts' },
+  { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/photoDenoise.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelArt.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/pixelSort.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/retinex.ts' },

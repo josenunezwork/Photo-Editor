@@ -25,6 +25,8 @@ function makeBuild(id: string): Build {
     [`assets/dialog-${id}.js`, `dialog("${id}");${' '.repeat(400)}`],
     [`assets/app-${id}.css`, `body{--build:${id}}${' '.repeat(400)}`],
     [`heic-lazy/decoder-${id}.wasm`, `wasm ${id} ${'0'.repeat(4000)}`],
+    // The same in every deploy, as most files are; decided background in scripts/offline-plan.ts, like the decoder.
+    ['lut-lazy/cube.js', `cube();${' '.repeat(400)}`],
   ]);
   const install = ['./', './index.html', `./assets/app-${id}.js`, `./assets/dialog-${id}.js`, `./assets/app-${id}.css`];
   const bytes = new Map([...files].map(([path, text]) => [path, new TextEncoder().encode(text)]));
@@ -65,9 +67,9 @@ type Handler = (event: object) => void;
 /** One browser profile: its Cache Storage, its open windows, the active worker and whether it is online. */
 function makeBrowser() {
   const storage = new Map<string, Map<string, { body: string; init: ResponseInit }>>();
-  let active = null as Map<string, Handler> | null;
+  let active = null as Map<string, Handler[]> | null;
   const browser = {
-    storage, online: true, windows: 1, freeEntries: Infinity, storageBroken: false, clockOffset: 0,
+    storage, online: true, windows: 1, freeEntries: Infinity, freeBytes: Infinity, storageBroken: false, clockOffset: 0,
     /** Addresses whose copy in the browser's own HTTP cache is wrong, which a `reload` request passes by. */
     badHttpCache: new Set<string>(),
     /** What the worker did, in order: stored entries and lifecycle calls. */
@@ -106,17 +108,25 @@ function makeBrowser() {
       await run(active!, 'message', { data, ports: [{ postMessage: (value: boolean) => { reply = value; } }] });
       return reply;
     },
+    /** What the page sends once it is idle; resolves with the worker's count once it has finished. */
+    async warm() {
+      let reply = undefined as unknown;
+      await run(active!, 'message', { data: { type: 'GIMPSHOP_WARM' }, ports: [{ postMessage: (value: unknown) => { reply = value; } }] });
+      return reply;
+    },
   };
 
-  async function run(worker: Map<string, Handler>, type: string, event: object) {
+  async function run(worker: Map<string, Handler[]>, type: string, event: object) {
     const pending: Promise<unknown>[] = [];
     let answer = undefined as Promise<unknown> | undefined;
     const respondWith = (event as { respondWith?: (value: Promise<unknown>) => void }).respondWith;
-    worker.get(type)!({
+    const dispatched = {
       ...event,
       waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
       respondWith: (promise: Promise<unknown>) => { answer = promise; respondWith?.(promise); },
-    });
+    };
+    // A browser calls every listener of the type, in the order they were added.
+    for (const handler of worker.get(type) ?? []) handler(dispatched);
     await answer;
     await Promise.all(pending);
   }
@@ -129,21 +139,34 @@ function makeBrowser() {
         const entry = entries.get(url);
         return entry && new Response(entry.body, entry.init);
       },
+      delete: async (url: string) => {
+        release(entries.get(url));
+        return entries.delete(url);
+      },
       put: async (url: string, response: Response) => {
         const body = await response.text();
-        if (browser.freeEntries <= 0) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        if (browser.freeEntries <= 0 || body.length > browser.freeBytes) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        release(entries.get(url));
         browser.freeEntries -= 1;
+        browser.freeBytes -= body.length;
         browser.log.push(url);
         entries.set(url, { body, init: { status: response.status, headers: [...response.headers] } });
       },
     };
   }
 
+  /** A deleted entry gives its room back. Sizes count characters, which are bytes for these files and the test write. */
+  function release(entry: { body: string } | undefined) {
+    if (!entry) return;
+    browser.freeEntries += 1;
+    browser.freeBytes += entry.body.length;
+  }
+
   function start(source: string) {
-    const handlers = new Map<string, Handler>();
+    const handlers = new Map<string, Handler[]>();
     runInNewContext(source, {
       self: {
-        addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
+        addEventListener: (type: string, handler: Handler) => handlers.set(type, [...(handlers.get(type) ?? []), handler]),
         location: { origin: new URL(scope).origin },
         registration: { scope, update: async () => { browser.log.push('update'); } },
         skipWaiting: async () => { browser.log.push('skipWaiting'); },
@@ -155,6 +178,8 @@ function makeBrowser() {
           return open(name);
         },
         keys: async () => [...storage.keys()],
+        // As in Chromium, entries still in a deleted cache keep counting for a while (about 30 s): no room comes back
+        // here. Deleting an entry first gives its room back at once.
         delete: async (name: string) => storage.delete(name),
       },
       fetch: async (target: string | { url: string }, init: RequestInit = {}) => {
@@ -377,6 +402,132 @@ describe('moving between deploys', () => {
     expect(await browser.update()).toBe(true);
     expect(browser.storage.has(older)).toBe(false);
     await expectWholeBuildOffline(browser, 'A');
+  });
+});
+
+describe('the larger everyday tools, stored in the background', () => {
+  const background = ['heic-lazy/decoder-A.wasm', 'lut-lazy/cube.js'];
+
+  it('are stored once the page asks, and then work offline the first time they are used', async () => {
+    const browser = await installed();
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    browser.online = false;
+    for (const path of background) expect(await browser.text(path)).toBe(deployed.files.get(path));
+    expect(await browser.preloadable(background)).toBe(true);
+  });
+
+  it('are not part of the install, which stays as small as before', async () => {
+    await installed();
+    expect(requested.filter((path) => background.includes(path))).toEqual([]);
+  });
+
+  it('keep nothing from a cut-off or wrong download, and finish on the next request', async () => {
+    const browser = await installed();
+    intercept = (path, response) => {
+      if (path === 'lut-lazy/cube.js') response.writeHead(200).end('cube();');
+      else if (path === 'heic-lazy/decoder-A.wasm') signIn(path, response);
+      else return false;
+      return true;
+    };
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 2, skipped: 0 });
+    intercept = null;
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 2, failed: 0, skipped: 0 });
+  });
+
+  it('store nothing while offline, and leave the files the person already has', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    browser.online = false;
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 1, failed: 1, skipped: 0 });
+    await expectWholeBuildOffline(browser, 'A');
+  });
+
+  it('do not start unless 40 MB clearly fits, and do not test a nearly full device again that day', async () => {
+    const browser = await installed();
+    browser.freeBytes = 39 * 1024 * 1024;
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 0, skipped: 2 });
+    expect(requested.filter((path) => background.includes(path))).toEqual([]);
+    expect([...browser.storage.keys()]).toHaveLength(1);
+    // The test write was given back; only the small note that it was refused remains.
+    expect(browser.freeBytes).toBeGreaterThan(39 * 1024 * 1024 - 100);
+    // Photos deleted: the room is the person's for the rest of the day, with no test write to take it.
+    browser.freeBytes = 200 * 1024 * 1024;
+    const logged = browser.log.length;
+    expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 0, skipped: 2 });
+    expect(browser.log.length).toBe(logged);
+    browser.clockOffset = 25 * 60 * 60 * 1000;
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    expect(browser.freeBytes).toBeGreaterThan(199 * 1024 * 1024);
+  });
+
+  it('give the test write’s 40 MB back at once, not only when the browser gets round to the deleted cache', async () => {
+    const browser = await installed();
+    browser.freeBytes = 50 * 1024 * 1024;
+    expect(await browser.warm()).toEqual({ stored: 2, kept: 0, failed: 0, skipped: 0 });
+    expect(browser.storage.has(`gimpshop-room-test:${encodeURIComponent(scope)}`)).toBe(false);
+    expect(browser.freeBytes).toBeGreaterThan(49 * 1024 * 1024);
+  });
+
+  it('give every one back when storage fills up midway, without costing the build in use anything', async () => {
+    const browser = await installed();
+    // Room for the test write, then for one file: something of the person's took the rest meanwhile.
+    browser.freeEntries = 1;
+    const result = await browser.warm();
+    expect(result).toEqual({ stored: 0, kept: 0, failed: 1, skipped: 1, gaveBack: true });
+    for (const entries of browser.storage.values()) {
+      for (const path of background) expect(entries.has(`${scope}${path}`)).toBe(false);
+    }
+    browser.freeEntries = 100;
+    expect(await browser.warm()).toMatchObject({ stored: 0, skipped: 2 });
+    await expectWholeBuildOffline(browser, 'A');
+  });
+});
+
+describe('an update', () => {
+  it('keeps every file the person already had that the new build still ships, and downloads only what changed', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    deployed = makeBuild('B');
+    requested = [];
+    expect(await browser.update()).toBe(true);
+    expect(requested).not.toContain('lut-lazy/cube.js');
+    browser.windows = 0;
+    deployed = makeBuild('C');
+    expect(await browser.update()).toBe(true);
+    expect(browser.storage.size).toBe(1);
+    browser.online = false;
+    expect(await browser.text('lut-lazy/cube.js')).toBe(deployed.files.get('lut-lazy/cube.js'));
+    await expectWholeBuildOffline(browser, 'C');
+  });
+
+  it('installs the files it needs first, and copies optional ones only into clearly spare room', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    await browser.get('assets/dialog-A.js');
+    deployed = makeBuild('B');
+    browser.windows = 0;
+    // Enough for the new build's own files, not for a 40 MB test write.
+    browser.freeBytes = 1024 * 1024;
+    requested = [];
+    expect(await browser.update()).toBe(true);
+    expect(requested).not.toContain('lut-lazy/cube.js');
+    expect(browser.storage.size).toBe(1);
+    await expectWholeBuildOffline(browser, 'B');
+    // The optional file was left behind with the old build; it comes back with a connection.
+    browser.online = false;
+    expect((await browser.get('lut-lazy/cube.js')).status).toBe(503);
+  });
+
+  it('never carries over a stored copy whose bytes are not the new build’s', async () => {
+    const browser = await installed();
+    await browser.get('lut-lazy/cube.js');
+    for (const entries of browser.storage.values()) entries.set(`${scope}lut-lazy/cube.js`, { body: SIGN_IN, init: { status: 200 } });
+    deployed = makeBuild('B');
+    browser.windows = 0;
+    expect(await browser.update()).toBe(true);
+    browser.online = false;
+    expect((await browser.get('lut-lazy/cube.js')).status).toBe(503);
   });
 });
 

@@ -8,6 +8,7 @@
 //! - `pyramid_accum_band_f32` = fused Laplacian band accumulate in `blendImagesByWeightMaps`, within 1/255.
 //! - `dehaze_rgba`            = `dehaze` (src/lib/pixelOps/dehaze.ts), within 1/255.
 //! - `canny_rgba`             = `canny` (src/lib/pixelOps/canny.ts), bit-identical.
+//! - `photo_denoise_rgba`     = `denoiseStrip` (src/lib/pixelOps/photoDenoise.ts), within 1/255.
 //!
 //! Protocol: the host calls `alloc(len)` for every buffer it passes (16-byte aligned), copies inputs in, calls
 //! the op, reads the output buffer, frees buffers, and drops/rebuilds the instance whenever linear memory grows
@@ -3134,4 +3135,228 @@ pub extern "C" fn canny_rgba(
         }
     }
     0
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Full-size photo noise reduction (non-local means over integer opponent channels)
+
+/// Offsets into the f32 table built by `kernelTable` (src/lib/pixelOps/photoDenoise.ts).
+const DENOISE_LEVELS: usize = 1021;
+const DENOISE_HIDDEN: usize = DENOISE_LEVELS * 2;
+const DENOISE_SETTINGS: usize = DENOISE_HIDDEN + 2;
+/// Columns handled at a time: the running sums of every displacement then stay in the L2 cache.
+const DENOISE_TILE: usize = 256;
+/// Spare columns past the right padding, so 8-wide loads never need a scalar tail.
+const DENOISE_SPARE: usize = 16;
+
+/// Cleans rows `keep_from .. keep_from + keep_rows` of an RGBA strip into `dst`, which holds only those rows.
+/// Same arithmetic as `denoiseStrip` in photoDenoise.ts, within one byte step; every patch sum is an exact integer,
+/// so a row comes out the same whichever strip it is computed in. Returns 3 on arguments outside those limits.
+#[no_mangle]
+pub extern "C" fn photo_denoise_rgba(
+    src: *const u8, w: u32, h: u32, keep_from: u32, keep_rows: u32, dst: *mut u8,
+    patch_radius: u32, search_radius: u32, table: *const f32,
+) -> u32 {
+    let (w, h, from, rows) = (w as usize, h as usize, keep_from as usize, keep_rows as usize);
+    if w == 0 || rows == 0 || from + rows > h || !(1..=4).contains(&patch_radius) || !(1..=16).contains(&search_radius) {
+        return 3;
+    }
+    let data = unsafe { core::slice::from_raw_parts(src, w * h * 4) };
+    let out = unsafe { core::slice::from_raw_parts_mut(dst, w * rows * 4) };
+    let table = unsafe { core::slice::from_raw_parts(table, DENOISE_SETTINGS + 5) };
+    let done = if data.chunks_exact(4).any(|p| p[3] == 0) {
+        photo_denoise::<true>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table)
+    } else {
+        photo_denoise::<false>(data, w, h, from, rows, out, patch_radius as usize, search_radius as usize, table)
+    };
+    if done.is_some() { 0 } else { 1 }
+}
+
+/// Adds (or, with `ADD` false, subtracts) one row of squared differences to the running column sums. `p` and `q` are
+/// the row starts in the Y, Co, Cg and solid planes. With `HIDDEN`, a pair touching a transparent pixel counts `hidden`.
+#[inline(always)]
+unsafe fn denoise_add_row<const HIDDEN: bool, const ADD: bool>(
+    col_y: *mut i32, col_c: *mut i32, p: [*const i16; 4], q: [*const i16; 4], n: usize, hidden: [i32; 2],
+) {
+    let mut x = 0;
+    while x < n {
+        let d = |c: usize| i16x8_sub(v128_load(p[c].add(x) as *const v128), v128_load(q[c].add(x) as *const v128));
+        let (dy, d_o, dg) = (d(0), d(1), d(2));
+        let mut y0 = i32x4_extmul_low_i16x8(dy, dy);
+        let mut y1 = i32x4_extmul_high_i16x8(dy, dy);
+        let o3 = i16x8_add(d_o, i16x8_add(d_o, d_o));
+        let mut c0 = i32x4_dot_i16x8(i16x8_shuffle::<0, 8, 1, 9, 2, 10, 3, 11>(d_o, dg), i16x8_shuffle::<0, 8, 1, 9, 2, 10, 3, 11>(o3, dg));
+        let mut c1 = i32x4_dot_i16x8(i16x8_shuffle::<4, 12, 5, 13, 6, 14, 7, 15>(d_o, dg), i16x8_shuffle::<4, 12, 5, 13, 6, 14, 7, 15>(o3, dg));
+        if HIDDEN {
+            let solid = v128_and(v128_load(p[3].add(x) as *const v128), v128_load(q[3].add(x) as *const v128));
+            let (s0, s1) = (i32x4_extend_low_i16x8(solid), i32x4_extend_high_i16x8(solid));
+            let (hy, hc) = (i32x4_splat(hidden[0]), i32x4_splat(hidden[1]));
+            y0 = v128_bitselect(y0, hy, s0);
+            y1 = v128_bitselect(y1, hy, s1);
+            c0 = v128_bitselect(c0, hc, s0);
+            c1 = v128_bitselect(c1, hc, s1);
+        }
+        let put = |at: *mut i32, v: v128| {
+            let at = at as *mut v128;
+            v128_store(at, if ADD { i32x4_add(v128_load(at), v) } else { i32x4_sub(v128_load(at), v) });
+        };
+        put(col_y.add(x), y0);
+        put(col_y.add(x + 4), y1);
+        put(col_c.add(x), c0);
+        put(col_c.add(x + 4), c1);
+        x += 8;
+    }
+}
+
+/// `sum(col[x .. x + side])` for four neighbouring `x`, as f32.
+#[inline(always)]
+unsafe fn denoise_box(col: *const i32, side: usize) -> v128 {
+    let mut s = v128_load(col as *const v128);
+    for k in 1..side {
+        s = i32x4_add(s, v128_load(col.add(k) as *const v128));
+    }
+    f32x4_convert_i32x4(s)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn photo_denoise<const HIDDEN: bool>(
+    data: &[u8], w: usize, h: usize, from: usize, rows: usize, out: &mut [u8], patch: usize, search: usize, table: &[f32],
+) -> Option<()> {
+    let pad = patch + search;
+    let (pw, ph) = (w + 2 * pad + DENOISE_SPARE, rows + 2 * pad);
+    let plane = pw * ph;
+    // Y = R + 2G + B, Co = R - B, Cg = 2G - R - B, and all ones where the pixel is not fully transparent.
+    let mut planes = try_vec(plane * if HIDDEN { 4 } else { 3 }, 0i16)?;
+    for y in 0..ph {
+        let sy = (y + from).saturating_sub(pad).min(h - 1);
+        for x in 0..pw {
+            let s = (sy * w + x.saturating_sub(pad).min(w - 1)) * 4;
+            let at = y * pw + x;
+            if HIDDEN {
+                if data[s + 3] == 0 {
+                    continue;
+                }
+                planes[3 * plane + at] = -1;
+            }
+            let (r, g, b) = (data[s] as i16, data[s + 1] as i16, data[s + 2] as i16);
+            planes[at] = r + 2 * g + b;
+            planes[plane + at] = r - b;
+            planes[2 * plane + at] = 2 * g - r - b;
+        }
+    }
+    let base = planes.as_ptr();
+    let solid_plane = if HIDDEN { 3 } else { 0 };
+    let row_at = |at: usize| unsafe { [base.add(at), base.add(plane + at), base.add(2 * plane + at), base.add(solid_plane * plane + at)] };
+
+    let side = 2 * patch + 1;
+    let area = (side * side) as f32;
+    let hidden = [table[DENOISE_HIDDEN] as i32, table[DENOISE_HIDDEN + 1] as i32];
+    let &[fall_y, fall_c, cross_y, cross_c, amount] = &table[DENOISE_SETTINGS..DENOISE_SETTINGS + 5] else { return None };
+    let (fall_y, fall_c) = (f32x4_splat(fall_y), f32x4_splat(fall_c));
+    let (share_y, share_c) = (f32x4_splat(1.0 / (1.0 + cross_y)), f32x4_splat(1.0 / (1.0 + cross_c)));
+    let (cross_y, cross_c) = (f32x4_splat(cross_y), f32x4_splat(cross_c));
+    let (one, zero) = (f32x4_splat(1.0), f32x4_splat(0.0));
+
+    let reach = (2 * search + 1) as isize;
+    let count = (reach * reach) as usize;
+    // Columns kept per displacement: a tile, its patch margin and the 8-wide overrun.
+    let stride = DENOISE_TILE + 2 * patch + DENOISE_SPARE;
+    let mut columns = try_vec(2 * count * stride, 0i32)?;
+    let mut sums = try_vec(5 * DENOISE_TILE, 0f32)?;
+    let mut unit = try_vec(2 * DENOISE_TILE, 0f32)?;
+
+    for x0 in (0..w).step_by(DENOISE_TILE) {
+        let tw = DENOISE_TILE.min(w - x0);
+        let n = (tw + 2 * patch + 7) & !7;
+        columns.fill(0);
+        let col = columns.as_mut_ptr();
+        // `row` is a padded plane row; the first column summed is `patch` left of the tile.
+        let start = |row: usize| row * pw + search + x0;
+        let shifted = |row: usize, k: usize| {
+            let (dy, dx) = (k as isize / reach - search as isize, k as isize % reach - search as isize);
+            (start(row) as isize + dy * pw as isize + dx) as usize
+        };
+        for k in 0..count {
+            let (cy, cc) = unsafe { (col.add(2 * k * stride), col.add((2 * k + 1) * stride)) };
+            for row in search..search + 2 * patch {
+                unsafe { denoise_add_row::<HIDDEN, true>(cy, cc, row_at(start(row)), row_at(shifted(row, k)), n, hidden) };
+            }
+        }
+        for y in 0..rows {
+            for x in 0..tw {
+                let (mut sum, mut solid) = (0i32, 0i32);
+                for dy in 0..side {
+                    let at = start(y + search + dy) + x;
+                    for p in at..at + side {
+                        sum += planes[p] as i32;
+                        solid += if HIDDEN { -(planes[3 * plane + p] as i32) } else { 1 };
+                    }
+                }
+                let level = if solid > 0 { (sum / solid) as usize } else { 0 };
+                unit[x] = table[level] / area;
+                unit[DENOISE_TILE + x] = table[DENOISE_LEVELS + level] / area;
+            }
+            sums.fill(0.0);
+            let acc = sums.as_mut_ptr();
+            for k in 0..count {
+                let (cy, cc) = unsafe { (col.add(2 * k * stride), col.add((2 * k + 1) * stride)) };
+                let enter = y + search + 2 * patch;
+                unsafe { denoise_add_row::<HIDDEN, true>(cy, cc, row_at(start(enter)), row_at(shifted(enter, k)), n, hidden) };
+                let q = row_at(shifted(y + pad, k) + patch);
+                let mut x = 0;
+                while x < tw {
+                    unsafe {
+                        let near = |at: *const f32| v128_load(at.add(x) as *const v128);
+                        let dy = f32x4_mul(denoise_box(cy.add(x), side), near(unit.as_ptr()));
+                        let dc = f32x4_mul(denoise_box(cc.add(x), side), near(unit.as_ptr().add(DENOISE_TILE)));
+                        // Noise alone makes two equal patches differ by 1 unit; only what exceeds it counts against a match.
+                        let far = |a: v128, b: v128, cross: v128, share: v128, fall: v128| {
+                            let d = f32x4_sub(f32x4_mul(f32x4_add(a, f32x4_mul(cross, b)), share), one);
+                            let left = f32x4_pmax(zero, f32x4_sub(one, f32x4_mul(f32x4_pmax(zero, d), fall)));
+                            let half = f32x4_mul(left, left);
+                            f32x4_mul(half, half)
+                        };
+                        let mut wy = far(dy, dc, cross_y, share_y, fall_y);
+                        let mut wc = far(dc, dy, cross_c, share_c, fall_c);
+                        if HIDDEN {
+                            let solid = i32x4_load_extend_i16x4(q[3].add(x));
+                            wy = v128_and(wy, solid);
+                            wc = v128_and(wc, solid);
+                        }
+                        let value = |c: usize| f32x4_convert_i32x4(i32x4_load_extend_i16x4(q[c].add(x)));
+                        let add = |slot: usize, v: v128| {
+                            let at = acc.add(slot * DENOISE_TILE + x) as *mut v128;
+                            v128_store(at, f32x4_add(v128_load(at), v));
+                        };
+                        add(0, wy);
+                        add(1, f32x4_mul(wy, value(0)));
+                        add(2, wc);
+                        add(3, f32x4_mul(wc, value(1)));
+                        add(4, f32x4_mul(wc, value(2)));
+                    }
+                    x += 4;
+                }
+                let leave = y + search;
+                unsafe { denoise_add_row::<HIDDEN, false>(cy, cc, row_at(start(leave)), row_at(shifted(leave, k)), n, hidden) };
+            }
+            for x in 0..tw {
+                let s = ((y + from) * w + x0 + x) * 4;
+                let d = (y * w + x0 + x) * 4;
+                out[d..d + 4].copy_from_slice(&data[s..s + 4]);
+                if HIDDEN && data[s + 3] == 0 {
+                    continue;
+                }
+                let (r, g, b) = (data[s] as f32, data[s + 1] as f32, data[s + 2] as f32);
+                let mix = |now: f32, slot: usize, weight: usize| {
+                    now + amount * (sums[slot * DENOISE_TILE + x] / sums[weight * DENOISE_TILE + x] - now)
+                };
+                let (ny, no, ng) = (mix(r + 2.0 * g + b, 1, 0), mix(r - b, 3, 2), mix(2.0 * g - r - b, 4, 2));
+                let byte = |v: f32| (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+                out[d] = byte((ny - ng) * 0.25 + no * 0.5);
+                out[d + 1] = byte((ny + ng) * 0.25);
+                out[d + 2] = byte((ny - ng) * 0.25 - no * 0.5);
+            }
+        }
+    }
+    Some(())
 }

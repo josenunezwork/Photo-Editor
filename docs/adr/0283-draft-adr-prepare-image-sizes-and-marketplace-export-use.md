@@ -45,7 +45,7 @@ At the same time, several pinned or saved-version paths read `src/lib/marketplac
 4. **Saved Looks stay byte-identical.** `resampleAxisWeights`, `resampleFramingRgba` and
    `resampleSourceOpaque(..., 'tent')` (passed explicitly by `src/lib/selection/subjectBackgroundFill.ts` so its drift
    reference matches its own `resampleAxisWeights` pass) keep their existing behaviour. Declared equivalent in
-   `scripts/methodLocalDigest/entries/declare/mb-resample.json`.
+   the saved-Look change ledger.
 5. **No cross-import into `src/lib/export/resize.ts`.** `src/lib/export/resize.ts` (and its extracted weight helper)
    is held by `cx/mb-shrink`, and `vite.config.ts` / `scripts/vite.config.chunk-policy.test.ts` are held by
    `cx/mb-denoise`. Keeping the clamped Lanczos-3 helper self-contained in `src/lib/marketplace/resample.ts` avoids

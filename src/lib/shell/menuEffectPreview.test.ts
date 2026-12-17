@@ -1,6 +1,6 @@
 import { registerProgramWarmup } from './programWarmupRequest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, OP_DEFINITIONS } from '@/engine/ops/registry';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { createBlankDocument } from '@/model/Document';
@@ -34,13 +34,13 @@ describe('menu effect presets', () => {
     expect(menuEffectPreviewPreset({ auto }, auto, () => null)).toBeNull();
     expect(menuEffectPreviewPreset({ auto }, auto, () => emptyHistogramData())).toBeNull();
   });
-  it('uses every registry default without sampling pixels, except document-owned LUTs', () => {
+  it('uses every registry default (plus the newer rule a new node gets) without sampling pixels, except document-owned LUTs', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const capture = vi.fn();
     for (const op of Object.values(OP_DEFINITIONS)) {
       const preset = menuEffectPreviewPreset({ type: op.type }, op.label, capture);
       if (op.type === '3d-lut') expect(preset).toBeNull();
-      else expect(preset?.nodes[0]?.params).toEqual(createAdjustmentNode(op.type).params);
+      else expect(preset?.nodes[0]?.params).toEqual(createNewAdjustmentNode(op.type).params);
     }
     expect(capture).not.toHaveBeenCalled();
     vi.restoreAllMocks();
