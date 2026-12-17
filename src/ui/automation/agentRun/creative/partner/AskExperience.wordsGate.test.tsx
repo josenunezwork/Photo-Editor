@@ -160,15 +160,15 @@ describe('Escape stops a running request first', () => {
     expect(document.activeElement).toBe(composer());
   });
 
-  it('Escape with words in the box leaves the field and does not stop', () => {
+  it('Escape with words in the box clears them, stays in the field and does not stop', () => {
     const onInput = vi.fn();
     const onDraftChange = vi.fn();
     render(<AskExperience {...props(working(), { onInput, onDraftChange, draft: { text: 'cooler', context: null } })} />);
     composer().focus();
     fireEvent.keyDown(composer(), { key: 'Escape' });
     expect(stops(onInput)).toHaveLength(0);
-    expect(onDraftChange).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(workspace);
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith({ text: '', context: null });
+    expect(document.activeElement).toBe(composer());
   });
 
   it('Escape on a control while running stops; with nothing running it leaves as before', () => {
