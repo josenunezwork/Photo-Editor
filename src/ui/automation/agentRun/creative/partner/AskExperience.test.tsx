@@ -23,6 +23,8 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_STEP_COPY } from './askStepCopy';
+import { formatAskReplySentence } from './askTurnSummary';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -597,9 +599,9 @@ describe('Ask controlled continuity and admission', () => {
     const onReconcileSource = vi.fn();
     const input = props({ view: unkept, draft: { text: 'keep the framing', context: ready.inputContext }, onReconcileSource });
     const rendered = render(<AskExperience {...input} />);
-    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(unmet.wording)).not.toBeNull();
+    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText(unmet.wording)).not.toBeNull();
     rendered.rerender(<AskExperience {...input} view={view} />);
-    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
     rendered.rerender(<AskExperience {...input} view={{ ...view, sourceStatus: 'changed', actions: { ...view.actions, 'reconcile-source': { enabled: true } } }} />);
     expect((screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.reconcile }));
@@ -1302,7 +1304,7 @@ it('shows one disconnected-engine reply, announces it once, and waits for the co
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(expected);
   expect(document.querySelector('[role="status"]')?.textContent).toBe(expected);
   expect(screen.queryByText('Old fallback')).toBeNull();
-  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
   expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
   expect(connect).not.toHaveBeenCalled();
   const live = document.querySelector('[role="status"]')!.firstChild;
@@ -1328,7 +1330,7 @@ it('keeps a mixed draft and its unmet work visible with a one-line link for the 
   const input = props({ view: { ...checked, refusal: null, reply: { kind: 'draft', text: 'Warmer; balloon not changed', parts: [], skipped: ['Add a red balloon'] }, brief: { ...checked.brief!, clauses: [...checked.brief!.clauses, unmet] } },
     messages: [{ id: 'one', role: 'user', text: 'Warmer and add a red balloon' }], onConnectEngine: connect });
   const mounted = render(<AskExperience {...input} />);
-  expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
+  expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).toBeTruthy();
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(screen.getByRole('button', { name: ASK_COPY.keep })).toBeTruthy();
   const remainderLink = screen.getByRole('button', { name: ASK_COPY.engineOneLineLink('Add a red balloon') });
@@ -1338,7 +1340,7 @@ it('keeps a mixed draft and its unmet work visible with a one-line link for the 
     messages={[...input.messages!, { id: 'two', role: 'user', text: 'More contrast' }]} />);
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(document.querySelector('[data-ask-engine-link]')).toBeNull();
-  expect(screen.getByRole('region', { name: ASK_COPY.remaining })).toBeTruthy();
+  expect(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).toBeTruthy();
 });
 
 it('answers an unsupported follow-up once while preserving the older draft', async () => {
@@ -1349,7 +1351,7 @@ it('answers an unsupported follow-up once while preserving the older draft', asy
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_COPY.enginePromptForRequest('Add a red balloon')));
   expect(screen.queryByText('Old fallback')).toBeNull();
-  expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+  expect(screen.queryByRole('region', { name: ASK_STEP_COPY.notDone })).toBeNull();
   expect(screen.getAllByRole('button', { name: ASK_COPY.connectEngine })).toHaveLength(1);
 });
 
@@ -1679,12 +1681,12 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
       })}
     />,
   );
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(formatAskReplySentence(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject));
   expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
   expect(getAskAreaRawState().toolMode).toBe('point');
   expect(getAskAreaRawState().pendingRequest).toMatchObject({
     text: 'make the background white',
-    prompt: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject,
+    prompt: formatAskReplySentence(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject),
     mode: 'point',
   });
   act(() => {
@@ -1720,7 +1722,7 @@ it.each([false, true])('arms one-click Point mode for a named subject correction
     reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers') },
   };
   render(<AskExperience {...props({ view, messages: [{ id: 'one', role: 'user', text: words }], onConnectEngine: vi.fn() })} />);
-  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers'));
+  expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(formatAskReplySentence(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the lockers')));
   expect(getAskAreaRawState().toolMode).toBe('point');
   expect(getAskAreaRawState().pendingRequest).toMatchObject({ text: words, mode: 'point' });
   act(() => {
