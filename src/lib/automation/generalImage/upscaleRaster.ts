@@ -16,6 +16,9 @@ const SCALE = UPSCALE_MODEL_SCALE;
 const PREDICTION_TILE_SIZE = SCALE * UPSCALE_TILE_SIZE;
 const PREDICTION_TILE_LENGTH = PREDICTION_TILE_SIZE * PREDICTION_TILE_SIZE;
 export const UPSCALE_PREDICTION_TILE_LENGTH = PREDICTION_TILE_LENGTH;
+export const UPSCALE_RGB_TILE_SIZE = UPSCALE_TILE_SIZE;
+export const UPSCALE_RGB_CONTEXT = CONTEXT;
+export const UPSCALE_RGB_PREDICTION_TILE_LENGTH = PREDICTION_TILE_LENGTH * 3;
 const PREDICTION_ROW_STRIDE = SCALE * PREDICTION_TILE_SIZE;
 const DETAIL_FLOOR = 2 / 255;
 const DETAIL_STRENGTH = 0.8;
@@ -553,6 +556,325 @@ export async function renderGeneralImageUpscaleRgba(
       }
     }
   }
+  signal.throwIfAborted();
+  return {
+    width: targetWidth,
+    height: targetHeight,
+    data: new Uint8Array(output.buffer, output.byteOffset, output.byteLength),
+  };
+}
+
+export interface UpscaleRgbTileGeometry {
+  readonly tileSize?: number;
+  readonly context?: number;
+}
+
+function fillRgbInputTile(
+  rgbPlane: Float32Array,
+  width: number,
+  height: number,
+  originX: number,
+  originY: number,
+  tileSize: number,
+  context: number,
+  tile: Float32Array,
+): void {
+  const maxX = width - 1;
+  const maxY = height - 1;
+  for (let row = 0; row < tileSize; row += 1) {
+    const clampedRow = originY + row - context;
+    const srcRow = (clampedRow < 0 ? 0 : clampedRow > maxY ? maxY : clampedRow) * width;
+    const tileRow = row * tileSize;
+    for (let col = 0; col < tileSize; col += 1) {
+      const clampedCol = originX + col - context;
+      const srcIdx = (srcRow + (clampedCol < 0 ? 0 : clampedCol > maxX ? maxX : clampedCol)) * 3;
+      const dstIdx = (tileRow + col) * 3;
+      tile[dstIdx] = rgbPlane[srcIdx]!;
+      tile[dstIdx + 1] = rgbPlane[srcIdx + 1]!;
+      tile[dstIdx + 2] = rgbPlane[srcIdx + 2]!;
+    }
+  }
+}
+
+function copyRgbPredictionTileToRgb8(
+  result: Float32Array,
+  prediction: Uint8ClampedArray,
+  nativeWidth: number,
+  originX: number,
+  originY: number,
+  copiedWidth: number,
+  copiedHeight: number,
+  predTileSize: number,
+  contextOffset: number,
+): void {
+  const expectedLength = predTileSize * predTileSize * 3;
+  for (let i = 0; i < expectedLength; i += 1) {
+    if (!Number.isFinite(result[i])) throw new Error('Invalid upscale model output.');
+  }
+  const baseX = originX * SCALE;
+  const baseY = originY * SCALE;
+  for (let row = 0; row < copiedHeight; row += 1) {
+    const srcRow = ((row + contextOffset) * predTileSize + contextOffset) * 3;
+    const dstRow = ((baseY + row) * nativeWidth + baseX) * 3;
+    for (let col = 0; col < copiedWidth; col += 1) {
+      const s = srcRow + col * 3;
+      const d = dstRow + col * 3;
+      prediction[d] = Math.round(clamp(result[s]!, 0, 1) * 255);
+      prediction[d + 1] = Math.round(clamp(result[s + 1]!, 0, 1) * 255);
+      prediction[d + 2] = Math.round(clamp(result[s + 2]!, 0, 1) * 255);
+    }
+  }
+}
+
+function copyRgbPredictionTileDirectRgba(
+  result: Float32Array,
+  output: Uint8ClampedArray,
+  nativeWidth: number,
+  originX: number,
+  originY: number,
+  copiedWidth: number,
+  copiedHeight: number,
+  predTileSize: number,
+  contextOffset: number,
+): void {
+  const expectedLength = predTileSize * predTileSize * 3;
+  for (let i = 0; i < expectedLength; i += 1) {
+    if (!Number.isFinite(result[i])) throw new Error('Invalid upscale model output.');
+  }
+  const baseX = originX * SCALE;
+  const baseY = originY * SCALE;
+  for (let row = 0; row < copiedHeight; row += 1) {
+    const srcRow = ((row + contextOffset) * predTileSize + contextOffset) * 3;
+    const dstRow = ((baseY + row) * nativeWidth + baseX) * 4;
+    for (let col = 0; col < copiedWidth; col += 1) {
+      const s = srcRow + col * 3;
+      const d = dstRow + col * 4;
+      output[d] = Math.round(clamp(result[s]!, 0, 1) * 255);
+      output[d + 1] = Math.round(clamp(result[s + 1]!, 0, 1) * 255);
+      output[d + 2] = Math.round(clamp(result[s + 2]!, 0, 1) * 255);
+      output[d + 3] = 255;
+    }
+  }
+}
+
+function resampleRgbPredictionSlice(
+  yStart: number,
+  yEnd: number,
+  nativeWidth: number,
+  nativeHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  prediction: Uint8ClampedArray,
+  toLinear: Float64Array,
+  toSrgb: Uint8Array,
+  rx0Tab: Int32Array,
+  rx1Tab: Int32Array,
+  rfxTab: Float64Array,
+  output: Uint8ClampedArray,
+  sourceWidth?: number,
+  sourceInput?: Uint8Array,
+  sxLows?: Int32Array,
+  sxHighs?: Int32Array,
+  syLows?: Int32Array,
+  syHighs?: Int32Array,
+): void {
+  const scaleY = nativeHeight / targetHeight;
+  const maxNativeY = nativeHeight - 1;
+  const rowStride = nativeWidth * 3;
+  const checkAlpha = sourceInput !== undefined && sourceWidth !== undefined
+    && sxLows !== undefined && sxHighs !== undefined && syLows !== undefined && syHighs !== undefined;
+  for (let y = yStart; y < yEnd; y += 1) {
+    const rsy = Math.min(maxNativeY, Math.max(0, (y + 0.5) * scaleY - 0.5));
+    const ry0 = Math.floor(rsy);
+    const ry1 = ry0 < maxNativeY ? ry0 + 1 : maxNativeY;
+    const rfy = rsy - ry0;
+    const oneMinusRfy = 1 - rfy;
+    const r0 = ry0 * rowStride;
+    const r1 = ry1 * rowStride;
+    const sr0 = checkAlpha ? syLows[y]! * sourceWidth : 0;
+    const sr1 = checkAlpha ? syHighs[y]! * sourceWidth : 0;
+    let p = y * targetWidth * 4;
+    for (let x = 0; x < targetWidth; x += 1, p += 4) {
+      if (checkAlpha) {
+        const sx0 = sxLows[x]!;
+        const sx1 = sxHighs[x]!;
+        if (
+          sourceInput[(sr0 + sx0) * 4 + 3] !== 255
+          || sourceInput[(sr0 + sx1) * 4 + 3] !== 255
+          || sourceInput[(sr1 + sx0) * 4 + 3] !== 255
+          || sourceInput[(sr1 + sx1) * 4 + 3] !== 255
+        ) {
+          continue;
+        }
+      }
+      const ox0 = rx0Tab[x]!;
+      const ox1 = rx1Tab[x]!;
+      const rfx = rfxTab[x]!;
+      const oneMinusRfx = 1 - rfx;
+      const w00 = oneMinusRfx * oneMinusRfy;
+      const w01 = rfx * oneMinusRfy;
+      const w10 = oneMinusRfx * rfy;
+      const w11 = rfx * rfy;
+      const i00 = r0 + ox0;
+      const i01 = r0 + ox1;
+      const i10 = r1 + ox0;
+      const i11 = r1 + ox1;
+      const rLin = toLinear[prediction[i00]!]! * w00 + toLinear[prediction[i01]!]! * w01
+        + toLinear[prediction[i10]!]! * w10 + toLinear[prediction[i11]!]! * w11;
+      const gLin = toLinear[prediction[i00 + 1]!]! * w00 + toLinear[prediction[i01 + 1]!]! * w01
+        + toLinear[prediction[i10 + 1]!]! * w10 + toLinear[prediction[i11 + 1]!]! * w11;
+      const bLin = toLinear[prediction[i00 + 2]!]! * w00 + toLinear[prediction[i01 + 2]!]! * w01
+        + toLinear[prediction[i10 + 2]!]! * w10 + toLinear[prediction[i11 + 2]!]! * w11;
+
+      const rb = (rLin * LINEAR_ENCODE_BUCKETS) >>> 0;
+      const rl = toSrgb[rb]!;
+      output[p] = rLin >= 0 && rLin < 1 && rl === toSrgb[rb + 1] ? rl : linearToSrgbByteFast(rLin);
+      const gb = (gLin * LINEAR_ENCODE_BUCKETS) >>> 0;
+      const gl = toSrgb[gb]!;
+      output[p + 1] = gLin >= 0 && gLin < 1 && gl === toSrgb[gb + 1] ? gl : linearToSrgbByteFast(gLin);
+      const bb = (bLin * LINEAR_ENCODE_BUCKETS) >>> 0;
+      const bl = toSrgb[bb]!;
+      output[p + 2] = bLin >= 0 && bLin < 1 && bl === toSrgb[bb + 1] ? bl : linearToSrgbByteFast(bLin);
+      if (!checkAlpha) output[p + 3] = 255;
+    }
+  }
+}
+
+/**
+ * Tiled RGB x4 upscaler for compact Real-ESRGAN-class (SRVGGNetCompact) models.
+ * Writes directly into the target RGBA raster for opaque 4x outputs (avoiding a 48 MB intermediate buffer),
+ * resamples in linear light when target < 4x, and preserves straight-alpha edges via `resampleBilinearSteps`.
+ */
+export async function renderGeneralImageRgbUpscaleRgba(
+  source: RgbaImage,
+  target: Size,
+  infer: UpscaleTileInference,
+  signal: AbortSignal,
+  geometry: UpscaleRgbTileGeometry = {},
+): Promise<RgbaImage> {
+  signal.throwIfAborted();
+  const { width, height, data: input } = source;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
+    || input.length !== width * height * 4 || generalImageUpscaleRefusal(source, target)) {
+    throw new Error('Invalid upscale dimensions or pixels.');
+  }
+  const tileSize = geometry.tileSize ?? UPSCALE_RGB_TILE_SIZE;
+  const context = geometry.context ?? UPSCALE_RGB_CONTEXT;
+  const coreSize = tileSize - 2 * context;
+  if (!Number.isSafeInteger(tileSize) || !Number.isSafeInteger(context) || context < 0 || coreSize < 1) {
+    throw new Error('Invalid upscale tile geometry.');
+  }
+  const predTileSize = tileSize * SCALE;
+  const predTileLength = predTileSize * predTileSize * 3;
+  const contextOffset = context * SCALE;
+  const nativeWidth = width * SCALE;
+  const nativeHeight = height * SCALE;
+  const pixelCount = width * height;
+  const rgbPlane = new Float32Array(pixelCount * 3);
+  let allOpaque = true;
+  for (let i = 0, p = 0, q = 0; i < pixelCount; i += 1, p += 4, q += 3) {
+    rgbPlane[q] = input[p]! / 255;
+    rgbPlane[q + 1] = input[p + 1]! / 255;
+    rgbPlane[q + 2] = input[p + 2]! / 255;
+    if (input[p + 3]! !== 255) allOpaque = false;
+  }
+
+  const targetWidth = target.width;
+  const targetHeight = target.height;
+  const exactNativeOpaque = allOpaque && targetWidth === nativeWidth && targetHeight === nativeHeight;
+  const directOutput = exactNativeOpaque ? new Uint8ClampedArray(targetWidth * targetHeight * 4) : null;
+  const prediction = exactNativeOpaque ? null : new Uint8ClampedArray(nativeWidth * nativeHeight * 3);
+  const tile = new Float32Array(tileSize * tileSize * 3);
+
+  for (let y = 0; y < height; y += coreSize) {
+    for (let x = 0; x < width; x += coreSize) {
+      signal.throwIfAborted();
+      fillRgbInputTile(rgbPlane, width, height, x, y, tileSize, context, tile);
+      const result = await infer(tile);
+      if (result.length !== predTileLength) throw new Error('Invalid upscale model output.');
+      const copiedWidth = Math.min(coreSize, width - x) * SCALE;
+      const copiedHeight = Math.min(coreSize, height - y) * SCALE;
+      if (directOutput) {
+        copyRgbPredictionTileDirectRgba(result, directOutput, nativeWidth, x, y, copiedWidth, copiedHeight, predTileSize, contextOffset);
+      } else {
+        copyRgbPredictionTileToRgb8(result, prediction!, nativeWidth, x, y, copiedWidth, copiedHeight, predTileSize, contextOffset);
+      }
+      await yieldPixelSlice();
+    }
+  }
+
+  if (directOutput) {
+    signal.throwIfAborted();
+    return {
+      width: targetWidth,
+      height: targetHeight,
+      data: new Uint8Array(directOutput.buffer, directOutput.byteOffset, directOutput.byteLength),
+    };
+  }
+
+  const { toLinear, toSrgb } = ensureOpaqueEncodeTables();
+  const scaleX = nativeWidth / targetWidth;
+  const maxNativeX = nativeWidth - 1;
+  const rx0Tab = new Int32Array(targetWidth);
+  const rx1Tab = new Int32Array(targetWidth);
+  const rfxTab = new Float64Array(targetWidth);
+  for (let x = 0; x < targetWidth; x += 1) {
+    const sx = Math.min(maxNativeX, Math.max(0, (x + 0.5) * scaleX - 0.5));
+    const x0 = Math.floor(sx);
+    rx0Tab[x] = x0 * 3;
+    rx1Tab[x] = (x0 < maxNativeX ? x0 + 1 : maxNativeX) * 3;
+    rfxTab[x] = sx - x0;
+  }
+
+  let output: Uint8ClampedArray;
+  if (allOpaque) {
+    output = new Uint8ClampedArray(targetWidth * targetHeight * 4);
+    for (let yStart = 0; yStart < targetHeight; yStart += 64) {
+      const yEnd = Math.min(targetHeight, yStart + 64);
+      resampleRgbPredictionSlice(
+        yStart, yEnd, nativeWidth, nativeHeight, targetWidth, targetHeight,
+        prediction!, toLinear, toSrgb, rx0Tab, rx1Tab, rfxTab, output,
+      );
+      if (yEnd < targetHeight) {
+        signal.throwIfAborted();
+        await yieldPixelSlice();
+      }
+    }
+  } else {
+    const resized = resampleBilinearSteps(
+      { width, height, data: new Uint8ClampedArray(input.buffer, input.byteOffset, input.byteLength) },
+      targetWidth,
+      targetHeight,
+    );
+    let image = resized.next();
+    let stepsSinceYield = 0;
+    while (!image.done) {
+      stepsSinceYield += 1;
+      if (stepsSinceYield === RESAMPLE_STEPS_PER_YIELD) {
+        stepsSinceYield = 0;
+        signal.throwIfAborted();
+        await yieldPixelSlice();
+      }
+      image = resized.next();
+    }
+    signal.throwIfAborted();
+    output = image.value.data;
+    const xSource = axisLookup(width, targetWidth);
+    const ySource = axisLookup(height, targetHeight);
+    for (let yStart = 0; yStart < targetHeight; yStart += 64) {
+      const yEnd = Math.min(targetHeight, yStart + 64);
+      resampleRgbPredictionSlice(
+        yStart, yEnd, nativeWidth, nativeHeight, targetWidth, targetHeight,
+        prediction!, toLinear, toSrgb, rx0Tab, rx1Tab, rfxTab, output,
+        width, input, xSource.lows, xSource.highs, ySource.lows, ySource.highs,
+      );
+      if (yEnd < targetHeight) {
+        signal.throwIfAborted();
+        await yieldPixelSlice();
+      }
+    }
+  }
+
   signal.throwIfAborted();
   return {
     width: targetWidth,
