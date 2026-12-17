@@ -1,0 +1,57 @@
+import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import type { ProjectHoldGlyphFamily } from '@/ui/projects/projectHoldGlyphs';
+
+/** Canonical hold reason key shared with `AskProjectArrival` and Review's check groups. */
+export type NeedYouReasonKind = ProjectMethodNeedCheckGroupKind;
+
+export interface NeedYouReasonCopy {
+  /** Plain-English group heading, strictly at most four words. */
+  readonly label: string;
+  /** Shared 12 px hold glyph family from `projectHoldGlyphs.tsx`. */
+  readonly glyph: ProjectHoldGlyphFamily;
+}
+
+/**
+ * Every held-photo reason as a short plain-English heading (at most four words) paired with its shared hold glyph.
+ * Exhaustive over `NeedYouReasonKind`, so every reason `AskProjectArrival` recognises has a matching group header.
+ */
+export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouReasonCopy>> = {
+  'busy-background': { label: 'Busy background', glyph: 'outline' },
+  'outline-uncertain': { label: 'Unclear product outline', glyph: 'outline' },
+  'no-product-found': { label: 'No product found', glyph: 'outline' },
+  'multiple-products': { label: 'Several products', glyph: 'several' },
+  'overlay-text': { label: 'Text over product', glyph: 'text' },
+  'possible-overlay-text': { label: 'Possible text over product', glyph: 'text' },
+  'margin-text': { label: 'Text beside product', glyph: 'text' },
+  'edge-text-or-marks': { label: 'Text at photo edge', glyph: 'text' },
+  'adjacent-text-or-marks': { label: 'Marks beside product', glyph: 'text' },
+  'low-contrast': { label: 'Blends into background', glyph: 'outline' },
+  'person-or-animal': { label: 'Person or animal', glyph: 'person' },
+  'would-enlarge': { label: 'Too small', glyph: 'size' },
+  'cropped-at-edge': { label: 'Touches the edge', glyph: 'edge' },
+  'framing-check': { label: 'Check framing', glyph: 'edge' },
+  'background-check': { label: 'Old background shows', glyph: 'light' },
+  'tone-check': { label: 'Detail could clip', glyph: 'light' },
+  'output-size-check': { label: 'Wrong size', glyph: 'size' },
+  'logo-overlap': { label: 'Logo overlaps product', glyph: 'logo' },
+  'logo-check': { label: 'Check corner logo', glyph: 'logo' },
+  'source-changed': { label: 'Edited since the run', glyph: 'changed' },
+  'not-processed': { label: 'Not reached yet', glyph: 'changed' },
+  'source-unreadable': { label: 'Couldn’t prepare', glyph: 'changed' },
+  uncertain: { label: 'Interrupted while saving', glyph: 'changed' },
+  'peer-busy': { label: 'Open in another tab', glyph: 'changed' },
+  'storage-full': { label: 'No room left', glyph: 'changed' },
+  'capability-held': { label: 'Held by a step', glyph: 'changed' },
+  'other-check': { label: 'Needs a look', glyph: 'changed' },
+};
+
+/** Copy for the project grid's pinned "need you" section and its per-reason group headers. */
+export const NEED_YOU_COPY = {
+  heading: (count: number) => `${count} need you`,
+  fixWithAsk: 'Fix with Ask',
+  originals: (count: number) => `Use Originals (${count})`,
+  leaveOut: (count: number) => `Leave Out (${count})`,
+  fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
+  busyRefusal: 'Unavailable while a decision is being applied',
+  groupActionsLabel: (reasonLabel: string) => `Actions for ${reasonLabel}`,
+} as const;
