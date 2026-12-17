@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity, localValueGesture } from './compareSplit';
+import { CompareGrip, ComparePills, CompareSplitSlider, comparePillOpacity, localValueGesture } from './energyEdge';
 
 afterEach(cleanup);
 

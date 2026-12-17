@@ -69,7 +69,7 @@ import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } fro
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
-import { localValueGesture } from '@/ui/primitives/compareSplit';
+import { localValueGesture } from '@/ui/primitives/energyEdge';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
