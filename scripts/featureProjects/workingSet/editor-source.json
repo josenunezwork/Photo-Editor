@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5aced7862d45e060d114031be7ae8791375e4be",
-  "editorRevision": "d5aced7862d45e060d114031be7ae8791375e4be",
+  "qualifiedBase": "1abb10c60f7273e86841922571a41ed76b4d3a07",
+  "editorRevision": "1abb10c60f7273e86841922571a41ed76b4d3a07",
   "files": [
     {
       "path": "index.html",
@@ -6931,13 +6931,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/upscaleLiteRt.ts",
-      "sha256": "f3f05919be96aab5c90fead23757d256540f82a5b68d4ca7f77786dd93576fca",
-      "bytes": 8275
+      "sha256": "beb0b6d7b757d31cec3c88215ee9bcf8eadc9594626ea2fd9493bff9497e4ca6",
+      "bytes": 22511
     },
     {
       "path": "src/lib/automation/generalImage/upscaleRaster.ts",
-      "sha256": "cad100712c63619c23452f06670c46b0bd97e66d5ce75b994f4a560913fed6b2",
-      "bytes": 24497
+      "sha256": "b3384bf15c6daa667e396aa93994e5b48f4b2167ddda411a92bc6261aa66be01",
+      "bytes": 36757
     },
     {
       "path": "src/lib/automation/generalImage/vagueTargetRequest.ts",
@@ -8966,8 +8966,8 @@
     },
     {
       "path": "src/lib/fill/smoothFill.ts",
-      "sha256": "38691ab40d462ca5563f86c1028d3fd29cd824e6c0649ded4a2a9da5b003cbd4",
-      "bytes": 7382
+      "sha256": "f1f71574d741dc9fbe913bdbfb84bc56dd3b6f88ec59de3c18a4b90b2c848d51",
+      "bytes": 10767
     },
     {
       "path": "src/lib/fill/textureFill.ts",
@@ -10416,8 +10416,8 @@
     },
     {
       "path": "src/lib/poisson.ts",
-      "sha256": "e3bf3cc6771dc1d52f302a743183cd1b3cf4e0f44b263ce41a49e3c237155dc8",
-      "bytes": 4699
+      "sha256": "3cd832e4c5419961b5bbc4330c2f5e49edcabcb11c2019b1e3da7883ecf06b14",
+      "bytes": 16979
     },
     {
       "path": "src/lib/project/embeddedSourceArchive.ts",
@@ -15366,8 +15366,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts",
-      "sha256": "f9fae47db70e6bf581d138d4978082d7a2b2ed7aeb9b564f11e9e034ddc4743b",
-      "bytes": 8837
+      "sha256": "d4cae2af4e3f7b191e56932fb02c6370e968708422626c78d03e96fd36435216",
+      "bytes": 11598
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts",
@@ -15451,8 +15451,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/upscale.worker.ts",
-      "sha256": "0665d9c549b2dbb00bcb1b54d54018efd87cc8dbc5a6505ef82469065096e5b8",
-      "bytes": 4477
+      "sha256": "1f9270aef375a1e62a8223483e7ee296fa10e2d39a680bcc8fd09aaa38de691a",
+      "bytes": 6597
     },
     {
       "path": "src/ui/canvas/selectedRecoveryDeletion.ts",
