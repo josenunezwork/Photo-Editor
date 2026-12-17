@@ -68,6 +68,13 @@ export const CATALOGUE_BAND_COPY = {
   /** The band passes its pace (null while working it out); Review's button passes none and keeps its short form. */
   keeping: (done: number, total: number, pace?: ExportPace | null) =>
     pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
+  /** The live run's count, with the split beside it; the grid under the band shows the photos themselves. */
+  runCount: (done: number, total: number) => `${done.toString()} of ${countNoun(total, 'photo')}`,
+  runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? `${held.toString()} need you` : '']
+    .filter(Boolean).join(' · '),
+  stopRun: 'Stop',
+  stoppingRun: 'Stopping…',
+  runSection: 'This run',
   stoppingKeep: 'Stopping after this photo…',
   stopKeep: 'Stop',
   keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
