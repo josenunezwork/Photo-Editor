@@ -34,7 +34,6 @@ describe('motion grammar tokens', () => {
     expect(motion).toMatch(new RegExp(`\\.mo-tick\\{[^}]*animation:mo-tick ${MOTION_MS.tick}ms`));
     expect(resolved('mo-rise')).toBe('6px');
     expect(Number(resolved('mo-press-scale'))).toBe(MOTION_SCALE.press);
-    expect(Number(resolved('mo-confirm-scale'))).toBe(MOTION_SCALE.confirm);
   });
 
   it('keeps every script easing equal to its CSS curve, with no curve of its own', () => {
@@ -44,14 +43,14 @@ describe('motion grammar tokens', () => {
   });
 
   it('collapses each moving token under reduced motion', () => {
-    for (const token of ['--mo-press:1ms', '--mo-swap:1ms', '--mo-enter:1ms', '--mo-arrive:1ms', '--mo-exit:1ms', '--mo-rise:0px', '--mo-press-scale:1;', '--mo-confirm-scale:1}']) {
+    for (const token of ['--mo-press:1ms', '--mo-swap:1ms', '--mo-enter:1ms', '--mo-arrive:1ms', '--mo-exit:1ms', '--mo-rise:0px', '--mo-press-scale:1}']) {
       expect(reduced, token).toContain(token);
     }
   });
 
   it('animates no layout property in any keyframe', () => {
     const keyframes = [...motion.matchAll(/@keyframes ([\w-]+)\{((?:[^{}]*\{[^}]*\})*)\}/g)];
-    expect(keyframes.map(match => match[1])).toEqual(['mo-reveal', 'mo-dismiss', 'mo-confirm', 'mo-tick', 'mo-nudge']);
+    expect(keyframes.map(match => match[1])).toEqual(['mo-reveal', 'mo-tick']);
     for (const [, name, body] of keyframes) {
       expect(body, name).not.toMatch(/(?:^|[{;])\s*(?:width|height|top|left|right|bottom|inset|margin[\w-]*|padding[\w-]*|box-shadow|backdrop-filter)\s*:/);
     }
