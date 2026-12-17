@@ -212,7 +212,8 @@ export function AskSendButton({ label, sendable, composing, primary, empty, held
       </span>
     </button>
     {holding ? <HeldRing held={held} still={reduced} /> : null}
-    {/* Spoken once when a hold begins; the ring and the tooltip say the same to the eye. */}
-    <span id={heldId} role="status" className="sr-only">{heldWords}</span>
+    {/* Spoken once when a hold begins; the ring and the tooltip say the same to the eye. A live region without the
+        status role, so Ask's own status line stays the panel's one status. */}
+    <span id={heldId} data-ask-send-held-words="true" aria-live="polite" aria-atomic="true" className="sr-only">{heldWords}</span>
   </span></Tooltip>;
 }

@@ -172,11 +172,11 @@ describe('AskSendButton held send', () => {
     expect(drain[0][0]!.strokeDashoffset).toBeCloseTo(0.2);
     expect(drain[1]).toMatchObject({ duration: 4000, easing: 'linear' });
     expect(send().getAttribute('aria-label')).toBe(`${ASK_COPY.submit}. ${ASK_SEND_COPY.held}`);
-    expect(screen.getByRole('status').textContent).toBe(ASK_SEND_COPY.held);
+    expect(document.querySelector('[data-ask-send-held-words]')!.textContent).toBe(ASK_SEND_COPY.held);
     view.rerender(tree(props({ empty: false, held: null })));
     expect(ring()).toBeNull();
     expect(send().getAttribute('aria-label')).toBe(ASK_COPY.submit);
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(document.querySelector('[data-ask-send-held-words]')!.textContent).toBe('');
   });
 
   it('names the image when the hold waits for an attached image, and lets the ring lapse with the hold', () => {
