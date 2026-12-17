@@ -488,7 +488,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
   it.each([
     [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
     [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
-  ])('%s names its chord and takes the stronger accent when on', async (name, keys) => {
+  ])('%s names its chord and takes the Ask hue when on', async (name, keys) => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
     render(<AskAreaComposerBar includeTools />);
     const control = screen.getByRole('button', { name });
@@ -498,10 +498,12 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     fireEvent.focus(control);
     expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
     fireEvent.blur(control);
-    expect(control.className).not.toContain('bg-accent-surface-strong');
+    expect(control.className).not.toContain('var(--ask)');
     fireEvent.click(control);
     expect(control.getAttribute('aria-pressed')).toBe('true');
-    expect(control.className).toContain('bg-accent-surface-strong');
+    // On, it is tinted and edged in the Ask hue alone: the composer round it is coral, so the pill never adds the blue accent.
+    expect(control.className).toContain('shadow-[inset_0_0_0_1px_var(--ask)]');
+    expect(control.className).not.toMatch(/accent/u);
     fireEvent.click(control);
   });
 

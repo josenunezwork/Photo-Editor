@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
-import { BusyMark } from '@/ui/primitives/BusyMark';
+import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { AskAreaPhotoTag } from './AskAreaPhotoTag';
@@ -35,13 +35,13 @@ export interface AskAreaComposerBarProps {
 }
 
 /**
- * Ghost tools inside the composer surface; the one that is on takes the stronger accent wash and an accent edge,
- * never coral: the area it marks on the photo is drawn in the accent too.
+ * Ghost tools inside the composer surface; the one that is on takes a wash and an edge in the Ask hue, the same hue
+ * as the composer's own ring and focus ring round it, so the control never carries two accents.
  */
 function toggleButtonClass(active: boolean): string {
   return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
+      ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]'
       : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
@@ -164,8 +164,9 @@ export function AskAreaComposerBar({
         ? (area.hasArea ? null : ASK_AREA_COPY.brushHint)
         : null;
   const toolHint = liveHint ?? standingHint;
-  // What leads the hint line: the busy ring while the finder downloads or looks, the armed tool's glyph before its standing instruction.
-  const hintLead = download || area.finding ? 'busy' : standingHint !== null && area.toolMode !== 'idle' ? area.toolMode : null;
+  // What leads the hint line: Ask's turning ring while the finder looks, the armed tool's glyph before its standing
+  // instruction. A download has the hairline under the line for its progress, so nothing turns beside it as well.
+  const hintLead = download ? null : area.finding ? 'busy' : standingHint !== null && area.toolMode !== 'idle' ? area.toolMode : null;
   const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
   // A Point pick that took the background, or found no clear subject, says so here before Send.
   const pickWarning = area.finding || pickWarningState === null ? null
@@ -209,7 +210,7 @@ export function AskAreaComposerBar({
           <p role={warningLine !== null || toolHint !== null || sizeNotice ? 'status' : undefined} data-ask-area-hint="true" data-ask-area-pick-warning={pickWarning ?? (coversMost ? 'covers-most' : undefined)} className="flex min-w-0 items-start gap-1 text-[11px] leading-4 text-secondary">
             {shownHint !== pickLine && shownHint !== warningLine && hintLead !== null ? (
               <span aria-hidden="true" data-ask-area-hint-lead={hintLead} className="mt-0.5 inline-flex shrink-0">
-                {hintLead === 'busy' ? <BusyMark size={12} /> : hintLead === 'point' ? <PointGlyph size={12} /> : <BrushGlyph size={12} />}
+                {hintLead === 'busy' ? <AskStatusGlyph state="pending" motion="orbit" size={12} className="text-ask" /> : hintLead === 'point' ? <PointGlyph size={12} /> : <BrushGlyph size={12} />}
               </span>
             ) : null}
             {shownHint}
