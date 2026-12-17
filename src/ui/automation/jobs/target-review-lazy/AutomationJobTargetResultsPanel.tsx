@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, Download, LayoutGrid, RefreshCw, Table as TableIcon, X } from 'lucide-react';
 
-import { BusyMark } from '@/ui/automation/jobs/AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type {
   AutomationJobTargetResultsReview,

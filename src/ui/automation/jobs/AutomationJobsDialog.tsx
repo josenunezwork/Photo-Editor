@@ -66,7 +66,8 @@ import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agen
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
-import { AutomationJobControlOutcome, BusyMark } from './AutomationJobControlOutcome';
+import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';

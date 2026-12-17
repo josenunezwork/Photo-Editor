@@ -18,7 +18,7 @@ import {
   interactiveRunCheckpointRevisionText,
   interactiveRunCheckpointSettlementLabel,
 } from './interactiveRunCheckpointLabels';
-import { BusyMark } from '@/ui/automation/jobs/AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/useInteractiveRunCheckpointReview';
 
 interface InteractiveRunCheckpointReviewProps {

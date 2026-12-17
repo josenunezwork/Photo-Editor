@@ -1,6 +1,6 @@
 import { CircleCheck, CircleMinus, Clock, TriangleAlert, type LucideIcon } from 'lucide-react';
 
-import { BusyMark } from '@/ui/automation/jobs/AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';

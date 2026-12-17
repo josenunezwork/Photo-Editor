@@ -3,7 +3,7 @@ import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { RefreshCw, X } from 'lucide-react';
 
-import { BusyMark } from '@/ui/automation/jobs/AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { AutomationJobHistoryOwner } from '@/ui/automation/jobs/useAutomationJobHistoryReview';
 
 import {

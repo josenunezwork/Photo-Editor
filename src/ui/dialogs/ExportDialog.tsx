@@ -51,7 +51,7 @@ import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
-import { BusyMark } from '@/ui/automation/jobs/AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
