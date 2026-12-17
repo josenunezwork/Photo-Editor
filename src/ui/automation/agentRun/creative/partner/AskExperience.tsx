@@ -47,6 +47,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { coverAskPhotoForRequest, playAskDiscardWipe } from './AskBeforePreview';
+import { markAskDraftBarDiscarded } from './askDraftBarMotion';
 import { setHistoryCommandTitle } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
@@ -1284,7 +1285,7 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 7. Keys and Layout ─────────────────────────────────────────────────────────────────────────
 
-  const discardDraft = () => { setHolding(false); playAskDiscardWipe(() => emit({ type: 'dismiss-preview' })); inputRef.current?.focus({ preventScroll: true }); };
+  const discardDraft = () => { setHolding(false); markAskDraftBarDiscarded(draftBarRef.current); playAskDiscardWipe(() => emit({ type: 'dismiss-preview' })); inputRef.current?.focus({ preventScroll: true }); };
   const returnFocusToCanvas = (event: KeyboardEvent<HTMLElement>) => {
     const canvas = document.getElementById('canvas-workspace');
     canvas?.focus({ preventScroll: true });

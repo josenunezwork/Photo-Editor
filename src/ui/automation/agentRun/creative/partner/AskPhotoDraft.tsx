@@ -10,7 +10,7 @@ import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
 import { AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskDraftLiveDot, AskKeepReadySheen } from './AskDraftBarGlyphs';
-import { askDraftBarKept, leaveAskDraftBar, playAskDraftStatusSwap } from './askDraftBarMotion';
+import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded, playAskDraftStatusSwap } from './askDraftBarMotion';
 import type { AskKeepControl } from './useAskKeep';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -370,12 +370,15 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
     return () => animation.cancel();
   }, [section]);
   // The bar leaves the way it came, on an inert copy: Keep and Discard have already run, and the real bar is gone in
-  // this frame. Kept means the last Keep this bar saw was in flight.
+  // this frame. Kept means the last Keep this bar saw was in flight; any other way out but Discard plays nothing.
   const kept = useRef(false);
   kept.current = askDraftBarKept(kept.current, keep);
   useLayoutEffect(() => {
     if (!section) return undefined;
-    return () => { leaveAskDraftBar(section, kept.current ? 'kept' : 'discarded'); };
+    return () => {
+      if (kept.current) leaveAskDraftBar(section, 'kept');
+      else if (askDraftBarDiscarded(section)) leaveAskDraftBar(section, 'discarded');
+    };
   }, [section]);
   // Keep's ready beat: once when this draft's check finishes with Keep available, and once after the bar has arrived
   // when it was keepable from the start. Presentation only: it counts up a number the glyph and the sheen read, and
@@ -484,7 +487,7 @@ export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, di
       aria-keyshortcuts={ASK_ARIA_KEYS.before}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
       onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}><AskDraftBeforeGlyph holding={holding} /><span className={glyphOnly ? 'sr-only' : undefined}>{ASK_COPY.before}</span></button></AskTip>
-    <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
+    <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={() => { markAskDraftBarDiscarded(section); onDiscard(); }}
       aria-keyshortcuts={ASK_ARIA_KEYS.discard}><AskDraftDiscardGlyph /><span className={glyphOnly ? 'sr-only' : undefined}>{ASK_COPY.discard}</span></button></AskTip>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
         place never moves; the line beside the name says when it is checking or keeping. */}

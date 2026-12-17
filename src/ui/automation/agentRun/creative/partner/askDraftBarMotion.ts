@@ -15,6 +15,18 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export type AskDraftBarExit = 'kept' | 'discarded';
 
+const discardedBars = new WeakSet<HTMLElement>();
+
+/** Marks the bar as leaving because of Discard (the button or Escape), so its exit plays the discarded drop. */
+export function markAskDraftBarDiscarded(section: HTMLElement | null): void {
+  if (section) discardedBars.add(section);
+}
+
+/** Whether Discard was chosen on this bar. Any other unmount (a new request, Ask closing) plays no exit. */
+export function askDraftBarDiscarded(section: HTMLElement): boolean {
+  return discardedBars.has(section);
+}
+
 /**
  * Whether the bar, if it left now, left because of a Keep. A Keep sets `pending`; the bar may still render once after
  * the Keep settles, so the answer stays true until the Keep fails or Keep is offered again.

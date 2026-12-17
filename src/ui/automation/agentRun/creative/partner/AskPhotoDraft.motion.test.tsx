@@ -76,9 +76,18 @@ describe('the draft bar leaves the way it came', () => {
     expect(ghost()?.querySelector('.mo-tick')).toBeNull();
   });
 
+  it('plays no exit when the bar leaves for any reason but Keep or Discard', async () => {
+    const rendered = render(<AskDraftBar {...props()} />);
+    rendered.unmount();
+    await act(async () => { await Promise.resolve(); });
+    expect(ghost()).toBeNull();
+    expect(bar()).toBeNull();
+  });
+
   it('makes no copy under reduced motion', async () => {
     media(true);
     const rendered = render(<AskDraftBar {...props()} />);
+    fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
     rendered.unmount();
     await act(async () => { await Promise.resolve(); });
     expect(ghost()).toBeNull();
