@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyLiquifyDab,
+  applyLiquifyPath,
   createLiquifyField,
+  liquifyDisplacementReadRect,
   liquifyFieldPixelBounds,
+  liquifyGridRectToPixelRect,
   liquifyGridSize,
+  unionLiquifyGridRects,
   type LiquifyField,
   type LiquifyMode,
 } from './liquify';
@@ -176,4 +180,125 @@ describe('liquifyFieldPixelBounds', () => {
     expect(bounds.x + bounds.w).toBeLessThanOrEqual(layerWidth);
     expect(bounds.y + bounds.h).toBeLessThanOrEqual(layerHeight);
   });
+});
+
+function sampleDisplacementCpu(field: LiquifyField, layerWidth: number, layerHeight: number, px: number, py: number): [number, number] {
+  const gx = ((px + 0.5) * field.width) / layerWidth - 0.5;
+  const gy = ((py + 0.5) * field.height) / layerHeight - 0.5;
+  const bx = Math.floor(gx);
+  const by = Math.floor(gy);
+  const fx = gx - bx;
+  const fy = gy - by;
+  const at = (x: number, y: number, component: 0 | 1) => {
+    const cx = Math.min(field.width - 1, Math.max(0, x));
+    const cy = Math.min(field.height - 1, Math.max(0, y));
+    return field.data[(cy * field.width + cx) * 2 + component]!;
+  };
+  const ox = (at(bx, by, 0) * (1 - fx) + at(bx + 1, by, 0) * fx) * (1 - fy)
+    + (at(bx, by + 1, 0) * (1 - fx) + at(bx + 1, by + 1, 0) * fx) * fy;
+  const oy = (at(bx, by, 1) * (1 - fx) + at(bx + 1, by, 1) * fx) * (1 - fy)
+    + (at(bx, by + 1, 1) * (1 - fx) + at(bx + 1, by + 1, 1) * fx) * fy;
+  return [ox, oy];
+}
+
+describe('dirty grid/pixel rects and displaced read rect', () => {
+  it('applyLiquifyDab returns null on zero-motion push, invalid inputs, and out-of-bounds dabs', () => {
+    const field = createLiquifyField(32, 32);
+    expect(applyLiquifyDab(field, { x: 16, y: 16, dx: 0, dy: 0, radius: 5, strength: 1, mode: 'push' })).toBeNull();
+    expect(applyLiquifyDab(field, { x: 16, y: 16, dx: 2, dy: 0, radius: 0, strength: 1, mode: 'push' })).toBeNull();
+    expect(applyLiquifyDab(field, { x: 16, y: 16, dx: 2, dy: 0, radius: 5, strength: 0, mode: 'push' })).toBeNull();
+    expect(applyLiquifyDab(field, { x: Number.NaN, y: 16, dx: 2, dy: 0, radius: 5, strength: 1, mode: 'push' })).toBeNull();
+    expect(applyLiquifyDab(field, { x: -50, y: -50, dx: 2, dy: 0, radius: 5, strength: 1, mode: 'push' })).toBeNull();
+  });
+
+  it('applyLiquifyDab returns exact touched grid rect including zero-return transitions', () => {
+    const field = createLiquifyField(40, 30);
+    const first = applyLiquifyDab(field, { x: 20, y: 15, dx: 4, dy: -2, radius: 4, strength: 1, mode: 'push' });
+    expect(first).not.toBeNull();
+    // Every changed cell lies inside `first`, and the mapped pixel rect matches liquifyFieldPixelBounds.
+    expect(liquifyGridRectToPixelRect(first!, field.width, field.height, 400, 300)).toEqual(
+      liquifyFieldPixelBounds(field, 400, 300),
+    );
+    // Exact opposite dab cancels the center cell back to exact zero (and off-center
+    // Float32 cells within 1e-6) while still reporting the full dirty grid rect.
+    const reversed = applyLiquifyDab(field, { x: 20, y: 15, dx: -4, dy: 2, radius: 4, strength: 1, mode: 'push' });
+    expect(reversed).toEqual(first);
+    expect(cell(field, 20, 15)).toEqual({ dx: 0, dy: 0 });
+    for (let i = 0; i < field.data.length; i += 1) {
+      expect(Math.abs(field.data[i]!)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('applyLiquifyPath returns combined dirty grid/pixel rect for a multi-step drag and null for zero push', () => {
+    const grid = liquifyGridSize(600, 400, 128);
+    const gridScale = grid.width / 600;
+    const field = createLiquifyField(grid.width, grid.height);
+
+    expect(applyLiquifyPath(field, {
+      fromX: 200, fromY: 150, toX: 200, toY: 150,
+      layerWidth: 600, layerHeight: 400, gridScale, brushSize: 80, strength: 1, mode: 'push',
+    })).toBeNull();
+
+    const dirty = applyLiquifyPath(field, {
+      fromX: 200, fromY: 150, toX: 320, toY: 190,
+      layerWidth: 600, layerHeight: 400, gridScale, brushSize: 80, strength: 0.9, mode: 'push',
+    });
+    expect(dirty).not.toBeNull();
+    expect(dirty!.pixelRect).toEqual(liquifyFieldPixelBounds(field, 600, 400));
+    expect(unionLiquifyGridRects(null, dirty!.gridRect)).toEqual(dirty!.gridRect);
+    expect(unionLiquifyGridRects(dirty!.gridRect, null)).toEqual(dirty!.gridRect);
+  });
+
+  it.each([
+    ['push right', 'push', { x: 30, y: 20, dx: 8, dy: 0 }],
+    ['push left-up', 'push', { x: 30, y: 20, dx: -10, dy: -7 }],
+    ['push down-right near corner', 'push', { x: 58, y: 38, dx: 9, dy: 9 }],
+    ['grow', 'grow', { x: 25, y: 18, dx: 0, dy: 0 }],
+    ['shrink', 'shrink', { x: 25, y: 18, dx: 0, dy: 0 }],
+    ['twirl', 'twirl', { x: 25, y: 18, dx: 0, dy: 0 }],
+  ] as const)(
+    'liquifyDisplacementReadRect covers every gl.LINEAR source texel tapped by warpFragmentShader (%s)',
+    (_label, mode, dab) => {
+      const layerWidth = 320;
+      const layerHeight = 220;
+      const grid = liquifyGridSize(layerWidth, layerHeight, 64);
+      const field = createLiquifyField(grid.width, grid.height);
+      const gridRect = applyLiquifyDab(field, { ...dab, radius: 6, strength: 1, mode })!;
+      const writeRect = liquifyGridRectToPixelRect(gridRect, field.width, field.height, layerWidth, layerHeight)!;
+      const readRect = liquifyDisplacementReadRect(
+        field.data,
+        field.width,
+        field.height,
+        layerWidth,
+        layerHeight,
+        writeRect,
+      )!;
+      expect(readRect).not.toBeNull();
+
+      for (let py = writeRect.y; py < writeRect.y + writeRect.h; py += 1) {
+        const vUvY = 1 - (py + 0.5) / layerHeight;
+        for (let px = writeRect.x; px < writeRect.x + writeRect.w; px += 1) {
+          const vUvX = (px + 0.5) / layerWidth;
+          const [ox, oy] = sampleDisplacementCpu(field, layerWidth, layerHeight, px, py);
+          if (ox === 0 && oy === 0) continue;
+
+          // Mirror warpFragmentShader: uv = clamp(vUv + vec2(ox, -oy) / uGridSize, 0, 1).
+          const su = Math.max(0, Math.min(1, vUvX + ox / field.width));
+          const sv = Math.max(0, Math.min(1, vUvY - oy / field.height));
+          // Convert back to top-down texel-center coords sampled by gl.LINEAR.
+          const topDownX = su * layerWidth - 0.5;
+          const topDownY = (1 - sv) * layerHeight - 0.5;
+          const ix0 = Math.max(0, Math.min(layerWidth - 1, Math.floor(topDownX)));
+          const ix1 = Math.max(0, Math.min(layerWidth - 1, Math.floor(topDownX) + 1));
+          const iy0 = Math.max(0, Math.min(layerHeight - 1, Math.floor(topDownY)));
+          const iy1 = Math.max(0, Math.min(layerHeight - 1, Math.floor(topDownY) + 1));
+
+          expect(ix0).toBeGreaterThanOrEqual(readRect.x);
+          expect(ix1).toBeLessThan(readRect.x + readRect.w);
+          expect(iy0).toBeGreaterThanOrEqual(readRect.y);
+          expect(iy1).toBeLessThan(readRect.y + readRect.h);
+        }
+      }
+    },
+  );
 });

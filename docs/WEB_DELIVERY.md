@@ -5,7 +5,7 @@ Produce native-size web derivatives from an explicit list of approved sRGB PNGs.
 There are two output modes:
 
 - **Original PNG:** retain the exact source bytes when an admitted input fits its cap. Lossless artwork, including transparent artwork and hidden RGB, uses only this mode in v1.
-- **Photo JPEG:** explicitly designated opaque photos exceeding their caps get up to four native-size JPEG trials using the installed, byte-pinned `jpeg-js` 0.4.4 encoder. The encoded frame must actually be 4:4:4. No crop, resampling, implicit downsampling, alpha flattening or colour conversion occurs.
+- **Photo JPEG:** explicitly designated opaque photos exceeding their caps get up to four native-size JPEG trials using the byte-pinned Rust/WASM encoder (jpeg-js 0.4.4 when it cannot load). Policy `web-delivery-v3` writes optimised Huffman tables (same quantised data, identical decoded pixels, about 15-20% fewer bytes); v1 and v2 keep standard tables. The encoded frame must actually be 4:4:4. No crop, resampling, implicit downsampling, alpha flattening or colour conversion occurs.
 
 Artwork that exceeds its cap stays held. Text, graphics and price cards must be designated `lossless-artwork`; content and filenames never automatically turn them into photos. A photo containing an exact protected region may also remain held. WebP, alternative codecs and lossless PNG optimization require separate qualification and are absent here.
 
@@ -107,7 +107,7 @@ The reference is the approved native PNG's original straight decoded pixels. RGB
 
 A source edge pixel has an absolute RGB sample difference of at least 32 from any four-connected neighbor. The edge score pools only those source pixels; an empty set scores equality. Tiles start at `(0,0)` and exhaustively cover the image. The report includes the worst RGB tile and worst channel tile. This catches local damage diluted by white backgrounds; it does not certify image quality. Chroma edges, ringing, gradients, fine textures, skin, dark detail, text and marks still require visual review.
 
-New scopes bind `web-delivery-v2`, the exact numeric QC values, stored-sRGB straight-RGBA reference, exact hidden-RGB ROI rule, native geometry, 4:4:4 sampling, actual-byte cap check and search mode in their policy identity. Verification dispatches only complete recognized identities and regenerates the attempted prefix from saved bytes; missing higher trials, extra lower files or false skip records refuse. No tolerance or admission bound changes between modes.
+New scopes bind `web-delivery-v3` (v2 and v1 stay verifiable), the exact numeric QC values, stored-sRGB straight-RGBA reference, exact hidden-RGB ROI rule, native geometry, 4:4:4 sampling, actual-byte cap check and search mode in their policy identity. Verification dispatches only complete recognized identities and regenerates the attempted prefix from saved bytes; missing higher trials, extra lower files or false skip records refuse. No tolerance or admission bound changes between modes.
 
 Previously sealed `web-delivery-v1` scopes retain exhaustive replay and byte-identical proof generation. The current verifier supports their original scope, review and delivery pins without rewriting or re-signing artifacts. Review and decision schemas remain version 1. Use the ordinary `verify --delivery OLD_DIR --delivery-pin RETAINED_OLD_PIN`; never derive replacement approval from a new mode or reuse an old review pin for a new scope. The original producer at `46249775e` also remains in Git for historical verification.
 

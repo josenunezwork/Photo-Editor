@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 
 const tried = vi.hoisted(() => [] as string[][]);
+const failNext = vi.hoisted(() => ({ on: false, gate: null as null | Promise<void> }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({
   listProjectMethods: async () => ({ status: 'ready', fence: { incarnation: 'i' } }),
   saveProjectRecipeMethod: async () => ({ status: 'saved' }),
@@ -26,6 +27,8 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   proveProjectMethod: async () => null,
   tryProjectMethodOnSamples: async (_p: unknown, _v: unknown, _o: unknown, ids: string[]) => {
     tried.push([...ids]);
+    if (failNext.on) { failNext.on = false; throw new Error('read'); }
+    if (failNext.gate) await failNext.gate;
     return ids.map(refId => ({ refId, trial: { result: { status: 'checks-passed', candidate: {}, receipt: {} } } }));
   },
 }));
@@ -33,11 +36,12 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodHandBuilt', () => ({
   handBuiltMethodVersion: async () => ({ methodId: 'm' }),
 }));
 
+import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import AskSetProjectLookSave from './AskSetProjectLookSave';
 import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetProjectLookCopy';
 
-afterEach(() => { cleanup(); tried.length = 0; });
+afterEach(() => { cleanup(); tried.length = 0; failNext.on = false; failNext.gate = null; });
 
 const doc = (id: string) => ({ id, title: id, addedAt: 1, thumbnail: null, layerCount: 1, width: 8, height: 8,
   source: { kind: 'snapshot' as const, tileDocumentId: id } });
@@ -51,10 +55,10 @@ it('tries the default three, then reruns on the photos the person swapped in', a
     settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
   }} /></TooltipProvider>);
   const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
-  await waitFor(() => expect(accept.disabled).toBe(false));
+  await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
   expect(tried).toEqual([['a', 'b', 'c']]);
 
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.swapWith('b') }), { target: { value: 'e' } });
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.swapWith('b') }), 'e');
   await waitFor(() => expect(tried).toHaveLength(2));
   expect(tried[1]).toEqual(['a', 'c', 'e']);
 
@@ -65,5 +69,45 @@ it('tries the default three, then reruns on the photos the person swapped in', a
   fireEvent.click(screen.getByRole('checkbox', { name: 'a' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'c' }));
   expect(await screen.findByText(COPY.pickTooFew)).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('true');
+});
+
+it('drops an old read error when a swapped sample reruns, and shows preparing until the trials land', async () => {
+  const photos = ['a', 'b', 'c', 'd'].map(doc);
+  const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: photos } as unknown as LibraryProject;
+  const sample = (photo: (typeof photos)[number]) => ({ photo });
+  failNext.on = true;
+  render(<TooltipProvider><AskSetProjectLookSave onClose={() => {}} onSaved={() => {}} offer={{
+    project, samples: photos.slice(0, 3).map(sample), candidates: photos.map(sample), isCurrent: () => true,
+    settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
+  }} /></TooltipProvider>);
+  expect(await screen.findByText(COPY.readFailed)).toBeTruthy();
+
+  let release = () => {};
+  failNext.gate = new Promise<void>(resolve => { release = resolve; });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'c' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'd' }));
+  await waitFor(() => expect(tried.length).toBeGreaterThanOrEqual(2));
+  expect(screen.queryByText(COPY.readFailed)).toBeNull();
+  expect(screen.getByText(COPY.preparing)).toBeTruthy();
+  release();
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave }).getAttribute('aria-disabled')).toBe('false'));
+  expect(screen.queryByText(COPY.readFailed)).toBeNull();
+  expect(screen.queryByText(COPY.preparing)).toBeNull();
+});
+
+it('can swap in a candidate photo whose id matches the sentinel prefix', async () => {
+  const photos = ['a', 'b', 'c', '__swap__'].map(doc);
+  const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: photos } as unknown as LibraryProject;
+  const sample = (photo: (typeof photos)[number]) => ({ photo });
+  render(<TooltipProvider><AskSetProjectLookSave onClose={() => {}} onSaved={() => {}} offer={{
+    project, samples: photos.slice(0, 3).map(sample), candidates: photos.map(sample), isCurrent: () => true,
+    settings: { name: 'Look', request: 'r', margin: 0.1, background: '#ffffff', shadow: 'keep', size: { width: 32, height: 32 } },
+  }} /></TooltipProvider>);
+  const accept = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.acceptAndSave });
+  await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'));
+
+  chooseSelectOption(screen.getByRole('combobox', { name: COPY.swapWith('b') }), '__swap__');
+  await waitFor(() => expect(tried).toHaveLength(2));
+  expect(tried[1]).toEqual(['a', 'c', '__swap__']);
 });

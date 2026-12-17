@@ -42,7 +42,7 @@ export function exportBatchEncodingLabel(currentIndex: number, total: number): s
 
 /** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
 export function exportBatchSavedSummary(saved: number, total: number): string {
-  return 'Requested downloads for ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
+  return saved === total ? 'Downloaded ' + countNoun(total, 'file') + '.' : 'Downloaded ' + saved.toString() + ' of ' + countNoun(total, 'file') + '.';
 }
 
 /**

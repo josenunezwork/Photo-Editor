@@ -17,6 +17,9 @@ import { projectMethodSourceInput, type ProjectMethodReadPermission, type Projec
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const WITNESS_CACHE_BYTES = 128 * MIB;
+/** What a finished witness (about 300 bytes of JSON) and a brand summary (about 2 KB) hold in the commit window. */
+const WITNESS_RESULT_BYTES = 4096;
+const BRAND_SUMMARY_RESULT_BYTES = 8192;
 /** Pool ceiling where the browser does not report 8 GiB of device memory (under 8, unknown, or heap limit only). */
 const BASE_POOL_CEILING_BYTES = 768 * MIB;
 /**
@@ -74,7 +77,9 @@ export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
   // escape V8's heap limit, and the candidate window has its own queued buffers.
   const ceiling = input.deviceMemoryGiB !== null && input.deviceMemoryGiB >= 8 ? MEASURED_POOL_CEILING_BYTES : BASE_POOL_CEILING_BYTES;
   const poolBudgetBytes = Math.min(ceiling, deviceBudget);
-  const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
+  // Two cores stay with the page; never fewer workers than the old half-the-cores rule gave.
+  const cpuCap = Math.max(Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2))),
+    Math.min(16, input.hardwareConcurrency - 2));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
   return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes, poolBudgetBytes,
@@ -578,16 +583,16 @@ export async function computeSnapshotBrandSummaries(
   const snapshots = docs.flatMap(doc => doc.source.kind === 'snapshot' ? [{ doc, source: doc.source }] : []);
   const summaries = new Map<LibraryDocumentRef, BrandMarkPhotoSummary | null>();
   if (!snapshots.length) return summaries;
-  const maxPixels = snapshots.reduce((max, { doc }) => Math.max(max, doc.width * doc.height), 0);
-  const limits = browserProjectBatchPoolLimits(maxPixels, snapshots.length);
+  const pixelsOf = (ordinal: number) => snapshots[ordinal]!.doc.width * snapshots[ordinal]!.doc.height;
+  // A modern snapshot inflates its full-resolution composite in the worker before fitting it, so a photo costs its real pixels.
+  const limits = browserProjectBatchPoolLimits(typicalProjectBatchPixels(snapshots.map((_, ordinal) => pixelsOf(ordinal))), snapshots.length);
   const pool = takeProjectMethodBatchPool(projectId, limits.applyWorkers);
   try {
     await runOrderedProjectMethodWindow({
       from: 0, end: snapshots.length, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
-      estimateBytes: ordinal => {
-        const { doc } = snapshots[ordinal]!;
-        return doc.width * doc.height * 4;
-      },
+      estimateBytes: () => BRAND_SUMMARY_RESULT_BYTES,
+      runningByteLimit: limits.poolBudgetBytes,
+      estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(pixelsOf(ordinal)),
       prepare(ordinal) {
         const { doc, source } = snapshots[ordinal]!;
         return pool.brandSummary({ kind: 'snapshot', id: doc.id, tileDocumentId: source.tileDocumentId }, doc.width * doc.height);
@@ -606,23 +611,42 @@ export async function computeSnapshotBrandSummaries(
   }
 }
 
+/** Queues calls so one runs at a time, in call order; a rejected call does not stop the ones behind it. */
+export function createIntakeGate(): <T>(task: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return task => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
 export async function computeTargetWitnessesParallel(project: LibraryProject, refIds: readonly string[],
   ensureReadPermission: ProjectMethodReadPermission, onProgress?: (done: number) => void, signal?: AbortSignal): Promise<readonly (MethodSampleWitness | null)[]> {
   const relevant = new Set(refIds);
   const docs = project.documents.filter(doc => relevant.has(doc.id));
+  const pixelsById = new Map(docs.map(doc => [doc.id, doc.width * doc.height] as const));
   const maxPixels = docs.reduce((max, { width, height }) => Math.max(max, width * height), 0);
-  const limits = browserProjectBatchPoolLimits(maxPixels, refIds.length);
-  // A permission prompt and a linked file whose dimensions may have changed need a single foreground intake.
-  const width = docs.some(doc => doc.source.kind === 'handle') ? 1 : limits.applyWorkers;
+  const limits = browserProjectBatchPoolLimits(typicalProjectBatchPixels([...pixelsById.values()]), refIds.length);
+  const width = limits.applyWorkers;
   if (!width) return [];
-  const pool = new ProjectMethodBatchPool(width);
+  const pool = takeProjectMethodBatchPool(project.id, width);
   const witnesses: (MethodSampleWitness | null)[] = [];
+  // Only the read (a permission prompt, a linked file's current size) needs the foreground, one at a time and in order.
+  const readOne = createIntakeGate();
+  // Once the pass has stopped (abort, worker crash), reads still queued behind the gate must not prompt or read.
+  let stopped = false;
   try {
     await runOrderedProjectMethodWindow({
       from: 0, end: refIds.length, workers: width, byteLimit: limits.maxInFlightCandidateBytes,
-      estimateBytes: () => maxPixels * 4,
+      estimateBytes: () => WITNESS_RESULT_BYTES,
+      runningByteLimit: limits.poolBudgetBytes,
+      estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(pixelsById.get(refIds[ordinal]!) ?? 0),
       async prepare(ordinal) {
-        const input = await projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission).catch(() => null);
+        const input = await readOne(async () => {
+          if (stopped || signal?.aborted) return null;
+          return projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission);
+        }).catch(() => null);
         // A linked file can have grown since it was listed, so every photo gets the allowance of the largest.
         return input ? pool.witness(input, maxPixels) : null;
       },
@@ -636,6 +660,7 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
     parkProjectMethodBatchPool(project.id, pool);
     return witnesses;
   } catch (error) {
+    stopped = true;
     pool.dispose(error);
     throw error;
   }

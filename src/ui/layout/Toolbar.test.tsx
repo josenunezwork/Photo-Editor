@@ -67,7 +67,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
 }));
 
 import { SHORTCUTS, TOOL_LABELS } from '@/lib/shell/keymap';
-import { DIRECT_SELECT_LAYER_REQUIRED_HINT } from '@/lib/shell/toolHints';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT, toolHintText } from '@/lib/shell/toolHints';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
@@ -133,6 +133,18 @@ function setScrollMetrics(
   }
 }
 
+const swatchButton = (target: string) => screen.getByRole('button', { name: new RegExp(`^${target}`) });
+
+/** Drives the in-app picker: open the swatch, type a hex, Enter, close. */
+function typeSwatchHex(target: string, value: string) {
+  const swatch = swatchButton(target);
+  fireEvent.click(swatch);
+  const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+  fireEvent.change(hex, { target: { value } });
+  fireEvent.keyDown(hex, { key: 'Enter' });
+  fireEvent.click(swatch);
+}
+
 describe('Toolbar', () => {
   it('renders the full canonical tool list and makes every tool inert without a document', async () => {
     const user = userEvent.setup();
@@ -146,12 +158,37 @@ describe('Toolbar', () => {
     expect(toolbar.closest('aside')?.getAttribute('data-document-state')).toBe('empty');
 
     const brush = screen.getByRole('button', {
-      name: 'Brush tool, shortcut B. Open or create a document to use this tool.',
+      name: 'Brush tool, shortcut B. ' + TOOLBAR_COPY.noDocument,
     });
     expect(brush.getAttribute('aria-disabled')).toBe('true');
     expect(brush.getAttribute('aria-keyshortcuts')).toBe('B');
     await user.click(brush);
     expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
+  it('spells the no-document reason once, in the status line\'s own words', () => {
+    render(<Toolbar />);
+
+    // One sentence for the status hint, every tool's name and the More menu.
+    expect(TOOLBAR_COPY.noDocument).toBe(toolHintText('brush', { activeLayer: null, editingMask: false, hasDocument: false, hasSelection: false }));
+    const brush = screen.getByRole('button', { name: /^Brush tool, shortcut B\./ });
+    expect(brush.getAttribute('aria-label')?.endsWith('. ' + TOOLBAR_COPY.noDocument)).toBe(true);
+  });
+
+  it('explains the disabled More tools trigger in its visible tooltip, not only to screen readers', () => {
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    render(<Toolbar />);
+
+    const moreTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.startsWith('More tools') ?? false
+    ));
+    expect(moreTooltip?.textContent).toContain(TOOLBAR_COPY.noDocument);
+    expect(moreTooltip?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
+
+    const disabledTrigger = screen.getAllByRole('button').find((button) => (
+      button.getAttribute('aria-disabled') === 'true' && (button.getAttribute('aria-label')?.startsWith('More tools') ?? false)
+    ));
+    expect(disabledTrigger?.getAttribute('aria-label')).toBe('More tools. ' + TOOLBAR_COPY.noDocument);
   });
 
   it('activates tools by click and by the vertical roving keyboard pattern', async () => {
@@ -338,8 +375,14 @@ describe('Toolbar', () => {
 
     const previous = screen.getByRole('button', { name: TOOLBAR_COPY.previous });
     const next = screen.getByRole('button', { name: TOOLBAR_COPY.next });
-    expect((previous as HTMLButtonElement).disabled).toBe(true);
-    expect((next as HTMLButtonElement).disabled).toBe(false);
+    // Like every other rail control, the chevrons explain themselves with Tooltip, not the native title.
+    expect(previous.getAttribute('title')).toBeNull();
+    expect(next.getAttribute('title')).toBeNull();
+    expect(screen.getAllByRole('tooltip').map((tooltip) => tooltip.textContent)).toEqual(
+      expect.arrayContaining([TOOLBAR_COPY.previous, TOOLBAR_COPY.next]),
+    );
+    expect(previous.getAttribute('aria-disabled')).toBe('true');
+    expect(next.getAttribute('aria-disabled')).toBeNull();
     expect(toolbar.getAttribute('aria-describedby')).not.toBeNull();
     expect(toolbar.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText(TOOLBAR_COPY.overflowHint).id);
 
@@ -352,8 +395,8 @@ describe('Toolbar', () => {
     // At the bottom the roles swap, so neither end offers a move that does nothing.
     setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 546 });
     fireEvent.scroll(toolbar);
-    expect((screen.getByRole('button', { name: TOOLBAR_COPY.previous }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole('button', { name: TOOLBAR_COPY.next }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: TOOLBAR_COPY.previous }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: TOOLBAR_COPY.next }).getAttribute('aria-disabled')).toBe('true');
 
     // A window tall enough for the whole column withdraws the affordance again.
     setScrollMetrics(toolbar, { clientHeight: 1036, scrollHeight: 1036, scrollTop: 0 });
@@ -481,7 +524,7 @@ describe('Toolbar', () => {
     ))).toHaveLength(TOOL_IDS.length);
   });
 
-  it('counts the specialist tools the More menu hides instead of naming five of them', () => {
+  it('counts the tools the More menu hides instead of naming five of them', () => {
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'More tools inventory'),
       experienceMode: 'essentials',
@@ -526,14 +569,10 @@ describe('Toolbar', () => {
 
   it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
     const user = userEvent.setup();
-    const { container } = render(<Toolbar />);
-    const foreground = container.querySelector<HTMLInputElement>('input[aria-label^="Foreground color"]');
-    const background = container.querySelector<HTMLInputElement>('input[aria-label^="Background color"]');
-    expect(foreground).not.toBeNull();
-    expect(background).not.toBeNull();
+    render(<Toolbar />);
 
-    fireEvent.change(foreground as HTMLInputElement, { target: { value: '#123456' } });
-    fireEvent.change(background as HTMLInputElement, { target: { value: '#abcdef' } });
+    typeSwatchHex('Foreground color', '#123456');
+    typeSwatchHex('Background color', '#abcdef');
     expect(useEditorStore.getState().foregroundColor).toBe('#123456');
     expect(useEditorStore.getState().backgroundColor).toBe('#abcdef');
 
@@ -546,22 +585,34 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
   });
 
-  // `.focus-ring` matches `:focus-visible` on the focused element, and the
-  // focusable element here is the `opacity-0` <input type="color"> inside the
-  // label -- a <label> is never focusable, so tabbing into either swatch painted
-  // nothing at all. `.focus-ring-within` is the shipped token for exactly this
-  // shape, with a forced-colors fallback of its own.
-  it('paints focus and hover on the colour swatch frames the eye can actually see', () => {
+  it('previews picker ticks without flooding Recent, then publishes the final colour once on close', () => {
+    render(<Toolbar />);
+    const swatch = swatchButton('Foreground color');
+    const before = useEditorStore.getState().recentColors.length;
+    fireEvent.click(swatch);
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    for (const value of ['#111111', '#222222', '#333333']) {
+      fireEvent.change(hex, { target: { value } });
+      fireEvent.keyDown(hex, { key: 'Enter' });
+      expect(useEditorStore.getState().foregroundColor).toBe(value);
+    }
+    expect(useEditorStore.getState().recentColors.length).toBe(before);
+    fireEvent.click(swatch);
+    const recent = useEditorStore.getState().recentColors;
+    expect(recent.length).toBe(before + 1);
+    expect(recent[0]).toBe('#333333');
+  });
+
+  it('opens the in-app picker from both swatches and leaves no native colour input', () => {
     const { container } = render(<Toolbar />);
-
+    expect(container.querySelector('input[type="color"]')).toBeNull();
     for (const target of ['Foreground color', 'Background color']) {
-      const input = container.querySelector<HTMLInputElement>(`input[aria-label^="${target}"]`);
-      const frame = input?.closest('label');
-
-      expect(frame, target).not.toBeNull();
-      expect(frame?.className, target).toContain('focus-ring-within');
-      expect(frame?.className, target).not.toMatch(/(?:^|\s)focus-ring(?:\s|$)/);
-      expect(frame?.className, target).toContain('hover:border-accent-hover');
+      const swatch = swatchButton(target);
+      expect(swatch.getAttribute('aria-expanded'), target).toBe('false');
+      fireEvent.click(swatch);
+      expect(swatch.getAttribute('aria-expanded'), target).toBe('true');
+      expect(screen.getByRole('dialog', { name: new RegExp(`^${target}`) }), target).toBeTruthy();
+      fireEvent.click(swatch);
     }
   });
 

@@ -1,4 +1,4 @@
-import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
+import { layerProgramCarriesRect, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Layer, LayerProgram, MatteExpr, NamedPartQuery, PartAtlas, PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { mapMattePartRefs } from '@/lib/automation/generalImage/matteExpr';
@@ -94,5 +94,5 @@ export function projectRememberedLayerProgram(program: LayerProgram, taskId: str
       say: COPY.rememberedStep(index + 1),
     })),
     attempts: [],
-  });
+  }, { allowRect: layerProgramCarriesRect(program) });
 }

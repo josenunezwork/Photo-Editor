@@ -21,5 +21,6 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
     'provider-quota': 'The model’s usage quota is used up until it resets.',
     'provider-unavailable': 'The model service could not be reached or did not answer.',
     'turn-deadline': 'The model turn reached its time limit before returning a reply.',
+    'model-replaced': 'The provider answered with a different model from the one the engine has a price for, so the engine stopped calling it.',
   } satisfies Record<GeneralImageModelRefusalCause, string>),
 });

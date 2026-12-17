@@ -14,7 +14,7 @@ import { slicMosaic, type SlicOptions } from './slic';
  * Filters > Superpixel Mosaic (`slicMosaic`, native/filters-wasm `slic_rgba`) and Match Color (`matchColor`,
  * `match_color_rgba`) against their JS references. SLIC keeps JS's f64 distance in JS's order and its strict `<` over
  * centres in index order, so its bytes (every pixel's label, read back as its centre's colour) must equal JS's.
- * Match Color computes log10 and 10^x with its own f64x2 ln/exp, so its bar is every byte within 1/255 and a mean byte
+ * Match Color computes log10 and 10^x with its own f32x4 log2/exp2 (with f64 fallback on extreme gains/exponents), so its bar is every byte within 1/255 and a mean byte
  * distance under 1e-3 per cell, alpha exact. Synthetic pixels only: seeded noise, hard edges, flat fields, alpha
  * holes, fully transparent frames, 2x2 and 1xN frames, min/default/max of every dialog parameter.
  */
@@ -159,6 +159,101 @@ describe('matchColor (Match Color) WASM path', () => {
     compareCell(jsOnly(() => matchColor(big, bigRef)).data, () => matchColor(big, bigRef).data, 'match 300x200', 1);
     compareCell(jsOnly(() => matchColor(bigRef, big)).data, () => matchColor(bigRef, big).data, 'match 320x240', 1);
     console.info(`matchColor parity: ${totals.cells} cells, ${totals.differing} of ${totals.bytes} bytes differ, worst mean ${totals.worstMean.toExponential(2)}`);
+  });
+
+  it('keeps parity within 1/255 on high-gain, near-EPS std, extreme-exponent and transparent-prefix cases', async () => {
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+    const refNoise = noise(64, 48, 71);
+
+    // Near-EPS std: flat body with one slightly perturbed pixel (std ~ 1e-4) matched to high-contrast noise.
+    const nearEps = flat(64, 48, [120, 120, 120, 255]);
+    nearEps.data[0] = 123;
+    compareCell(jsOnly(() => matchColor(nearEps, refNoise)).data, () => matchColor(nearEps, refNoise).data, 'match near-EPS std', 1);
+
+    // High gain (k > 32): very narrow luminance spread matched to full-range noise.
+    const lowVar = flat(64, 48, [100, 100, 100, 255]);
+    for (let i = 0; i < lowVar.data.length; i += 8) {
+      lowVar.data[i] = 101;
+      lowVar.data[i + 1] = 101;
+      lowVar.data[i + 2] = 101;
+    }
+    compareCell(jsOnly(() => matchColor(lowVar, refNoise)).data, () => matchColor(lowVar, refNoise).data, 'match high-gain', 1);
+
+    // Extreme-exponent pixel within normal overall gain (hits per-block f64 exponent fallback in f32x4 loop).
+    const outlier = flat(64, 48, [128, 128, 128, 255]);
+    for (let i = 0; i < outlier.data.length; i += 16) {
+      outlier.data[i] = 135;
+      outlier.data[i + 1] = 122;
+      outlier.data[i + 2] = 130;
+    }
+    outlier.data.set([255, 0, 0, 255], 0);
+    outlier.data.set([0, 255, 255, 255], 4);
+    outlier.data.set([0, 0, 0, 255], 8);
+    outlier.data.set([255, 255, 255, 255], 12);
+    compareCell(jsOnly(() => matchColor(outlier, refNoise)).data, () => matchColor(outlier, refNoise).data, 'match outlier exponents', 1);
+
+    // Transparent garbage prefix followed by flat visible pixels (exercises first-visible shift anchor).
+    const transPrefix = flat(48, 32, [180, 90, 45, 255]);
+    for (let i = 0; i < 48 * 8 * 4; i += 4) {
+      transPrefix.data.set([(i * 13) & 255, (i * 29) & 255, 255, 0], i);
+    }
+    compareCell(jsOnly(() => matchColor(transPrefix, refNoise)).data, () => matchColor(transPrefix, refNoise).data, 'match transparent prefix', 1);
+
+    // Unaligned lengths (n % 4 in {1, 2, 3}) with mixed alpha.
+    for (const [w, h] of [[17, 1], [19, 1], [23, 3], [5, 5]] as const) {
+      const t = noise(w, h, 80 + w);
+      const r = noise(w + 2, h + 1, 90 + w);
+      compareCell(jsOnly(() => matchColor(t, r)).data, () => matchColor(t, r).data, `match unaligned ${w}x${h}`, 1);
+    }
+  });
+
+  it('streams without a per-pixel f64 target cache (bounded peak WASM memory) and skips redundant JS pre-copy', async () => {
+    const mod = new WebAssembly.Module(await wasmBytes());
+    const inst = new WebAssembly.Instance(mod, {});
+    const ex = inst.exports as {
+      memory: WebAssembly.Memory;
+      alloc(len: number): number;
+      free(ptr: number, len: number): void;
+      match_color_rgba(src: number, dst: number, w: number, h: number, ref: number, rw: number, rh: number): number;
+    };
+    const w = 1000, h = 1000; // 1 MP -> 3 I/O buffers = 12 MB; old 24 B/px f64 cache would add 24 MB (> 36 MB peak).
+    const len = w * h * 4;
+    const src = ex.alloc(len);
+    const dst = ex.alloc(len);
+    const ref = ex.alloc(len);
+    expect(src).toBeGreaterThan(0);
+    expect(dst).toBeGreaterThan(0);
+    expect(ref).toBeGreaterThan(0);
+    new Uint8Array(ex.memory.buffer, src, len).fill(128);
+    new Uint8Array(ex.memory.buffer, ref, len).fill(200);
+    expect(ex.match_color_rgba(src, dst, w, h, ref, w, h)).toBe(0);
+    // Streaming allocates 0 bytes of internal per-pixel cache: peak linear memory stays well under 20 MiB (vs >36 MiB cached).
+    expect(ex.memory.buffer.byteLength).toBeLessThan(20 * 1024 * 1024);
+    ex.free(src, len);
+    ex.free(dst, len);
+    ex.free(ref, len);
+
+    // matchColor() defers `new Uint8ClampedArray(data)` until the JS fallback path.
+    resetFiltersWasmForTests();
+    expect(await loadFiltersWasm()).toBe(true);
+    const target = noise(32, 24, 91), reference = noise(32, 24, 92);
+    const realCtor = globalThis.Uint8ClampedArray;
+    let copyCalls = 0;
+    globalThis.Uint8ClampedArray = new Proxy(realCtor, {
+      construct(ctor, args, newTarget) {
+        if (args[0] === target.data) copyCalls += 1;
+        return Reflect.construct(ctor, args, newTarget) as Uint8ClampedArray;
+      },
+    });
+    try {
+      const before = filtersWasmCallCount();
+      matchColor(target, reference);
+      expect(filtersWasmCallCount()).toBe(before + 1);
+      expect(copyCalls).toBe(0);
+    } finally {
+      globalThis.Uint8ClampedArray = realCtor;
+    }
   });
 
   it('keeps the LUT export (createMatchColorCube) and a non-default scratch bound on JS', async () => {

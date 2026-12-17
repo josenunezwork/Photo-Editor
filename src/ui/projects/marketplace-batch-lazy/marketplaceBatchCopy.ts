@@ -4,22 +4,25 @@ import type { MarketplaceSkipReason } from './marketplaceRun';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 
 export const RULE_LABELS: Readonly<Record<RuleId, string>> = {
-  debris: 'Disconnected parts or debris',
-  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Edge halo', fringe: 'Edge colour fringe', holes: 'Filled holes', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Enlargement', segmentation: 'Cutout confidence', specks: 'Specks', subjectContrast: 'Product/background contrast', backdropLeak: 'Backdrop showing through',
+  debris: 'Loose bits or debris',
+  background: 'Pure white background', fill: 'Product fill', size: 'Image size', aspect: 'Aspect ratio', centre: 'Centred', halo: 'Light halo around product', fringe: 'Colour fringe on edges', holes: 'Holes filled in', components: 'Extra objects', shadow: 'Shadow', drift: 'Product unchanged', subjectArea: 'Product size', subjectVisible: 'Product visible', sourceFrame: 'Cut off at frame edge', enlargement: 'Photo enlarged', segmentation: 'Cutout looks reliable', specks: 'Stray specks', subjectContrast: 'Product stands out from background', backdropLeak: 'Backdrop showing through',
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
   changed: 'This source changed after intake. Remove it and add it again.',
-  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG declares a colour profile; only untagged sRGB PNGs are processed exactly.', 'high-bit-depth': '16-bit PNGs are not supported.', undecodable: 'This image could not be decoded.', 'too-large': 'This image exceeds the local pixel limit.', unavailable: 'This image is unavailable or permission was refused.',
+  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a colour profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This image could not be opened.', 'too-large': 'This image is too large to process on this device.', unavailable: 'This image can’t be reached, or permission was refused.',
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
+  subtitle: 'Check product photos against marketplace image rules, on this device.',
+  dropHint: 'Drop PNG or JPEG photos here',
+  howItWorks: 'How it works',
   cutout: 'Cut Out the Subject First',
   cutoutNeeded: (n: number) => n === 1 ? 'This photo needs its background removed first.' : `${countNoun(n, 'photo')} need their backgrounds removed first.`,
-  cutoutLoading: 'Loading the on-device cutout model…',
+  cutoutLoading: 'Getting the cutout tool ready…',
   cutoutWorking: (name: string) => `Cutting out “${name}”…`,
   cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
   cutoutPreview: (name: string) => `Cutout source for “${name}”`,
-  cutoutDetails: `Uses the same on-device model as ${arrowText('Select', 'Subject')}. First use downloads about 26 MB. It works best on people. Plain backdrops are cut out on this device. Estimates from dark or busy backgrounds need a check.`,
+  cutoutDetails: `Uses the same on-device tool as ${arrowText('Select', 'Subject')}. The first use downloads about 26 MB. It works best on people. Check cutouts from dark or busy backgrounds.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
   folderFailed: 'The folder could not be read. Existing inputs remain available. Choose the folder again.',
   runFailed: 'Processing stopped. Your source files remain available. Try again.',
@@ -45,7 +48,7 @@ export const COPY = {
   unfinished: (n: number) => `${countNoun(n, 'image')} unfinished.`,
   stopped: 'Stopped. Results include only completed images.',
   removeImage: (name: string) => `Remove “${name}”`,
-  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add files…', addFolder: 'Add folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Profiles', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. Choose No shadow to run on this device.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add images before running.', noProfiles: 'Choose at least one profile.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Running', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download report (JSON)', runsHere: 'Runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Error', fail: 'Fail', warn: 'Warn', pass: 'Pass', export: 'Export',
+  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add files…', addFolder: 'Add folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Profiles', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. Choose No shadow to run on this device.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add images before running.', noProfiles: 'Choose at least one profile.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Running', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download report', runsHere: 'Runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Error', fail: 'Fail', warn: 'Warn', pass: 'Pass', export: 'Export',
   sourceStatus: (only: readonly string[] | null) => `Rules for ${only ? only.join(', ') : 'every profile'} come from third-party guides, not verified against the marketplaces.`,
   openResult: 'Open Result',
   openNamedResult: (profile: string) => `Open Result (${profile})`,
@@ -54,7 +57,7 @@ export const COPY = {
   thisPhoto: (name: string, size: string) => `This photo: ${name}, ${size}`,
   captureOnRun: 'Uses current pixels when you run. The original stays unchanged.',
   sourceUnavailable: 'This photo is no longer available. Close this dialog and open it again from the photo.',
-  sourceTooLarge: 'This photo exceeds the local pixel limit.',
+  sourceTooLarge: 'This photo is too large to process on this device.',
   run: (n: number) => n === 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'image')}`,
   download: (n: number) => `Download ${countNoun(n, 'passing image')}`,
   progress: (done: number, total: number, name: string | null) => `${done} of ${total}${name ? ` — ${name}` : ''}`,

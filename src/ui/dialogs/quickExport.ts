@@ -27,6 +27,7 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
       scope: preset.scope, bitDepth: preset.bitDepth,
       scale: preset.scopedScale ?? quickExportScale(preset, document.width, document.height),
       ...(preset.size.kind === 'square' ? { squareSize: preset.size.pixels } : {}),
+      reduceToFit: true,
       signal: controller.signal,
       sourceExpectation: { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false },
     });

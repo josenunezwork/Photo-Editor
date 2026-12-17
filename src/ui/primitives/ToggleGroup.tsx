@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group';
 import { clsx } from 'clsx';
 
 import { Tooltip } from './Tooltip';
+import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from './useGlidingMark';
 
 export interface ToggleGroupItem {
   ariaLabel?: string;
@@ -11,6 +12,11 @@ export interface ToggleGroupItem {
   describedBy?: string;
   disabledReason?: string;
   icon?: ReactNode;
+  /**
+   * Shows only the icon. `label` stays the accessible name and, unless `tooltip` says otherwise, the
+   * tooltip, so an icon-only segment is never unnamed.
+   */
+  iconOnly?: boolean;
   label: string;
   tooltip?: string;
   value: string;
@@ -47,14 +53,52 @@ interface ToggleGroupProps {
 export const TOGGLE_GROUP_COARSE_FLOOR_CLASS =
   '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11';
 
+/** The sliding selection pill. Written as a literal so Tailwind scans it; `ToggleGroup.test.ts` pins it. */
+export const TOGGLE_GROUP_PILL_CLASS =
+  'pointer-events-none absolute left-0 top-0 rounded-[6px] bg-elevated opacity-0 shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none';
+
+const ARROW_STEP: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowLeft: -1, ArrowUp: -1 };
+
 export function ToggleGroup({ value, items, label, coarse = 'default', onValueChange, tabIndex }: ToggleGroupProps) {
   const removed = tabIndex !== undefined && tabIndex < 0;
+  const tabStop = items.find((item) => item.value === value && !item.disabled)?.value ?? items.find((item) => !item.disabled)?.value;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  useGlidingMark(rootRef, pillRef, items.some((item) => item.value === value) ? value : null, items.map((item) => item.value).join('|'));
+
+  // Arrow keys, Home and End move the selection itself (a segmented control, not a toolbar), skipping
+  // unavailable segments and wrapping. Capture phase, so Radix's focus-only roving does not also move.
+  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (removed || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const enabled = items.filter((item) => !item.disabled);
+    if (enabled.length === 0) return;
+    const current = enabled.findIndex((item) => item.value === value);
+    let next: number;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = enabled.length - 1;
+    else if (event.key in ARROW_STEP) next = (current + (current < 0 && ARROW_STEP[event.key]! < 0 ? 0 : ARROW_STEP[event.key]!) + enabled.length) % enabled.length;
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = enabled[next]!;
+    if (target.value !== value) onValueChange?.(target.value);
+    rootRef.current
+      ?.querySelectorAll<HTMLElement>('[' + GLIDE_TARGET_ATTRIBUTE + ']')
+      .forEach((node) => { if (node.getAttribute(GLIDE_TARGET_ATTRIBUTE) === target.value) node.focus(); });
+  };
+
   return (
     <ToggleGroupPrimitive.Root
+      onKeyDownCapture={handleKeyDownCapture}
+      ref={rootRef}
       aria-label={label}
-      className="control-track inline-flex overflow-hidden rounded border border-control bg-input"
-      // Radix's roving focus would make the root itself a tab stop again, so it is off while removed.
-      rovingFocus={!removed}
+      // One segmented look everywhere (dialog-language.md "Controls"): a filled track with a 2px inset, and the selected
+      // segment raised onto the dialog surface with a 1px shadow. `control-segmented` (not `control-track`) keeps the
+      // older dark-theme segment overrides in index.css off it.
+      className="control-segmented relative inline-grid auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
+      // Roving tabindex is kept here (one tab stop on the selected segment) so the arrow keys, which move the
+      // selection, and the tab order can never disagree; Radix's own roving focus only moves focus.
+      rovingFocus={false}
       onValueChange={(next) => {
         if (next) {
           onValueChange?.(next);
@@ -63,17 +107,18 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       type="single"
       value={value}
     >
+      <span aria-hidden="true" className={TOGGLE_GROUP_PILL_CLASS} ref={pillRef} />
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+          'focus-ring control-segment relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] text-secondary transition-[color,background-color] duration-150 ease-pro motion-reduce:transition-none hover:text-primary data-[state=off]:hover:bg-control-fill-hover data-[state=on]:text-primary',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
-          item.disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary',
+          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary data-[state=off]:hover:bg-transparent',
         );
         const content = (
           <>
             {item.icon}
-            <span>{item.label}</span>
+            {item.iconOnly && item.icon ? null : <span>{item.label}</span>}
           </>
         );
         const control = item.disabled ? (
@@ -84,6 +129,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
             aria-pressed={item.value === value}
             className={itemClassName}
             data-disabled=""
+            {...{ [GLIDE_TARGET_ATTRIBUTE]: item.value }}
             data-state={item.value === value ? 'on' : 'off'}
             onClick={(event) => event.preventDefault()}
             tabIndex={removed ? tabIndex : undefined}
@@ -96,14 +142,15 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
             aria-describedby={item.describedBy}
             aria-label={itemLabel}
             className={itemClassName}
-            tabIndex={removed ? tabIndex : undefined}
+            {...{ [GLIDE_TARGET_ATTRIBUTE]: item.value }}
+            tabIndex={removed ? tabIndex : item.value === tabStop ? 0 : -1}
             value={item.value}
           >
             {content}
           </ToggleGroupPrimitive.Item>
         );
 
-        const tooltip = item.disabledReason ?? item.tooltip;
+        const tooltip = item.disabledReason ?? item.tooltip ?? (item.iconOnly && item.icon ? item.label : undefined);
 
         return tooltip ? (
           <Tooltip content={tooltip} key={item.value} side="bottom">

@@ -32,7 +32,7 @@ export function ColorPanelMore({ children, onOpenChange, open, summary }: {
             aria-controls={open ? CONTENT_ID : undefined}
             aria-describedby={showSummary ? CONTENTS_ID + ' ' + SUMMARY_ID : CONTENTS_ID}
             aria-expanded={open}
-            className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+            className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
             onClick={() => onOpenChange(!open)}
             type="button"
           >
@@ -42,7 +42,7 @@ export function ColorPanelMore({ children, onOpenChange, open, summary }: {
         </Tooltip>
         <span className="sr-only" id={CONTENTS_ID}>{COPY.contents}</span>
         {showSummary ? (
-          <span className="numeric min-w-0 truncate text-[10px] text-muted" id={SUMMARY_ID}>{summary}</span>
+          <span className="numeric min-w-0 truncate text-[11px] text-muted" id={SUMMARY_ID}>{summary}</span>
         ) : null}
       </div>
       {open ? (

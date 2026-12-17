@@ -165,4 +165,44 @@ describe('tile encode worker path', () => {
     await save(new IndexedDbTileStore({ databaseName: 'small' } as never), syntheticLayer(256, 256));
     expect(worker.requests.length).toBe(0);
   });
+
+  it('stores byte-identical records across a multi-worker pool with out-of-order replies', async () => {
+    const tiles = syntheticLayer(2048, 1024);
+    const workers: FakeWorker[] = [];
+    configureTileEncodeClientForTests({
+      poolSize: 4,
+      factory: () => {
+        const index = workers.length;
+        const worker: FakeWorker = {
+          requests: [],
+          onmessage: null,
+          onerror: null,
+          postMessage(message) {
+            const { requestId, tiles: batch } = message as {
+              requestId: number;
+              tiles: Array<RasterTile & { previousFingerprint: string | null }>;
+            };
+            worker.requests.push({ tiles: batch });
+            setTimeout(() => {
+              const previous: Record<string, string> = {};
+              for (const tile of batch) if (tile.previousFingerprint !== null) previous[tileAddressKey(tile)] = tile.previousFingerprint;
+              const results = encodeTilesInline(batch.map(({ column, row, width, height, data }) => ({ column, row, width, height, data })), previous);
+              worker.onmessage?.({ data: { type: 'encoded', requestId, results } } as MessageEvent);
+            }, (4 - index) * 5);
+          },
+          terminate() {},
+        };
+        workers.push(worker);
+        return worker;
+      },
+    });
+    await save(new IndexedDbTileStore({ databaseName: 'viaPool' } as never), tiles);
+    expect(workers).toHaveLength(4);
+    expect(workers.every((w) => w.requests.length > 0)).toBe(true);
+
+    configureTileEncodeClientForTests({ factory: () => { throw new Error('no worker'); } });
+    await save(new IndexedDbTileStore({ databaseName: 'inlinePoolRef' } as never), tiles);
+
+    expect(await readAllTiles('viaPool')).toEqual(await readAllTiles('inlinePoolRef'));
+  });
 });

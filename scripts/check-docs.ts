@@ -21,6 +21,7 @@ import {
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 import { referenceCheckedFiles, runInstructionDocChecks, trackedFiles } from './docs-check/run';
+import { sameNameFailures } from './docs-check/sameNameFiles';
 import { assertSourcePinTargetsExist } from './list-source-pins';
 
 // Raw `vite-node` removes its target from argv. Mark this one supported import
@@ -1253,8 +1254,12 @@ if (citationFailures.length > 0) {
 // backlog, private paths in tracked Markdown and the agent kit, additive
 // package.json scripts against the merge base, and the dependency policy.
 // `.claude/agents/*.md` also gets the local-link check the guides get.
+// Tracked files with the same name but for capitals or .ts/.tsx fail here too.
 // ---------------------------------------------------------------------------
-for (const file of referenceCheckedFiles(markdownFiles, trackedFiles(root))) {
+const tracked = trackedFiles(root);
+const sameNames = sameNameFailures(tracked);
+if (sameNames.length > 0) throw new Error(sameNames.join('\n'));
+for (const file of referenceCheckedFiles(markdownFiles, tracked)) {
   if (markdownByFile.has(file)) continue;
   await checkMarkdownReferences(root, file, await readFile(resolve(root, file), 'utf8'));
 }

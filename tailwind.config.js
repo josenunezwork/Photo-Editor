@@ -10,6 +10,13 @@ export default {
         panel: 'var(--bg-panel)',
         'panel-raised': 'var(--bg-panel-raised)',
         input: 'var(--bg-input)',
+        elevated: 'var(--bg-elevated)',
+        'dialog-footer': 'var(--bg-dialog-footer)',
+        hairline: 'var(--hairline)',
+        // Spec name `control-fill`; the CSS variable is --field-fill because --control-fill is the older opaque fill.
+        'control-fill': 'var(--field-fill)',
+        'control-fill-hover': 'var(--control-fill-hover)',
+        'control-track': 'var(--control-track)',
         hover: 'var(--bg-hover)',
         active: 'var(--bg-active)',
         border: 'var(--border)',
@@ -72,6 +79,11 @@ export default {
         md: 'var(--radius)',
         panel: 'var(--radius-panel)',
         floating: 'var(--radius-floating)',
+        dialog: 'var(--radius-dialog)',
+      },
+      boxShadow: {
+        dialog: 'var(--shadow-dialog)',
+        thumb: 'var(--thumb-shadow)',
       },
       spacing: {
         toolbar: 'var(--toolbar-w)',

@@ -18,7 +18,7 @@ import {
 } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
-import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
+import { projectDeliverableDocuments, projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { useProjectPhotoLookSnapshot } from '@/ui/projects/useProjectPhotoLookStates';
 import { useProjectWaiting, type ProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
@@ -61,7 +61,7 @@ export function projectIsExported({ project, documents: allDocuments, receipts, 
   const latest = receipts.reduce<ProjectExportReceipt | null>((best, entry) =>
     entry.projectId === project.id && entry.projectCreatedAt === project.createdAt && (!best || entry.at > best.at) ? entry : best, null);
   if (!latest || projectExportReceiptStatus(latest) !== 'complete' || heads.receiptId !== latest.id) return false;
-  return diffProjectDeliveryState(documents, heads).changedOrNew.length === 0;
+  return diffProjectDeliveryState(projectDeliveryDiffDocuments(allDocuments, lookStates, heads), heads).changedOrNew.length === 0;
 }
 
 /** Waiting signals win; a project with none is "exported" only when `exported`, else idle. */

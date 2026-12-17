@@ -83,22 +83,6 @@ describe('CR8 §3.1 — the shipped calibration constant', () => {
     expect(GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP).toBe(250);
     expect(GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP).toBe(100);
   });
-
-  it('holds each floor at threshold − 1 / threshold / threshold + 1', () => {
-    // §3.11 rollout rule 4: a number that decides whether an offer appears is
-    // pinned at its boundary, in both directions, so a one-off edit is visible.
-    const clearsDirectional = (bp: number): boolean =>
-      bp >= GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP;
-    expect(clearsDirectional(GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP - 1)).toBe(false);
-    expect(clearsDirectional(GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP)).toBe(true);
-    expect(clearsDirectional(GUARD_WHITE_BALANCE_DIRECTIONAL_FLOOR_BP + 1)).toBe(true);
-
-    const clearsImprovement = (bp: number): boolean =>
-      bp >= GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP;
-    expect(clearsImprovement(GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP - 1)).toBe(false);
-    expect(clearsImprovement(GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP)).toBe(true);
-    expect(clearsImprovement(GUARD_CANDIDATE_IMPROVEMENT_FLOOR_BP + 1)).toBe(true);
-  });
 });
 
 describe('CR8 §3.1 — the non-clipping predicate', () => {

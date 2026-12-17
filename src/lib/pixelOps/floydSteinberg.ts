@@ -14,7 +14,7 @@
  * deterministic, no GPU.
  */
 
-import { medianCut } from '@/lib/medianCut';
+import { medianCutPalette } from '@/lib/medianCut';
 
 import type { RgbaImage } from './rgbaImage';
 
@@ -199,7 +199,7 @@ export function floydSteinbergDither(img: RgbaImage, options: DitherOptions = {}
   const out: RgbaImage = { width, height, data: outData };
   if (width < 1 || height < 1) return out;
 
-  const palette = medianCut(img, { colors: options.colors ?? 16 }).palette;
+  const palette = medianCutPalette(img, { colors: options.colors ?? 16 });
   if (palette.length === 0) return out;
 
   const lookup = buildPaletteLookup(palette);

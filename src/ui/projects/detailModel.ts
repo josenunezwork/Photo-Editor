@@ -263,9 +263,9 @@ export function searchHitNeedsFilterReset(
  */
 export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
   if (cull === 'all') {
-    return 'Cull this project keyboard-first';
+    return 'Cull this project with the keyboard';
   }
-  return `Cull the ${countNoun(shownCount, 'document')} shown, keyboard-first`;
+  return `Cull the ${countNoun(shownCount, 'document')} shown with the keyboard`;
 }
 
 /**
@@ -301,8 +301,20 @@ export function projectFooterSummary(project: LibraryProject, sizeBytes: number 
   };
 }
 
-export function showProjectStorageMeter(storage: BrowserStorageEstimate | null, persisted: boolean | null): boolean {
-  return persisted === false || (storage !== null && storage.quotaBytes > 0 && storage.usageBytes / storage.quotaBytes >= 0.8);
+/** The storage bar shows under the footer only when space is getting low (80% or more used); otherwise it is in Details. */
+export function showProjectStorageMeter(storage: BrowserStorageEstimate | null): boolean {
+  return storage !== null && storage.quotaBytes > 0 && storage.usageBytes / storage.quotaBytes >= 0.8;
+}
+
+/**
+ * Where "Your browser may clear saved projects…" goes: never on the desktop app or once the browser granted
+ * persistence; under the footer beside the storage bar when space is low; otherwise inside Details, so it is never
+ * dropped, only moved out of the way.
+ */
+export function projectStorageEvictionPlacement(storage: BrowserStorageEstimate | null, persisted: boolean | null,
+  desktop: boolean): 'footer' | 'details' | null {
+  if (persisted !== false || desktop) return null;
+  return showProjectStorageMeter(storage) ? 'footer' : 'details';
 }
 
 /**

@@ -1425,7 +1425,7 @@ describe('preallocated fresh project snapshots', () => {
     });
 
     await expect(saveProjectDocumentSnapshotAtIdV1(input(), 'journal-output'))
-      .rejects.toMatchObject({ name: 'ProjectSnapshotCapacityError', message: expect.stringContaining('Not enough browser storage') });
+      .rejects.toMatchObject({ name: 'ProjectSnapshotCapacityError', message: expect.stringContaining('There isn’t room on this device') });
     vi.restoreAllMocks();
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
@@ -1757,7 +1757,7 @@ describe('preallocated fresh project snapshots', () => {
         fidelity: 'flattened',
         composite: { width: existing.document.width, height: existing.document.height, data: nextPixels },
         readLayerPixels: () => null,
-      })).rejects.toThrow(/needs .*can be freed/i);
+      })).rejects.toThrow(/needs .*free up to/i);
     } finally {
       vi.unstubAllGlobals();
     }

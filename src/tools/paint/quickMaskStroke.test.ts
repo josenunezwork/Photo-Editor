@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { createSelectionFromMask } from '@/model/Selection';
 
+import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
+
+import {
+  beginBrushStroke,
+  extendBrushStroke,
+  isTiledStrokeCoverageReader,
+  strokeCoverageSource,
+  strokeDirtyRect,
+  type BrushOptions,
+  type TiledStrokeCoverageReader,
+} from './brush';
 import { composeQuickMaskSelection, composeQuickMaskValue } from './quickMaskStroke';
 
 const W = 8;
@@ -142,5 +153,89 @@ describe('composeQuickMaskSelection', () => {
     expect(selection).not.toBe(base);
     expect(selection?.data).not.toBe(base.data);
     expect(selection?.bounds).toEqual({ x: 0, y: 0, w: 2, h: 1 });
+  });
+});
+
+describe('composeQuickMaskSelection tile fast path', () => {
+  const SW = 6000;
+  const SH = 4000;
+  const options: BrushOptions = { size: 40, hardness: 75, opacity: 100, flow: 100, spacing: 25, kind: 'brush' };
+
+  function sparseStroke() {
+    const stroke = beginBrushStroke(SW, SH, { x: 0, y: 0 }, { x: 300, y: 300, pressure: 1 }, options, null);
+    extendBrushStroke(stroke, { x: 900, y: 700, pressure: 1 }, options, null);
+    extendBrushStroke(stroke, { x: 2600, y: 1900, pressure: 1 }, options, null);
+    return stroke;
+  }
+
+  /** The same coverage with the tile walk hidden: forces the original per-pixel reference path. */
+  function referenceReader(reader: StrokeCoverageReader): StrokeCoverageReader {
+    return { width: reader.width, height: reader.height, coverageAt: (x, y) => reader.coverageAt(x, y) };
+  }
+
+  function baseSelection() {
+    const data = new Float32Array(SW * SH);
+    for (let y = 280; y < 340; y += 1) {
+      for (let x = 250; x < 420; x += 1) data[y * SW + x] = 0.6;
+    }
+    return createSelectionFromMask(SW, SH, data, 0);
+  }
+
+  it.each([
+    ['null base, white', null, 1, 'brush', 100],
+    ['base, white', 'base', 1, 'brush', 100],
+    ['base, mid gray, half opacity', 'base', 0.4, 'pencil', 50],
+  ] as const)('is bit-identical to the per-pixel path: %s', (_name, baseKind, gray, kind, opacity) => {
+    const stroke = sparseStroke();
+    const reader = strokeCoverageSource(stroke);
+    if (!isTiledStrokeCoverageReader(reader)) throw new Error('expected a tiled sparse reader');
+    const base = baseKind === 'base' ? baseSelection() : null;
+    const rect = strokeDirtyRect(stroke);
+
+    const fast = composeQuickMaskSelection(base, SW, SH, reader, gray, kind, opacity, rect);
+    const slow = composeQuickMaskSelection(base, SW, SH, referenceReader(reader), gray, kind, opacity, rect);
+
+    expect(fast).not.toBeNull();
+    expect(fast!.bounds).toEqual(slow!.bounds);
+    let maxAbsDiff = 0;
+    for (let i = 0; i < fast!.data.length; i += 1) {
+      const d = Math.abs(fast!.data[i]! - slow!.data[i]!);
+      if (d > maxAbsDiff) maxAbsDiff = d;
+    }
+    expect(maxAbsDiff).toBe(0);
+  });
+
+  it('visits only allocated tiles, not every pixel of the dirty rect', () => {
+    const stroke = sparseStroke();
+    const reader = strokeCoverageSource(stroke) as TiledStrokeCoverageReader;
+    let tiles = 0;
+    let coverageAtCalls = 0;
+    const counting: TiledStrokeCoverageReader = {
+      width: reader.width,
+      height: reader.height,
+      coverageAt: (x, y) => {
+        coverageAtCalls += 1;
+        return reader.coverageAt(x, y);
+      },
+      forEachAllocatedTile: (rect, visit) => reader.forEachAllocatedTile(rect, (...args) => {
+        tiles += 1;
+        visit(...args);
+      }),
+    };
+    const rect = strokeDirtyRect(stroke)!;
+
+    composeQuickMaskSelection(null, SW, SH, counting, 1, 'brush', 100, rect);
+
+    expect(tiles).toBeGreaterThan(0);
+    expect(tiles).toBeLessThan(Math.ceil(rect.w / 256) * Math.ceil(rect.h / 256) + 1);
+    expect(coverageAtCalls).toBe(0);
+  });
+
+  it('keeps the full path for the eraser so bounds are rescanned exactly', () => {
+    const base = baseSelection();
+    const erase = beginBrushStroke(SW, SH, { x: 0, y: 0 }, { x: 330, y: 310, pressure: 1 }, { ...options, size: 400, hardness: 100, kind: 'eraser' }, null);
+    const reader = strokeCoverageSource(erase);
+    const result = composeQuickMaskSelection(base, SW, SH, reader, 1, 'eraser', 100, strokeDirtyRect(erase));
+    expect(result).toBeNull();
   });
 });

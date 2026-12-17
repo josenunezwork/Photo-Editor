@@ -67,3 +67,14 @@ it('reports sample selection only when the selected planner supports its fixed o
   expect(planner.selectRepresentative).toHaveBeenCalledWith(request, signal);
   expect(imageService.imageEdit).not.toHaveBeenCalled();
 });
+
+it('reports a newer image model only while Gemini is the image recipient, beside the planner\'s own', async () => {
+  const { planner, imageService } = fixture();
+  const signal = new AbortController().signal;
+  vi.mocked(planner.status).mockResolvedValue({ ...plannerStatus, newerModels: ['gpt-7-sol'] });
+  const status = (newer: string | null) => createGeneralImageMixedBackend({ planner, imageService, newerGeminiImageModel: () => newer }).status(signal);
+  expect((await status('gemini-nano-banana-4')).newerModels).toEqual(['gpt-7-sol', 'gemini-nano-banana-4']);
+  expect((await status(null)).newerModels).toEqual(['gpt-7-sol']);
+  vi.mocked(imageService.status).mockResolvedValue({ ...descriptor, provider: 'openai' });
+  expect((await status('gemini-nano-banana-4')).newerModels).toEqual(['gpt-7-sol']);
+});

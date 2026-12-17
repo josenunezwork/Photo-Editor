@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 
-import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, VITE_CLI, asarPaths, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const here = nodePath.dirname(fileURLToPath(import.meta.url));
 const desktopDir = nodePath.resolve(here, '..');
@@ -39,6 +39,7 @@ describe('desktop package plan', () => {
       'web-typecheck',
       'web-build',
       'web-privacy',
+      'web-chunk-cycles',
       'check-headers',
       'shell-build',
       'electron-builder',
@@ -55,9 +56,29 @@ describe('desktop package plan', () => {
     const privacy = steps.find(step => step.id === 'web-privacy');
     expect(privacy?.args).toEqual(['run', 'agentic:inspect:dist']);
     expect(privacy?.env).toEqual(web?.env);
+    const cycles = steps.find(step => step.id === 'web-chunk-cycles');
+    expect(cycles?.args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', `${root}/.tmp/desktop-web`]);
+    expect(cycles?.env).toEqual(web?.env);
     expect(steps.find(step => step.id === 'smoke')?.args).toEqual(['--smoke']);
     const builder = steps.find(step => step.id === 'electron-builder');
     expect(builder?.args).not.toContain('--publish');
+  });
+
+  it('builds the engine inside shell-build, before packaging, and requires its smoke', () => {
+    const steps = packagePlan({ root, desktopDir });
+    const ids = steps.map(step => step.id);
+    const shell = steps.find(step => step.id === 'shell-build');
+    expect(shell?.args).toEqual(['--prefix', 'desktop', 'run', 'build']);
+    const build = (JSON.parse(readFileSync(nodePath.join(desktopDir, 'package.json'), 'utf8')) as { scripts: { build: string } }).scripts.build;
+    const parts = build.split('&&').map(part => part.trim());
+    expect(parts).toContain('node scripts/buildEngine.mjs');
+    expect(ids.indexOf('shell-build')).toBeLessThan(ids.indexOf('electron-builder'));
+    const smoke = steps.find(step => step.id === 'smoke');
+    expect(smoke?.requireChecks).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': true } }, smoke?.requireChecks)).toEqual([]);
+    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': false } }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
+    expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
   });
 
   it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {
@@ -96,6 +117,18 @@ describe('desktop package plan', () => {
     expect(env.PATH).toBe('/usr/bin');
     for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'CSC_LINK', 'CSC_NAME', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD']) {
       expect(env).not.toHaveProperty(key);
+    }
+  });
+
+  it('strips the test-only agent driver flags, so a packaged app never carries the driver', () => {
+    const env = packageEnv({ PATH: '/usr/bin', VITE_GIMPSHOP_DRIVER: 'true', GIMPSHOP_DRIVER_DIST: '1', VITE_AGENTIC_BUILD: 'true' });
+    expect(env).not.toHaveProperty('VITE_GIMPSHOP_DRIVER');
+    expect(env).not.toHaveProperty('GIMPSHOP_DRIVER_DIST');
+    expect(env.VITE_AGENTIC_BUILD).toBe('true');
+    for (const step of packagePlan({ root, desktopDir })) {
+      const stepEnv = (step as { env?: Record<string, string> }).env ?? {};
+      expect(stepEnv).not.toHaveProperty('VITE_GIMPSHOP_DRIVER');
+      expect(stepEnv).not.toHaveProperty('GIMPSHOP_DRIVER_DIST');
     }
   });
 });
@@ -152,7 +185,11 @@ describe('electron-builder config', () => {
     expect(config.asar).toBe(true);
     expect(config.appId).toBe('app.gimpshop.desktop');
     expect(config.directories).toEqual({ output: '../.tmp/desktop-out' });
-    expect(config.extraResources).toEqual([{ from: '../.tmp/desktop-web', to: 'web' }, { from: '../.tmp/desktop-native', to: 'native' }]);
+    expect(config.extraResources).toEqual([
+      { from: '../.tmp/desktop-web', to: 'web' },
+      { from: '../.tmp/desktop-native', to: 'native' },
+      { from: '../.tmp/desktop-engine', to: 'engine' },
+    ]);
   });
 
   it('carries every fuse value, and no other', () => {

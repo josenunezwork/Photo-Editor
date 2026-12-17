@@ -114,13 +114,15 @@ export function RecentsSection({
     );
   }
 
+  const activityDescription = RECENTS_SECTION_COPY.activityDescription;
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       {/* The hub header's Open File sits directly above, so this pane does not repeat it. */}
       {exportList}
       <div>
         <div className="text-[11px] font-medium uppercase tracking-normal text-muted">{RECENTS_SECTION_COPY.activityHeading}</div>
-        <div className="mt-0.5 text-[11px] text-secondary">{RECENTS_SECTION_COPY.activityDescription}</div>
+        {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
         {recentPreview.map((entry) => {

@@ -1,5 +1,6 @@
 import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { needsConnection } from '@/lib/segmentation/modelStart';
 import type {
   PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
@@ -29,12 +30,15 @@ export class PromptSegmentationClient {
   private started(): WorkerLike {
     if (this.worker) return this.worker;
     const worker = this.createWorker();
-    const failed = () => {
+    // A worker that could not start is the selector's files missing from this device: `offline`, which a later call
+    // tries again with a new worker.
+    const failed = (event?: Pick<ErrorEvent, 'message'> | Event) => {
       if (this.worker !== worker) return;
       this.worker = null;
       worker.terminate();
+      const reason = event && 'message' in event && needsConnection(event.message) ? 'offline' : 'failed';
       const calls = [...this.calls.entries()]; this.calls.clear();
-      for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'failed' });
+      for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason });
     };
     worker.onmessage = ({ data }) => {
       const call = this.calls.get(data.id);
@@ -54,7 +58,9 @@ export class PromptSegmentationClient {
     let frame: PromptFrame | null = null;
     try { frame = source ? await source(maxEdge) : null; } catch { frame = null; }
     if (this.worker !== worker || !this.calls.has(id)) return;
-    try { worker.postMessage({ kind: 'source', id, frame } satisfies PromptSegmentationRequest); }
+    // A source read is a fresh readback the page does not touch again, so a whole buffer moves instead of being cloned.
+    const transfer = frame && ownsWholeBuffer(frame.rgba) ? [frame.rgba.buffer as ArrayBuffer] : [];
+    try { worker.postMessage({ kind: 'source', id, frame } satisfies PromptSegmentationRequest, transfer); }
     catch { worker.postMessage({ kind: 'source', id, frame: null } satisfies PromptSegmentationRequest); }
   }
 
@@ -122,12 +128,14 @@ export class PromptSegmentationClient {
    * Point or Brush mark in one call: decodes, and when the photo is not resident encodes `frame()` first. `frame` is
    * called at most once, only when needed.
    */
-  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead }): Promise<PromptOutcome<PromptMask>> {
+  async select(options: { sampleKey: string; frame: () => PromptFrame | Promise<PromptFrame>; points: readonly PromptPoint[]; mode: PromptMode; output: { width: number; height: number }; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; source?: PromptSourceRead; frameOwned?: boolean }): Promise<PromptOutcome<PromptMask>> {
     const first = await this.decode(options);
     if (first.ok || first.reason !== 'not-encoded') return first;
     let frame: PromptFrame;
     try { frame = await options.frame(); } catch { return { ok: false, reason: 'failed' }; }
-    const encoded = await this.encode({ ...options, frame, transfer: false });
+    // `frameOwned`: the caller says `frame()` returns a fresh readback it never reads again, so the buffer moves, not copies.
+    const transfer = options.frameOwned === true && ownsWholeBuffer(frame.rgba);
+    const encoded = await this.encode({ ...options, frame, transfer });
     if (!encoded.ok) return encoded;
     return this.decode(options);
   }
@@ -145,6 +153,11 @@ export class PromptSegmentationClient {
     const calls = [...this.calls.entries()]; this.calls.clear();
     for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'cancelled' });
   }
+}
+
+/** True when `view` is its buffer's every byte, so moving the buffer moves nothing the view does not cover. */
+function ownsWholeBuffer(view: Uint8Array): boolean {
+  return view.buffer instanceof ArrayBuffer && view.byteOffset === 0 && view.byteLength === view.buffer.byteLength;
 }
 
 function failure(reply: Terminal): { ok: false; reason: PromptUnavailableReason } {

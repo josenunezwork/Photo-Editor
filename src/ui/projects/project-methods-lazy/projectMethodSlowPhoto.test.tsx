@@ -135,10 +135,12 @@ it('shows the saved retry count in a tab that is not running the job, as after a
 });
 
 it('counts a photo once when it is both saved and in the running tab', async () => {
-  savedEvents.value = [{ jobId: 'job', sequence: 1, createdAt: 1, payload: { type: 'info', message: projectMethodWorkerRetryNote(2) } }];
+  const note = (sequence: number, ordinal: number) => ({ jobId: 'job', sequence, createdAt: 1, payload: { type: 'info', message: projectMethodWorkerRetryNote(ordinal) } });
+  savedEvents.value = [note(1, 1), note(2, 2)];
   poolProgress.mockImplementation(jobId => jobId === 'job' ? { retried: 2, retriedOrdinals: [0, 2], pending: [] } : null);
   renderReview(job());
-  expect(await screen.findByText(RUNNING_COPY.retried(2))).toBeTruthy();
+  // Photo 1 is only in the saved notes, so 3 appears only once they have loaded; photo 2 is in both and counts once.
+  expect(await screen.findByText(RUNNING_COPY.retried(3))).toBeTruthy();
 });
 
 it('shows no retry count and no slow photo for a paused run', async () => {

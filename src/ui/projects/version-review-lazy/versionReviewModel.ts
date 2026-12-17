@@ -48,6 +48,7 @@ export interface VersionReviewBodyProps {
   readonly prepare: (task: () => Promise<void>) => void;
   readonly openCopy: (id: string) => void;
   readonly restore: (id: string) => void;
+  readonly footerHost?: HTMLElement | null;
 }
 export interface VersionReviewView extends VersionReviewBodyProps {
   readonly Body: ComponentType<VersionReviewBodyProps> | null;

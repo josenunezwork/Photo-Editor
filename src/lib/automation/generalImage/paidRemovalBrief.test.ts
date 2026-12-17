@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerProgramWirePart } from './layerProgramContract';
 import { paidPatchPrompt } from './paidPatchPrompt';
-import { PAID_REMOVAL_BRIEF_MAX_CHARS, paidRemovalBrief, paidRemovalBriefFields } from './paidRemovalBrief';
+import { paidRemovalBrief, paidRemovalBriefFields } from './paidRemovalBrief';
 
 const working = { width: 1536, height: 1024 };
 const box = (x0: number, y0: number, x1: number, y1: number) => ({
@@ -25,10 +25,10 @@ describe('paid removal brief', () => {
   it('names the target and the reliable neighbours the crop shows, never the reviewer sentence', () => {
     const fields = paidRemovalBriefFields({ where: { part: 'cable' }, parts, roi, working });
     expect(fields).toEqual({ target: 'white charging cable', keep: ['wristwatch', 'ceramic bowl'] });
-    // A keep-list that does not fit the slot budget is dropped whole, never cut mid-phrase.
-    expect(paidRemovalBrief(fields)).toBe('the surface continuing unbroken where the white charging cable was, and the wristwatch left intact');
+    expect(paidRemovalBrief(fields)).toBe('the surface continuing unbroken where the white charging cable was, and the wristwatch and the ceramic bowl left intact');
     expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'bowl'] })).toBe('the surface continuing unbroken where the cable was, and the watch and the bowl left intact');
-    expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'bowl', 'long wooden dresser drawer'] })).toBe('the surface continuing unbroken where the cable was, and the watch and the bowl left intact');
+    // A neighbour that does not fit is left out whole, never cut mid-name.
+    expect(paidRemovalBrief({ target: 'cable', keep: ['watch', 'w'.repeat(160)] })).toBe('the surface continuing unbroken where the cable was, and the watch left intact');
   });
 
   it('is the same words on every run for the same scene and zone', () => {
@@ -45,14 +45,21 @@ describe('paid removal brief', () => {
     expect(fields.keep).toHaveLength(3);
   });
 
-  it('reaches the provider brief whole, as one clause of the remove template, even with every frame edge named', () => {
+  it('shortens a long name instead of replacing it with "the marked object"', () => {
+    // Saved call 2026-12-09: this name was replaced, and the paid image came back with the cup still there.
+    expect(paidRemovalBrief({ target: 'white ribbed cup holding two toothbrushes on the left of the counter', keep: [] }))
+      .toBe('the surface continuing unbroken where the white ribbed cup holding two toothbrushes was');
+  });
+
+  it('does not pass on labels that say how the device found a part', () => {
+    const found = [part('m', 'custom', 'matching colour', box(630, 0, 700, 90)), part('w', 'backdrop-wall', 'upper wall/background plane', box(600, 0, 1536, 600))];
+    const fields = paidRemovalBriefFields({ where: { part: 'm' }, parts: found, roi, working });
+    expect(fields).toEqual({ target: 'marked object', keep: ['upper wall'] });
+  });
+
+  it('reaches the provider request as an instruction that names the target and the neighbours', () => {
     const detail = paidRemovalBrief(paidRemovalBriefFields({ where: { part: 'cable' }, parts, roi, working }));
-    const longest = 'x'.repeat(PAID_REMOVAL_BRIEF_MAX_CHARS);
-    for (const text of [detail, longest]) {
-      const prompt = paidPatchPrompt(text, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top', 'right'] });
-      expect(prompt).toContain(`continue the surrounding surface, with ${text}. Match`);
-    }
-    expect(paidPatchPrompt(longest, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top', 'right', 'bottom', 'left'] })).toContain(longest);
-    expect(paidRemovalBrief({ target: 'y'.repeat(60), keep: [] })).toBe('the surface continuing unbroken where the marked object was');
+    expect(paidPatchPrompt(detail, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top'] }))
+      .toContain('remove the white charging cable, together with any shadow, leaving the wristwatch and the ceramic bowl untouched. Fill');
   });
 });

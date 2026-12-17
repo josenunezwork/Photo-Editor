@@ -89,7 +89,17 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   tryHeldAgain: 'Try Held Again with Other Settings…',
   runRest: (count: number) => `Run the ${count} Left`,
   runRestHelp: 'Open Run for only the photos this run did not reach.',
-  notYetSeen: (count: number) => `${count} not yet seen · seen means scrolled past, not inspected`,
+  /** A More item's Meta line while Review is busy: why it is greyed out and what ends the wait. */
+  busyReason: {
+    keep: 'Wait until the photos are kept, or press Stop',
+    keepOne: 'Wait until the photo is kept',
+    undo: 'Wait for Undo to finish',
+    undoAll: 'Wait for Undo to finish, or press Stop',
+    groupResolve: 'Wait for the decision to save',
+    saveLook: 'Wait for the Look to save',
+  },
+  checkingLookReason: 'Checking the Look is up to date',
+  notYetSeen: (count: number) => `${count} not yet seen`,
   showUnseen: 'Show Those',
   heldSegment: (count: number) => `Held (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} held · ${checks} ${checks === 1 ? 'needs' : 'need'} a check`,

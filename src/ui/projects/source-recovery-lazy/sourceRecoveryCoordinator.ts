@@ -50,12 +50,15 @@ export function createSourceRecoveryController(ports: SourceRecoveryPorts, initi
     pending = true; stopRequested = false;
     try {
       publish({ ...view, phase: 'running', message: COPY.running, rows: view.rows.map<SourceRecoveryRow>(row => row.status === 'ready' ? { ...row, status: 'unstarted' } : row) });
+      const queued = view.rows.filter(row => row.selected && row.status === 'unstarted').length;
+      let position = 0;
       for (let index = 0; index < view.rows.length; index += 1) {
         if (stopRequested || !current()) break;
         const row = view.rows[index];
         if (!row.selected || row.status !== 'unstarted') continue;
+        position += 1;
         updateRow(index, { ...row, status: 'running' });
-        publish({ ...view, message: COPY.progress(row.target.title, index + 1, view.rows.length) });
+        publish({ ...view, message: COPY.progress(row.target.title, position, queued) });
         if (stopRequested || !current()) {
           updateRow(index, { ...row, status: 'unstarted' }); break;
         }

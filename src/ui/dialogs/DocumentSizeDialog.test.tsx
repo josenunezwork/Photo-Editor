@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '@/ui/primitives';
+import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+import { DocumentSizeDialog } from './DocumentSizeDialog';
+
+afterEach(cleanup);
+
+function renderNewDocument(overrides: {
+  dpi?: number;
+  fill?: 'transparent' | 'white' | 'foreground' | 'background';
+  height?: number;
+  includeDpi?: boolean;
+  onHeightChange?: (height: number) => void;
+  onWidthChange?: (width: number) => void;
+  width?: number;
+} = {}) {
+  const onWidthChange = overrides.onWidthChange ?? vi.fn();
+  const onHeightChange = overrides.onHeightChange ?? vi.fn();
+
+  render(
+    <TooltipProvider>
+      <DocumentSizeDialog
+        actionLabel="Create Document"
+        dpi={overrides.dpi ?? 72}
+        fill={overrides.fill ?? 'transparent'}
+        height={overrides.height ?? 1000}
+        includeDpi={overrides.includeDpi ?? true}
+        onFillChange={vi.fn()}
+        onHeightChange={onHeightChange}
+        onOpenChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onWidthChange={onWidthChange}
+        open
+        setDpi={vi.fn()}
+        title="New Document"
+        width={overrides.width ?? 1600}
+      />
+    </TooltipProvider>,
+  );
+
+  return { onHeightChange, onWidthChange };
+}
+
+describe('DocumentSizeDialog dialog language', () => {
+  it('renders a DialogIconTile header, live subtitle, and pinned footer without legacy wells', () => {
+    renderNewDocument();
+
+    const dialog = screen.getByRole('dialog', { name: 'New Document' });
+    expect(dialog.className).toContain('outline-none');
+    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
+    expect(screen.getByText('1600 × 1000 px · 72 DPI · Transparent background')).toBeTruthy();
+
+    const action = screen.getByRole('button', { name: 'Create Document' }) as HTMLButtonElement;
+    expect(action.parentElement?.className).toContain(DIALOG_PINNED_FOOTER_CLASS);
+    expect(action.form).not.toBeNull();
+
+    expect(dialog.innerHTML).not.toContain('bg-input');
+    expect(dialog.innerHTML).not.toContain('bg-accent-muted');
+    expect(dialog.innerHTML).not.toMatch(/text-\[(?:[0-9]|10)px\]/u);
+  });
+
+  it('renders preset cards at 12px+ with clear pressed state and applies chosen preset size', () => {
+    const { onHeightChange, onWidthChange } = renderNewDocument();
+
+    const printCard = screen.getByRole('button', { name: /Print/u });
+    expect(printCard.getAttribute('aria-pressed')).toBe('false');
+    expect(printCard.className).toContain('bg-control-fill');
+    expect(printCard.innerHTML).toContain('text-[12px]');
+    expect(printCard.innerHTML).not.toContain('text-[10px]');
+
+    fireEvent.click(printCard);
+    expect(onWidthChange).toHaveBeenCalledWith(2550);
+    expect(onHeightChange).toHaveBeenCalledWith(3300);
+    cleanup();
+
+    renderNewDocument({ dpi: 300, height: 3300, width: 2550 });
+    const activePrint = screen.getByRole('button', { name: /Print/u });
+    expect(activePrint.getAttribute('aria-pressed')).toBe('true');
+    expect(activePrint.className).toContain('bg-accent-surface');
+    expect(screen.getByText('px/in · 8.5 × 11 in')).toBeTruthy();
+  });
+});

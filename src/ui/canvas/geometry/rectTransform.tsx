@@ -448,16 +448,27 @@ export function CropGeometryInput({
   accessibleLabel,
   label,
   max,
+  onClamp,
   onValue,
   value,
 }: {
   accessibleLabel: string;
   label: string;
   max: number;
+  /** A typed number outside 0..max: the canvas keeps `kept`, so the strip can say why. */
+  onClamp?: (typed: number, kept: number) => void;
   onValue: (value: number) => void;
   value: number;
 }) {
   const [unfinishedText, setUnfinishedText] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  // A box drag or handle move replaces the value from outside: an unfocused
+  // draft no longer describes the crop, so the field shows the box again.
+  const [shownValue, setShownValue] = useState(value);
+  if (value !== shownValue) {
+    setShownValue(value);
+    if (!focused && unfinishedText !== null) setUnfinishedText(null);
+  }
 
   return (
     <label className="flex items-center gap-1 text-[10px] text-muted">
@@ -467,16 +478,22 @@ export function CropGeometryInput({
         className="focus-ring numeric h-7 w-14 rounded border border-border bg-input px-1.5 text-right text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         max={max}
         min={0}
+        onBlur={() => {
+          setFocused(false);
+          setUnfinishedText(null);
+        }}
         onChange={(event) => {
           const nextValue = event.currentTarget.valueAsNumber;
 
           if (Number.isFinite(nextValue)) {
             setUnfinishedText(null);
+            if (nextValue > max || nextValue < 0) onClamp?.(nextValue, Math.min(max, Math.max(0, nextValue)));
             onValue(nextValue);
           } else {
             setUnfinishedText(event.currentTarget.value);
           }
         }}
+        onFocus={() => setFocused(true)}
         step={1}
         type="number"
         value={unfinishedText ?? value}

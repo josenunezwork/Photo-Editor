@@ -8,7 +8,7 @@
 //   Nothing is downloaded and nothing leaves the device: the children read stdin and write stdout only.
 // - SAM trust, as the engine's sam31Runner.ts: before a SAM child starts, the BPE vocabulary under `sam31CodeRoot` must
 //   be a plain file (not a link) with the pinned SHA-256 and the `muggled_sam` Python tree must have the pinned digest.
-//   Anything else leaves sam31 out of `models.status` (IS-Net unaffected). One verdict serves one spawn, not each request.
+//   Anything else leaves sam31 out of `models.status` (IS-Net unaffected). Checked before every spawn, not each request.
 // - Core ML: the child gets `--coreml-cache` under the same conditions the engine uses (macOS, a compiled encoder for
 //   this checkpoint and OS major under `~/Library/Caches/GIMPshop Web/sam31-coreml`, built by the coremltools version
 //   installed beside `modelsPython`); otherwise it encodes on MPS. The shell reads no engine setting or environment.
@@ -549,7 +549,7 @@ function nodeDeps(context: SectionContext): ModelsDeps {
 export interface ModelsSection extends DesktopSection {
   /** For the tests: the supervisor of each model. */
   readonly supervisors: Readonly<Record<DesktopModel, ModelSupervisor>>;
-  /** For the tests: how many times the SAM code root was verified (once per spawn). */
+  /** For the tests: how many times the SAM code root was verified (before every spawn, and for status when not cached). */
   readonly sam31Verifications: () => number;
 }
 
@@ -559,34 +559,34 @@ export function createModelsSection(deps: ModelsDeps): ModelsSection {
   const verify = deps.verifySam31 ?? ((codeRoot: string) => sam31RuntimeTrusted(codeRoot));
   const coremlRoot = nodePath.join(deps.home, ...SAM31_COREML_CACHE_SEGMENTS);
   let verifications = 0;
-  // One verdict per spawn: taken before spawn N (while `spawned` is N - 1), it serves status and that spawn, and stays
-  // while child N runs; once child N has exited the next status or request verifies again.
-  let verdict = null as { readonly codeRoot: string; readonly spawned: number; readonly trusted: boolean } | null;
-  const sam31 = {
-    trusted: (codeRoot: string): boolean => {
-      const supervisor = supervisors.sam31;
-      const current = verdict !== null && verdict.codeRoot === codeRoot
-        && (verdict.spawned === supervisor.spawned || (supervisor.isRunning() && verdict.spawned === supervisor.spawned - 1));
-      if (!current) {
-        verifications += 1;
-        verdict = { codeRoot, spawned: supervisor.spawned, trusted: verify(codeRoot) };
-      }
-      return verdict!.trusted;
-    },
+  // The trust check runs immediately before every SAM child spawn (as sam31Runner does). The last passing verdict serves
+  // the status display only; a failed check is never kept, so a repaired install shows up at the next status call.
+  let trustedRoot = null as string | null;
+  const check = (codeRoot: string): boolean => {
+    verifications += 1;
+    const trusted = verify(codeRoot);
+    trustedRoot = trusted ? codeRoot : null;
+    return trusted;
   };
-  const samOptions = (python: string) => ({ trusted: sam31.trusted, coremlCache: () => sam31CoremlCacheRoot(python, coremlRoot, deps.platform, deps.osRelease ?? release()) });
+  const trust = {
+    spawn: check,
+    display: (codeRoot: string): boolean => trustedRoot === codeRoot || check(codeRoot),
+    // A request either reuses a running child (checked at its spawn) or spawns one, which checks then.
+    request: (): boolean => true,
+  };
+  const samOptions = (python: string, trusted: (codeRoot: string) => boolean) => ({ trusted, coremlCache: () => sam31CoremlCacheRoot(python, coremlRoot, deps.platform, deps.osRelease ?? release()) });
   const supervisors: Record<DesktopModel, ModelSupervisor> = Object.fromEntries(DESKTOP_MODELS.map(model => [model, new ModelSupervisor(
     model,
-    () => { const settings = config(); return settings === null ? null : childCommand(model, settings, deps, samOptions(settings.python)); },
+    () => { const settings = config(); return settings === null ? null : childCommand(model, settings, deps, samOptions(settings.python, trust.spawn)); },
     () => config()?.python ?? null,
     deps,
   )])) as Record<DesktopModel, ModelSupervisor>;
 
-  const status = (): { available: DesktopModel[]; reason?: DesktopErrorCode } => {
+  const status = (trusted: (codeRoot: string) => boolean): { available: DesktopModel[]; reason?: DesktopErrorCode } => {
     if (deps.platform !== 'darwin') return { available: [], reason: 'unavailable' as const };
     const settings = config();
     if (settings === null) return { available: [], reason: 'not-configured' as const };
-    const available = DESKTOP_MODELS.filter(model => !supervisors[model].isDisabled() && childCommand(model, settings, deps, samOptions(settings.python)) !== null);
+    const available = DESKTOP_MODELS.filter(model => !supervisors[model].isDisabled() && childCommand(model, settings, deps, samOptions(settings.python, trusted)) !== null);
     return available.length === 0 ? { available, reason: 'unavailable' as const } : { available };
   };
 
@@ -594,9 +594,9 @@ export function createModelsSection(deps: ModelsDeps): ModelsSection {
     supervisors,
     sam31Verifications: () => verifications,
     handlers: {
-      'models.status': () => status(),
+      'models.status': () => status(trust.display),
       'models.segment': async (request) => {
-        if (!status().available.includes(request.model)) throw codeError('unavailable');
+        if (!status(trust.request).available.includes(request.model)) throw codeError('unavailable');
         const id = ++nextId;
         const exchange = request.model === 'isnet' ? () => isnetExchange(id, request) : () => samExchange(id, request);
         return supervisors[request.model].segment(exchange);

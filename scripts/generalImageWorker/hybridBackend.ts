@@ -60,12 +60,15 @@ export function createGeneralImageHybridBackend(
     async status(signal) {
       const { plannerStatus, criticStatus, resolved } = await resolvePolicies(signal);
       // Collection sample selection and variant selection assume one homogeneous model policy; disable them in hybrid mode.
-      const { collectionSelection: _collectionSelection, providerState: _plannerProviderState, ...baseStatus } = plannerStatus;
+      const { collectionSelection: _collectionSelection, providerState: _plannerProviderState, engineProblem: _plannerEngineProblem, newerModels: plannerNewerModels = [], ...baseStatus } = plannerStatus;
       // A limited critic stops review turns as surely as a limited planner stops planning; report whichever is set.
       // When the hybrid is not ready, only the side that is not ready explains why; a ready side's advisory limit would mask it.
       const providerState = resolved.ready
         ? plannerStatus.providerState ?? criticStatus.providerState
         : (plannerStatus.providerReady ? undefined : plannerStatus.providerState) ?? (criticStatus.providerReady ? undefined : criticStatus.providerState);
+      // A side that cannot serve names why (a missing tool or key); a ready side's problem would mask it.
+      const engineProblem = (plannerStatus.providerReady ? undefined : plannerStatus.engineProblem) ?? (criticStatus.providerReady ? undefined : criticStatus.engineProblem);
+      const newerModels = [...new Set([...plannerNewerModels, ...criticStatus.newerModels ?? []])];
       return {
         ...baseStatus,
         provider: resolved.hybridPolicy.plannerProvider,
@@ -73,6 +76,8 @@ export function createGeneralImageHybridBackend(
         providerReady: resolved.ready,
         modelRouting: resolved.hybridPolicy,
         ...(providerState ? { providerState } : {}),
+        ...(engineProblem ? { engineProblem } : {}),
+        ...(newerModels.length ? { newerModels } : {}),
       };
     },
     async propose(request, signal, deadlineAt) {
@@ -109,6 +114,8 @@ export function createGeneralImageHybridBackend(
             stampReceipt(error.receipt, current.hybridPolicy.policyId, routeProvider),
             error.detail,
             error.refusalCause,
+            undefined,
+            error.problem,
           );
         }
         throw error;

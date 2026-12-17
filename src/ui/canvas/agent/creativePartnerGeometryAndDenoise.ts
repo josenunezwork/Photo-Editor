@@ -1,4 +1,8 @@
-import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
+import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
+import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES, RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION } from '@/engine/gl/rawTextureSnapshot';
+import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResourcePlane';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -18,12 +22,13 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId } from '@/model/Layer';
+import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 
-/** Draft preview edge for destructive denoise, matching desktop viewport width inside NLM's 1024 cap. */
-export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 896;
+/** Draft size for noise reduction: about twice a desktop view of the photo, so fine texture that Keep leaves also shows in the draft. */
+export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 1792;
 
 export type DenoiseKernelRunnerV1 = (
   pixels: Uint8Array,
@@ -177,12 +182,13 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
       const identity = host.nextIdentity('ask-denoise', 'base', 0);
       const copy = new Uint8ClampedArray(pixels.length);
       copy.set(pixels);
-      const searchRadius = Math.max(width, height) <= CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 ? 4 : 5;
       const outcome = await host.run(
         {
           identity,
           method: 'denoiseImage',
-          params: { patchRadius: 2, searchRadius, h },
+          // The menu's own filter and window. The draft's reduced picture is measured and cleaned the same way, which is
+          // the closest a smaller picture comes to the kept one.
+          params: { patchRadius: 2, searchRadius: 5, h },
           width,
           height,
           pixels: copy,
@@ -202,7 +208,7 @@ export function createSessionDenoiseRunnerV1(customRunner?: DenoiseKernelRunnerV
 
 /**
  * Applies straighten rotation to a transient preview document. Without an explicit crop rect,
- * raster layers scale uniformly so the inscribed auto-cropped rectangle fills the frame.
+ * raster layers and the masks of looks scale uniformly so the inscribed auto-cropped rectangle fills the frame.
  */
 export function applyStraightenPreviewTransformV1(
   document: Document,
@@ -219,8 +225,9 @@ export function applyStraightenPreviewTransformV1(
   const center = { x: document.width / 2, y: document.height / 2 };
   return {
     ...rotated,
-    layers: rotated.layers.map(layer => {
-      if (layer.type !== 'raster') return layer;
+    layers: rotated.layers.map(rotatedLayer => {
+      if (rotatedLayer.type !== 'raster' && !rotatedLayer.hasMask) return rotatedLayer;
+      const layer = mapLayerMaskOffset(rotatedLayer, offset => ({ x: offset.x * zoomFactor, y: offset.y * zoomFactor }));
       if (layer.quad) {
         const quad = layerQuadFromCorners(
           layer.quad.corners.map(point => ({
@@ -256,10 +263,15 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   const { compiledDocument, sourceDocument, renderer, denoisePermille, signal, runDenoise } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
+  // The photo layer's own pixels, as Keep reads them. After a kept crop or rotation that layer is larger than the
+  // canvas or turned, and it stays where it is in the draft.
+  const { w: width, h: height } = baseLayer.sourceSize;
   const plainBase: Document = {
     ...sourceDocument,
+    width,
+    height,
     selection: null,
-    layers: [{ ...baseLayer, effects: [] }],
+    layers: [{ ...baseLayer, effects: [], offset: { x: 0, y: 0 }, size: { w: width, h: height }, rotation: 0, quad: undefined }],
   };
   renderer.invalidate();
   const sample = renderer.captureCompositeSample(plainBase, CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1);
@@ -311,6 +323,21 @@ export function buildGeometryKeepOperationV1(
 }
 
 /**
+ * The framed photo's layers with the draft's look. A look kept earlier that the draft replaces is no longer in the
+ * compiled document, so its layer goes too: left in place, both looks would apply.
+ */
+export function framedLayersWithLookV1(after: Document, compiled: Document,
+  pick: (effects: readonly AdjustmentNode[]) => readonly AdjustmentNode[] = effects => effects): Layer[] {
+  const size = { w: after.width, h: after.height };
+  const framed = new Map(after.layers.map(layer => [layer.id, layer]));
+  return compiled.layers.flatMap(layer => {
+    const existing = framed.get(layer.id), effects = structuredClone([...pick(layer.effects)]);
+    return existing ? [{ ...existing, effects }]
+      : effects.length ? [{ ...structuredClone(layer), effects, size: { ...size }, sourceSize: { ...size } }] : [];
+  });
+}
+
+/**
  * Raster effects ahead of the frame stay on the source raster. Later effects need the
  * cropped backdrop, where a spatial filter can no longer sample pixels outside the frame.
  */
@@ -330,18 +357,88 @@ export function installOrderedFrameEffectsV1(
     trailing.push(effect);
     return false;
   });
-  const layers = after.layers.map((layer, index) =>
-    index === 0 ? { ...layer, effects: beforeOnly(compiled.layers[0]?.effects ?? layer.effects) } : layer);
-  const size = { w: after.width, h: after.height };
-  for (const layer of compiled.layers.slice(after.layers.length)) {
-    const effects = beforeOnly(layer.effects);
-    if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
-  }
+  const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) layers.push(createAdjustmentLayer({
     id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
   }));
   return { ...after, layers };
+}
+
+export type FrameMaskRequestV1 = Extract<TransientLayerResourceRequestV1, { kind: 'mask' }>;
+
+/** Runs Keep's own resource transform over captured textures, and always frees them. */
+function cutWithKeepTransformV1<T>(work: DocumentGeometryResourceWork, capture: () => AgentDocumentGeometryResourceBundle,
+  read: (cut: AgentDocumentGeometryResourceBundle) => T): T | null {
+  let before: AgentDocumentGeometryResourceBundle | null = null, cut: AgentDocumentGeometryResourceBundle | null = null;
+  try {
+    before = capture();
+    cut = transformDocumentGeometryResourceBundle(work, before, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    return read(cut);
+  } catch { return null; } finally {
+    disposeAgentDocumentGeometryResourceBundle(before);
+    disposeAgentDocumentGeometryResourceBundle(cut);
+  }
+}
+
+/**
+ * The masks of the look layers a crop or turn cuts onto the new frame, cut by Keep's own code
+ * (`transformDocumentGeometryResourceBundle`), for the cropped photo a preview shows (`shown`). A preview may not touch
+ * a layer's own mask, so `rename` gives each of those layers a new id and `masks` carries its cut mask for that id.
+ * Null when a mask cannot be read.
+ */
+export async function cutLookMasksOnFrameV1(plan: DocumentGeometryPlan, shown: Document,
+  renderer: Pick<Compositor, 'captureAgentDocumentGeometryResources' | 'prepareAgentDocumentGeometryResources'>):
+  Promise<Readonly<{ rename: (document: Document) => Document; masks: readonly FrameMaskRequestV1[] }> | null> {
+  const work = planDocumentGeometryResources(plan);
+  const looks = new Set(plan.expectedDocument.layers.filter(layer => layer.type !== 'raster' && layer.hasMask && layer.maskEnabled
+    && shown.layers.some(placed => placed.id === layer.id && placed.hasMask && placed.maskEnabled)).map(layer => layer.id));
+  const picked = work.beforePlan.flatMap((entry, index) => entry.mask && looks.has(entry.layerId) ? [index] : []);
+  if (picked.length === 0) return { rename: document => document, masks: [] };
+  // The renderer reads textures for a crop only once its codec is ready, as Keep's own crop waits for it.
+  try { await renderer.prepareAgentDocumentGeometryResources(); } catch { return null; }
+  const slice = { ...work, beforePlan: picked.map(index => work.beforePlan[index]!), afterPlan: picked.map(index => work.afterPlan[index]!) };
+  const cut = cutWithKeepTransformV1(slice, () => renderer.captureAgentDocumentGeometryResources(slice.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
+    bundle => bundle.entries.map(entry => {
+      const { mask } = entry;
+      if (!mask || !(mask.data instanceof Uint8Array)) throw new Error('cp-frame-mask-unreadable');
+      // Mask textures hold their value in every channel, in WebGL's lower-left rows, as a transient mask takes them.
+      const data = new Float32Array(mask.width * mask.height);
+      for (let index = 0; index < data.length; index += 1) data[index] = mask.data[index * 4]! / 255;
+      return { from: entry.layerId, mask: Object.freeze({ kind: 'mask' as const, layerId: createId('cp-frame-mask'), width: mask.width, height: mask.height, data }) };
+    }));
+  if (!cut) return null;
+  const ids = new Map(cut.map(({ from, mask }) => [from, mask.layerId]));
+  return {
+    masks: cut.map(({ mask }) => mask),
+    rename: document => ({ ...document, activeLayerId: document.activeLayerId !== null ? ids.get(document.activeLayerId) ?? document.activeLayerId : null,
+      layers: document.layers.map(layer => ids.has(layer.id) ? { ...layer, id: ids.get(layer.id)! } : layer) }),
+  };
+}
+
+/**
+ * An area's mask (top-down rows, 0 to 255) cut by a crop that turns or reads between pixels, with Keep's own code, as
+ * Keep cuts the mask of a look already on the photo. Null when it cannot be cut.
+ */
+export function cutAreaMaskOnFrameV1(alpha8: Uint8Array, width: number, height: number, crop: CropOperation,
+  outputWidth: number, outputHeight: number): Uint8Array | null {
+  // Mask textures hold their value in every channel, in WebGL's lower-left rows.
+  const rows = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = ((height - 1 - y) * width + x) * 4;
+    rows.fill(alpha8[y * width + x]!, at, at + 4);
+  }
+  const layerId = 'area';
+  const work: DocumentGeometryResourceWork = { operation: crop,
+    beforePlan: [{ layerId, source: false, mask: true, width, height }], afterPlan: [{ layerId, source: false, mask: true, width: outputWidth, height: outputHeight }] };
+  const snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-mask' as const, width, height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8' as const, data: rows };
+  return cutWithKeepTransformV1(work, () => ({ entries: [{ layerId, source: null, mask: snapshot }], byteLength: rows.length }), bundle => {
+    const mask = bundle.entries[0]?.mask;
+    if (!mask || !(mask.data instanceof Uint8Array)) throw new Error('cp-area-mask-unreadable');
+    const out = new Uint8Array(outputWidth * outputHeight);
+    for (let y = 0; y < outputHeight; y += 1) for (let x = 0; x < outputWidth; x += 1) out[y * outputWidth + x] = mask.data[((outputHeight - 1 - y) * outputWidth + x) * 4]!;
+    return out;
+  });
 }
 
 export const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;

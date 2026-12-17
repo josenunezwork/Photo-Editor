@@ -4,11 +4,59 @@ import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
 
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia(REDUCED_MOTION);
+    const changed = () => setReduced(media.matches);
+    changed();
+    media.addEventListener('change', changed);
+    return () => media.removeEventListener('change', changed);
+  }, []);
+  return reduced;
+}
+
+/** Selected is shape as well as colour: a 2px Ask ring (the border) and this small check in the corner. */
+function SelectedCheck() {
+  return <svg aria-hidden="true" data-general-image-selected-check="true" viewBox="0 0 16 16" className="absolute right-0.5 top-0.5 h-3 w-3">
+    <circle cx="8" cy="8" r="7.25" fill="var(--ask)" stroke="var(--bg-panel)" strokeWidth="1.5" />
+    <path d="M4.5 8.4l2.3 2.3 4.7-4.9" fill="none" stroke="var(--bg-panel)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
+const THUMB_LIFT = 'transition-transform duration-150 hover:-translate-y-px motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+
+function thumbBorder(selected: boolean): string { return selected ? 'border-ask' : 'border-border'; }
+
+/** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every 1.4s, and a small Ask spark at the centre. */
+function DraftingSlot() {
+  const reduced = useReducedMotion();
+  return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised [--sheen:0.12] [[data-theme=light]_&]:[--sheen:0.55]">
+    <svg viewBox="0 0 44 36" className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="drafting-sheen" gradientTransform="rotate(20)">
+          <stop offset="0" stopColor="#fff" style={{ stopOpacity: 0 }} />
+          <stop offset="0.5" stopColor="#fff" style={{ stopOpacity: 'var(--sheen)' }} />
+          <stop offset="1" stopColor="#fff" style={{ stopOpacity: 0 }} />
+        </linearGradient>
+      </defs>
+      {reduced ? null : <rect x="-14" y="-6" width="14" height="48" fill="url(#drafting-sheen)">
+        <animateTransform attributeName="transform" type="translate" from="0 0" to="58 0" dur="1.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
+      </rect>}
+      <path d="M22 11 L23.8 16.2 L29 18 L23.8 19.8 L22 25 L20.2 19.8 L15 18 L20.2 16.2 Z" fill="var(--ask)" />
+    </svg>
+  </span>;
+}
+
 function Thumbnail({ candidate, number, local, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; local: boolean; selected: boolean; disabled: boolean; onSelect: () => void }>) {
   const url = useCandidateImageUrl(candidate.pixels);
   const label = local ? COPY.localOption(number, candidate.localVariant?.option) : COPY.option(number);
-  return <button type="button" className={`focus-ring relative h-8 w-9 shrink-0 overflow-hidden rounded border-2 ${selected ? 'border-action-border' : 'border-border'}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
+  return <button type="button" className={`focus-ring relative h-8 w-9 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onPointerEnter={onSelect} onFocus={onSelect} onClick={onSelect}>
     {url ? <img src={url} alt="" className="h-full w-full object-contain checkerboard" /> : null}
+    {selected ? <SelectedCheck /> : null}
     <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[10px] text-primary">{String(number)}</span>
   </button>;
 }
@@ -68,7 +116,7 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
         </div>;
       })}
       {drafting ? <div className="grid shrink-0 justify-items-center gap-0.5" data-general-image-try="drafting">
-        <span aria-hidden="true" className="h-10 w-12 animate-pulse rounded border-2 border-dashed border-border bg-panel-raised" />
+        <DraftingSlot />
         <span className="text-[10px] leading-3 text-secondary">{copy.drafting}</span>
       </div> : null}
     </div>
@@ -77,8 +125,20 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
 }
 
 function TryThumbnail({ candidate, number, label, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; label: string; selected: boolean; disabled: boolean; onSelect: () => void }>) {
-  return <button type="button" className={`focus-ring relative h-10 w-12 shrink-0 overflow-hidden rounded border-2 animate-fade-in ${selected ? 'border-action-border' : 'border-border'}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onClick={onSelect}>
+  const button = useRef<HTMLButtonElement>(null);
+  const reduced = useReducedMotion();
+  // A new try arrives with a 180ms scale-in and a one-shot Ask ring flash; reduced motion gets neither.
+  useEffect(() => {
+    const node = button.current;
+    if (reduced || !node || typeof node.animate !== 'function') return;
+    const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const scale = node.animate([{ transform: 'scale(0.92)', opacity: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 180, easing });
+    const ring = node.animate([{ boxShadow: '0 0 0 3px var(--ask)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 320, easing });
+    return () => { scale.cancel(); ring.cancel(); };
+  }, [reduced]);
+  return <button ref={button} type="button" data-general-image-try-button="true" className={`focus-ring relative h-10 w-12 shrink-0 overflow-hidden rounded border-2 ${THUMB_LIFT} ${thumbBorder(selected)}`} aria-label={label} title={label} aria-pressed={selected} disabled={disabled} onClick={onSelect}>
     <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-full w-full checkerboard" alt="" />
+    {selected ? <SelectedCheck /> : null}
     <span className="absolute bottom-0 right-0 rounded-tl bg-panel px-1 text-[10px] text-primary">{String(number)}</span>
   </button>;
 }

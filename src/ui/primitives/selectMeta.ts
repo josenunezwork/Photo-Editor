@@ -1,6 +1,8 @@
 export interface SelectMetaOption {
   label: string;
   value: string;
+  /** Accessible name when it should differ from `label` (for example an ordinal plus the full name). */
+  ariaLabel?: string;
 }
 
 export interface SelectMetaOptionGroup {

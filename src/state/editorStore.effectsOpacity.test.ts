@@ -26,7 +26,7 @@ describe('setEffectsOpacity', () => {
     const [first, second] = effects();
     store().setEffectsOpacity(store().activeLayerId!, [{ nodeId: first!.id, opacity: -1 }, { nodeId: second!.id, opacity: 2 }]);
     expect(effects().map((effect) => effect.opacity)).toEqual([0, 1]);
-    expect(store().history.undoStack.map((command) => command.label)).toEqual(['Change effect opacity']);
+    expect(store().history.undoStack.map((command) => command.label)).toEqual(['Change opacity of 2 effects']);
     store().setEffectsOpacity(store().activeLayerId!, [{ nodeId: first!.id, opacity: 0.3 }, { nodeId: second!.id, opacity: 0.4 }]);
     expect(store().history.undoStack).toHaveLength(2);
     store().undo();

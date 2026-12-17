@@ -141,6 +141,22 @@ describe('pinned color samplers', () => {
     expect(loadPinnedColorSamplers(storage).map((record) => record.id)).toEqual(['first', 'second']);
   });
 
+  it('keeps a stored old default name unchanged and names new pins and nameless records Saved pick', () => {
+    const storage = new MemoryStorage();
+    const first = createRecord('first');
+    storage.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      records: [{ ...first, name: 'Pinned readout 2' }, { ...first, id: 'nameless', name: undefined }],
+    }));
+
+    const loaded = loadPinnedColorSamplers(storage);
+    expect(loaded[0]!.name).toBe('Pinned readout 2');
+    expect(loaded[1]!.name).toBe('Saved pick 2');
+    expect(createPinnedColorSampler(
+      { hex: '#ABC', target: 'foreground', source: 'layer', sampleSize: 3, x: 1, y: 2 }, context, { id: 'n', now: 1 },
+    )?.name).toBe('Saved pick');
+  });
+
   it('fails closed when storage is corrupt or unavailable', () => {
     const corrupt = new MemoryStorage();
     corrupt.setItem(PINNED_COLOR_SAMPLERS_STORAGE_KEY, '{not json');

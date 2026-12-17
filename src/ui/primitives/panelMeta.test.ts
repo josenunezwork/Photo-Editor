@@ -4,14 +4,15 @@ import { panelHeaderBadgeClassName, panelHeaderToggleMeta } from './Panel';
 
 describe('panelHeaderToggleMeta', () => {
   it('labels collapsed and expanded panel headers as actions', () => {
-    expect(panelHeaderToggleMeta('Layers', true)).toEqual({
+    expect(panelHeaderToggleMeta('Layers', true, undefined, 'MacIntel')).toEqual({
       ariaLabel: 'Expand Layers panel',
-      tooltip: 'Expand Layers panel. Option-click to show only this panel',
+      tooltip: 'Expand Layers (⌥-click: only this panel)',
     });
-    expect(panelHeaderToggleMeta('Layers', false)).toEqual({
+    expect(panelHeaderToggleMeta('Layers', false, undefined, 'MacIntel')).toEqual({
       ariaLabel: 'Collapse Layers panel',
-      tooltip: 'Collapse Layers panel. Option-click to show only this panel',
+      tooltip: 'Collapse Layers (⌥-click: only this panel)',
     });
+    expect(panelHeaderToggleMeta('Layers', false, undefined, 'Win32').tooltip).toBe('Collapse Layers (Alt-click: only this panel)');
   });
 
   it('includes live badge context in the panel header affordance', () => {
@@ -19,10 +20,11 @@ describe('panelHeaderToggleMeta', () => {
       panelHeaderToggleMeta('History', false, {
         ariaLabel: '3 undo states and 1 redo state',
         tooltip: '3 undo states and 1 redo state',
-      }),
+      }, 'MacIntel'),
     ).toEqual({
+      // The counts stay in the accessible name only; the tooltip does not repeat them.
       ariaLabel: 'Collapse History panel. 3 undo states and 1 redo state',
-      tooltip: 'Collapse History panel. 3 undo states and 1 redo state. Option-click to show only this panel',
+      tooltip: 'Collapse History (⌥-click: only this panel)',
     });
   });
 });

@@ -6,6 +6,11 @@ export const ASK_DRAFT_BAR_COPY = Object.freeze({
   draft: 'Draft',
   /** Beside the name while a Keep settles; short so the name keeps its room (the panel says it in full). */
   keeping: 'Keeping…',
+  /** A Keep the host refused; read beside the name on the bar and in the panel's Keep row, for that draft only. */
+  keepFailed: 'Not kept. Try Keep again.',
+  /** The photo could not be read to check the draft, after several tries. */
+  unchecked: 'Can’t check yet.',
+  uncheckedReason: 'Ask can’t read the photo right now, so this draft isn’t checked and can’t be kept yet. You can discard it or ask again.',
   /** A Keep's History step, named as the bar named its draft. */
   historyLabel: (name: string) => `Ask: ${name}`,
   /** The draft named by what is on the photo now: "Warmer +33%". */
@@ -67,6 +72,11 @@ export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefine
 /** A signed per-cent with no space before the sign's number or the per-cent sign: "+33%", "−12%". */
 export function askDraftPercent(percent: number): string {
   return `${percent > 0 ? '+' : percent < 0 ? '−' : ''}${String(Math.abs(percent))}%`;
+}
+
+/** A look as a short label: "Brighter, +0.35 EV." reads "Brighter", since the amount is what the slider beside it changes. */
+export function askLookLabel(description: string): string {
+  return description.trim().replace(/\.$/u, '').replace(/\s*\(“[^)]*”\)$/u, '').replace(/,\s*[+−-]?\d[\d.,]*\s*(?:%|EV)$/u, '');
 }
 
 /** The bar's per-cents carry no space ("Warmer, +26 %" reads "Warmer, +26%"). */

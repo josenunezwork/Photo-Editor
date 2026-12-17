@@ -207,7 +207,10 @@ export function useTextMetricEntry(context: Context) {
         try { observe(entry); }
         catch { stopObservation(); entry.owner = null; }
       }
-      expose(result === 'applied' ? COPY.applied(entry.label) : COPY.unchanged(entry.label));
+      // A typed number outside the field's range is kept at the bound; say so in place of applied/unchanged.
+      const kept = Math.min(entry.bounds.max, Math.max(entry.bounds.min, value!));
+      expose(kept !== value ? COPY.clamped(entry.label, value!, kept)
+        : result === 'applied' ? COPY.applied(entry.label) : COPY.unchanged(entry.label));
     };
     const compose = (input: HTMLInputElement, start: boolean) => {
       const entry = live.entry;

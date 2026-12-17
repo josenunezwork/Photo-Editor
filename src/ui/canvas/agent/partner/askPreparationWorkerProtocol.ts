@@ -1,6 +1,6 @@
 import {
   analyseLightBackground,
-  lightBackgroundSubjectMask,
+  lightBackgroundLookMaskV1,
   type LightBackgroundMask,
   type LightBackgroundReference,
 } from '@/lib/automation/agent/creativePartner/lightBackground';
@@ -346,7 +346,7 @@ export async function executeAskPreparationRequest(
         const sample = { width: request.width, height: request.height, data: request.rgba };
         lightReference = analyseLightBackground(sample);
         if (lightReference) {
-          lightMask = lightBackgroundSubjectMask(sample, lightReference, request.cachedLightMask ?? null);
+          lightMask = lightBackgroundLookMaskV1(sample, lightReference, request.cachedLightMask ?? null);
         }
       }
       const transfer: Transferable[] = [];

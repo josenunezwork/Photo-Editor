@@ -14,6 +14,7 @@ export const SAVED_SELECTION_METADATA_COPY = Object.freeze({
 
 export const SAVED_SELECTION_MANAGEMENT_HOST_COPY = Object.freeze({
   title: 'Manage Saved Selections',
+  subtitle: 'Rename or delete, one at a time',
   description: 'Rename or delete stored selections one at a time. Each change has one Undo entry; the active selection stays unchanged.',
   loading: 'Loading saved-selection management…',
   failed: 'Saved-selection management could not load. Close this review and open it again when the feature is available.',

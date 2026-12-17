@@ -91,7 +91,7 @@ describe('InstantEffectPill', () => {
   it('Less publishes one History command per press and the pill follows the effect', async () => {
     await run(() => store().addEffectToActiveLayer('gaussian-blur'));
     for (let press = 0; press < 3; press += 1) fireEvent.click(screen.getByRole('button', { name: 'Less Gaussian Blur' }));
-    expect(labels()).toEqual(['Add Gaussian Blur', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y', 'Gaussian Blur: Size X, Size Y']);
+    expect(labels()).toEqual(['Add Gaussian Blur', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius', 'Gaussian Blur: Radius']);
     expect(effects()[0]?.params).toMatchObject({ stdDevX: 0, stdDevY: 0 });
     expect(effects()[0]?.opacity ?? 1).toBe(1);
     expect(pill()?.textContent).toContain('Radius 0 px');

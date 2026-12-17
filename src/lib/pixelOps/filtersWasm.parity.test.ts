@@ -13,6 +13,7 @@ import {
 import { medianFilter } from './median';
 import { multiScaleRetinex, type RetinexOptions } from './retinex';
 import { resizeExportPixels } from '@/lib/export/resize';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import type { RgbaImage } from './rgbaImage';
 
 type AlphaKind = 'opaque' | 'holes' | 'ramp';
@@ -149,6 +150,59 @@ describe('filters.wasm export resize', () => {
       }
     }
   });
+
+  it('banded resize_rgba_band is bit-identical to single-pass resize_rgba across shrink, enlarge, and alpha modes', async () => {
+    const tables = new Float32Array(511);
+    for (let k = 0; k < 256; k += 1) tables[k] = srgbToLinearChannel(k / 255);
+    for (let k = 1; k < 256; k += 1) tables[255 + k] = srgbToLinearChannel((k - 0.5) / 255);
+    for (const [sw, sh, tw, th] of CASES) {
+      for (const kind of ['opaque', 'holes', 'ramp'] as const) {
+        const img = synthetic(sw, sh, kind, sw * 5 + sh);
+        const source = { width: sw, height: sh, data: new Uint8Array(img.data.buffer) };
+        await loadFiltersWasm();
+        const full = resizeExportPixels(source, tw, th);
+        const before = filtersWasmCallCount();
+        const banded = resizeExportPixelsWasm(source.data, sw, sh, tw, th, tables, 12_000);
+        expect(banded, `${sw}x${sh}->${tw}x${th} ${kind}`).not.toBeNull();
+        expect(filtersWasmCallCount()).toBe(before + 1);
+        expect(sameBytes(banded!, full.data), `${sw}x${sh}->${tw}x${th} ${kind} banded vs full`).toBe(true);
+      }
+    }
+    // Single-row bands (maxBandPixels = 1) stress every output row boundary for both shrink and enlarge.
+    for (const [sw, sh, tw, th] of [[64, 48, 17, 13], [17, 13, 64, 48]] as const) {
+      const img = synthetic(sw, sh, 'ramp', sw * 11 + th);
+      const source = { width: sw, height: sh, data: new Uint8Array(img.data.buffer) };
+      const full = resizeExportPixels(source, tw, th);
+      const rowBanded = resizeExportPixelsWasm(source.data, sw, sh, tw, th, tables, 1);
+      expect(rowBanded).not.toBeNull();
+      expect(sameBytes(rowBanded!, full.data)).toBe(true);
+    }
+  });
+
+  it('resizes >40 MP (48 MP 8000x6000) rasters in WASM row bands within 1/255 of JS', async () => {
+    const sw = 8000, sh = 6000, tw = 2000, th = 1500;
+    const data = new Uint8Array(sw * sh * 4);
+    for (let y = 0; y < sh; y += 1) {
+      const base = y * sw * 4;
+      const gy = ((y * 255) / (sh - 1)) | 0;
+      for (let x = 0; x < sw; x += 1) {
+        const i = base + x * 4;
+        data[i] = ((x * 255) / (sw - 1)) | 0;
+        data[i + 1] = gy;
+        data[i + 2] = (x ^ y) & 255;
+        data[i + 3] = 255;
+      }
+    }
+    const source = { width: sw, height: sh, data };
+    await loadFiltersWasm();
+    const before = filtersWasmCallCount();
+    const actual = resizeExportPixels(source, tw, th);
+    expect(filtersWasmCallCount()).toBe(before + 1);
+    const expected = jsOnly(() => resizeExportPixels(source, tw, th));
+    const d = stats(actual.data, expected.data);
+    expect(d.max).toBeLessThanOrEqual(1);
+    expect(d.alphaMax).toBe(0);
+  }, 120_000);
 });
 
 describe('filters.wasm loader', () => {

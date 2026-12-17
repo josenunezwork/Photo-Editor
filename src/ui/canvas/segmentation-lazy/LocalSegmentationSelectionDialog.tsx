@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { Dialog } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { Cloud, Image as ImageIcon, PersonStanding, SquareDashedMousePointer } from 'lucide-react';
+
+import { Dialog, Slider } from '@/ui/primitives';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_SPLIT_FOOTER_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import {
+  DIALOG_SECTION_LABEL_CLASS,
+  DialogChecklist,
+  DialogChoiceCards,
+  DialogDetails,
+  type DialogChoice,
+} from '@/ui/primitives/dialogParts';
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
   mintLocalSegmentationSelectionAcceptanceToken,
@@ -33,8 +47,30 @@ const CANDIDATES: readonly { readonly value: SelectionKind; readonly label: stri
   { value: 'sky-estimate', label: 'Sky (Experimental)' },
 ];
 
+/** What the person picks, as cards: the glyph says it before the word does. */
+const CHOICE_CARDS: readonly DialogChoice<SelectionKind>[] = [
+  { value: 'subject', label: 'Subject', hint: 'The main thing in the photo', icon: PersonStanding },
+  { value: 'background', label: 'Background', hint: 'Everything but the subject', icon: ImageIcon },
+  { value: 'sky-estimate', label: 'Sky', hint: 'Experimental', icon: Cloud },
+];
+
+/** The one visible line that says where this runs and what it makes; it describes the dialog. */
+export const LOCAL_SEGMENTATION_SUBTITLE = 'On this device · makes a selection only';
+
+/** A third action is a text link on the far left (dialog-language.md "Footer"). */
+const FOOTER_LINK_CLASS = `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-1 text-[12px] font-medium text-accent hover:underline aria-disabled:cursor-not-allowed aria-disabled:no-underline aria-disabled:opacity-40`;
+
+/** While a search runs the primary stays focusable but reads as unavailable. */
+const PRIMARY_BUSY_CLASS = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+
 function labelFor(kind: SelectionKind): string {
   return CANDIDATES.find((candidate) => candidate.value === kind)?.label ?? 'Local selection';
+}
+
+function findTargetLabel(kind: SelectionKind): string {
+  if (kind === 'subject') return 'Subject';
+  if (kind === 'background') return 'Background';
+  return 'Sky';
 }
 
 export function localSegmentationSelectionCoverage(candidate: LocalSegmentationSelectionCandidate): Uint8Array | null {
@@ -75,8 +111,9 @@ export function LocalSegmentationSelectionDialog({
   const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const generateButtonRef = useRef<HTMLButtonElement>(null);
-  const useSelectionButtonRef = useRef<HTMLButtonElement>(null);
+  // The one primary: Find before a preview exists, Use Selection after.
+  const primaryButtonRef = useRef<HTMLButtonElement>(null);
+  const stopButtonRef = useRef<HTMLButtonElement>(null);
   const [kind, setKind] = useState<SelectionKind>(initialKind);
   const [threshold, setThreshold] = useState(0.55);
   const [candidate, setCandidate] = useState<LocalSegmentationSelectionCandidate | null>(null);
@@ -98,11 +135,16 @@ export function LocalSegmentationSelectionDialog({
   useEffect(() => setKind(initialKind), [initialKind]);
 
   useEffect(() => {
-    if (open) requestAnimationFrame(() => generateButtonRef.current?.focus());
+    if (open) requestAnimationFrame(() => primaryButtonRef.current?.focus());
   }, [open]);
 
+  // Generate is about to be replaced by Stop in the tab order: hand focus to Stop once it is mounted.
   useEffect(() => {
-    if (candidate) requestAnimationFrame(() => useSelectionButtonRef.current?.focus());
+    if (busy) requestAnimationFrame(() => stopButtonRef.current?.focus());
+  }, [busy]);
+
+  useEffect(() => {
+    if (candidate) requestAnimationFrame(() => primaryButtonRef.current?.focus());
   }, [candidate]);
 
   useEffect(() => {
@@ -133,6 +175,9 @@ export function LocalSegmentationSelectionDialog({
     context.putImageData(image, 0, 0);
   }, [binding.height, binding.width, candidate, rgba]);
 
+  const targetLabel = findTargetLabel(kind);
+  const strictnessPercent = Math.round(threshold * 100);
+
   const generate = async () => {
     if (busy) return;
     controllerRef.current?.abort();
@@ -140,19 +185,19 @@ export function LocalSegmentationSelectionDialog({
     controllerRef.current = controller;
     setCandidate(null);
     setBusy(true);
-    setMessage('Generating a local candidate…');
+    setMessage(`Finding ${targetLabel.toLowerCase()}…`);
     try {
       const runtime = suppliedRuntime ?? runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
       const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
-      setMessage(`${labelFor(kind)} candidate ready. Inspect the blue overlay before using it.`);
+      setMessage(`${targetLabel} preview ready. Check the blue area before using it.`);
     } catch (error) {
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) {
-        setMessage('Local candidate generation was cancelled.');
+        setMessage('Selection search stopped.');
       } else {
-        setMessage('This device could not generate a local candidate. Try another candidate or continue with manual selection tools.');
+        setMessage("This device couldn't find that selection. Try another option or use the manual selection tools.");
       }
     } finally {
       if (controllerRef.current === controller) setBusy(false);
@@ -163,8 +208,8 @@ export function LocalSegmentationSelectionDialog({
     controllerRef.current?.abort();
     controllerRef.current = null;
     setBusy(false);
-    setMessage('Local candidate generation was cancelled.');
-    requestAnimationFrame(() => generateButtonRef.current?.focus());
+    setMessage('Selection search stopped.');
+    requestAnimationFrame(() => primaryButtonRef.current?.focus());
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -177,51 +222,112 @@ export function LocalSegmentationSelectionDialog({
     const token = mintLocalSegmentationSelectionAcceptanceToken(candidate, binding);
     if (!token) {
       setCandidate(null);
-      setMessage('The document changed. Generate and review a fresh local candidate.');
+      setMessage('The photo changed. Find the selection again before using it.');
       return;
     }
     const accepted = await consumeLocalSegmentationSelectionAcceptanceToken(token, candidate, binding);
     const alpha = accepted ? readAcceptedLocalSegmentationSelectionAlpha8(accepted) : null;
     if (!accepted || !alpha) {
       setCandidate(null);
-      setMessage('The document changed before this candidate could be accepted. Generate a fresh local candidate.');
+      setMessage('The photo changed before the selection could be applied. Find it again first.');
       return;
     }
     const coverage = Float32Array.from(alpha, (value) => value / 255);
     if (onAccept(coverage, `Select ${labelFor(candidate.selectionDescriptor.candidate as SelectionKind)}`, next)) onOpenChange(false);
   };
 
+  const removeBackgroundReady = Boolean(candidate) && !busy && candidate?.selectionDescriptor.candidate === 'subject';
+  const changeSettings = () => {
+    setCandidate(null);
+    setMessage('Settings changed. Find the selection again to update the preview.');
+  };
+
   return (
     <Dialog
-      description="Runs the bundled model only on this device. Review the preview before it becomes an ordinary document selection."
+      icon={SquareDashedMousePointer}
       onOpenChange={handleOpenChange}
       open={open}
+      subtitle={LOCAL_SEGMENTATION_SUBTITLE}
+      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
       title="Select Subject, Background, or Sky"
+      tone="tool"
     >
-      <div aria-busy={busy} className="grid gap-3">
-        <p className="text-[12px] leading-5 text-secondary">No image bytes leave this device. This local candidate cannot choose a treatment or modify pixels; accepting it only creates a normal selection you can refine, feather, invert, or turn into a mask.</p>
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)]">
-          <label className="grid gap-1 text-[11px] text-muted">
-            Candidate
-            <select aria-label="Local selection candidate" className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" disabled={busy} onChange={(event) => { setKind(event.target.value as SelectionKind); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} value={kind}>
-              {CANDIDATES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1 text-[11px] text-muted">
-            Confidence {threshold.toFixed(2)}
-            <input aria-label="Local selection confidence" className="focus-ring min-h-11 accent-accent" disabled={busy} max="0.8" min="0.35" onChange={(event) => { setThreshold(Number(event.target.value)); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} step="0.05" type="range" value={threshold} />
-          </label>
+      <div aria-busy={busy} className="grid gap-4">
+        <DialogChoiceCards
+          choices={busy ? CHOICE_CARDS.map((choice) => ({ ...choice, disabled: true })) : CHOICE_CARDS}
+          label="What to select"
+          onChange={(next) => { setKind(next); changeSettings(); }}
+          value={kind}
+        />
+        <div className="grid gap-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className={DIALOG_SECTION_LABEL_CLASS}>Strictness</span>
+            <span className="text-[13px] font-medium tabular-nums text-primary">{strictnessPercent}%</span>
+          </div>
+          <Slider
+            ariaLabel="Selection strictness"
+            disabled={busy}
+            label="Strictness"
+            max={0.8}
+            min={0.35}
+            onChange={(next) => { setThreshold(next); changeSettings(); }}
+            step={0.05}
+            value={threshold}
+            valueText={`${strictnessPercent}%`}
+          />
+          <p className="text-[11px] text-muted">Higher selects less</p>
         </div>
-        {kind === 'sky-estimate' ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">Sky is an experimental local top-edge estimate, not a model class. Inspect its boundary carefully.</p> : null}
-        {candidate ? <canvas aria-label="Local selection candidate overlay" className="max-h-[55vh] w-full rounded border border-border bg-canvas object-contain" ref={canvasRef} role="img" /> : <div className="rounded border border-border bg-input p-4 text-[12px] text-muted">Generate a candidate to review its exact local overlay.</div>}
+        {kind === 'sky-estimate' ? (
+          <DialogChecklist
+            facts={[{ label: 'Sky is an experimental estimate along the top edge. Check its boundary carefully.', tone: 'warn' }]}
+            label="Before you use Sky"
+          />
+        ) : null}
+        {candidate
+          ? <canvas aria-label="Selection preview overlay" className="max-h-[55vh] w-full rounded-floating bg-inset object-contain" ref={canvasRef} role="img" />
+          : (
+            <div className="checkerboard flex min-h-[148px] items-center justify-center rounded-floating px-4 text-center" data-selection-preview-placeholder="">
+              <p className="rounded-full bg-elevated px-3 py-1 text-[12px] text-secondary shadow-sm">Choose Find {targetLabel} to preview the selection.</p>
+            </div>
+          )}
         {message ? <p aria-live="polite" className="text-[12px] text-secondary" role="status">{message}</p> : null}
+        <DialogDetails summary="Details">
+          <p className="text-[12px] leading-5 text-secondary">Nothing leaves this device. This only makes a selection. It doesn&apos;t change any pixels. You can refine, feather, invert, or turn it into a mask.</p>
+        </DialogDetails>
       </div>
-      <div className={DIALOG_FOOTER_CLASS}>
-        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} type="button">Cancel Local Generation</button> : null}
-        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => handleOpenChange(false)} type="button">Cancel</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} ref={generateButtonRef} type="button">Generate Locally</button>
-        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} ref={useSelectionButtonRef} type="button">Use Selection</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
+      <div className={DIALOG_SPLIT_FOOTER_CLASS}>
+        <div className="flex items-center">
+          {kind === 'subject' ? (
+            <button
+              aria-disabled={!removeBackgroundReady || undefined}
+              className={FOOTER_LINK_CLASS}
+              onClick={() => { if (removeBackgroundReady) void accept('remove-background'); }}
+              title={removeBackgroundReady ? undefined : 'Find the subject first'}
+              type="button"
+            >
+              Remove Background…
+            </button>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          {busy ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={cancelGeneration} ref={stopButtonRef} type="button">Stop</button> : null}
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => handleOpenChange(false)} type="button">Cancel</button>
+          {candidate && !busy ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => void generate()} type="button">Find Again</button> : null}
+          {/* One primary: it finds, then (with a reviewed preview) uses the selection. One element, so focus stays on it. */}
+          <button
+            aria-disabled={busy || undefined}
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${PRIMARY_BUSY_CLASS}`}
+            onClick={() => {
+              if (busy) return;
+              if (candidate) void accept('selection');
+              else void generate();
+            }}
+            ref={primaryButtonRef}
+            type="button"
+          >
+            {candidate ? 'Use Selection' : `Find ${targetLabel}`}
+          </button>
+        </div>
       </div>
     </Dialog>
   );

@@ -272,7 +272,6 @@ silently sweeps these stores.
 
 - Per recovery record: **256 MB**.
 - All recovery records combined: **512 MB**.
-- Retained session records: **24**.
 - Recovery metadata: **4 MB**.
 - The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
 
@@ -308,6 +307,11 @@ Alongside it, each project shows device-local counts, labelled **Documents**, **
 Promised": guaranteed survival of browser-managed IndexedDB storage if the browser clears site data
 or disables storage. Private-browsing modes, aggressive eviction, and "clear site data" all remove
 it. Save or export anything you need to keep.
+
+The first time you save a project or a photo, the app asks the browser to keep this site's storage
+(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
+The project page then says *Your browser may clear saved projects when space runs low.*
 
 ---
 
@@ -365,12 +369,16 @@ and Pro) and stays until protection returns:
 | --- | --- |
 | **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
 | **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
-| **Recovery limit** | A document or shared recovery limit prevented checkpoint updates in {tab scope} — in each affected tab, save the project to keep your work |
+| **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
 
 The Recovery limit tab scope is “1 tab” or “N tabs”, counting only tabs with that
 retained outcome. An older checkpoint may remain; save in each affected tab to
 protect the work after it.
+
+There is no limit on how many recovery copies are kept: free storage is the only limit, and no copy
+is ever removed to make room. When storage is full, the notification also suggests deleting old
+copies in **Review Recovery Checkpoints**.
 
 Nothing renders while checkpoints are landing normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
@@ -393,15 +401,22 @@ offers an **Install** action from its own interface. Installed, GIMPshop Web lau
 `standalone` window and runs with no network connection.
 
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
-requests. On install it warms Cache Storage from the build's emitted precache manifest — the app
-shell plus every hashed asset — so a client that goes offline right after a deploy still resolves
-the new chunks. Subsequent visits serve instantly from cache and refresh in the background.
+requests. On install it stores everything that protects your work and the small tools used every
+day: autosave and crash recovery, saving, opening and export, the selection outline, the Magic Wand,
+the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
+worker downloads the larger everyday parts in the background: Ask, opening HEIC and Photoshop files,
+project looks and every optional dialog. It skips this under data saver or on a 2G connection. A
+download that is cut off or does not match the build is not kept, and is asked for again when the
+browser is back online or on the next visit. Subsequent visits serve instantly from cache and refresh
+in the background.
 
 Deliberate details worth knowing:
 
 - The cache name is stamped with the build's git SHA (`gimpshop-<sha>`), so every deploy ships
-  byte-different worker source and the browser genuinely re-installs it. Old caches are pruned on
-  activate.
+  byte-different worker source and the browser genuinely re-installs it. Before it downloads
+  anything, the new worker copies every file an earlier build stored whose bytes match this build, so
+  an update downloads only what changed and keeps the parts you fetched on first use. Old caches are
+  pruned on activate.
 - **Query-bearing requests are never cached.** Authentication callbacks carry one-time PKCE codes
   in the query string, so any URL with a search string is passed through untouched.
 - Only same-origin GETs are handled. Cross-origin requests, POSTs, and range requests go straight
@@ -409,29 +424,30 @@ Deliberate details worth knowing:
 - A navigation with no cache and no network falls back to the cached shell. With neither, the
   worker returns `Offline` with HTTP 503.
 
+### On-device models use several cores where they can
+
+Cutting out a product and enlarging a photo run on this device. On a page that is cross-origin isolated, and on a
+device with more than 4 GB of memory, they use up to four cores and leave at least half for the page. Anywhere else, or
+when several cores cannot be started, they use one. The result is the same either way; only the wait differs. The app
+does not isolate its page yet, so for now they use one core; the hosted build with sign-in always will.
+
 ### Optional payloads are fetched on first use, not at install
 
-Precaching everything would charge every visitor for features they may never open. Build policy
-excludes these optional segments from the install manifest. The ordinary fetch handler caches
-successful requests; a retained runtime-cache entry can support later offline use, while installation
-alone does not fetch every feature:
+Precaching everything would charge every visitor for features they may never open, so the largest
+parts are fetched the first time you use them and then kept:
 
-| Segment | Why it is deferred |
+| Fetched once, on first use | What needs it |
 | --- | --- |
-| `litert-wasm/` and the `.tflite` model | The local segmentation runtime and its model — tens of megabytes, behind Local Region Treatment. |
-| `agent-lazy/` | Ask and shared automation code; optional chunks load on first use. |
-| `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
-| The Batch Treatment local matcher | AI Treatment's **Start Batch Treatment** matcher downloads on its first successful use and is then available offline from the runtime cache. |
-| Workflow review surfaces | Review Tabs to Close, Photographic Merge review, Use Settings From, Historical Delivery Details and named History return review have separate configured first-use families. Their small launchers and existing native operations retain their own loading paths. |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** marks |
+| The upscaling model | Enlarging a photo on this device |
+| The performance panel | The **Performance HUD** |
 
-Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment,
-Ask, or Batch Treatment for the first time, that surface will not load. Open each once while
-online if you plan to rely on it offline. The workflow review surfaces also need their optional
-modules available on first use. A loading failure leaves the existing editor paths available and
-does not start a close, merge, adjustment, export or History return. Their source routing is
-configured; emitted placement, cache behavior and offline availability still need separate
-qualification evidence. Saved-source filters stay in the existing Project Detail graph, while
-Follow This Edit stays in the Ask graph.
+Practical consequence: open the app online once and let the background download finish. After that,
+editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
+once while online if you plan to rely on them offline. Offline, before its model is stored, Point
+shows *Preparing Point (once)*, and **Select Subject** and the other subject cutouts wait on
+*Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
+download has finished says it needs an internet connection the first time.
 
 ### The "new version available" banner
 
@@ -474,9 +490,10 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 ### Default standalone build: nothing
 
-The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and the
-pinned IS-Net download for saved-method cutouts. The first download is approximately 176 MB and carries no photo
-or project data. The editor verifies the file and caches it on the device. See
+The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and two
+pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** marks
+(about 97 MB). Each is fetched on first use, carries no photo or project data, and is verified and cached on
+the device. See
 [ADR 0157](../adr/0157-on-device-object-segmentation.md).
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
@@ -601,7 +618,8 @@ your GPU's actual maximum.
 bar.** Checkpoint updates for affected tabs are not being written. Editing continues normally;
 an older checkpoint may remain, so recent unsaved work may not survive a crash. Save the project
 in each affected tab. If the badge says **Storage full**, check the
-storage meter and export any projects you need to keep, then free space and edit again to retry.
+storage meter and export any projects you need to keep, then free space (deleting old copies in
+**Review Recovery Checkpoints** helps) and edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 

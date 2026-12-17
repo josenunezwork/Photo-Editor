@@ -44,6 +44,12 @@ export const RUN_FINISH_NOTICE_COPY = {
   exportUnconfirmedBody: 'Return to GIMPshop Web to check what was saved.',
 } as const;
 
+/** Product name in web-copy templates; swapped out when a desktop-shell app name is passed. */
+const WEB_APP_NAME = 'GIMPshop Web';
+
+/** Desktop app name shown in operating-system notices. */
+export const DESKTOP_APP_NAME = 'GIMPshop';
+
 /** Longest project name a title carries before it is shortened with an ellipsis. */
 export const RUN_FINISH_NOTICE_NAME_LIMIT = 40;
 
@@ -80,22 +86,23 @@ function titleFor(name: string | null, plain: string, named: string): string {
   return name === null ? plain : `“${name}” ${named}`;
 }
 
-/** The notice for an ending. A project name, when given, leads the title; without one the titles are unchanged. */
-export function runFinishNoticeContent(runId: string, ending: RunFinishEnding, projectName?: string | null): RunFinishNoticeContent {
+/** The notice for an ending. A project name, when given, leads the title; `appName` replaces `GIMPshop Web` in the body. */
+export function runFinishNoticeContent(runId: string, ending: RunFinishEnding, projectName?: string | null, appName = WEB_APP_NAME): RunFinishNoticeContent {
   const tag = runFinishNoticeTag(runId);
   const name = runFinishNoticeName(projectName);
+  const withApp = (body: string): string => (appName === WEB_APP_NAME ? body : body.replaceAll(WEB_APP_NAME, () => appName));
   if (ending.kind === 'export') {
     const counts = exportCountsText(ending.exported, ending.toCheck);
-    if (ending.outcome === 'completed') return { title: titleFor(name, COPY.exportFinishedTitle, COPY.namedExportFinished), body: counts || COPY.exportNoCounts, tag };
-    if (ending.outcome === 'stopped') return { title: titleFor(name, COPY.exportStoppedTitle, COPY.namedExportStopped), body: counts ? `${counts}. ${COPY.exportStoppedBody}` : COPY.exportStoppedBody, tag };
-    return { title: titleFor(name, COPY.exportUnconfirmedTitle, COPY.namedExportUnconfirmed), body: COPY.exportUnconfirmedBody, tag };
+    if (ending.outcome === 'completed') return { title: titleFor(name, COPY.exportFinishedTitle, COPY.namedExportFinished), body: withApp(counts || COPY.exportNoCounts), tag };
+    if (ending.outcome === 'stopped') return { title: titleFor(name, COPY.exportStoppedTitle, COPY.namedExportStopped), body: withApp(counts ? `${counts}. ${COPY.exportStoppedBody}` : COPY.exportStoppedBody), tag };
+    return { title: titleFor(name, COPY.exportUnconfirmedTitle, COPY.namedExportUnconfirmed), body: withApp(COPY.exportUnconfirmedBody), tag };
   }
   const counts = countsText(ending.ready, ending.needsCheck);
-  if (ending.kind === 'finished') return { title: titleFor(name, COPY.finishedTitle, COPY.namedFinished), body: counts || COPY.noCounts, tag };
-  if (ending.kind === 'stopped') return { title: titleFor(name, COPY.stoppedTitle, COPY.namedStopped), body: counts ? `${counts} ${COPY.stoppedBody}` : COPY.stoppedBody, tag };
+  if (ending.kind === 'finished') return { title: titleFor(name, COPY.finishedTitle, COPY.namedFinished), body: withApp(counts || COPY.noCounts), tag };
+  if (ending.kind === 'stopped') return { title: titleFor(name, COPY.stoppedTitle, COPY.namedStopped), body: withApp(counts ? `${counts} ${COPY.stoppedBody}` : COPY.stoppedBody), tag };
   return ending.reason === 'storage-full'
-    ? { title: titleFor(name, COPY.pausedStorageTitle, COPY.namedPausedStorage), body: COPY.pausedStorageBody, tag }
-    : { title: titleFor(name, COPY.pausedTitle, COPY.namedPaused), body: COPY.pausedBody, tag };
+    ? { title: titleFor(name, COPY.pausedStorageTitle, COPY.namedPausedStorage), body: withApp(COPY.pausedStorageBody), tag }
+    : { title: titleFor(name, COPY.pausedTitle, COPY.namedPaused), body: withApp(COPY.pausedBody), tag };
 }
 
 /** The tab-title marker for a run that ended while the tab was hidden. */
@@ -158,6 +165,8 @@ export interface RunFinishNoticeEnvironment {
   readonly focusWindow: () => void;
   /** `false`: the notice never carries the project name (counts only), but a click still opens the run. */
   readonly includeProjectName?: boolean;
+  /** App name swapped into notice bodies in place of `GIMPshop Web`; omitted on the web. */
+  readonly appName?: string;
 }
 
 export interface RunFinishNotifier {
@@ -195,7 +204,7 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
       if (!marked) environment.document.addEventListener('visibilitychange', onVisibility);
       marked = true;
       if (environment.permission() !== 'granted') return true;
-      const content = runFinishNoticeContent(runId, ending, environment.includeProjectName === false ? null : projectName);
+      const content = runFinishNoticeContent(runId, ending, environment.includeProjectName === false ? null : projectName, environment.appName);
       try {
         const sent = environment.createNotice(content.title, { body: content.body, tag: content.tag });
         sent.onclick = () => {
@@ -228,6 +237,7 @@ export function desktopRunFinishEnvironment(notify: PlatformNotifySection): RunF
     document,
     permission: () => 'granted',
     includeProjectName: false,
+    appName: DESKTOP_APP_NAME,
     createNotice: (title, options) => {
       let off = null as (() => void) | null;
       const handle: RunFinishNoticeHandle = {

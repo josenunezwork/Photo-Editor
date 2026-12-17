@@ -1,3 +1,5 @@
+import { numberText } from '@/lib/shell/copyFormat';
+
 export const CREATIVE_REFERENCE_COPY = Object.freeze({
   heading: 'Selected Reference',
   choose: 'Choose Local Reference',
@@ -14,9 +16,9 @@ export const CREATIVE_REFERENCE_COPY = Object.freeze({
   memoryHeading: 'Project Examples',
   memoryEmpty: 'Save an example to keep its visual context in this project.',
   savedExample: (ordinal: number, savedAt: string, treatment: string) => `Example ${ordinal.toString()} · Saved ${savedAt} · ${treatment}`,
-  recordedTemperature: (value: number) => `Temperature ${value.toFixed(3)}`,
-  recordedExposure: (value: number) => `Exposure ${value.toFixed(3)} EV`,
-  recordedLightBalance: (balance: number, lift: number) => `Balance ${balance.toFixed(3)} stops · Lift ${lift.toFixed(3)} stops`,
+  recordedTemperature: (value: number) => `Temperature ${numberText(value, 3)}`,
+  recordedExposure: (value: number) => `Exposure ${numberText(value, 3)} EV`,
+  recordedLightBalance: (balance: number, lift: number) => `Balance ${numberText(balance, 3)} stops · Lift ${numberText(lift, 3)} stops`,
   recordedWarmColor: 'Warm color', recordedTonalContrast: 'Tonal contrast', recordedSoftDetail: 'Soft detail',
   useSavedExample: (identity: string) => `Use Saved Temperature: ${identity}`,
   deleteSavedExample: (identity: string) => `Delete Example: ${identity}`,

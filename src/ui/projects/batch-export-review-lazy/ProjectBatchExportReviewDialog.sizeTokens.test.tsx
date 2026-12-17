@@ -11,6 +11,14 @@ import { plannedBatchExportOutput } from './batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
+/** The kit Select is a Radix popup, so read and choose its options by their words. */
+async function optionLabels(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement): Promise<string[]> {
+  await user.click(trigger);
+  const labels = (await screen.findAllByRole('option')).map(option => option.textContent ?? '');
+  await user.keyboard('{Escape}');
+  return labels;
+}
+
 function photo(index: number, width: number, height: number): LibraryDocumentRef {
   return {
     id: `photo-${index}`, title: `photo-${index}.png`, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
@@ -57,13 +65,15 @@ function expectRefused(reason: string) {
 }
 
 describe('look and size parts in the name pattern', () => {
-  it('the Insert menu offers the look, width and height parts in words', () => {
+  it('the Insert menu offers the look, width and height parts in words', async () => {
+    const user = userEvent.setup();
     renderDialog(settings('{sku}'));
-    const insert = screen.getByRole<HTMLSelectElement>('combobox', { name: COPY.template.insertLabel });
-    const offered = [...insert.options].map(option => option.value);
-    expect(offered).toStrictEqual(['', 'title', 'sku', 'seq', 'position', 'project', 'look', 'width', 'height']);
-    expect(insert.options[7]!.textContent).toBe(COPY.template.tokens.width);
-    expect(insert.options[4]!.textContent).toBe(COPY.template.tokens.position);
+    const insert = screen.getByRole('combobox', { name: COPY.template.insertLabel });
+    const tokens = COPY.template.tokens;
+    const offered = await optionLabels(user, insert);
+    expect(offered).toStrictEqual([COPY.template.insertPrompt, tokens.title, tokens.sku, tokens.seq, tokens.position, tokens.project, tokens.look, tokens.width, tokens.height]);
+    expect(offered[7]).toBe(tokens.width);
+    expect(offered[4]).toBe(tokens.position);
   });
 
   it('the first names show each photo’s planned size, and Export hands those names over', async () => {

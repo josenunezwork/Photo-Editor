@@ -21,8 +21,8 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
   if (!hasDocument) {
     return {
       actions: [
-        { kind: 'open-file', label: 'Open File' },
-        { kind: 'try-sample', label: 'Try Sample' },
+        { kind: 'open-file', label: 'Open photo' },
+        { kind: 'try-sample', label: 'Try a sample' },
       ],
       body: COPY.propertiesPhotoBody,
       kind: 'open-document',
@@ -51,7 +51,7 @@ export function layerPositionDisabledReason(
   }
 
   if (layer.type !== 'raster') {
-    return 'Select a raster or text layer first';
+    return 'Select a pixel or text layer first';
   }
 
   if (layer.locked) {

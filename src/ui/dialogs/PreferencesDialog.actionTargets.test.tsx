@@ -43,10 +43,14 @@ describe('PreferencesDialog actions', () => {
     expect(action.className).toContain('md:min-h-8');
   });
 
-  it('has no footer: the header close and live-applied controls make Done redundant', () => {
+  it('places a single filled Done primary in the pinned footer and omits Reset Colors', () => {
     renderPreferences();
 
-    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done.className).toContain('bg-action');
+    expect(done.className).not.toContain('bg-accent-muted');
+    expect(done.className).toContain('min-h-11');
+    expect(done.className).toContain('md:min-h-8');
     expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 });
@@ -76,28 +80,28 @@ describe('PreferencesDialog coarse-pointer targets', () => {
     }
   });
 
-  it('raises the theme toggles to the floor the action buttons already meet', () => {
+  it('raises the kit ToggleGroup theme options to the coarse-pointer floor', () => {
     renderPreferences();
 
-    for (const mode of ['dark', 'light', 'system']) {
-      const toggle = screen.getByRole('button', { name: mode });
+    for (const mode of ['Dark', 'Light', 'System']) {
+      const toggle = screen.getByRole('radio', { name: mode });
 
       expect(toggle.className).toContain('[@media(pointer:coarse)]:h-11');
-      expect(toggle.className).toContain('h-7');
+      expect(toggle.className).toContain('[@media(pointer:coarse)]:min-w-11');
+      expect(toggle.className).toContain('h-6');
     }
   });
 
   it('lets the workspace toggle rows grow on touch instead of clipping', () => {
     renderPreferences();
 
-    const rows = screen.getAllByRole('checkbox').map((box) => box.closest('label'));
+    const rows = screen.getAllByRole('switch').map((box) => box.closest('label'));
 
     expect(rows).toHaveLength(3);
     for (const row of rows) {
-      expect(row?.className).toContain('[@media(pointer:coarse)]:min-h-11');
       // `min-h`, never `h`: `height` resolves before `min-height`, so a fixed
       // height would clip the row with the pixel-grid description in it.
-      expect(row?.className).toContain('min-h-8');
+      expect(row?.className).toContain('min-h-7');
       expect(row?.className).not.toMatch(/(?:^| )h-(?:8|11)(?: |$)/u);
     }
   });

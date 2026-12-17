@@ -1,6 +1,7 @@
 import type { QuadCorners } from '@/lib/homography';
 import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { PERSON_MATTE_HOLD_SHARE_V1, personMatteShareV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkCorner, type BrandMarkFinding } from '@/lib/marketplace/brandMarks';
@@ -44,6 +45,7 @@ import { GENERAL_IMAGE_LIMITS } from './types';
 import { localMethodWorkingSource, SUBJECT_MATTE_ADMISSION, subjectMaskOverlap } from './methodLocalSubject';
 import type { MethodEscalationPlan } from './methodEscalation';
 import { encodeGeneralImagePixels } from './pixels';
+import { releaseGeneralImagePixelStringCache } from './pixelStringCache';
 import { buildTier0SceneModel } from './sceneModelBuilder';
 import {
   compileRoleProgramToLayerProgram,
@@ -90,6 +92,12 @@ export type StagedCataloguePorts = LayerProgramCataloguePorts & {
 /** A run result; `outsideMatteStageDeltas` is present only for strict compound project methods. */
 export type RoleProgramPhotoRunResult = CataloguePhotoRunResult & {
   readonly outsideMatteStageDeltas?: Readonly<{ pre: number; post: number }>;
+  /**
+   * The subject exposure (log2) each set-median tone layer leaves, predicted from the measured source exposure plus
+   * the move the layer was compiled with (capped by its `maxExposureEv`). Judged at the layer, so later recorded
+   * brightness steps do not count against it. Absent when the run had no set median or the source was unmeasured.
+   */
+  readonly toneSyncExposureLog2?: readonly number[];
 };
 
 /** Re-export L2's `LayerRenderCache` factory with an ergonomic class wrapper for existing callers. */
@@ -378,6 +386,58 @@ function rasterizeBrandMarkSlot(size: Size, slot: BrandMarkBox): Uint8Array {
     mask.fill(255, y * size.width + slot.x, y * size.width + slot.x + slot.width);
   }
   return mask;
+}
+
+const CATALOGUE_WORKING_ATLAS_EDGE = 1024;
+
+function catalogueWorkingEdge(source: Pick<Raster, 'width' | 'height'>): { readonly workingEdge: number } | Record<string, never> {
+  return source.width * source.height > GENERAL_IMAGE_LIMITS.maxPixels
+    ? { workingEdge: CATALOGUE_WORKING_ATLAS_EDGE }
+    : {};
+}
+
+interface TonePrepassMeta {
+  readonly sourceSha256: string;
+  readonly photoExposureLog2: number | null;
+}
+
+/**
+ * Module-private per-ports tiny-metadata cache populated only by `summarizeRoleProgramToneSet` when a batch runner
+ * opts in. Retains only `{ sourceSha256, photoExposureLog2 }` (~80 bytes/photo) — never `Raster` or `PartAtlas`
+ * references — so peak memory stays O(1) (one photo at a time). Each entry is deleted on first consumption, verified
+ * against the Pass-2 `sourceSha256` (and absence of a caller `subjectMask` override), and cleared in `finally`.
+ */
+const tonePrepassStores = new WeakMap<LayerProgramCataloguePorts, Map<string, TonePrepassMeta>>();
+
+export interface SummarizeRoleProgramToneSetOptions {
+  readonly cacheOnPorts?: boolean;
+}
+
+/** Drops one photo's cached tone pre-pass metadata from `ports`. */
+export function dropCatalogueTonePrepassEntry(ports: LayerProgramCataloguePorts, photoId: string): void {
+  tonePrepassStores.get(ports)?.delete(photoId);
+}
+
+/** Clears every cached tone pre-pass metadata entry associated with `ports`. */
+export function clearCatalogueTonePrepassCache(ports: LayerProgramCataloguePorts): void {
+  const store = tonePrepassStores.get(ports);
+  if (!store) return;
+  store.clear();
+  tonePrepassStores.delete(ports);
+}
+
+function consumeTonePrepass(
+  ports: LayerProgramCataloguePorts,
+  photoId: string,
+  sourceSha256: string,
+  hasCustomSubjectMask: boolean,
+): TonePrepassMeta | null {
+  const store = tonePrepassStores.get(ports);
+  const entry = store?.get(photoId);
+  if (!store || !entry) return null;
+  store.delete(photoId);
+  if (hasCustomSubjectMask || entry.sourceSha256 !== sourceSha256) return null;
+  return entry;
 }
 
 /**
@@ -755,6 +815,8 @@ export interface RunRoleProgramPhotoInput {
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
   readonly strictProjectMethod?: boolean;
+  /** The caller's face check (`projectPhotoPeopleV1`); `clear` lets a small atlas body-outline matte through. */
+  readonly peopleChecked?: 'clear' | 'detected';
 }
 
 /**
@@ -766,6 +828,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const cache = input.cache ?? new InMemoryLayerRenderCache();
   const target = input.target ?? 'native-keep';
   const sourceSha256 = input.sourceSha256 ?? await sha256Bytes(input.source.data);
+  const prepass = consumeTonePrepass(ports, input.photoId, sourceSha256, Boolean(input.subjectMask));
   const rawAtlas = await ports.buildAtlas(input.source, sourceSha256, {
     learnedMarkMask: input.learnedMarkMask,
     learnedBrandMark: input.learnedBrandMark,
@@ -774,11 +837,15 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
     ...(input.strictProjectMethod ? { strictSubject: true } : {}),
-    ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
+    ...catalogueWorkingEdge(input.source),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
   const personMask = atlas.getMask({ part: 'person' }, 'working');
-  const personDetected = personMask !== null && personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128));
+  // After the caller's face check came back clear, the atlas's own body-outline matte needs a large share to mean a
+  // person (projectPhotoPeopleV1); a caller-supplied person mask and unchecked photos keep any pixel decisive.
+  const personDetected = personMask !== null && (input.strictProjectMethod && input.peopleChecked === 'clear' && !input.personMask
+    ? personMatteShareV1(personMask) >= PERSON_MATTE_HOLD_SHARE_V1
+    : personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128)));
   // Resolve the implicit protection term even when the device atlas contains no person evidence.
   if (input.strictProjectMethod && personMask === null) {
     const getMask = atlas.getMask.bind(atlas);
@@ -795,7 +862,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const { __detectedBrandMark: mark, __preparedBrandMark: artwork } = atlas as CatalogueAtlas;
   const logoAspectMismatch = mark && artwork && fitBrandMarkToSlot(artwork, mark.corners).kind === 'aspect-mismatch';
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
-  const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
+  const photoExposureLog2 = prepass ? prepass.photoExposureLog2 : measureSourceExposureLog2(input.source, subjectMask);
 
   const compiled = compileRoleProgramToLayerProgram(input.template, {
     sourceSha256,
@@ -811,6 +878,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const cornerMarksDetected = atlas.listParts().filter(id =>
     id === 'corner-marks' || id.startsWith('corner-mark') || id === 'learned-brand-marks').length;
 
+  const moreThanOneProduct = (compiled.ambiguousRoles ?? []).includes('subject');
   const doubts: Doubt[] = [];
   let strictFrameScale: number | null = null;
   if (input.strictProjectMethod && !personDetected && compiled.program.reframe) {
@@ -821,7 +889,9 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     strictFrameScale = frame?.transform.scale ?? null;
     const maximum = input.template.reframe?.kind === 'frame' ? input.template.reframe.maxEnlargement : undefined;
     if (!frame || (reframe.kind === 'frame' && (!subject?.reliable || !subject.alpha.some(value => value >= 128)))) {
-      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured',
+      const layerId = moreThanOneProduct && frame && reframe.kind === 'frame' && subject && !subject.reliable
+        && subject.alpha.some(value => value >= 128) ? 'more-than-one-product' : 'compile';
+      doubts.push({ layerId, primitive: 'composition', about: 'where', box: null, from: 'measured',
         gating: true, note: 'The saved frame could not be safely located on this photo.' });
     } else if (frame.transform.scale > (maximum ?? input.template.policies.maxEnlargement ?? 4)
       || (reframe.kind === 'upscale' && Math.max(frame.transform.output.width / atlas.nativeSize.width,
@@ -832,7 +902,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   }
   for (const missing of compiled.missingRequiredRoles) {
     doubts.push({
-      layerId: 'compile',
+      layerId: missing === 'subject' && moreThanOneProduct ? 'more-than-one-product' : 'compile',
       primitive: 'composition',
       about: 'where',
       box: null,
@@ -840,6 +910,9 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: `Required role "${missing}" could not be grounded on this photo.`,
     });
+  }
+  for (const note of compiled.boxHolds ?? []) {
+    doubts.push({ layerId: boxHoldLayerId(note), primitive: 'composition', about: 'where', box: null, from: 'measured', gating: true, note });
   }
   if (input.strictProjectMethod) {
     // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
@@ -855,13 +928,22 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       && [...input.template.pre, ...input.template.post].some(layer => layer.id === layerId && roleWhereNamesMark(layer.where)));
     const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
       ...compiled.skippedOptionalLayerIds.filter(layerId => !cleanlySkipped(layerId))];
+    const subjectOnlyUnreliable = new Set<string>();
     for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
       const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
-      if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
+      if (!matte.reliable || !matte.alpha.some(value => value > 0)) {
+        unavailable.push(layer.id);
+        if (moreThanOneProduct && !matte.reliable && matte.alpha.some(value => value > 0)
+          && unreliableOnlyFromSubject(layer.where, layer.protect, atlas)) {
+          subjectOnlyUnreliable.add(layer.id);
+        }
+      }
       if (compiled.boundRoles['brand-mark-slot'] === 'full-frame') unavailable.push('brand-mark-slot');
     }
     for (const item of new Set(unavailable)) {
-      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null,
+      const layerId = moreThanOneProduct && (item === 'subject' || subjectOnlyUnreliable.has(item))
+        ? 'more-than-one-product' : 'compile';
+      doubts.push({ layerId, primitive: 'composition', about: 'where', box: null,
         from: 'measured', gating: true, note: `The saved edit cannot be safely bound to "${item}" on this photo.` });
     }
   }
@@ -962,7 +1044,51 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     tokensUsed: 0,
     providerCalls: 0,
     ...(stageDeltas ? { outsideMatteStageDeltas: Object.freeze(stageDeltas) } : {}),
+    ...toneSyncExposure(input.template, compiled.program, photoExposureLog2, input.setSummary),
   };
+}
+
+function toneSyncExposure(template: RoleProgram, program: LayerProgram, photoExposureLog2: number | null | undefined,
+  setSummary: CatalogueSetSummary | undefined): { toneSyncExposureLog2?: readonly number[] } {
+  const median = setSummary?.exposureLog2?.median;
+  if (median === undefined || !Number.isFinite(median) || typeof photoExposureLog2 !== 'number'
+    || !Number.isFinite(photoExposureLog2)) return {};
+  const compiled = [...program.pre, ...program.post];
+  const values = [...template.pre, ...template.post].flatMap(layer => {
+    if (layer.kind !== 'adjust' || layer.toneSync?.mode !== 'set-median') return [];
+    const out = compiled.find(entry => entry.id === layer.id);
+    if (!out) return [photoExposureLog2];
+    if (out.kind !== 'adjust') return [];
+    const params = out.node.params as Readonly<Record<string, unknown>>;
+    const move = out.node.type === 'brightness-contrast' ? Number(params.brightness) * 1.5 : Number(params.exposure);
+    return Number.isFinite(move) ? [photoExposureLog2 + move] : [];
+  });
+  return values.length ? { toneSyncExposureLog2: Object.freeze(values) } : {};
+}
+
+function boxHoldLayerId(note: string): string {
+  if (note === 'A fixed place falls off the canvas on this photo.') return 'place-outside';
+  if (note === 'A fixed place is too small to cover a pixel on this photo.') return 'place-too-small';
+  return 'compile';
+}
+
+function matteParts(expr: MatteExpr): PartRef[] {
+  if ('part' in expr || 'pick' in expr) return [expr];
+  if ('rect' in expr) return [];
+  if ('union' in expr) return expr.union.flatMap(matteParts);
+  if ('intersect' in expr) return expr.intersect.flatMap(matteParts);
+  if ('minus' in expr) return [...matteParts(expr.minus[0]), ...matteParts(expr.minus[1])];
+  if ('ring' in expr) return matteParts(expr.ring);
+  if ('holesOf' in expr) return matteParts(expr.holesOf);
+  return matteParts(expr.not);
+}
+
+/** True when a layer's unreliability stems solely from the subject/backdrop matte refused for multiple products. */
+function unreliableOnlyFromSubject(where: MatteExpr, protect: MatteExpr | undefined, atlas: PartAtlas): boolean {
+  const parts = [...matteParts(where), ...(protect ? matteParts(protect) : [])];
+  const unreliable = parts.filter(ref => !atlas.isReliable(ref));
+  return unreliable.length > 0 && unreliable.every(ref =>
+    'part' in ref && (partToSymbolicRole(ref.part, atlas.getPartMeta?.(ref)?.kind) === 'subject' || ref.part === 'backdrop'));
 }
 
 function roleWhereNamesMark(where: RoleMatteExpr): boolean {
@@ -973,6 +1099,7 @@ function roleWhereNamesMark(where: RoleMatteExpr): boolean {
   if ('minus' in where) return roleWhereNamesMark(where.minus[0]);
   if ('ring' in where) return roleWhereNamesMark(where.ring);
   if ('holesOf' in where) return roleWhereNamesMark(where.holesOf);
+  if ('box' in where) return false;
   return roleWhereNamesMark(where.not);
 }
 
@@ -1040,6 +1167,70 @@ export interface RoleProgramCatalogueContext {
   readonly preSetSummary?: CatalogueSetSummary;
 }
 
+/**
+ * The set-median tone pre-pass shared by Try on and project methods: the subject exposure of each photo, summarized
+ * once for the set. Undefined unless the program syncs tone to the set median over at least 3 measurable photos.
+ */
+export async function summarizeRoleProgramToneSet(
+  template: RoleProgram,
+  ports: LayerProgramCataloguePorts,
+  photoCount: number,
+  photos: () => AsyncIterable<CataloguePhotoInput> | Iterable<CataloguePhotoInput>,
+  templateDigest?: string,
+  options?: SummarizeRoleProgramToneSetOptions,
+): Promise<CatalogueSetSummary | undefined> {
+  if (template.policies.toneSync !== 'set-median' || photoCount < 3) return undefined;
+  const store = options?.cacheOnPorts ? new Map<string, TonePrepassMeta>() : null;
+  if (store) tonePrepassStores.set(ports, store);
+  const preExposures: number[] = [];
+  for await (const photo of photos()) {
+    const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
+    const atlas = await ports.buildAtlas(photo.source, sha, {
+      subjectMask: photo.subjectMask,
+      capabilityMasks: photo.capabilityMasks,
+      personMask: photo.personMask,
+      ...catalogueWorkingEdge(photo.source),
+    });
+    const exp = measureSourceExposureLog2(photo.source, atlas.getMask({ part: 'subject' }, 'working'));
+    if (exp !== null) preExposures.push(exp);
+    if (store && !photo.subjectMask) {
+      store.set(photo.photoId, { sourceSha256: sha, photoExposureLog2: exp });
+    }
+  }
+  if (preExposures.length >= 3) {
+    return summarizeCatalogueSet({
+      templateDigest: templateDigest ?? await digestRoleProgram(template),
+      photos: preExposures.map((exposureLog2, index) => ({
+        measurement: {
+          photoId: `pre-${index}`,
+          sourceSha256: '0'.repeat(64),
+          width: 1,
+          height: 1,
+          outputWidth: 1,
+          outputHeight: 1,
+          subjectFound: true,
+          subjectReliable: true,
+          touchesBorder: false,
+          personDetected: false,
+          fill: null,
+          center: null,
+          margins: null,
+          backgroundRgb: [255, 255, 255],
+          backgroundResidualRms: 0,
+          exposureLog2,
+          whiteBalanceLog2: null,
+          enlargementScale: null,
+          outsideMatteMaxDelta: 0,
+          cornerMarkResidual: 0,
+          cornerMarksDetected: 0,
+        },
+        verdict: { state: 'clean', doubts: [] },
+      })),
+    });
+  }
+  return undefined;
+}
+
 export async function prepareRoleProgramCatalogue(
   input: Pick<RunRoleProgramCatalogueInput, 'template' | 'learnBrandMarks'>,
   ports: LayerProgramCataloguePorts,
@@ -1067,51 +1258,7 @@ export async function prepareRoleProgramCatalogue(
   }
 
   // Optional pre-pass set median exposure when toneSync === 'set-median'.
-  let preSetSummary: CatalogueSetSummary | undefined;
-  if (input.template.policies.toneSync === 'set-median' && photoCount >= 3) {
-    const preExposures: number[] = [];
-    for await (const photo of photos()) {
-      const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
-      const atlas = await ports.buildAtlas(photo.source, sha, {
-        subjectMask: photo.subjectMask,
-        capabilityMasks: photo.capabilityMasks,
-        personMask: photo.personMask,
-      });
-      const exp = measureSourceExposureLog2(photo.source, atlas.getMask({ part: 'subject' }, 'working'));
-      if (exp !== null) preExposures.push(exp);
-    }
-    if (preExposures.length >= 3) {
-      preSetSummary = summarizeCatalogueSet({
-        templateDigest,
-        photos: preExposures.map((exposureLog2, index) => ({
-          measurement: {
-            photoId: `pre-${index}`,
-            sourceSha256: '0'.repeat(64),
-            width: 1,
-            height: 1,
-            outputWidth: 1,
-            outputHeight: 1,
-            subjectFound: true,
-            subjectReliable: true,
-            touchesBorder: false,
-            personDetected: false,
-            fill: null,
-            center: null,
-            margins: null,
-            backgroundRgb: [255, 255, 255],
-            backgroundResidualRms: 0,
-            exposureLog2,
-            whiteBalanceLog2: null,
-            enlargementScale: null,
-            outsideMatteMaxDelta: 0,
-            cornerMarkResidual: 0,
-            cornerMarksDetected: 0,
-          },
-          verdict: { state: 'clean', doubts: [] },
-        })),
-      });
-    }
-  }
+  const preSetSummary = await summarizeRoleProgramToneSet(input.template, ports, photoCount, photos, templateDigest);
 
   return { templateDigest, markSet, preSetSummary };
 }
@@ -1210,8 +1357,13 @@ export async function runRoleProgramCatalogue(
 ): Promise<RunRoleProgramCatalogueResult> {
   const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
   const cache = input.cache ?? new InMemoryLayerRenderCache();
-  const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
-  const rendered: CataloguePhotoRunResult[] = [];
-  for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
-  return summarizeRoleProgramCatalogue(input, context, rendered);
+  try {
+    const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
+    const rendered: CataloguePhotoRunResult[] = [];
+    for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
+    return summarizeRoleProgramCatalogue(input, context, rendered);
+  } finally {
+    clearCatalogueTonePrepassCache(ports);
+    releaseGeneralImagePixelStringCache();
+  }
 }

@@ -93,6 +93,11 @@ If you pan while typing, the entered percentage uses the new canvas center when 
 The fields and step controls need a measured, open canvas; they leave the view unchanged when that
 geometry is unavailable. Fit, Actual Size and framing actions keep their own positioning behavior.
 
+### Zoomed out below 100%
+
+Below 100%, each screen pixel averages the document pixels beneath it, so fine lines and small
+lettering stay clean instead of turning into moiré. At 100% and above, pixels are drawn as they are.
+
 ### The zoom bar
 
 The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
@@ -184,9 +189,9 @@ left behind.
 The Navigator is one of three **Pro-only** panels (with Scopes and Project). It lives in the Pro
 right dock under **Inspector & precision** and is **collapsed by default**.
 
-- **Pro:** **Window ▸ Panels ▸ Show Navigator Panel**, or **Window ▸ Focus Panel ▸ Focus Navigator
+- **Pro:** **Window ▸ Panels ▸ Show Navigator Panel**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to give it the dock height.
-- **Essentials:** the same menu entries read **Open Navigator Panel in Pro Workspace** and **Focus
+- **Essentials:** the same menu entries read **Open Navigator Panel in Pro Workspace** and **Go to
   Navigator Panel in Pro Workspace**. Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
 - Command palette: search `minimap panel` or `focus navigator panel`.

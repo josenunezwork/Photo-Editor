@@ -509,7 +509,13 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     await expect(backend({ onDiagnostic: () => controller.abort() }).propose(request, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
   it('isolates observer rejection', async () => {
-    await expect(backend({ onDiagnostic: () => Promise.reject(new Error('fixture-observer')) }).propose(request, signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await expect(backend({ onDiagnostic: () => Promise.reject(new Error('fixture-observer')) }).propose(request, signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally { process.off('unhandledRejection', unhandled); }
   });
   it('refuses calls beyond the policy concurrency without starting another process', async () => {
     const operation = deferred<CodexProcessResult>(); vi.mocked(runCodexCliProcess).mockReturnValueOnce(operation.promise);

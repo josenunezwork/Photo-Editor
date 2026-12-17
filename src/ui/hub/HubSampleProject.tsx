@@ -13,7 +13,7 @@ export interface HubSampleProjectProps {
 }
 
 /**
- * "Try with Sample Photos": draws a few product photos on this device and hands them to the same
+ * "Try Sample Photos": draws a few product photos on this device and hands them to the same
  * queue a dropped folder uses, so the sample project is an ordinary project in every way.
  */
 export function HubSampleProject({ beforeRequest }: HubSampleProjectProps) {

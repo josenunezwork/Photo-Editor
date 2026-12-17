@@ -182,9 +182,17 @@ export function engineProviderStateSentence(
   switch (state.kind) {
     case 'quota': return `${name} has used up its usage quota. Restart the engine with a different model to carry on now.`;
     case 'rate-limited': return `${name} is busy. Try again in a few minutes.`;
-    case 'signed-out': return `${name} is signed out. Sign in, then restart the engine.`;
+    // A command-line tool's sign-in is read again on every request; a key only when the engine starts.
+    case 'signed-out': return ['claude-cli', 'codex-cli', 'agy-cli'].includes(planner) ? `${name} is signed out. Sign in, then send again.` : `${name} is signed out. Sign in, then restart the engine.`;
     case 'halted': return state.until === undefined
       ? `${name} paused after a cleanup problem. Restart the engine to carry on.`
       : `${name} paused after a cleanup problem until ${new Date(state.until).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}.`;
   }
+}
+
+/** Says a provider has a newer model the engine cannot price yet. Null when there is none. The engine stays ready. */
+export function engineNewerModelSentence(worker: Pick<GeneralImageWorkerStatus, 'newerModels'> | null | undefined): string | null {
+  const models = worker?.newerModels;
+  if (!models?.length) return null;
+  return `The engine is ready. ${models.length === 1 ? 'A newer model is' : 'Newer models are'} available (${models.join(', ')}). The engine keeps using the current one until an update adds the new price.`;
 }

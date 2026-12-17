@@ -21,6 +21,7 @@ import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDi
  */
 export { CircleItCandidateHost, type CircleItCandidateHostProps } from './CircleItCandidateHost';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
+import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 export type LocalSegmentationSelectionKind = 'subject' | 'background' | 'sky-estimate';
 
@@ -122,7 +123,7 @@ export function LocalSegmentationSelectionHost({
 
   if (loadFailed) return (
     <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) closeRef.current(); }} open title="Load Local Selection">
-      <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
+      <p className="text-[12px] leading-5 text-secondary">{`${MODEL_START_COPY.needsConnection} ${MODEL_START_COPY.nothingRead} ${MODEL_START_COPY.tryAgain}`}</p>
       <div className={DIALOG_FOOTER_CLASS}>
         <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => closeRef.current()} type="button">Use Manual Selection</button>
         <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover" onClick={() => setAttempt((value) => value + 1)} type="button">Try Again</button>

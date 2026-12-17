@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+
+import { mulberry32 } from '@/lib/patchMatch';
+
+import { fillSmooth } from './smoothFill';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage } from './textureFill';
+
+type Fill = typeof fillTexture;
+
+function picture(width: number, height: number, at: (x: number, y: number) => readonly [number, number, number]): TextureFillImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data.set([...at(x, y), 255], (y * width + x) * 4);
+  return { width, height, data };
+}
+
+function hole(width: number, height: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+  const state = new Uint8Array(width * height);
+  for (let y = y0; y < y1; y += 1) state.fill(FILL_HOLE, y * width + x0, y * width + x1);
+  return state;
+}
+
+/** Grain strength: spread of each green value about the mean of its four neighbours. */
+function grain(image: TextureFillImage, data: Uint8ClampedArray, within: (p: number) => boolean): number {
+  const { width, height } = image;
+  let sum = 0, n = 0;
+  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
+    const p = y * width + x;
+    if (!within(p)) continue;
+    const at = (q: number): number => data[q * 4 + 1]!;
+    sum += (at(p) - (at(p - 1) + at(p + 1) + at(p - width) + at(p + width)) / 4) ** 2;
+    n += 1;
+  }
+  return Math.sqrt(sum / n);
+}
+
+function mean(data: Uint8ClampedArray, width: number, x0: number, y0: number, x1: number, y1: number): number {
+  let sum = 0;
+  for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) sum += data[(y * width + x) * 4 + 1]!;
+  return sum / ((x1 - x0) * (y1 - y0));
+}
+
+const SIZE = 600;
+/** Grain on a gradient, with a black object in the hole so any leak of it shows. */
+function grainyPhoto(slope = 0.1): { image: TextureFillImage; state: Uint8Array } {
+  const random = mulberry32(7);
+  const state = hole(SIZE, SIZE, 180, 200, 420, 400);
+  const image = picture(SIZE, SIZE, (x, y) => {
+    if (state[y * SIZE + x] === FILL_HOLE) return [0, 0, 0];
+    const v = 90 + slope * x + (random() - 0.5) * 30;
+    return [v + 10, v, v - 10];
+  });
+  return { image, state };
+}
+
+describe.each<[string, Fill]>([['texture', fillTexture], ['smooth', fillSmooth]])('full-size %s fill', (_name, fill) => {
+  it('keeps the grain of its surround and shows no step at the edge, on a photo past the old working size', () => {
+    const { image, state } = grainyPhoto();
+    const out = fill(image, state)!;
+    const inside = grain(image, out, (p) => state[p] === FILL_HOLE);
+    const around = grain(image, image.data, (p) => state[p] === FILL_KNOWN && state[p - 1] === FILL_KNOWN && state[p + 1] === FILL_KNOWN
+      && state[p - SIZE] === FILL_KNOWN && state[p + SIZE] === FILL_KNOWN);
+    expect(inside / around).toBeGreaterThan(0.7);
+    expect(inside / around).toBeLessThan(1.3);
+    for (let y = 200; y < 400; y += 50) {
+      expect(Math.abs(mean(out, SIZE, 180, y, 188, y + 50) - mean(out, SIZE, 172, y, 180, y + 50))).toBeLessThan(5);
+      expect(Math.abs(mean(out, SIZE, 412, y, 420, y + 50) - mean(out, SIZE, 420, y, 428, y + 50))).toBeLessThan(5);
+    }
+  });
+
+  it('changes hole pixels only, leaves alpha alone, and repeats exactly', () => {
+    const { image, state } = grainyPhoto();
+    const before = image.data.slice();
+    const out = fill(image, state)!;
+    expect(image.data).toEqual(before);
+    let wrong = 0, alpha = 0;
+    for (let p = 0; p < state.length; p += 1) {
+      if (out[p * 4 + 3] !== 255) alpha += 1;
+      if (state[p] !== FILL_HOLE && (out[p * 4] !== before[p * 4] || out[p * 4 + 1] !== before[p * 4 + 1] || out[p * 4 + 2] !== before[p * 4 + 2])) wrong += 1;
+    }
+    expect([wrong, alpha]).toEqual([0, 0]);
+    expect(fill(image, state)).toEqual(out);
+  });
+
+  it('never takes colour from ignored pixels', () => {
+    const { image, state } = grainyPhoto(0);
+    for (let y = 150; y < 450; y += 1) for (let x = 440; x < SIZE; x += 1) {
+      state[y * SIZE + x] = FILL_IGNORED;
+      image.data.set([255, 0, 255], (y * SIZE + x) * 4);
+    }
+    const out = fill(image, state)!;
+    let pink = 0;
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE && out[p * 4]! - out[p * 4 + 1]! > 60) pink += 1;
+    expect(pink).toBe(0);
+  });
+
+  it('fills a hole in the corner of the photo', () => {
+    const random = mulberry32(9);
+    const image = picture(SIZE, SIZE, () => { const v = 90 + (random() - 0.5) * 30; return [v, v, v]; });
+    const state = hole(SIZE, SIZE, 0, 0, 200, 420);
+    const out = fill(image, state)!;
+    expect(Math.abs(mean(out, SIZE, 0, 0, 60, 60) - 90)).toBeLessThan(8);
+  });
+
+  it('reports rising progress that ends at one', () => {
+    const { image, state } = grainyPhoto();
+    const seen: number[] = [];
+    fill(image, state, { onProgress: (fraction) => seen.push(fraction) });
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen[seen.length - 1]).toBe(1);
+  });
+
+  it('returns null when nothing around the hole is known', () => {
+    const image = picture(40, 40, () => [10, 20, 30]);
+    expect(fill(image, new Uint8Array(1600).fill(FILL_HOLE))).toBeNull();
+  });
+});
+
+describe('full-size texture fill', () => {
+  it('carries a straight edge across the hole without softening it', () => {
+    const state = hole(SIZE, SIZE, 200, 220, 400, 380);
+    const random = mulberry32(3);
+    const image = picture(SIZE, SIZE, (x, y) => {
+      if (state[y * SIZE + x] === FILL_HOLE) return [0, 200, 0];
+      const v = (x < 300 ? 50 : 200) + (random() - 0.5) * 6;
+      return [v, v, v];
+    });
+    const out = fillTexture(image, state)!;
+    for (let y = 225; y < 375; y += 10) {
+      const row = Array.from({ length: 200 }, (_, n) => out[(y * SIZE + 200 + n) * 4 + 1]!);
+      const crossing = row.findIndex((v) => v > 125);
+      expect(Math.abs(crossing - 100)).toBeLessThan(6);
+      expect(row[crossing + 4]! - row[crossing - 5]!).toBeGreaterThan(120);
+    }
+  });
+
+  it('leaves a product elsewhere on the backdrop out of the hole', () => {
+    const random = mulberry32(5);
+    const state = hole(SIZE, SIZE, 180, 200, 380, 400);
+    const image = picture(SIZE, SIZE, (x, y) => {
+      if (state[y * SIZE + x] === FILL_HOLE) return [0, 0, 0];
+      if (x > 440 && y > 150 && y < 450) return (x + y) % 20 < 10 ? [200, 30, 30] : [30, 30, 200];
+      const v = 225 + (random() - 0.5) * 6;
+      return [v, v, v];
+    });
+    const out = fillTexture(image, state)!;
+    let low = 255;
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) low = Math.min(low, out[p * 4 + 1]!);
+    expect(low).toBeGreaterThan(205);
+  });
+});

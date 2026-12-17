@@ -11,6 +11,6 @@ describe('ExportOptionsDisclosure', () => {
     expect(content.className).toContain('[&>section]:border-0');
     expect(content.className).toContain('[&>section]:bg-transparent');
     expect(content.className).toContain('[&>section]:rounded-none');
-    expect(content.className).toContain('p-3');
+    expect(content.className).toContain('pt-2');
   });
 });

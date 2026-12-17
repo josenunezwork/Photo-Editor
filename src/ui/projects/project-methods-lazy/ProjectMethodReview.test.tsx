@@ -957,7 +957,7 @@ it('opens the keyboard sheet from the header button and from ?, and Escape retur
   expect(button.closest('[data-project-method-review-header]')).toBeTruthy();
   fireEvent.click(button);
   const sheet = await screen.findByRole('dialog', { name: KEYS_COPY.sheetLabel });
-  expect(within(sheet).getByText('J / K')).toBeTruthy();
+  expect(within(sheet).getAllByText('J / K').length).toBe(2);
   expect(within(sheet).getByText('Space')).toBeTruthy();
   fireEvent.keyDown(sheet, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: KEYS_COPY.sheetLabel })).toBeNull());
@@ -1015,10 +1015,15 @@ it('shows a determinate progress bar and Stop button during multi-photo Keep All
     return outcomes;
   });
 
-  const footer = renderReview();
+  const footer = renderReview({ onChangeSettings: vi.fn() });
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(3) }));
   await waitFor(() => expect(finishFirst).toBeTypeOf('function'));
   expect(footer.getByText(COPY.keepProgress(0, 3))).toBeTruthy();
+  // More says why its items are greyed out while the Keep runs.
+  const rerun = await reviewMoreItem(COPY.changeSettings);
+  expect(rerun.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(rerun.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.busyReason.keep);
+  fireEvent.keyDown(rerun, { key: 'Escape' });
   const bar = footer.getByRole('progressbar');
   expect(bar.getAttribute('aria-valuenow')).toBe('0');
   expect(bar.getAttribute('aria-valuemax')).toBe('3');

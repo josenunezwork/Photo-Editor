@@ -1,20 +1,23 @@
 import { useRef } from 'react';
+import { Palette } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { PALETTE_REVIEW_COPY as COPY } from './paletteReviewCopy';
 import type { PaletteReviewController } from './paletteReviewController';
 import type { PaletteMutationOutcome } from './paletteReviewModel';
 
 type ReviewSnapshot = ReturnType<PaletteReviewController['getSnapshot']>;
-const BUTTON_CLASS = 'focus-ring ' + DIALOG_ACTION_HEIGHT_CLASS + ' rounded border px-3 py-1.5 text-[12px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-const SECONDARY_BUTTON_CLASS = BUTTON_CLASS + ' border-border bg-input text-secondary hover:bg-hover';
+const UNAVAILABLE_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:active:scale-100';
+const SECONDARY_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS + UNAVAILABLE_CLASS;
+const PRIMARY_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS + UNAVAILABLE_CLASS + ' aria-disabled:hover:bg-action aria-disabled:hover:ring-0';
 
 function ReviewColors({ colors, label }: { colors: readonly string[]; label: string }) {
   return <section aria-label={label} className="space-y-2">
-    <h3 className="text-[12px] font-medium text-primary">{label}</h3>
+    <h3 className={DIALOG_SECTION_LABEL_CLASS}>{label}</h3>
     <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 [@media(pointer:coarse)]:grid-cols-2">
-      {colors.map(color => <li className="flex min-w-0 flex-wrap items-center gap-2 rounded border border-border bg-input px-2 py-1.5" key={color}>
-        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded border border-border" style={{ backgroundColor: color }} />
+      {colors.map(color => <li className="flex min-w-0 flex-wrap items-center gap-2 rounded bg-control-fill px-2 py-1.5" key={color}>
+        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: color }} />
         <span className="numeric text-[11px] text-primary">{color.toUpperCase()}</span>
       </li>)}
     </ol>
@@ -43,7 +46,7 @@ export function PaletteReviewDialog({ controller, snapshot, hasCanvasActions, on
     : review && 'stale' in review && review.stale ? COPY.stale : !admitted ? COPY.unavailable
     : review?.phase === 'ready' ? COPY.ready(review.plan.batch.incoming.length) : null;
 
-  return <Dialog description={COPY.description} initialFocusRef={cancelRef} onOpenChange={open => { if (!open) controller.cancel(); }}
+  return <Dialog description={COPY.description} icon={Palette} initialFocusRef={cancelRef} onOpenChange={open => { if (!open) controller.cancel(); }}
     open={review !== null} title={COPY.title}>
     <div aria-live="polite" aria-atomic="true" className="mt-3 text-[12px] leading-5 text-secondary">{status}</div>
     {plan ? <div className="mt-3 space-y-4">
@@ -63,7 +66,7 @@ export function PaletteReviewDialog({ controller, snapshot, hasCanvasActions, on
         onClick={() => { if (canPasteAgain) void controller.paste(); }} type="button">{COPY.pasteAgain}</button> : null}
       <button aria-disabled={!canRecalculate || undefined} className={SECONDARY_BUTTON_CLASS}
         onClick={() => { if (canRecalculate) controller.recalculate(); }} type="button">{COPY.recalculate}</button>
-      <button aria-disabled={!canApply || undefined} className={BUTTON_CLASS + ' border-action-border bg-action text-white hover:bg-action-hover'}
+      <button aria-disabled={!canApply || undefined} className={PRIMARY_BUTTON_CLASS}
         onClick={() => { if (canApply) { const outcome = controller.apply(hasCanvasActions); if (outcome) onOutcome(outcome); } }}
         type="button">{COPY.apply}</button>
     </div>

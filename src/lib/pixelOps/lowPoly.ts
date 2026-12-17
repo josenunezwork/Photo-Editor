@@ -234,13 +234,15 @@ function buildPoints(img: RgbaImage, cellSize: number, jitter: number, edgePoint
   const clampX = (x: number) => Math.max(0, Math.min(width - 1, x));
   const clampY = (y: number) => Math.max(0, Math.min(height - 1, y));
 
-  // Image corners + border anchors so the hull covers the whole frame.
-  pts.push({ x: 0, y: 0 }, { x: width - 1, y: 0 }, { x: 0, y: height - 1 }, { x: width - 1, y: height - 1 });
-  for (let x = cellSize; x < width - 1; x += cellSize) {
-    pts.push({ x, y: 0 }, { x, y: height - 1 });
+  // Image corners + border anchors in pixel-edge space, so the hull covers the
+  // whole frame: the fill tests pixel centres (x + 0.5), and the centre of the
+  // last column/row only lies inside a hull that reaches `width` / `height`.
+  pts.push({ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: height }, { x: width, y: height });
+  for (let x = cellSize; x < width; x += cellSize) {
+    pts.push({ x, y: 0 }, { x, y: height });
   }
-  for (let y = cellSize; y < height - 1; y += cellSize) {
-    pts.push({ x: 0, y }, { x: width - 1, y });
+  for (let y = cellSize; y < height; y += cellSize) {
+    pts.push({ x: 0, y }, { x: width, y });
   }
 
   const luma = (x: number, y: number): number => {
@@ -278,17 +280,11 @@ function buildPoints(img: RgbaImage, cellSize: number, jitter: number, edgePoint
   return pts;
 }
 
-/** Average colour over a triangle, sampled at its centroid (fast + stable). */
-function triangleColor(data: Uint8ClampedArray, width: number, height: number, a: Point, b: Point, c: Point): [number, number, number] {
-  const cx = Math.max(0, Math.min(width - 1, Math.round((a.x + b.x + c.x) / 3)));
-  const cy = Math.max(0, Math.min(height - 1, Math.round((a.y + b.y + c.y) / 3)));
-  const i = (cy * width + cx) * 4;
-  return [data[i], data[i + 1], data[i + 2]];
-}
-
-/** Rasterise a filled triangle into `out` (RGB only; alpha untouched). */
-function fillTriangle(out: RgbaImage, a: Point, b: Point, c: Point, r: number, g: number, bl: number): void {
-  const { width, height, data } = out;
+/**
+ * Visit every pixel whose centre (x + 0.5, y + 0.5) lies inside triangle (a,b,c),
+ * passing its RGBA byte offset.
+ */
+function forEachCoveredPixel(width: number, height: number, a: Point, b: Point, c: Point, visit: (idx: number) => void): void {
   const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x)));
   const maxX = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
   const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y)));
@@ -303,14 +299,55 @@ function fillTriangle(out: RgbaImage, a: Point, b: Point, c: Point, r: number, g
       const w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
       const w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
       const w2 = 1 - w0 - w1;
-      if (w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) {
-        const idx = (y * width + x) * 4;
-        data[idx] = r;
-        data[idx + 1] = g;
-        data[idx + 2] = bl;
-      }
+      if (w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6) visit((y * width + x) * 4);
     }
   }
+}
+
+/**
+ * Facet colour: the pixel at the triangle's centroid. A fully transparent
+ * centroid holds hidden RGB that must not show, so fall back to the mean of the
+ * visible pixels the triangle covers, then to the first visible vertex pixel.
+ * Returns null when the triangle has nothing visible to sample.
+ */
+function triangleColor(data: Uint8ClampedArray, width: number, height: number, a: Point, b: Point, c: Point): [number, number, number] | null {
+  const clampX = (x: number) => Math.max(0, Math.min(width - 1, Math.round(x)));
+  const clampY = (y: number) => Math.max(0, Math.min(height - 1, Math.round(y)));
+  const i = (clampY((a.y + b.y + c.y) / 3) * width + clampX((a.x + b.x + c.x) / 3)) * 4;
+  if (data[i + 3] > 0) return [data[i], data[i + 1], data[i + 2]];
+
+  let sr = 0;
+  let sg = 0;
+  let sb = 0;
+  let n = 0;
+  forEachCoveredPixel(width, height, a, b, c, (idx) => {
+    if (data[idx + 3] === 0) return;
+    sr += data[idx];
+    sg += data[idx + 1];
+    sb += data[idx + 2];
+    n += 1;
+  });
+  if (n > 0) return [Math.round(sr / n), Math.round(sg / n), Math.round(sb / n)];
+
+  for (const v of [a, b, c]) {
+    const j = (clampY(v.y) * width + clampX(v.x)) * 4;
+    if (data[j + 3] > 0) return [data[j], data[j + 1], data[j + 2]];
+  }
+  return null;
+}
+
+/**
+ * Rasterise a filled triangle into `out` (RGB only; alpha untouched). Fully
+ * transparent pixels keep their RGB, so a hidden colour never changes.
+ */
+function fillTriangle(out: RgbaImage, a: Point, b: Point, c: Point, r: number, g: number, bl: number): void {
+  const { width, height, data } = out;
+  forEachCoveredPixel(width, height, a, b, c, (idx) => {
+    if (data[idx + 3] === 0) return;
+    data[idx] = r;
+    data[idx + 1] = g;
+    data[idx + 2] = bl;
+  });
 }
 
 /**
@@ -320,7 +357,7 @@ function fillTriangle(out: RgbaImage, a: Point, b: Point, c: Point, r: number, g
 export function lowPoly(img: RgbaImage, options: LowPolyOptions = {}): RgbaImage {
   const { width, height, data } = img;
   const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
-  if (width < 2 || height < 2) return out;
+  if (width < 1 || height < 1) return out;
 
   const cellSize = Math.max(6, Math.floor(options.cellSize ?? 48));
   const jitter = Math.max(0, Math.min(0.9, options.jitter ?? 0.5));
@@ -334,8 +371,8 @@ export function lowPoly(img: RgbaImage, options: LowPolyOptions = {}): RgbaImage
     const a = points[t[0]];
     const b = points[t[1]];
     const c = points[t[2]];
-    const [r, g, bl] = triangleColor(data, width, height, a, b, c);
-    fillTriangle(out, a, b, c, r, g, bl);
+    const colour = triangleColor(data, width, height, a, b, c);
+    if (colour) fillTriangle(out, a, b, c, colour[0], colour[1], colour[2]);
   }
 
   return out;

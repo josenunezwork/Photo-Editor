@@ -223,13 +223,13 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     plan: readonly AgentDocumentGeometryResourcePlanEntry[];
     bundle: AgentDocumentGeometryResourceBundle;
   }> | null = null;
-  const replay = (predecessor: Document, predecessorPlan: readonly AgentDocumentGeometryResourcePlanEntry[], predecessorBundle: AgentDocumentGeometryResourceBundle,
+  // History has already matched the document to this step; a Redo republishes it as a new object, so only the pixels are compared here.
+  const replay = (predecessorPlan: readonly AgentDocumentGeometryResourcePlanEntry[], predecessorBundle: AgentDocumentGeometryResourceBundle,
     desiredPlan: readonly AgentDocumentGeometryResourcePlanEntry[], desiredBundle: AgentDocumentGeometryResourceBundle) => {
     replayVerification = null;
-    const state = useEditorStore.getState();
     const replayRuntime = options.adapter.currentRuntime();
     const replayBridge = options.adapter.currentBridge();
-    if (state.document !== predecessor || !replayRuntime || !replayBridge || !options.adapter.runtimeHealthy(replayRuntime)
+    if (!replayRuntime || !replayBridge || !options.adapter.runtimeHealthy(replayRuntime)
       || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) throw new Error('Geometry history predecessor is unavailable.');
     options.adapter.restoreChecked(replayRuntime, desiredPlan, desiredBundle, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
     if (options.adapter.currentRuntime() !== replayRuntime || options.adapter.currentBridge() !== replayBridge
@@ -279,12 +279,8 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     validateAfter: (_before, after) => isRepresentableAgentRecipeDocumentV1(after),
     resourceMemoryBytes: before.byteLength + expectedAfter.byteLength,
     resourceDisposeRetainedData: retire,
-    resourceRedo: () => replay(beforeDocument, beforePlan, snapshot('before'), afterPlan, snapshot('after')),
-    resourceUndo: () => {
-      const predecessor = useEditorStore.getState().document;
-      if (!predecessor) throw new Error('Geometry history successor is unavailable.');
-      replay(predecessor, afterPlan, snapshot('after'), beforePlan, snapshot('before'));
-    },
+    resourceRedo: () => replay(beforePlan, snapshot('before'), afterPlan, snapshot('after')),
+    resourceUndo: () => replay(afterPlan, snapshot('after'), beforePlan, snapshot('before')),
     resourceReplayRecovery: {
       compensateRedo: () => compensate(beforePlan, snapshot('before')),
       compensateUndo: () => compensate(afterPlan, snapshot('after')),

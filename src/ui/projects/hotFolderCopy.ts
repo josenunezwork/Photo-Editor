@@ -10,6 +10,8 @@ export const HOT_FOLDER_COPY = {
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
   noFolder: 'No folder chosen',
+  chooseFolderFirst: 'Choose a folder first.',
+  chooseLook: 'Choose a saved Look first.',
   look: 'Look',
   noLooks: 'Save a Look for this project first.',
   looksUnavailable: 'Saved Looks could not be read. Try again.',
@@ -21,6 +23,8 @@ export const HOT_FOLDER_COPY = {
   resume: 'Resume',
   stop: 'Stop Watching',
   watching: (folder: string, look: string) => `Watching “${folder}” for new photos. They get “${look}”.`,
+  /** While saved Looks load, or when the running Look is no longer saved: never a raw id. */
+  watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   counts: (queued: number, done: number, failed: number) => [
     `${queued} waiting`, `${done} saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
@@ -29,7 +33,7 @@ export const HOT_FOLDER_COPY = {
       case 'gone': return `“${folder}” was moved or deleted. Choose it again to keep watching.`;
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
-      case 'ledger-damaged': return `The hot folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
+      case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
       case 'failed': return `Watching “${folder}” stopped after an error. Resume to try again.`;
       default: return `Paused. New photos in “${folder}” wait until you resume.`;
     }

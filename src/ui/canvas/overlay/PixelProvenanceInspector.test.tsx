@@ -82,9 +82,9 @@ describe('PixelProvenanceInspector opens on the answer', () => {
     const disclosures = [...dialog.querySelectorAll('details')];
     expect(disclosures).toHaveLength(2);
     expect(disclosures.every((details) => !details.open)).toBe(true);
-    expect(disclosures.map((details) => details.querySelector('summary')?.textContent)).toEqual(['Sky · 4 stages', 'Ground · 1 stage']);
+    expect(disclosures.map((details) => details.querySelector('summary')?.textContent)).toEqual(['Sky · 4 steps', 'Ground · 1 step']);
     // The failure-shaped fact stays in first view.
-    expect(openingText(dialog)).toContain('Stage cap reached');
+    expect(openingText(dialog)).toContain('Step limit reached');
     expect(words(openingText(dialog))).toBeLessThanOrEqual(120);
 
     // One step away, and nothing dropped: the layer's own facts are inside.
@@ -116,6 +116,32 @@ describe('PixelProvenanceInspector opens on the answer', () => {
   });
 });
 
+describe('PixelProvenanceInspector plain words', () => {
+  const engineTerms = /GPU|compositor|canonical|pointwise|readback|structural|perceptually/u;
+
+  it('says nothing in engine terms, in sentence case', () => {
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={inspection()} /></TooltipProvider>);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain("Each row shows this pixel's color after one step, top to bottom in the order they apply.");
+    expect(dialog.textContent).toContain('Pixel provenance');
+    expect(dialog.textContent).not.toMatch(engineTerms);
+  });
+
+  it('says no step changed the pixel when nothing moved it', () => {
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={{ ...inspection(), largestContributor: null }} /></TooltipProvider>);
+    expect(screen.getByText('No step visibly changed this pixel.')).toBeTruthy();
+  });
+
+  it('shows the plain failure when the inspector body throws', () => {
+    const broken = { status: 'ok', get coordinate(): never { throw new Error('boom'); } } as unknown as PixelProvenanceInspection;
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={broken} /></TooltipProvider>);
+    spy.mockRestore();
+    expect(screen.getByRole('dialog').textContent).toContain('The inspector could not load. Close it and try again; your edits are safe.');
+    expect(screen.getByRole('dialog').textContent).toContain('Pixel provenance unavailable');
+  });
+});
+
 describe('PixelProvenanceInspector', () => {
   it('keeps numeric swatch values accessible, announces the cap, and expands quiet stages by keyboard', async () => {
     const user = userEvent.setup();
@@ -125,10 +151,10 @@ describe('PixelProvenanceInspector', () => {
     expect(screen.getByRole('table', { name: 'Pixel provenance for Sky' })).toBeTruthy();
     expect(screen.getByText(/RGBA8 \(60, 90, 120, 255\)/)).toBeTruthy();
     expect(screen.getByText(/RGBA16 \(15420, 23130, 30840, 65535\)/)).toBeTruthy();
-    expect(screen.getByText(/Stage cap reached/)).toBeTruthy();
-    expect(screen.getAllByText(/Full-resolution value/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Step limit reached/)).toBeTruthy();
+    expect(screen.getAllByText('Measured at full size').length).toBeGreaterThan(0);
 
-    const expand = screen.getByRole('button', { name: /2 stages, no visible change/ });
+    const expand = screen.getByRole('button', { name: /2 steps, no visible change/ });
     expand.focus();
     await user.keyboard('{Enter}');
     expect(expand.getAttribute('aria-expanded')).toBe('true');
@@ -187,6 +213,6 @@ describe('PixelProvenanceInspector', () => {
     render(<TooltipProvider><PixelProvenanceInspector onOpenChange={vi.fn()} result={result} /></TooltipProvider>);
     const marker = document.querySelector('[data-pixel-provenance-agent-step="quiet-two"]');
     expect(marker).toBeTruthy();
-    expect(screen.getByRole('button', { name: /2 stages, no visible change/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /2 steps, no visible change/ })).toBeTruthy();
   });
 });

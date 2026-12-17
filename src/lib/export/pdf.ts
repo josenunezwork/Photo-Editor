@@ -1,3 +1,5 @@
+import { zlibSync } from 'fflate';
+
 import { concatenateBytes as concatenate } from '@/lib/bytes';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
@@ -53,7 +55,15 @@ export interface EncodePdfOptions {
 
 interface PdfStream {
   bytes: Uint8Array;
+  decodeParmsEntry: string;
   filterEntry: string;
+}
+
+/** Row geometry for the PNG-Up predictor applied under the default compressor. */
+interface PdfPredictor {
+  colors: number;
+  columns: number;
+  rows: number;
 }
 
 const textEncoder = new TextEncoder();
@@ -147,35 +157,72 @@ function splitRgba(pixels: PixelBuffer): { alpha: Uint8Array | null; rgb: Uint8A
   return { alpha, rgb };
 }
 
-async function compressWithBrowserDeflate(bytes: Uint8Array): Promise<Uint8Array | null> {
+/**
+ * PNG "Up" filter (type 2): a filter byte then `cur - prev` per row, which a
+ * FlateDecode `/Predictor 12` reader undoes exactly. Row 0 has an all-zero
+ * previous row, so it is the raw row.
+ */
+function pngUpFilter(bytes: Uint8Array, predictor: PdfPredictor): Uint8Array {
+  const rowBytes = predictor.columns * predictor.colors;
+  const out = new Uint8Array((rowBytes + 1) * predictor.rows);
+
+  for (let row = 0; row < predictor.rows; row += 1) {
+    const source = row * rowBytes;
+    const target = row * (rowBytes + 1);
+    out[target] = 2;
+    if (row === 0) {
+      out.set(bytes.subarray(source, source + rowBytes), target + 1);
+      continue;
+    }
+    for (let index = 0; index < rowBytes; index += 1) {
+      out[target + 1 + index] = (bytes[source + index]! - bytes[source - rowBytes + index]!) & 255;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Default stream compressor: fflate zlib level 1, with no extra copy of the
+ * input. Browsers without CompressionStream keep emitting raw streams, as they
+ * did when that API did the compressing.
+ */
+function compressWithDefaultDeflate(bytes: Uint8Array, predictor: PdfPredictor | null): PdfStream {
   if (typeof CompressionStream === 'undefined') {
-    return null;
+    return { bytes, decodeParmsEntry: '', filterEntry: '' };
   }
 
   try {
-    const compressionStream = new CompressionStream('deflate');
-    const copy = new Uint8Array(bytes);
-    const compressed = await new Response(
-      new Blob([copy.buffer]).stream().pipeThrough(compressionStream),
-    ).arrayBuffer();
-    return new Uint8Array(compressed);
+    if (!predictor) {
+      return { bytes: zlibSync(bytes, { level: 1 }), decodeParmsEntry: '', filterEntry: ' /Filter /FlateDecode' };
+    }
+    return {
+      bytes: zlibSync(pngUpFilter(bytes, predictor), { level: 1 }),
+      decodeParmsEntry: ' /DecodeParms << /Predictor 12 /Colors ' + predictor.colors.toString()
+        + ' /BitsPerComponent 8 /Columns ' + predictor.columns.toString() + ' >>',
+      filterEntry: ' /Filter /FlateDecode',
+    };
   } catch {
-    return null;
+    return { bytes, decodeParmsEntry: '', filterEntry: '' };
   }
 }
 
 async function encodeLosslessStream(
   bytes: Uint8Array,
-  compressor: PdfStreamCompressor | null,
+  compressor: PdfStreamCompressor | null | undefined,
+  predictor: PdfPredictor | null = null,
 ): Promise<PdfStream> {
+  if (compressor === undefined) {
+    return compressWithDefaultDeflate(bytes, predictor);
+  }
   if (!compressor) {
-    return { bytes, filterEntry: '' };
+    return { bytes, decodeParmsEntry: '', filterEntry: '' };
   }
 
   const compressed = await compressor(bytes);
   return compressed === null
-    ? { bytes, filterEntry: '' }
-    : { bytes: compressed, filterEntry: ' /Filter /FlateDecode' };
+    ? { bytes, decodeParmsEntry: '', filterEntry: '' }
+    : { bytes: compressed, decodeParmsEntry: '', filterEntry: ' /Filter /FlateDecode' };
 }
 
 interface PreparedPdfPage {
@@ -196,7 +243,7 @@ interface PreparedPdfPage {
  * is an 8.5x11 in MediaBox — and defaults to 72 dpi, where one exported pixel
  * is one PDF point. JPEG sources are embedded byte-for-byte with DCTDecode.
  * RGBA sources use lossless RGB data and an 8-bit DeviceGray SMask when any
- * pixel is translucent; browser deflate is feature-detected and raw streams
+ * pixel is translucent; fflate zlib (level 1, PNG-Up predictor) is used when CompressionStream exists and raw streams
  * remain the valid fallback. A supplied ICC profile tags every page image (and
  * any transparency group) as `/ICCBased` instead of leaving samples
  * device-dependent.
@@ -209,7 +256,7 @@ export async function encodePdfPages(
     throw new Error('PDF requires at least one page.');
   }
 
-  const compressor = options.compressor === undefined ? compressWithBrowserDeflate : options.compressor;
+  const compressor = options.compressor;
   const production = options.production ?? null;
   const preparedPages: PreparedPdfPage[] = [];
   let nextObjectNumber = 3;
@@ -234,14 +281,14 @@ export async function encodePdfPages(
     let imageFilterEntry: string;
 
     if (image.kind === 'jpeg') {
-      imageStream = { bytes: image.data, filterEntry: '' };
+      imageStream = { bytes: image.data, decodeParmsEntry: '', filterEntry: '' };
       imageFilterEntry = ' /Filter /DCTDecode';
     } else {
       const { alpha, rgb } = splitRgba(image.pixels);
-      imageStream = await encodeLosslessStream(rgb, compressor);
-      imageFilterEntry = imageStream.filterEntry;
+      imageStream = await encodeLosslessStream(rgb, compressor, { colors: 3, columns: width, rows: height });
+      imageFilterEntry = imageStream.filterEntry + imageStream.decodeParmsEntry;
       if (alpha) {
-        softMaskStream = await encodeLosslessStream(alpha, compressor);
+        softMaskStream = await encodeLosslessStream(alpha, compressor, { colors: 1, columns: width, rows: height });
       }
     }
 
@@ -340,7 +387,8 @@ export async function encodePdfPages(
           + ' /Width ' + page.width.toString()
           + ' /Height ' + page.height.toString()
           + ' /ColorSpace /DeviceGray /BitsPerComponent 8'
-          + page.softMaskStream.filterEntry,
+          + page.softMaskStream.filterEntry
+          + page.softMaskStream.decodeParmsEntry,
         page.softMaskStream.bytes,
       ));
     }

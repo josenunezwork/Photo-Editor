@@ -2,6 +2,7 @@ import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { DetailTransferMode, PixelRect, Raster } from './layerProgramTypes';
 import type { PhotoPhysicsProfile } from './photoPhysicsProfile';
+import { detailTransferCompositeWasm, resampleCatmullRomWasm } from '@/lib/pixelOps/filtersWasm';
 import { inwardFeatherWeightAt } from './pixelLock';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
@@ -50,6 +51,7 @@ export interface DetailTransferCompositeResult {
 
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
+const SRGB8_TO_LINEAR_F32 = Float32Array.from(SRGB8_TO_LINEAR);
 const MASK_EPSILON = 1 / 512;
 const LUMA_EPS = 0.005;
 
@@ -159,6 +161,12 @@ export function resampleRgbaCatmullRom(source: RgbaImage, targetWidth: number, t
   }
   if (source.width === targetWidth && source.height === targetHeight) {
     return { width: targetWidth, height: targetHeight, data: source.data.slice() };
+  }
+  const wasmOut = resampleCatmullRomWasm(
+    source.data, source.width, source.height, targetWidth, targetHeight, SRGB8_TO_LINEAR_F32, LINEAR_TO_SRGB8,
+  );
+  if (wasmOut) {
+    return { width: targetWidth, height: targetHeight, data: wasmOut };
   }
   const srcW = source.width;
   const srcH = source.height;
@@ -1010,14 +1018,36 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
     }
   }
 
-  const outData = destination.data.slice();
   const sameSize = !input.patchCoordinates && patch.width === roi.width && patch.height === roi.height;
   const needsPreserveHf = detail === 'preserve-hf' && (patch.width < roi.width || patch.height < roi.height);
   const detailExcluded = needsPreserveHf && input.excludeDetailMask?.length === roi.width * roi.height
     ? input.excludeDetailMask : undefined;
-  let changedPixels = 0;
+  const canUseWasm = !sameSize && !input.patchCoordinates && featherRadius === 0;
+  const precomputedWorkingSrc = canUseWasm && needsPreserveHf
+    ? (input.workingSource
+      && input.workingSource.width === patch.width
+      && input.workingSource.height === patch.height
+      && input.workingSource.data.length === patch.width * patch.height * 4
+      ? input.workingSource.data
+      : downsampleWholePhotoRgba(sliceDestinationRoi(destination, roi), roi.width, roi.height, patch.width, patch.height))
+    : null;
+  const wasmComposite = canUseWasm
+    ? detailTransferCompositeWasm({
+      destinationData: destination.data, destWidth: destination.width, destHeight: destination.height,
+      roiX: roi.x, roiY: roi.y, roiWidth: roi.width, roiHeight: roi.height,
+      minRx, minRy, activeW: maxRx - minRx + 1, activeH: maxRy - minRy + 1,
+      alpha, excludeMask: detailExcluded ?? null,
+      patchData: patch.data, patchWidth: patch.width, patchHeight: patch.height,
+      workingSourceData: precomputedWorkingSrc, preserveHf: needsPreserveHf,
+      srgbToLinear: SRGB8_TO_LINEAR_F32, linearToSrgb8: LINEAR_TO_SRGB8,
+    })
+    : null;
+  const outData = wasmComposite ? wasmComposite.data : destination.data.slice();
+  let changedPixels = wasmComposite ? wasmComposite.changedPixels : 0;
 
-  if (sameSize) {
+  if (wasmComposite) {
+    // Active ROI composited in WASM; proceed to optional match-grain synthesis below.
+  } else if (sameSize) {
     for (let ry = minRy; ry <= maxRy; ry += 1) {
       const matteRow = ry * roi.width;
       const docRow = (roi.y + ry) * destination.width + roi.x;
@@ -1100,12 +1130,13 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
     let sourceB: Float32Array | null = null;
     let detailWeights: Float32Array | null = null, sourceLow: Float32Array | null = null;
     if (needsPreserveHf) {
-      const workingSrcBytes = input.workingSource
-        && input.workingSource.width === pW
-        && input.workingSource.height === pH
-        && input.workingSource.data.length === pCount * 4
-        ? input.workingSource.data
-        : downsampleWholePhotoRgba(sliceDestinationRoi(destination, roi), roi.width, roi.height, pW, pH);
+      const workingSrcBytes = precomputedWorkingSrc
+        ?? (input.workingSource
+          && input.workingSource.width === pW
+          && input.workingSource.height === pH
+          && input.workingSource.data.length === pCount * 4
+          ? input.workingSource.data
+          : downsampleWholePhotoRgba(sliceDestinationRoi(destination, roi), roi.width, roi.height, pW, pH));
       sourceR = new Float32Array(pCount);
       sourceG = new Float32Array(pCount);
       sourceB = new Float32Array(pCount);

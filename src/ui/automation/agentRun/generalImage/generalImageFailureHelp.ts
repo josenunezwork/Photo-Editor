@@ -1,6 +1,6 @@
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { generalImageEngineProblemWords, generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
@@ -73,7 +73,7 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
   }
   if (view.notice?.kind === 'retirement-failed') return RECOVERY_COPY.guidance.retirementFailed;
   if (view.notice?.kind === 'worker-changed') return RECOVERY_COPY.guidance.workerChanged;
-  if (view.notice?.kind === 'worker-unavailable') return RECOVERY_COPY.guidance.workerUnavailable;
+  if (view.notice?.kind === 'worker-unavailable') return generalImageEngineProblemWords(view) ?? RECOVERY_COPY.guidance.workerUnavailable;
   if (view.phase === 'expired') return RESULT_COPY.timeExpired;
   if (view.phase === 'unsupported') return unsupportedSentence(view, false);
   return generalImageFailureCause(view)

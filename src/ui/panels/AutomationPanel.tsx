@@ -3,6 +3,8 @@ import { PROJECT_MANAGEMENT_COPY } from '@/ui/automation/shared/automationProjec
 import { isProjectManagementPanelCommand } from '@/lib/automation/recipe/projectManagement';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
 
 import { automationAgentPlaybookMarkdown } from '@/lib/automation/recipe/agentPlaybook';
@@ -47,6 +49,7 @@ import { automationSourceImageFileFromDataUrl, AutomationImageOpenRefusal, requi
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
+  EditorCommandRefusalError,
   findAutomationEditorCommand,
   listAutomationEditorCommands,
 } from '@/lib/automation/recipe/editorCommands';
@@ -86,7 +89,7 @@ import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
-import { TooltipIconButton } from '@/ui/primitives';
+import { Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
@@ -151,7 +154,7 @@ function AutomationLatestReport({
   report: AutomationReportView;
 }) {
   return (
-    <div className="rounded border border-border bg-input p-2" data-automation-run-report="ready" data-automation-run-report-exports={report.exportCount} data-automation-run-report-sources={report.sourceCount}>
+    <div className="rounded-floating bg-control-fill p-3" data-automation-run-report="ready" data-automation-run-report-exports={report.exportCount} data-automation-run-report-sources={report.sourceCount}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="truncate text-[12px] font-medium text-primary">{report.title}</div>
@@ -160,12 +163,31 @@ function AutomationLatestReport({
         <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
       </div>
       <div className="mb-1.5 grid grid-cols-2 gap-1.5">
-        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
-        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
+        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
+        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
       </div>
-      <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
+      <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
     </div>
   );
+}
+
+/**
+ * One-line recipe summary: "3 editable steps · 2 exports". Zero counts are
+ * dropped; a recipe with nothing countable reads "No steps".
+ */
+function automationRecipeStatsLine(stats: {
+  editableStepCount: number;
+  exportStepCount: number;
+  noteCount: number;
+  parameterCount: number;
+}): string {
+  const parts = [
+    stats.editableStepCount > 0 ? countNoun(stats.editableStepCount, 'editable step') : '',
+    stats.exportStepCount > 0 ? countNoun(stats.exportStepCount, 'export') : '',
+    stats.noteCount > 0 ? countNoun(stats.noteCount, 'note') : '',
+    stats.parameterCount > 0 ? countNoun(stats.parameterCount, 'parameter') : '',
+  ].filter((part) => part !== '');
+  return parts.length > 0 ? parts.join(' · ') : 'No steps';
 }
 
 function reportFileName(recipeId: string, suffix: string): string {
@@ -306,6 +328,9 @@ const loadOpenAiResponsesProtocol = () => import('@/lib/automation/provider/resp
 const loadOpenAiAutomationBrowser = () => import('@/lib/automation/provider/openaiBrowser');
 const loadOpenAiAutomationSmoke = () => import('@/lib/automation/provider/openaiSmoke');
 
+/** Radix Select items cannot carry an empty string; used only when libraryProjects is empty, so it cannot collide with a real project id. */
+const NO_SAVED_PROJECTS_VALUE = '__no-saved-projects__';
+
 export function AutomationPanel() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const editorCommandRegistry = useEditorCommandRegistry();
@@ -313,7 +338,15 @@ export function AutomationPanel() {
   const { submitProjectBatch, submitProjectMethod } = useAutomationJobCoordinator();
   const document = useEditorStore((state) => state.document);
   const [selectedRecipeId, setSelectedRecipeId] = useState(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? '');
-  const [running, setRunning] = useState(false);
+  const [running, setRunningState] = useState(false);
+  // Synchronous busy latch. A double-click or a second Enter lands before React
+  // re-renders, so guards read this ref, not the `running` state; `setRunning`
+  // keeps both in step and `running` only drives aria-disabled and labels.
+  const runningRef = useRef(false);
+  const setRunning = useCallback((next: boolean) => {
+    runningRef.current = next;
+    setRunningState(next);
+  }, []);
   const [runningAiMockEdit, setRunningAiMockEdit] = useState(false);
   const [runningAiSmoke, setRunningAiSmoke] = useState(false);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -752,7 +785,7 @@ export function AutomationPanel() {
   };
 
   const runRecipe = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -788,7 +821,7 @@ export function AutomationPanel() {
     }
   };
   const runBatch = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -829,7 +862,7 @@ export function AutomationPanel() {
   };
 
   const runProjectBatch = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -871,7 +904,7 @@ export function AutomationPanel() {
   };
 
   const runVariants = async () => {
-    if (!selectedRecipe || running) {
+    if (!selectedRecipe || runningRef.current) {
       return;
     }
 
@@ -916,7 +949,7 @@ export function AutomationPanel() {
   };
 
   const runAiMockEdit = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
@@ -990,13 +1023,14 @@ export function AutomationPanel() {
   };
 
   const runAiMockSmoke = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
-    const { openAiAutomationSmokeInstruction } = await loadOpenAiAutomationSmoke();
-    const instruction = openAiAutomationSmokeInstruction('denoise');
     setRunning(true);
+    // Latched before the lazy chunk load so a second press during it is refused.
+    const smokeChunk = await loadOpenAiAutomationSmoke().catch((error: unknown) => { setRunning(false); throw error; });
+    const instruction = smokeChunk.openAiAutomationSmokeInstruction('denoise');
     setRunningAiSmoke(true);
     setAiMockVerification('running');
     setAiHarnessErrors([]);
@@ -1046,16 +1080,16 @@ export function AutomationPanel() {
   };
 
   const runAiMockSourceImageSmoke = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
-    const { openAiAutomationMockSourceImagePayload, openAiAutomationSmokeInstruction } =
-      await loadOpenAiAutomationSmoke();
-    const instruction = openAiAutomationSmokeInstruction('denoise');
-    const sourceImage = openAiAutomationMockSourceImagePayload();
-
     setRunning(true);
+    // Latched before the lazy chunk load so a second press during it is refused.
+    const smokeChunk = await loadOpenAiAutomationSmoke().catch((error: unknown) => { setRunning(false); throw error; });
+    const instruction = smokeChunk.openAiAutomationSmokeInstruction('denoise');
+    const sourceImage = smokeChunk.openAiAutomationMockSourceImagePayload();
+
     setRunningAiSmoke(true);
     setAiMockVerification('running');
     setAiHarnessErrors([]);
@@ -1141,11 +1175,24 @@ export function AutomationPanel() {
     actions?.showToast('Downloaded AI Edit report.', 'success');
   };
 
+  // One latch for every Agent Command: several branches (editor commands,
+  // Library project commands, blank documents) await without their own busy
+  // state, so a double-click would run them twice. Every return in the body is
+  // released by this single `finally`.
   const runAgentCommand = async () => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
+    setRunning(true);
+    try {
+      await runAgentCommandLatched();
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const runAgentCommandLatched = async () => {
     const parsed = parseAutomationCommandJson(agentCommandText);
 
     setAgentCommandResult('');
@@ -1223,8 +1270,9 @@ export function AutomationPanel() {
         setAgentCommandResult(agentCommandResultText(result));
         const feedback = editorCommandFeedback(result.outcome, result.command.title);
         actions?.showToast(feedback.message, feedback.tone);
-      } catch {
-        const message = FAILURE_COPY.editorCommand;
+      } catch (error) {
+        // A refusal is written for the person; anything else may carry internal detail.
+        const message = error instanceof EditorCommandRefusalError ? error.reason : FAILURE_COPY.editorCommand;
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1833,7 +1881,7 @@ export function AutomationPanel() {
     return result;
   };
   const runTaskPack = async (pack: AutomationDesignerLoopTaskPack) => {
-    if (running) {
+    if (runningRef.current) {
       return;
     }
 
@@ -2069,16 +2117,16 @@ export function AutomationPanel() {
   return (
     <div className="space-y-3 p-3 text-[12px] text-secondary">
       {agentRunAvailable ? (
-        <div className="rounded border border-border bg-input p-2">
+        <div>
           <button
-            className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-border bg-panel px-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
             data-agent-run-panel-opener="true"
             onClick={() => { openAskEntry(__AGENT_RUNS__); }}
             disabled={legacyRunActive}
             title={legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined}
             type="button"
           >
-            <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+            <DialogIconTile icon={Bot} tone="ask" />
             <span className="min-w-0">
               <span className="block">{ASK_ENTRY_COPY.open}</span>
               <span className="block text-[11px] font-normal leading-4 text-muted">
@@ -2089,23 +2137,22 @@ export function AutomationPanel() {
         </div>
       ) : null}
 
-      <div className="rounded border border-border bg-input p-2">
-        <label className="mb-1 block text-[12px] font-medium text-primary" htmlFor="automation-recipe-select">Recipe</label>
-        <select
-          className="focus-ring h-9 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary outline-none"
-          id="automation-recipe-select"
-          onChange={(event) => setSelectedRecipeId(event.currentTarget.value)}
+      <div className="rounded-floating bg-control-fill p-3">
+        <span className={'mb-1.5 block ' + DIALOG_SECTION_LABEL_CLASS} id="automation-recipe-select">Recipe</span>
+        <Select
+          className="h-9 w-full text-[12px] [&>span]:truncate [&>svg]:shrink-0"
+          label="Recipe"
+          onChange={setSelectedRecipeId}
+          options={recipes.map((recipe) => ({
+            label: recipe.name + (customRecipeIds.has(recipe.id) ? ' (Custom)' : ''),
+            value: recipe.id,
+          }))}
           value={selectedRecipe.id}
-        >
-          {recipes.map((recipe) => (
-            <option key={recipe.id} value={recipe.id}>{recipe.name + (customRecipeIds.has(recipe.id) ? ' (Custom)' : '')}</option>
-          ))}
-        </select>
+        />
         <div className="mb-2 mt-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-primary">{selectedRecipe.name}</div>
-            <div className="numeric mt-0.5 text-[11px] text-muted">
-              {stats.editableStepCount} editable / {stats.exportStepCount} export / {stats.noteCount} notes / {stats.parameterCount} params
+            <div className="numeric text-[11px] text-muted" data-automation-recipe-stats="ready">
+              {automationRecipeStatsLine(stats)}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -2118,26 +2165,23 @@ export function AutomationPanel() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1 text-[10px] text-muted">
-          {selectedRecipe.tags.map((tag) => <span className="rounded border border-border bg-panel px-1.5 py-0.5" key={tag}>{tag}</span>)}
+        <div className="flex flex-wrap gap-1 text-[11px] text-muted">
+          {selectedRecipe.tags.map((tag) => <span className="rounded-full bg-elevated px-2 py-0.5" key={tag}>{tag}</span>)}
         </div>
         <div className="mt-1.5 text-[11px] leading-4 text-muted">{selectedRecipe.description}</div>
-        <details className="mt-2 rounded border border-border bg-panel">
-          <summary className="focus-ring flex min-h-11 cursor-pointer items-center px-2 text-[12px] font-medium text-primary">Review Recipe Steps</summary>
-          <ol className="space-y-1.5 border-t border-border p-2">
-            {selectedRecipe.steps.map((step, index) => (
-              <li className="flex gap-2 text-[11px] leading-4" key={index}>
-                <span className="numeric text-muted">{index + 1}</span>
-                <span className="min-w-0 text-secondary">{automationRecipeStepLabel(step)}</span>
-              </li>
-            ))}
-          </ol>
-        </details>
+        <div className="mt-2">
+          <DialogDetails summary="Review Recipe Steps">
+            <DialogChecklist
+              facts={selectedRecipe.steps.map((step, index) => ({ label: automationRecipeStepLabel(step), value: (index + 1).toString() }))}
+              label="Recipe steps"
+            />
+          </DialogDetails>
+        </div>
       </div>
 
       {parameterIds.length > 0 ? (
         <div
-          className="rounded border border-border bg-input p-2"
+          className="rounded-floating bg-control-fill p-3"
           data-automation-parameters="ready"
           data-automation-parameter-count={parameterIds.length}
         >
@@ -2150,7 +2194,7 @@ export function AutomationPanel() {
           </div>
           <textarea
             aria-label="Automation job parameters"
-            className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
             onChange={(event) => {
               setParameterText(event.currentTarget.value);
               setParameterErrors([]);
@@ -2158,7 +2202,7 @@ export function AutomationPanel() {
             value={parameterText}
           />
           {parameterErrors.length > 0 ? (
-            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary">
               {parameterErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
@@ -2168,21 +2212,12 @@ export function AutomationPanel() {
       ) : null}
 
       {parameterIds.length > 0 ? (
-        <details
-          className="rounded border border-border bg-input"
-          data-automation-variant-queue="ready"
-        >
-          <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2">
-            <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-primary">Run Multiple Variants</div>
-              <div className="mt-0.5 text-[11px] text-muted">Run one recipe across multiple parameter sets</div>
-            </div>
-            <Files aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-          </summary>
-          <div className="border-t border-border p-2">
+        <div data-automation-variant-queue="ready">
+          <DialogDetails summary="Run Multiple Variants">
+          <div className="mb-1.5 text-[11px] leading-4 text-muted">Run one recipe across multiple parameter sets</div>
           <textarea
             aria-label="Automation variant queue"
-            className="h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
             onChange={(event) => {
               setVariantQueueText(event.currentTarget.value);
               setVariantQueueErrors([]);
@@ -2190,34 +2225,34 @@ export function AutomationPanel() {
             value={variantQueueText}
           />
           {variantQueueErrors.length > 0 ? (
-            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary">
               {variantQueueErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
             </div>
           ) : null}
           <button
-            className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
             aria-disabled={!automationExecution.available || !hasDocument || running}
-            disabled={!automationExecution.available || !hasDocument || running}
-            onClick={() => void runVariants()}
+            disabled={!automationExecution.available || !hasDocument}
+            onClick={() => { if (!runningRef.current) void runVariants(); }}
             type="button"
           >
             <Play aria-hidden="true" className="h-3.5 w-3.5" />
             <span className="truncate">Run Variants</span>
           </button>
-          </div>
-        </details>
+          </DialogDetails>
+        </div>
       ) : null}
 
       <div>
         <button
-          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          className={DIALOG_SUBMIT_BUTTON_CLASS + ' inline-flex w-full min-w-0 items-center justify-center gap-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40'}
           aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
           aria-disabled={!automationExecution.available || !hasDocument || running}
-          disabled={!automationExecution.available || !hasDocument || running}
-          onClick={() => void runRecipe()}
+          disabled={!automationExecution.available || !hasDocument}
+          onClick={() => { if (!runningRef.current) void runRecipe(); }}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2225,12 +2260,12 @@ export function AutomationPanel() {
         </button>
       </div>
 
-      {!automationExecution.available ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
+      {!automationExecution.available ? <p className="rounded bg-warn-surface p-2 text-[11px] leading-4 text-primary" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
 
       {latestReport ? <AutomationLatestReport onCopy={copyLatestReport} onDownload={downloadLatestReport} report={latestReport} /> : null}
 
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-batch="ready"
         data-automation-batch-project={batchSource === 'project' && selectedBatchProject ? selectedBatchProject.id : ''}
         data-automation-batch-project-count={batchProjectDocumentCount}
@@ -2238,7 +2273,7 @@ export function AutomationPanel() {
       >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-primary">Batch</div>
+            <div className={'truncate ' + DIALOG_SECTION_LABEL_CLASS}>Batch</div>
             <div className="numeric mt-0.5 text-[11px] text-muted">
               {batchSource === 'project'
                 ? (selectedBatchProject
@@ -2255,10 +2290,10 @@ export function AutomationPanel() {
               <button
                 aria-pressed={batchSource === source}
                 className={
-                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded border px-2 text-[11px] transition-colors duration-150 ease-pro '
+                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded px-2 text-[11px] transition-colors duration-150 ease-pro '
                   + (batchSource === source
-                    ? 'border-accent bg-hover text-primary'
-                    : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary')
+                    ? 'bg-accent-surface font-medium text-accent'
+                    : 'bg-inset text-secondary hover:bg-hover hover:text-primary')
                 }
                 data-automation-batch-source-option={source}
                 key={source}
@@ -2280,33 +2315,32 @@ export function AutomationPanel() {
         />
         {batchSource === 'project' ? (
           <>
-            <select
-              aria-label="Batch project"
-              className="focus-ring mb-1.5 h-8 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-secondary outline-none"
-              data-automation-batch-project-select="ready"
-              onChange={(event) => setBatchProjectId(event.currentTarget.value)}
-              value={batchProjectId}
-            >
-              {libraryProjects.length === 0 ? (
-                <option value="">No saved projects</option>
-              ) : (
-                libraryProjects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name + ' (' + project.documents.length.toString() + ')'}
-                  </option>
-                ))
-              )}
-            </select>
+            <div className="mb-1.5" data-automation-batch-project-select="ready">
+              <Select
+                className="h-8 w-full text-[12px] text-secondary [&>span]:truncate [&>svg]:shrink-0"
+                label="Batch project"
+                onChange={(next) => {
+                  if (libraryProjects.some((project) => project.id === next)) setBatchProjectId(next);
+                }}
+                options={libraryProjects.length === 0
+                  ? [{ label: 'No saved projects', value: NO_SAVED_PROJECTS_VALUE }]
+                  : libraryProjects.map((project) => ({
+                      label: project.name + ' (' + project.documents.length.toString() + ')',
+                      value: project.id,
+                    }))}
+                value={libraryProjects.length === 0 ? NO_SAVED_PROJECTS_VALUE : batchProjectId}
+              />
+            </div>
             <div className="mb-1.5 text-[11px] leading-4 text-muted">
               Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
-              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               data-automation-batch-run-project="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
-              disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
-              onClick={() => void runProjectBatch()}
+              disabled={!automationExecution.available || batchProjectDocumentCount === 0}
+              onClick={() => { if (!runningRef.current) void runProjectBatch(); }}
               type="button"
             >
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2316,7 +2350,7 @@ export function AutomationPanel() {
         ) : (
           <div className="grid grid-cols-2 gap-1.5">
             <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => batchInputRef.current?.click()}
               type="button"
             >
@@ -2324,12 +2358,12 @@ export function AutomationPanel() {
               <span className="truncate">Choose</span>
             </button>
             <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
               data-automation-batch-run-picked="ready"
               aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
               aria-disabled={!automationExecution.available || batchFiles.length === 0 || running}
-              disabled={!automationExecution.available || batchFiles.length === 0 || running}
-              onClick={() => void runBatch()}
+              disabled={!automationExecution.available || batchFiles.length === 0}
+              onClick={() => { if (!runningRef.current) void runBatch(); }}
               type="button"
             >
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2339,16 +2373,57 @@ export function AutomationPanel() {
         )}
       </div>
 
-      <details className="rounded border border-border bg-input" data-automation-developer-integrations="ready">
-        <summary className="focus-ring flex min-h-11 cursor-pointer items-center px-2 text-[12px] font-medium text-primary">Developer &amp; Agent Integrations</summary>
-        <div className="space-y-3 border-t border-border p-2">
-      <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
-        <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON"><FileJson aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download LLM tool manifest" onClick={downloadLlmManifest} size="sm" tooltip="Download LLM tool manifest"><Download aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
-        <TooltipIconButton label="Download agent playbook" onClick={downloadAgentPlaybook} size="sm" tooltip="Download agent playbook"><FileText aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+      <div data-automation-developer-integrations="ready">
+        <DialogDetails summary="Developer &amp; Agent Integrations">
+        <div className="space-y-3">
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="recipe-files">Recipe files</div>
+      <div className="grid grid-cols-1 gap-1.5" data-automation-agent-playbook="ready">
+        <Tooltip content="Copy recipe JSON" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="copy-json"
+            onClick={copyRecipeJson}
+            type="button"
+          >
+            <Clipboard aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate whitespace-nowrap">Copy JSON</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download recipe JSON" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="recipe-file"
+            onClick={downloadRecipe}
+            type="button"
+          >
+            <FileJson aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate whitespace-nowrap">Download JSON</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download LLM tool manifest" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="tool-manifest"
+            onClick={downloadLlmManifest}
+            type="button"
+          >
+            <Download aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate whitespace-nowrap">Download manifest</span>
+          </button>
+        </Tooltip>
+        <Tooltip content="Download agent playbook" side="top">
+          <button
+            className="focus-ring inline-flex min-h-8 w-full min-w-0 items-center justify-start gap-2 rounded bg-inset px-2.5 py-1 text-left text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            data-automation-recipe-file="playbook"
+            onClick={downloadAgentPlaybook}
+            type="button"
+          >
+            <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 truncate whitespace-nowrap">Download playbook</span>
+          </button>
+        </Tooltip>
       </div>
-      <div className="rounded border border-border bg-input p-2">
+      <div className="rounded-floating bg-control-fill p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">Import Recipe</div>
@@ -2360,7 +2435,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Import recipe JSON"
-          className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
             setImportText(event.currentTarget.value);
             setImportErrors([]);
@@ -2369,14 +2444,14 @@ export function AutomationPanel() {
           value={importText}
         />
         {importErrors.length > 0 ? (
-          <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
+          <div aria-live="polite" role="alert" className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {importErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
           </div>
         ) : null}
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           disabled={importText.trim().length === 0}
           onClick={saveImportedRecipe}
           type="button"
@@ -2386,8 +2461,9 @@ export function AutomationPanel() {
         </button>
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan jobs</div>
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-creative-brief="ready"
       >
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -2399,7 +2475,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Automation creative brief"
-          className="h-32 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
             setCreativeBriefText(event.currentTarget.value);
             setCreativeBriefErrors([]);
@@ -2407,7 +2483,7 @@ export function AutomationPanel() {
           value={creativeBriefText}
         />
         {creativeBriefErrors.length > 0 ? (
-          <div className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
+          <div className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {creativeBriefErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2415,7 +2491,7 @@ export function AutomationPanel() {
         ) : null}
         <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={loadCreativeBriefExample}
             type="button"
           >
@@ -2423,7 +2499,7 @@ export function AutomationPanel() {
             <span className="truncate">Example</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             onClick={() => buildCreativeBriefJobSheet()}
             type="button"
           >
@@ -2431,7 +2507,7 @@ export function AutomationPanel() {
             <span className="truncate">Plan</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={copyCreativeBriefJobSheet}
             type="button"
           >
@@ -2439,7 +2515,7 @@ export function AutomationPanel() {
             <span className="truncate">Copy Sheet</span>
           </button>
           <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={downloadCreativeBriefJobSheet}
             type="button"
           >
@@ -2448,7 +2524,7 @@ export function AutomationPanel() {
           </button>
         </div>
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={loadCreativeBriefFirstCommand}
           type="button"
         >
@@ -2459,7 +2535,7 @@ export function AutomationPanel() {
           <>
             {creativeBriefSummary ? (
               <div
-                className="numeric mt-1.5 rounded border border-border bg-panel px-2 py-1.5 text-[11px] text-muted"
+                className="numeric mt-1.5 rounded bg-inset px-2 py-1.5 text-[11px] text-muted"
                 data-automation-creative-brief-summary={creativeBriefSummary}
               >
                 {creativeBriefSummary}
@@ -2467,7 +2543,7 @@ export function AutomationPanel() {
             ) : null}
             <textarea
               aria-label="Automation planned job sheet"
-              className="mt-1.5 h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+              className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
               data-automation-creative-brief-result="ready"
               readOnly
               value={creativeBriefResult}
@@ -2477,7 +2553,7 @@ export function AutomationPanel() {
       </div>
 
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-task-pack-count={AUTOMATION_DESIGNER_LOOP_TASK_PACKS.length}
         data-automation-task-packs="ready"
       >
@@ -2493,7 +2569,7 @@ export function AutomationPanel() {
         <div className="grid gap-1.5">
           {AUTOMATION_DESIGNER_LOOP_TASK_PACKS.map((pack) => (
             <div
-              className="rounded border border-border bg-panel p-2"
+              className="rounded bg-inset p-2"
               data-automation-task-pack-id={pack.id}
               data-automation-task-pack-loop={pack.loop}
               key={pack.id}
@@ -2503,22 +2579,22 @@ export function AutomationPanel() {
                   <div className="truncate text-[12px] font-medium text-primary">{pack.title}</div>
                   <div className="mt-0.5 text-[11px] leading-4 text-muted">{pack.task}</div>
                 </div>
-                <span className="numeric shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] text-muted">
+                <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] text-muted">
                   {pack.command.command === 'create-and-run-recipe-json-variants' ? pack.command.payload.jobs.length.toString() + ' jobs' : '1 job'}
                 </span>
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
-                  disabled={running}
-                  onClick={() => void runTaskPack(pack)}
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                  aria-disabled={running}
+                  onClick={() => { if (!runningRef.current) void runTaskPack(pack); }}
                   type="button"
                 >
                   <Play aria-hidden="true" className="h-3.5 w-3.5" />
                   <span className="truncate">Run</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => loadTaskPackCommand(pack)}
                   type="button"
                 >
@@ -2526,7 +2602,7 @@ export function AutomationPanel() {
                   <span className="truncate">Load</span>
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => copyTaskPackCommand(pack)}
                   type="button"
                 >
@@ -2539,8 +2615,9 @@ export function AutomationPanel() {
         </div>
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="test-and-bridge">Test and bridge</div>
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-bridge-methods={AUTOMATION_BROWSER_API_METHODS.length}
         data-automation-bridge-status={bridgeHealth.status}
         data-automation-event-commands={AUTOMATION_EVENT_COMMANDS.length}
@@ -2552,10 +2629,10 @@ export function AutomationPanel() {
           </div>
           <span
             className={[
-              'numeric shrink-0 rounded border px-1.5 py-0.5 text-[10px]',
+              'numeric shrink-0 rounded-full px-2 py-0.5 text-[11px]',
               bridgeHealth.status === 'offline'
-                ? 'border-danger bg-danger-surface text-primary'
-                : 'border-accent-muted bg-accent-muted text-primary',
+                ? 'bg-danger-surface text-danger'
+                : 'bg-accent-surface text-accent',
             ].join(' ')}
           >
             {bridgeHealth.status}
@@ -2564,7 +2641,7 @@ export function AutomationPanel() {
 
         <div className="grid gap-1">
           {bridgeHealth.checks.map((check) => (
-            <div className="flex items-center justify-between gap-2 rounded border border-border bg-panel px-2 py-1.5 text-[11px]" key={check.id}>
+            <div className="flex items-center justify-between gap-2 rounded bg-inset px-2 py-1.5 text-[11px]" key={check.id}>
               <span className="flex min-w-0 items-center gap-1.5">
                 {check.ok ? (
                   <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
@@ -2579,7 +2656,7 @@ export function AutomationPanel() {
         </div>
 
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={runBridgeSelfTest}
           type="button"
         >
@@ -2587,14 +2664,14 @@ export function AutomationPanel() {
           <span>Run Self-Test</span>
         </button>
         {bridgeSelfTestResult ? (
-          <div className="mt-1.5 rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-4 text-secondary">
+          <div className="mt-1.5 rounded bg-inset px-2 py-1.5 text-[11px] leading-4 text-secondary">
             {bridgeSelfTestResult}
           </div>
         ) : null}
       </div>
 
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-openai-harness="ready"
         data-automation-openai-key="disabled"
         data-automation-openai-model={OPENAI_AUTOMATION_DEFAULT_MODEL}
@@ -2614,7 +2691,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="AI edit instruction"
-          className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
             setAiInstructionText(event.currentTarget.value);
             setAiHarnessErrors([]);
@@ -2633,7 +2710,7 @@ export function AutomationPanel() {
           className="mt-1.5 grid grid-cols-[minmax(0,1fr)_88px_32px] gap-1.5"
           data-automation-openai-source-file={aiSourceImageFile ? 'selected' : 'none'}
         >
-          <div className="flex min-w-0 items-center gap-1 rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-5 text-secondary">
+          <div className="flex min-w-0 items-center gap-1 rounded bg-inset px-2 py-1.5 text-[11px] leading-5 text-secondary">
             <span className="shrink-0 text-muted">Source</span>
             <span className="min-w-0 truncate text-secondary">
               {aiSourceImageFile ? aiSourceImageFile.name : 'Current document'}
@@ -2641,10 +2718,10 @@ export function AutomationPanel() {
           </div>
           <button
             aria-label="Choose OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-source-file-button="ready"
-            disabled={running}
-            onClick={() => aiSourceInputRef.current?.click()}
+            aria-disabled={running}
+            onClick={() => { if (!runningRef.current) aiSourceInputRef.current?.click(); }}
             type="button"
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -2652,21 +2729,22 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Clear OpenAI source image"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-source-file-clear="ready"
-            disabled={running || !aiSourceImageFile}
-            onClick={() => setAiSourceImageFile(null)}
+            aria-disabled={running}
+            disabled={!aiSourceImageFile}
+            onClick={() => { if (!runningRef.current) setAiSourceImageFile(null); }}
             type="button"
           >
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="mt-1.5 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary" data-automation-external-llm-handoff="ready">
+        <div className="mt-1.5 rounded bg-inset p-2 text-[11px] leading-4 text-secondary" data-automation-external-llm-handoff="ready">
           <div className="font-medium text-primary">External LLM Handoff</div>
           <div className="mt-0.5">Copy or download the manifest and prompt, then run the Node CLI. It defaults to deterministic mock mode; live use requires <code>--live --allow-remote-content</code> and defaults to Gemini from your local Keychain helper.</div>
         </div>
         <div
-          className="mt-2 grid grid-cols-2 gap-3 border-y border-border py-1.5 text-[10px] leading-4"
+          className="mt-2 grid grid-cols-2 gap-3 border-y border-hairline py-1.5 text-[11px] leading-4"
           data-automation-openai-verification="ready"
         >
           <div className="min-w-0">
@@ -2678,7 +2756,7 @@ export function AutomationPanel() {
           <div className="min-w-0"><span className="text-muted">Provider</span><span className="ml-1 font-medium text-secondary">External only</span></div>
         </div>
         {aiHarnessErrors.length > 0 ? (
-          <div className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary">
+          <div className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary">
             {aiHarnessErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2687,12 +2765,13 @@ export function AutomationPanel() {
         <div className="mt-1.5 grid grid-cols-3 gap-1.5">
           <button
             aria-label="Run OpenAI mock edit"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-edit="ready"
             data-automation-openai-mock-edit-state={runningAiMockEdit ? 'running' : 'idle'}
-            disabled={running || aiInstructionText.trim().length === 0}
+            aria-disabled={running}
+            disabled={aiInstructionText.trim().length === 0}
             onClick={() => {
-              void runAiMockEdit();
+              if (!runningRef.current) void runAiMockEdit();
             }}
             type="button"
           >
@@ -2701,12 +2780,12 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-smoke="ready"
             data-automation-openai-mock-smoke-state={runningAiSmoke ? 'running' : 'idle'}
-            disabled={running}
+            aria-disabled={running}
             onClick={() => {
-              void runAiMockSmoke();
+              if (!runningRef.current) void runAiMockSmoke();
             }}
             type="button"
           >
@@ -2715,12 +2794,12 @@ export function AutomationPanel() {
           </button>
           <button
             aria-label="Run OpenAI mock source image smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
             data-automation-openai-mock-source-smoke="ready"
             data-automation-openai-mock-source-smoke-state={runningAiSmoke ? 'running' : 'idle'}
-            disabled={running}
+            aria-disabled={running}
             onClick={() => {
-              void runAiMockSourceImageSmoke();
+              if (!runningRef.current) void runAiMockSourceImageSmoke();
             }}
             type="button"
           >
@@ -2731,7 +2810,7 @@ export function AutomationPanel() {
         {aiHarnessResult ? (
           <textarea
             aria-label="AI edit harness result"
-            className="mt-1.5 h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
             data-automation-openai-harness-result="ready"
             readOnly
             value={aiHarnessResult}
@@ -2742,7 +2821,7 @@ export function AutomationPanel() {
             <div className="mt-1.5 grid grid-cols-2 gap-1.5">
               <button
                 aria-label="Copy Report, the AI edit report"
-                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
                 data-automation-openai-report-copy="ready"
                 disabled={aiHarnessReportText.length === 0}
                 onClick={() => {
@@ -2755,7 +2834,7 @@ export function AutomationPanel() {
               </button>
               <button
                 aria-label="Download Report, the AI edit report"
-                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
                 data-automation-openai-report-download="ready"
                 disabled={aiHarnessReportText.length === 0}
                 onClick={downloadAiHarnessReport}
@@ -2777,8 +2856,9 @@ export function AutomationPanel() {
         ) : null}
       </div>
 
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="agent-commands">Agent commands</div>
       <div
-        className="rounded border border-border bg-input p-2"
+        className="rounded-floating bg-control-fill p-3"
         data-automation-agent-command="ready"
       >
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -2789,7 +2869,7 @@ export function AutomationPanel() {
           <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
         </div>
         {__LOCAL_MCP_INBOX__ && mcpArrivals.length > 0 ? (
-          <div className="mb-2 rounded border border-border bg-panel p-2" data-automation-mcp-inbox="ready">
+          <div className="mb-2 rounded bg-inset p-2" data-automation-mcp-inbox="ready">
             <div className="mb-1.5 flex items-center gap-1.5">
               <Radio aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               <div className="truncate text-[11px] font-medium text-primary">External · MCP</div>
@@ -2799,14 +2879,14 @@ export function AutomationPanel() {
             </div>
             <div className="mt-1.5 flex flex-col gap-1.5">
               {mcpInboxArrivalViewsV1(mcpArrivals).map((arrival) => (
-                <div className="rounded border border-border bg-input p-2" key={arrival.id}>
+                <div className="rounded-floating bg-control-fill p-3" key={arrival.id}>
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="truncate text-[11px] font-medium text-primary">{arrival.command}</div>
                     <div className="shrink-0 text-[11px] text-muted">{arrival.expiresInLabel}</div>
                   </div>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
-                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={() => {
                         agentCommandGestureRef.current += 1;
                         setAgentCommandText(arrival.commandJson);
@@ -2820,7 +2900,7 @@ export function AutomationPanel() {
                       <span className="truncate">Load Into Agent Command</span>
                     </button>
                     <button
-                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={() => {
                         agentCommandGestureRef.current += 1;
                         if (mcpLoadedArrival?.id === arrival.id) setMcpLoadedArrival(null);
@@ -2839,7 +2919,7 @@ export function AutomationPanel() {
         ) : null}
         <textarea
           aria-label="Automation agent command"
-          className="h-32 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
             const nextText = event.currentTarget.value;
 
@@ -2858,7 +2938,7 @@ export function AutomationPanel() {
           <div
             aria-live="polite"
             role="alert"
-            className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
+            className="mt-2 rounded bg-danger-surface p-2 text-[11px] leading-4 text-primary"
             data-automation-agent-command-errors="ready"
           >
             {agentCommandErrors.slice(0, 3).map((error) => (
@@ -2867,9 +2947,9 @@ export function AutomationPanel() {
           </div>
         ) : null}
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={running}
-          onClick={() => void runAgentCommandGesture()}
+          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+          aria-disabled={running}
+          onClick={() => { if (!runningRef.current) void runAgentCommandGesture(); }}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2878,7 +2958,7 @@ export function AutomationPanel() {
         {agentCommandResult ? (
           <textarea
             aria-label="Automation agent command result"
-            className="mt-1.5 h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className="mt-1.5 h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
             data-automation-agent-command-result="ready"
             readOnly
             value={agentCommandResult}
@@ -2886,9 +2966,10 @@ export function AutomationPanel() {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="prompts-and-docs">Prompts and docs</div>
+      <div className="grid grid-cols-1 gap-1.5" data-automation-agent-playbook="ready">
         <button
-          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={copyLlmPrompt}
           type="button"
         >
@@ -2896,7 +2977,7 @@ export function AutomationPanel() {
           <span className="truncate">Copy LLM Prompt</span>
         </button>
         <button
-          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={copyAgentPlaybook}
           type="button"
         >
@@ -2907,12 +2988,13 @@ export function AutomationPanel() {
 
       <textarea
         aria-label="Recipe Markdown"
-        className="h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+        className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
         readOnly
         value={automationRecipeMarkdown(selectedRecipe)}
       />
         </div>
-      </details>
+        </DialogDetails>
+      </div>
     </div>
   );
 }

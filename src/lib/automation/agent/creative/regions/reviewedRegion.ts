@@ -23,7 +23,7 @@ export function creativeAcceptedRegionIsValidV1(snapshot: CreativeAcceptedRegion
       else hasProtected = true;
       if (hasAffected && hasProtected) return true;
     }
-    return false;
+    return snapshot.coversFrame === true && !hasProtected;
   } catch { return false; }
 }
 

@@ -90,6 +90,15 @@ describe('the worker readers agree with the authoritative readers on a resolved 
   });
 });
 
+describe('a saved recipe keeps its kernel', () => {
+  it('passes savedKernel only with the value the table holds, and only for a filter that has one', () => {
+    expect(resolveWholeLayerFilterParams('denoiseImage', { h: 32, savedKernel: 1 }).savedKernel).toBe(1);
+    expect(resolveWholeLayerFilterParams('denoiseImage', { h: 32, savedKernel: 7 })).not.toHaveProperty('savedKernel');
+    expect(resolveWholeLayerFilterParams('denoiseImage', { h: 32 })).not.toHaveProperty('savedKernel');
+    expect(resolveWholeLayerFilterParams('medianDenoise', { savedKernel: 1 })).not.toHaveProperty('savedKernel');
+  });
+});
+
 describe('no kernel reads a parameter its descriptor does not declare', () => {
   /**
    * The guarantee the previous arrangement did not have.

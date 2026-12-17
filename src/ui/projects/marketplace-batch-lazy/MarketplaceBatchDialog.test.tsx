@@ -191,6 +191,18 @@ it('opens only an explicit result click and closes only after a successful open'
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(open).toHaveBeenLastCalledWith(expect.any(File), 'open');
 });
+it('shows the plain open failure, not the raw error text, when opening a result throws', async () => {
+  const source = createDocument({ name: 'Current', width: 10, height: 10 });
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
+  const onClose = vi.fn(), open = vi.fn().mockRejectedValue(new Error('DataError: IDAT stream ended early'));
+  render(<MarketplaceBatchDialog onClose={onClose} sourceDocument={source} canvasActions={{ readExportPreviewPixels: vi.fn(), canAddDocumentTab: true, openFileByMode: open }} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.openResult }));
+  await screen.findByText(COPY.openFailed);
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/IDAT/)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});
 it('keeps the tab-limit reason readable beside a disabled Open Result', async () => {
   const source = createDocument({ name: 'Current', width: 10, height: 10 });
   vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValue(openPhotoResult(source));
@@ -465,4 +477,21 @@ it('shows the needs-check reason and withholds a recovered matte from the local 
   await screen.findByRole('alert');
   expect(screen.getAllByText(COPY.cutoutNeedsCheck).length).toBeGreaterThanOrEqual(2);
   expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
+});
+it('adds dropped PNG and JPEG photos through the same intake as the picker and ignores other files', async () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  const zone = document.querySelector('[data-marketplace-drop-zone]')!;
+  const files = [new File(['x'], 'dropped.png', { type: 'image/png' }), new File(['x'], 'notes.txt', { type: 'text/plain' })];
+  fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } });
+  await screen.findByText('dropped.png');
+  await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
+  expect(screen.queryByText('notes.txt')).toBeNull();
+  expect(prepareMarketplaceInput).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: COPY.run(1) })).toBeTruthy();
+});
+it('keeps the moved explanations in the dialog and the caveat visible', () => {
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  expect(screen.getByText(COPY.worker).closest('details')).toBeTruthy();
+  expect(screen.getByText(COPY.sourceStatus(null)).closest('details')).toBeNull();
+  expect(screen.getByText(COPY.shadowRefusal).closest('details')).toBeNull();
 });

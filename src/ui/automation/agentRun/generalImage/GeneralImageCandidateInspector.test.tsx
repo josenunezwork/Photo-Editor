@@ -45,7 +45,7 @@ describe('GeneralImageCandidateInspector', () => {
     expect(screen.getByText(COPY.sourceDimensions(2, 1))).toBeTruthy();
     expect(screen.getByText(COPY.candidateDimensions(2, 1))).toBeTruthy();
     const slider = screen.getByRole('slider', { name: COMPARE.swipe });
-    fireEvent.change(slider, { target: { value: '75' } });
+    for (let step = 0; step < 25; step += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toContain('75%');
     fireEvent.click(screen.getByRole('combobox', { name: COMPARE.mode }));
     fireEvent.click(screen.getByRole('option', { name: GENERAL_IMAGE_COPY.compareToggle }));

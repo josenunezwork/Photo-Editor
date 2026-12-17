@@ -5,6 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
 import {
   AlertCircle,
   AlertTriangle,
@@ -15,8 +16,8 @@ import {
   Minus,
   Plus,
   SplitSquareHorizontal,
-  X,
 } from 'lucide-react';
+import { DialogIconTile } from '@/ui/primitives/dialogParts';
 
 import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/batchResultPreviews';
 import type { AutomationJobTargetResult } from '@/lib/automation/project/jobs/targetResultsSnapshot';
@@ -61,7 +62,7 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 };
 
 const CONTROL_BUTTON =
-  'focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 const SEGMENT_BUTTON =
   'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
@@ -76,7 +77,7 @@ export function BatchTargetStatusBadge({ row }: { readonly row: AutomationJobTar
 
   if (needsReview && !isSkipped) {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-danger bg-danger-surface px-2 py-0.5 text-[11px] font-medium text-primary">
+      <span className="inline-flex items-center gap-1 rounded bg-danger-surface px-2 py-0.5 text-[11px] font-medium text-primary">
         <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />
         <span>{statusText}</span>
       </span>
@@ -84,14 +85,14 @@ export function BatchTargetStatusBadge({ row }: { readonly row: AutomationJobTar
   }
   if (isSkipped) {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-warn-border bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary">
+      <span className="inline-flex items-center gap-1 rounded bg-warn-surface px-2 py-0.5 text-[11px] font-medium text-primary">
         <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />
         <span>{statusText}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-success-border bg-success-surface px-2 py-0.5 text-[11px] font-medium text-primary">
+    <span className="inline-flex items-center gap-1 rounded bg-success-surface px-2 py-0.5 text-[11px] font-medium text-primary">
       <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />
       <span>{statusText}</span>
     </span>
@@ -271,18 +272,22 @@ export function BatchTargetSplitCompareDialog({
           data-batch-target-compare-dialog="true"
           data-gimpshop-focus-layer="true"
         >
-          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-4 py-2.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="truncate text-[14px] font-medium text-primary">
+          <header className="flex shrink-0 items-center gap-3 pb-1 pl-4 pr-3 pt-3 sm:pl-5">
+            <DialogIconTile icon={SplitSquareHorizontal} tone="tool" />
+            <div className="min-w-0">
+              <h2 className="truncate text-[15px] font-semibold leading-5 text-primary">
                 {COPY.compareDialogTitle(row.ordinal + 1, row.name)}
               </h2>
-              <BatchTargetStatusBadge row={row} />
-              <span className="numeric text-[11px] text-secondary">
-                {COPY.downloadCountBadge(row.downloadRequestCount)}
-              </span>
+              <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
+                <BatchTargetStatusBadge row={row} />
+                <span className="numeric text-[12px] leading-4 text-secondary">
+                  {COPY.downloadCountBadge(row.downloadRequestCount)}
+                </span>
+              </div>
             </div>
+          </header>
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
               <div
                 aria-label={COPY.compareModeLabel}
                 className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
@@ -389,33 +394,7 @@ export function BatchTargetSplitCompareDialog({
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-1">
-                <button
-                  aria-label={COPY.previousTarget}
-                  className={CONTROL_BUTTON}
-                  disabled={!hasPrevious}
-                  onClick={onPrevious}
-                  type="button"
-                >
-                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                </button>
-                <button
-                  aria-label={COPY.nextTarget}
-                  className={CONTROL_BUTTON}
-                  disabled={!hasNext}
-                  onClick={onNext}
-                  type="button"
-                >
-                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                </button>
-              </div>
-
-              <button className={CONTROL_BUTTON} onClick={onBack} type="button">{COPY.gridView}</button>
-                <button autoFocus aria-label={COPY.close} className={CONTROL_BUTTON} onClick={onClose} type="button">
-                  <X aria-hidden="true" className="h-4 w-4" />
-                </button>
-            </div>
-          </header>
+          </div>
 
           <p className="sr-only">
             {COPY.compareDialogDescription}
@@ -423,12 +402,12 @@ export function BatchTargetSplitCompareDialog({
 
           {needsReview || reason !== COPY.noReason ? (
             <div
-              className={`shrink-0 border-b px-4 py-2 text-[12px] text-primary ${
+              className={`mx-4 shrink-0 rounded px-3 py-2 text-[12px] text-primary sm:mx-5 ${
                 needsReview && !(row.evidence === 'matched' && row.status === 'skipped')
-                  ? 'border-danger bg-danger-surface'
+                  ? 'bg-danger-surface'
                   : needsReview
-                    ? 'border-warn-border bg-warn-surface'
-                    : 'border-border bg-panel'
+                    ? 'bg-warn-surface'
+                    : 'bg-inset'
               }`}
               role="status"
             >
@@ -441,7 +420,7 @@ export function BatchTargetSplitCompareDialog({
               <>
                 <div
                   aria-label={COPY.compareModeLabel}
-                  className={`focus-ring relative min-h-0 flex-1 select-none overflow-hidden rounded border border-border bg-canvas ${
+                  className={`focus-ring relative min-h-0 flex-1 select-none overflow-hidden rounded bg-canvas ${
                     pannable ? 'cursor-grab active:cursor-grabbing' : 'cursor-ew-resize'
                   }`}
                   data-batch-compare-split-stage="true"
@@ -484,36 +463,26 @@ export function BatchTargetSplitCompareDialog({
                   </div>
                   <div
                     aria-hidden="true"
-                    className="absolute inset-y-0 z-10 w-6 -translate-x-1/2 cursor-ew-resize"
+                    className="group absolute inset-y-0 z-10 w-8 -translate-x-1/2 cursor-ew-resize"
                     data-batch-compare-split-divider="true"
                     onPointerDown={viewport.handleSplitPointerDown}
                     style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
                   >
-                    <div className="mx-auto h-full w-0.5 bg-primary shadow-sm" />
-                    <div className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[11px] text-primary shadow-md">
-                      ↔
-                    </div>
+                    <CompareDividerArt />
                   </div>
-                  <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
-                    {COPY.before}
-                  </span>
-                  <span className="pointer-events-none absolute right-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
-                    {COPY.after}
-                  </span>
+                  <ComparePills after={COPY.after} before={COPY.before} percent={viewport.splitPercent} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-2">
                   <div className="flex min-w-[200px] flex-1 items-center gap-3">
                     <span className="text-[11px] font-medium text-secondary">{COPY.before}</span>
-                    <input
-                      aria-label={COPY.splitSliderLabel}
-                      aria-valuetext={COPY.splitValueText(viewport.splitPercent)}
-                      className="focus-ring h-7 flex-1 accent-accent"
-                      max={100}
-                      min={0}
-                      onChange={(event) => viewport.setSplitPercent(clampPercent(Number(event.currentTarget.value)))}
-                      type="range"
-                      value={Math.round(viewport.splitPercent)}
-                    />
+                    <div className="min-w-0 flex-1">
+                      <CompareSplitSlider
+                        label={COPY.splitSliderLabel}
+                        onChange={(next) => viewport.setSplitPercent(clampPercent(next))}
+                        value={Math.round(viewport.splitPercent)}
+                        valueText={COPY.splitValueText(viewport.splitPercent)}
+                      />
+                    </div>
                     <span className="text-[11px] font-medium text-secondary">{COPY.after}</span>
                   </div>
                   {pannable ? (
@@ -526,7 +495,7 @@ export function BatchTargetSplitCompareDialog({
                 <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                   <div
                     aria-label={COPY.before}
-                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded border border-border bg-canvas ${
+                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded bg-canvas ${
                       pannable ? 'cursor-grab active:cursor-grabbing' : ''
                     }`}
                     data-batch-compare-stage="before"
@@ -554,14 +523,14 @@ export function BatchTargetSplitCompareDialog({
                     ) : (
                       <p className="p-4 text-[12px] text-on-canvas">{COPY.noBeforePreview}</p>
                     )}
-                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm">
                       {COPY.before}
                     </span>
                   </div>
                   <div
                     aria-label={COPY.after}
-                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded border bg-canvas ${
-                      needsReview ? 'border-danger' : 'border-border'
+                    className={`focus-ring relative flex min-h-0 select-none items-center justify-center overflow-hidden rounded bg-canvas ${
+                      needsReview ? 'ring-1 ring-danger' : ''
                     } ${pannable ? 'cursor-grab active:cursor-grabbing' : ''}`}
                     data-batch-compare-stage="after"
                     onKeyDown={viewport.handleStageKeyDown}
@@ -588,7 +557,7 @@ export function BatchTargetSplitCompareDialog({
                     ) : (
                       <p className="p-4 text-[13px] font-medium text-on-canvas">{COPY.noAfterPreview}</p>
                     )}
-                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                    <span className="pointer-events-none absolute left-3 top-3 z-10 rounded bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm">
                       {COPY.after}
                     </span>
                   </div>
@@ -601,7 +570,7 @@ export function BatchTargetSplitCompareDialog({
               <>
                 <div
                   aria-label={effectiveMode === 'before' ? COPY.before : COPY.after}
-                  className={`focus-ring relative flex min-h-0 flex-1 select-none items-center justify-center overflow-hidden rounded border border-border bg-canvas ${
+                  className={`focus-ring relative flex min-h-0 flex-1 select-none items-center justify-center overflow-hidden rounded bg-canvas ${
                     pannable ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                   data-batch-compare-stage={effectiveMode}
@@ -644,7 +613,7 @@ export function BatchTargetSplitCompareDialog({
                   ) : (
                     <p className="p-4 text-[12px] text-on-canvas">{COPY.noAfterPreview}</p>
                   )}
-                  <span className="pointer-events-none absolute left-3 top-3 z-10 rounded border border-border bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary">
+                  <span className="pointer-events-none absolute left-3 top-3 z-10 rounded bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-primary shadow-sm">
                     {effectiveMode === 'before' ? COPY.before : COPY.after}
                   </span>
                 </div>
@@ -654,6 +623,37 @@ export function BatchTargetSplitCompareDialog({
               </>
             )}
           </div>
+          <footer className="flex min-h-[56px] shrink-0 items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-4 sm:px-5">
+            <div className="flex items-center gap-1">
+              <button
+                aria-label={COPY.previousTarget}
+                className={CONTROL_BUTTON}
+                disabled={!hasPrevious}
+                onClick={onPrevious}
+                type="button"
+              >
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <button
+                aria-label={COPY.nextTarget}
+                className={CONTROL_BUTTON}
+                disabled={!hasNext}
+                onClick={onNext}
+                type="button"
+              >
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <button className={`${CONTROL_BUTTON} ml-1`} onClick={onBack} type="button">{COPY.gridView}</button>
+            </div>
+            <button
+              autoFocus
+              className="focus-ring inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]"
+              onClick={onClose}
+              type="button"
+            >
+              {COPY.close}
+            </button>
+          </footer>
     </section>
   );
 }

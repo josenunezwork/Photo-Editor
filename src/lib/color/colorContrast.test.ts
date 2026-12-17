@@ -123,15 +123,15 @@ describe('readableForegroundSuggestionMeta', () => {
       ariaLabel: 'Set foreground to readable #FFFFFF for background #17171A',
       color: '#FFFFFF',
       rating: 'AAA',
-      ratioText: '18:1',
-      tooltip: 'Use #FFFFFF as the foreground on #17171A (18:1, AAA).',
+      ratioText: '17:1',
+      tooltip: 'Use #FFFFFF as the foreground on #17171A (17:1, AAA).',
     });
     expect(readableForegroundSuggestionMeta('#f2f2f4')).toEqual({
       ariaLabel: 'Set foreground to readable #000000 for background #F2F2F4',
       color: '#000000',
       rating: 'AAA',
-      ratioText: '19:1',
-      tooltip: 'Use #000000 as the foreground on #F2F2F4 (19:1, AAA).',
+      ratioText: '18:1',
+      tooltip: 'Use #000000 as the foreground on #F2F2F4 (18:1, AAA).',
     });
   });
 });
@@ -142,15 +142,15 @@ describe('readableBackgroundSuggestionMeta', () => {
       ariaLabel: 'Set background to readable #FFFFFF for foreground #17171A',
       color: '#FFFFFF',
       rating: 'AAA',
-      ratioText: '18:1',
-      tooltip: 'Use #FFFFFF as the background behind #17171A (18:1, AAA).',
+      ratioText: '17:1',
+      tooltip: 'Use #FFFFFF as the background behind #17171A (17:1, AAA).',
     });
     expect(readableBackgroundSuggestionMeta('#f2f2f4')).toEqual({
       ariaLabel: 'Set background to readable #000000 for foreground #F2F2F4',
       color: '#000000',
       rating: 'AAA',
-      ratioText: '19:1',
-      tooltip: 'Use #000000 as the background behind #F2F2F4 (19:1, AAA).',
+      ratioText: '18:1',
+      tooltip: 'Use #000000 as the background behind #F2F2F4 (18:1, AAA).',
     });
   });
 });

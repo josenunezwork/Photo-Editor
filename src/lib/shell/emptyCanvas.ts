@@ -1,4 +1,5 @@
 import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
+import { countNoun } from './copyFormat';
 
 export type EmptyCanvasActionId = 'new' | 'open' | 'paste' | 'sample';
 export type EmptyCanvasSampleTourId = 'editable-type' | 'live-stack' | 'handoff';
@@ -133,16 +134,46 @@ export function emptyCanvasPresetMeta(
   };
 }
 
+/**
+ * Shared drop-overlay labels for the canvas notice and the Layers panel drop target,
+ * matching File → Place as Layer… ("place as layer").
+ */
+export const FILE_DROP_OVERLAY_LABELS = {
+  open: 'Drop image or project to open',
+  place: 'Drop image to place as layer, project to open',
+} as const;
+
+/** Shared unsupported-file drop notice for editor drop targets. */
+export const UNSUPPORTED_FILE_DROP_MESSAGE =
+  'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.';
+
+/**
+ * Notice shown when multiple openable files are dropped onto the Layers list,
+ * which places or opens only the first one.
+ */
+export function layersPanelExtraDroppedFilesMessage(
+  openableCount: number,
+  mode: 'place' | 'open' = 'place',
+): string {
+  const total = Number.isFinite(openableCount) ? Math.max(2, Math.floor(openableCount)) : 2;
+  const leftOut = total - 1;
+  const verb = mode === 'place' ? 'Placed' : 'Opened';
+  const retry = leftOut === 1
+    ? 'Drop it on its own, or onto the canvas.'
+    : 'Drop them one at a time, or onto the canvas.';
+  return `${verb} 1 of ${total.toString()} — ${countNoun(leftOut, 'file')} left out. ${retry}`;
+}
+
 export function emptyCanvasDropOverlayMeta(hasDocument: boolean): EmptyCanvasDropOverlayMeta {
   if (hasDocument) {
     return {
       ariaLabel: 'Drop image to place as a layer, or drop GIMPshop project to open it',
-      label: 'Drop image to place as layer, project to open',
+      label: FILE_DROP_OVERLAY_LABELS.place,
     };
   }
 
   return {
     ariaLabel: 'Drop image or GIMPshop project to open it',
-    label: 'Drop image or project to open',
+    label: FILE_DROP_OVERLAY_LABELS.open,
   };
 }

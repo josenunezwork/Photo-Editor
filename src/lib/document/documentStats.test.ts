@@ -102,9 +102,31 @@ describe('estimateDocumentMemoryBytes', () => {
     expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(0);
   });
 
-  it('counts a group mask but not group pixels', () => {
+  it('charges a masked group its mask plus the colour carrier the mask lives beside', () => {
+    // A group or adjustment mask shares a ResourceManager entry with an RGBA16F
+    // source texture, so the tab estimate charges 12 B/px; the status bar used to
+    // charge only the 4 B/px mask and read about a third of the tab figure.
     const group = makeGroupLayer({ name: 'G', hasMask: true });
-    expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(10 * 10 * MASK_BYTES_PER_PIXEL);
+    expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(10 * 10 * (RGBA16F_BYTES_PER_PIXEL + MASK_BYTES_PER_PIXEL));
+  });
+
+  it('agrees with documentTabs for a masked group and a masked adjustment layer', () => {
+    const doc = createDocument({
+      name: 'Masked group',
+      width: 1000,
+      height: 1000,
+      layers: [makeGroupLayer({ name: 'G', hasMask: true }), { ...makeAdjustmentLayer({ name: 'A' }), hasMask: true }],
+    });
+    expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
+    expect(estimateDocumentMemoryBytes(doc)).toBeGreaterThan(0);
+  });
+
+  it('agrees with documentTabs for a raster layer with one enabled effect (effect cache included)', () => {
+    const layer = makeRasterLayer({ name: 'Fx', width: 40, height: 30 });
+    layer.effects = [fakeEffect('fx-cache')];
+    const doc = makeDoc([layer]);
+    expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
+    expect(estimateDocumentMemoryBytes(doc)).toBeGreaterThan(40 * 30 * RGBA16F_BYTES_PER_PIXEL);
   });
 
   it('adds a 4-byte-per-pixel RGBA8 mask on top of raster pixel bytes', () => {
@@ -292,7 +314,8 @@ describe('documentStatusCopyText', () => {
         'Size: 100 × 100 px @ 72 dpi',
         'Zoom: 150%',
         'Structure: 2 layers · 1 group · all visible · 1 mask · 1 effect',
-        'Memory: 1.3 KB',
+        // 1200 B masked raster + 800 B effect-cache entry for its enabled effect + 123 B history.
+        'Memory: 2.1 KB',
       ].join('\n'),
     );
   });
@@ -303,7 +326,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(null, true, 'Retouch.gimpshop')).toEqual({
       ariaLabel: 'Document save state: No document',
       label: 'No document',
-      tooltip: 'No document open - create or open a document before saving',
+      tooltip: 'No document open · create or open a document before saving',
     });
   });
 
@@ -311,7 +334,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(makeDoc([]), true, 'Retouch.gimpshop')).toEqual({
       ariaLabel: 'Document save state: Unsaved changes. Project file Retouch.gimpshop',
       label: 'Unsaved changes',
-      tooltip: 'Unsaved changes - Project file Retouch.gimpshop',
+      tooltip: 'Unsaved changes · Project file Retouch.gimpshop',
     });
   });
 
@@ -319,7 +342,7 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(makeDoc([]), false, null)).toEqual({
       ariaLabel: 'Document save state: No unsaved changes. No project file saved yet',
       label: 'No unsaved changes',
-      tooltip: 'No unsaved changes - No project file saved yet',
+      tooltip: 'No unsaved changes · No project file saved yet',
     });
   });
 
@@ -328,20 +351,20 @@ describe('documentSaveStatusMeta', () => {
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saved', projectName: 'Catalogue' })).toEqual({
       ariaLabel: 'Document save state: Saved in Catalogue. Saved to this photo in “Catalogue” on this device',
       label: 'Saved in Catalogue',
-      tooltip: 'Saved in Catalogue - Saved to this photo in “Catalogue” on this device',
+      tooltip: 'Saved in Catalogue · Saved to this photo in “Catalogue” on this device',
     });
     expect(documentSaveStatusMeta(doc, true, 'shoe.gimpshop', 'downloaded', { state: 'saved', projectName: 'Catalogue' }).label)
       .toBe('Saved in Catalogue');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'unsaved', projectName: 'Catalogue' })).toEqual({
       ariaLabel: 'Document save state: Unsaved changes. Save to “Catalogue” with this button or the Save shortcut',
       label: 'Unsaved changes',
-      tooltip: 'Unsaved changes - Save to “Catalogue” with this button or the Save shortcut',
+      tooltip: 'Unsaved changes · Save to “Catalogue” with this button or the Save shortcut',
     });
     expect(documentSaveStatusMeta(doc, false, 'shoe.gimpshop', 'on-disk', { state: 'unsaved', projectName: 'Catalogue' }).label)
       .toBe('Unsaved changes');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'saving', projectName: 'Catalogue' }).label).toBe('Saving…');
     expect(documentSaveStatusMeta(doc, true, null, null, { state: 'failed', projectName: 'Catalogue', reason: 'Storage is full.' }))
-      .toMatchObject({ label: 'Could not save', tooltip: 'Could not save - Storage is full.' });
+      .toMatchObject({ label: 'Could not save', tooltip: 'Could not save · Storage is full.' });
   });
 });
 
@@ -352,7 +375,7 @@ describe('documentStructureStatusMeta', () => {
     ]))).toEqual({
       ariaLabel: 'Document structure: 1 layer · all visible',
       label: '1 layer · all visible',
-      tooltip: 'Document structure - 1 layer · all visible',
+      tooltip: 'Document structure · 1 layer · all visible',
     });
   });
 
@@ -384,6 +407,19 @@ describe('documentMemoryStatusMeta', () => {
       label: '0 B',
       tooltip: 'No document memory allocated',
     });
+  });
+});
+
+describe('dpi and byte rounding', () => {
+  it('prints a near-integer dpi as a whole number in Copy status', () => {
+    const doc = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.009, layers: [] });
+    expect(documentStatusCopyText(doc, false, null, 1)).toContain('@ 72 dpi');
+    const odd = createDocument({ name: 'T', width: 10, height: 10, dpi: 72.4, layers: [] });
+    expect(documentStatusCopyText(odd, false, null, 1)).toContain('@ 72.4 dpi');
+  });
+
+  it('never shows 1024 KB', () => {
+    expect(formatBytes(1_048_500)).toBe('1.0 MB');
   });
 });
 

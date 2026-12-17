@@ -65,9 +65,12 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const tickets = useRef(new Map<string, { source: WeakRef<Document>; generation: number }>());
   const running = useRef(false);
   const lifetime = useRef(true);
-  const [batch, setBatch] = useState<{ ids: readonly string[]; message: string; ready: boolean } | null>(null);
+  // ids: the photos Review Each walks; keepable: Keep All is offered over them.
+  const [batch, setBatch] = useState<{ ids: readonly string[]; message: string; keepable: boolean } | null>(null);
   const [notice, setNotice] = useState<{ documentId: string | null; message: string } | null>(null);
   const [working, setWorking] = useState(false);
+  // A request that arrived while another run held the photos; cleared when that run ends.
+  const [refused, setRefused] = useState(false);
   useLayoutEffect(() => {
     lifetime.current = true;
     bindActiveAskDocumentConversations(conversations);
@@ -115,28 +118,40 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     return conversations.reusableLook(session.document, session.history.undoStack, projectAskPhotoStorageKey(session.document.id, projects));
   };
   const run = async (keep: boolean, requestText?: string, othersOnly = false) => {
-    if (running.current || !actions) return;
+    if (running.current) { setRefused(true); return; }
+    if (!actions) return;
     const reusable = currentReusableLook();
     if (!keep && !reusable) {
-      setBatch({ ids: [], message: COPY.noEditToRepeat, ready: false });
+      setBatch({ ids: [], message: COPY.noEditToRepeat, keepable: false });
       return;
     }
     if (!keep && reusable?.requiresMarkedArea) {
-      setBatch({ ids: [], message: COPY.repeatMarkedArea, ready: false });
+      setBatch({ ids: [], message: COPY.repeatMarkedArea, keepable: false });
       return;
     }
     const origin = useDocumentTabsStore.getState().activeTabId;
     const targets = keep ? [...(batch?.ids ?? [])] : useDocumentTabsStore.getState().tabs
       .filter(tab => tab.session?.document && (!othersOnly || tab.id !== origin)).map(tab => tab.id);
     if (targets.length === 0) {
-      if (!keep) setBatch({ ids: [], message: COPY.noOtherOpenPhotos, ready: false });
+      if (!keep) setBatch({ ids: [], message: COPY.noOtherOpenPhotos, keepable: false });
       return;
     }
     running.current = true; batchVisiting.current = true; setWorking(true);
     setNotice(null);
     if (!keep) tickets.current.clear();
-    setBatch({ ids: targets, message: keep ? COPY.keeping : COPY.batchWorking, ready: false });
+    // Keep All and Review Each stay mounted (and busy) through a keep, so focus is not dropped.
+    setBatch({ ids: keep ? targets : [], message: keep ? COPY.keeping : COPY.batchWorking, keepable: keep });
     const completed: string[] = [];
+    const finish = () => {
+      const failed = completed.length !== targets.length;
+      const message = completed.length === 0 ? COPY.batchNoneReady(keep)
+        : failed ? COPY.batchSomeFailed(completed.length, targets.length, keep)
+          : keep ? COPY.batchKept(completed.length) : COPY.batchReady(completed.length, reusable?.sourceName);
+      // After a keep, Review Each walks the photos that were not kept; after drafting, the ones that are ready.
+      const ids = keep ? targets.filter(target => !completed.includes(target)) : completed;
+      reviewIndex.current = 0;
+      setBatch({ ids, message, keepable: !keep && ids.length > 0 });
+    };
     try {
       for (const target of targets) {
         const live = await visit(target);
@@ -155,14 +170,17 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
         }
       }
       if (origin && lifetime.current) await visit(origin);
-      if (lifetime.current) setBatch({ ids: completed, message: completed.length !== targets.length ? COPY.batchFailed
-        : keep ? COPY.batchKept(completed.length) : COPY.batchReady(completed.length, reusable?.sourceName), ready: !keep && completed.length > 0 });
+      if (lifetime.current) finish();
     } catch {
-      if (lifetime.current) setBatch({ ids: completed, message: COPY.batchFailed, ready: !keep && completed.length > 0 });
-    } finally { running.current = false; batchVisiting.current = false; if (lifetime.current) setWorking(false); }
+      if (lifetime.current) finish();
+    } finally {
+      running.current = false; batchVisiting.current = false;
+      if (lifetime.current) { setWorking(false); setRefused(false); }
+    }
   };
   const runNextPhoto = async (requestText?: string) => {
-    if (running.current || !actions) return;
+    if (running.current) { setRefused(true); return; }
+    if (!actions) return;
     const reusable = currentReusableLook();
     if (!reusable || reusable.requiresMarkedArea) {
       setBatch(null);
@@ -203,12 +221,13 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
       if (lifetime.current) setNotice({ documentId: useEditorStore.getState().document?.id ?? null, message: COPY.restoreFailed });
     } finally {
       running.current = false;
-      if (lifetime.current) setWorking(false);
+      if (lifetime.current) { setWorking(false); setRefused(false); }
     }
   };
   const runMatchToOthers = async (requestText: string): Promise<AskDocumentMatchOutcome> => {
     const currentDoc = useEditorStore.getState().document;
-    if (running.current || !actions || !currentDoc) {
+    if (running.current) return { handled: true, drafted: false, reply: COPY.stillWorking };
+    if (!actions || !currentDoc) {
       return { handled: true, drafted: false, reply: ASK_COPY.matchNoPeers(null) };
     }
     running.current = true; setWorking(true);
@@ -238,23 +257,32 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
       return { handled: true, drafted: false, reply: COPY.restoreFailed };
     } finally {
       running.current = false;
-      if (lifetime.current) setWorking(false);
+      if (lifetime.current) { setWorking(false); setRefused(false); }
     }
   };
   const reviewIndex = useRef(0);
   const visibleNotice = notice && (notice.documentId === null || notice.documentId === id) ? notice : null;
+  const refusedLine = refused ? <p role="status">{COPY.stillWorking}</p> : null;
+  const busyClass = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
   const controls = batch ? <section data-ask-open-photo-drafts="true" className="grid gap-2 border-b border-border p-3 text-[12px]">
     <p role="status">{batch.message}</p>
-    {batch.ready ? <div className="flex flex-wrap gap-2">
-      <button type="button" className={ASK_PRIMARY_CLASS} disabled={working} onClick={() => { void run(true); }}>{COPY.keepAll}</button>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={working} onClick={() => {
+    {refusedLine}
+    <div className="flex flex-wrap gap-2">
+      {batch.keepable ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${busyClass} aria-disabled:hover:bg-ask-action`} aria-disabled={working || undefined}
+        onClick={() => { if (!working) void run(true); }}>{COPY.keepAll}</button> : null}
+      {batch.ids.length > 0 ? <button type="button" className={`${ASK_CONTROL_CLASS} ${busyClass}`} aria-disabled={working || undefined} onClick={() => {
+        if (working) return;
         const target = batch.ids[reviewIndex.current++ % batch.ids.length];
         if (target) void visit(target);
-      }}>{COPY.reviewEach}</button>
-    </div> : null}
-  </section> : visibleNotice ? <section data-ask-open-photo-drafts="true" className="flex items-center justify-between gap-2 border-b border-border p-3 text-[12px]">
-    <p role="status">{visibleNotice.message}</p>
-    {!working ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setNotice(null)}>{COPY.dismissNotice}</button> : null}
+      }}>{COPY.reviewEach}</button> : null}
+      {!working ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setBatch(null)}>{COPY.dismissNotice}</button> : null}
+    </div>
+  </section> : visibleNotice || refused ? <section data-ask-open-photo-drafts="true" className="flex items-center justify-between gap-2 border-b border-border p-3 text-[12px]">
+    <div className="grid gap-1">
+      {visibleNotice ? <p role="status">{visibleNotice.message}</p> : null}
+      {refusedLine}
+    </div>
+    {!working && visibleNotice ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setNotice(null)}>{COPY.dismissNotice}</button> : null}
   </section> : null;
   return <>{children({
     conversation,

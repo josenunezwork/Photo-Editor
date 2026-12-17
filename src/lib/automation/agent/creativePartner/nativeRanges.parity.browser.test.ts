@@ -133,6 +133,8 @@ describe('ADR 0099: native qualification of Ask’s on-device ranges', () => {
           const effects = store.useEditorStore.getState().document!.layers[0]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
           if (expected) units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
+          // Ask's live compiler (ownedGraphCompiler) gives its clarity and sharpening the edge-safe rule; the shared mapper does not.
+          if (expected && (expected.type === 'clarity' || expected.type === 'sharpen')) expected.params = { ...expected.params, edgeSafe: 1 };
           const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
           store.useEditorStore.getState().undo();
           const undonePixels = read();

@@ -1,17 +1,19 @@
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+import { isUnservedBuildFile, offlineTier } from './offline-plan';
 
 /*
  * Service-worker build helpers.
  *
- * The checked-in public/sw.js carries a placeholder CACHE_VERSION literal
- * (`gimpshop-dev`). At build time vite.config.ts rewrites that literal in the
- * emitted dist/sw.js to a build-derived value so every deploy ships a
- * byte-different worker — which is what the browser's SW update algorithm keys
- * on. Without this, a deploy that reuses the same worker bytes leaves clients
- * pinned to the old cache indefinitely (the classic stale-shell bug).
+ * The checked-in public/sw.js carries two placeholders, CACHE_VERSION and
+ * BUILD_FILES. At build time vite.config.ts fills both in the emitted
+ * dist/sw.js: the SHA-256 of every shipped file, and a cache name derived from
+ * them. Any change to a deploy therefore changes the worker's bytes, which is
+ * what the browser's update algorithm keys on, and two different builds can
+ * never share a cache.
  *
- * Kept as pure string functions so they are trivially unit-testable and have no
+ * Kept as pure functions so they are trivially unit-testable and have no
  * filesystem or git dependency of their own.
  */
 
@@ -49,10 +51,105 @@ export function deriveCacheVersion(buildSha: string, seed: number = Date.now()):
   return `gimpshop-dev-${seed.toString(36)}`;
 }
 
+const BUILD_FILES_DECL = /^const BUILD_FILES = .*;$/m;
+
+/** What the build tells its worker. `install` and `onDemand` map each served URL to its `integrity` value. */
+export interface ServiceWorkerBuildFiles {
+  readonly install: Readonly<Record<string, string>>;
+  readonly onDemand: Readonly<Record<string, string>>;
+  /** Every script and style the page names. A host may edit the page, but a page without all of these is another one. */
+  readonly page: readonly string[];
+  /** The `onDemand` URLs the worker stores once the page is idle (scripts/offline-plan.ts). Absent before that existed. */
+  readonly background?: readonly string[];
+}
+
+/**
+ * Lists every shipped file's digest, split into the install list and the rest. `files` is keyed by path relative to
+ * the output directory.
+ */
+export function describeBuildFiles(files: ReadonlyMap<string, Uint8Array>, installUrls: readonly string[]): ServiceWorkerBuildFiles {
+  const page = [...new Set([...new TextDecoder().decode(files.get('index.html')).matchAll(/\b(?:src|href)="\.\/([^"]+\.(?:js|css))"/g)].map((match) => match[1]))];
+  if (page.length === 0) throw new Error('describeBuildFiles: index.html names none of the build\'s scripts or styles');
+  const build = { install: {} as Record<string, string>, onDemand: {} as Record<string, string>, page, background: [] as string[] };
+  // The page is stored once, under the scope root.
+  const install = new Set(installUrls.filter((url) => url !== './index.html'));
+  for (const [path, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (isUnservedBuildFile(path)) continue;
+    const url = path === 'index.html' ? './' : `./${path}`;
+    const group = install.delete(url) ? 'install' : 'onDemand';
+    build[group][url] = integrityOf(bytes);
+    if (group === 'onDemand' && offlineTier(path) === 'background') build.background.push(url);
+  }
+  if (install.size > 0) throw new Error(`describeBuildFiles: install list names files the build did not emit: ${[...install].join(', ')}`);
+  return build;
+}
+
+/**
+ * Writes the build's files into the worker and names its cache after the result. Call it after the last step that
+ * changes an emitted file: a digest of earlier bytes stops that build from ever installing.
+ */
+export function stampServiceWorker(
+  source: string,
+  version: string,
+  files: ReadonlyMap<string, Uint8Array>,
+  installUrls: readonly string[],
+): string {
+  if (!BUILD_FILES_DECL.test(source)) throw new Error('stampServiceWorker: no `const BUILD_FILES = ...;` line in the service worker');
+  const stamped = source.replace(BUILD_FILES_DECL, () => `const BUILD_FILES = ${JSON.stringify(describeBuildFiles(files, installUrls))};`);
+  return rewriteServiceWorkerVersion(stamped, `${version}-${createHash('sha256').update(stamped).digest('hex').slice(0, 12)}`);
+}
+
+/** The `integrity` value of some bytes, as the worker lists it. */
+export const integrityOf = (bytes: Uint8Array) => `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+
+/** The app's root element in a page. public/sw.js holds the same expression; a test keeps the two equal. */
+export const PAGE_ROOT = /\bid=["']?root\b/;
+
+/** The worker's rule for a page the host may have edited (`fetchPage` in public/sw.js). */
+export const isPageOfBuild = (text: string, build: ServiceWorkerBuildFiles) =>
+  build.page.every((name) => text.includes(name)) && PAGE_ROOT.test(text);
+
+/** Reads the build's files back out of a worker; null when it was never stamped. */
+export function readStampedBuildFiles(source: string): ServiceWorkerBuildFiles | null {
+  const line = BUILD_FILES_DECL.exec(source)?.[0];
+  if (!line) return null;
+  try {
+    const build = JSON.parse(line.slice('const BUILD_FILES = '.length, -1)) as ServiceWorkerBuildFiles;
+    return build.page.length > 0 ? build : null;
+  } catch {
+    // The checked-in placeholder is JavaScript, not JSON.
+    return null;
+  }
+}
+
+/** Compares a finished build with what its worker says it holds. Any difference stops that build from installing. */
+export function checkStampedServiceWorker(
+  source: string,
+  files: ReadonlyMap<string, Uint8Array>,
+  installUrls: readonly string[],
+): string[] {
+  const stamped = readStampedBuildFiles(source);
+  if (!stamped) return ['sw.js was never stamped with this build\'s files, so it would store nothing for offline use.'];
+  let actual: ServiceWorkerBuildFiles;
+  try { actual = describeBuildFiles(files, installUrls); } catch (error) { return [error instanceof Error ? error.message : String(error)]; }
+  const errors: string[] = [];
+  for (const group of ['install', 'onDemand'] as const) {
+    for (const url of new Set([...Object.keys(stamped[group]), ...Object.keys(actual[group])])) {
+      if (stamped[group][url] !== actual[group][url]) errors.push(`${url} is not the file sw.js was stamped with (${group}); something changed the build after the stamp.`);
+    }
+  }
+  if (stamped.page.join() !== actual.page.join()) errors.push('index.html names other scripts or styles than sw.js expects.');
+  if ((stamped.background ?? []).join() !== (actual.background ?? []).join()) {
+    errors.push('sw.js would store other files in the background than scripts/offline-plan.ts decides; something changed the build after the stamp.');
+  }
+  return errors;
+}
+
 /**
  * Build the JSON content of dist/precache-manifest.json — the list of URLs the
- * service worker's install handler warms into Cache Storage so a client that
- * goes offline (or lazy-import()s a route chunk) after a deploy still resolves
+ * service worker stores before it installs (stamped into the worker itself by
+ * stampServiceWorker; the file is for the bundle checks) so a client that goes
+ * offline (or lazy-import()s a route chunk) after a deploy still resolves
  * every hashed asset instead of 503-ing.
  *
  * Always includes the two shell entries `./` (the scope-root navigation key)
@@ -156,7 +253,11 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandProjectAutomationAssetPath(normalized)) continue;
     if (normalized.startsWith('project-method-lazy/')) continue;
     if (normalized.startsWith('canvas-extension-lazy/')) continue;
+    // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open.
+    if (normalized.startsWith('menu-rare-lazy/')) continue;
     if (isOnDemandAgentProviderAssetPath(normalized)) continue;
+    // The HEIC decoder: about 0.5 MB that most installs never need (ADR 0011, 2026-12-15).
+    if (normalized.startsWith('heic-lazy/')) continue;
     // Everything Vite's separate worker build emits. Its output default would
     // have put all of it in `assets/`, because `config.worker.rollupOptions
     // .output` is a second, independent output config that none of the main
@@ -419,9 +520,15 @@ export function isOnDemandWorkerAssetPath(path: string): boolean {
   return normalized.startsWith('worker-lazy/');
 }
 
-/** First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs. */
+/**
+ * First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs.
+ * The selection fills' worker (9 kB gzip) is here too: both fills must work offline the first time they are used.
+ * So is every other file under an on-demand root that scripts/offline-plan.ts decides to install with the app:
+ * recovery, autosave, export and the everyday tools. The bundle gate reads this one predicate for all of them.
+ */
 export function isInstallPrecachedImageDecodeAssetPath(path: string): boolean {
-  return /^(?:worker-lazy\/codec-worker-(?:decode|pack)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path);
+  return /^(?:worker-lazy\/(?:codec-worker-(?:decode|pack)|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path)
+    || (!isUnservedBuildFile(path) && offlineTier(path) === 'install');
 }
 /**
  * Return a deterministic precache manifest source list for the standalone
@@ -441,7 +548,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; nativeSelection?: readonly string[]; photoActionPreview?: readonly string[]; imageCodecs?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; desktopHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; projectPhotoConflict?: readonly string[]; clearHistory?: readonly string[]; automationPanel?: readonly string[]; automationJobsDialog?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; projectDuplicates?: readonly string[]; projectFamilies?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; batchExportReview?: readonly string[]; projectMethods?: readonly string[]; catalogueCheck?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; projectMethod?: readonly string[]; canvasExtension?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ contentAwareScale?: readonly string[]; nativeSelection?: readonly string[]; photoActionPreview?: readonly string[]; imageCodecs?: readonly string[]; exportDialog?: readonly string[]; wandSelectHost?: readonly string[]; desktopHost?: readonly string[]; photoshop?: readonly string[]; photoshopVendor?: readonly string[]; gpuPaint?: readonly string[]; projectPhotoConflict?: readonly string[]; clearHistory?: readonly string[]; automationPanel?: readonly string[]; automationJobsDialog?: readonly string[]; lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; libraryOrganization?: readonly string[]; projectDuplicates?: readonly string[]; projectFamilies?: readonly string[]; selectionRefinement?: readonly string[]; maskReuse?: readonly string[]; gradientRamp?: readonly string[]; librarySourceRecovery?: readonly string[]; exportComparison?: readonly string[]; targetReview?: readonly string[]; guideWorkflow?: readonly string[]; layerClipping?: readonly string[]; blendIfReview?: readonly string[]; librarySnapshotOpen?: readonly string[]; exportSizeSet?: readonly string[]; jobHistory?: readonly string[]; savedSelectionReuse?: readonly string[]; layerGrouping?: readonly string[]; layerNaming?: readonly string[]; effectColorReview?: readonly string[]; vectorAnchorGeometry?: readonly string[]; shapeSelection?: readonly string[]; layerStyleSelection?: readonly string[]; paletteExtraction?: readonly string[]; cullPreview?: readonly string[]; imageSizePack?: readonly string[]; marketplaceBatch?: readonly string[]; documentCloseReview?: readonly string[]; layerPhotographicMerge?: readonly string[]; effectSettingsReuse?: readonly string[]; exportDeliveryReview?: readonly string[]; historyReturn?: readonly string[]; layerAlignment?: readonly string[]; channelMixerReview?: readonly string[]; libraryVersionReview?: readonly string[]; savedSelectionManagement?: readonly string[]; batchExportReview?: readonly string[]; projectMethods?: readonly string[]; catalogueCheck?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; projectMethod?: readonly string[]; canvasExtension?: readonly string[]; agentProvider?: readonly string[]; heicDecoder?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -519,6 +626,7 @@ export function standalonePrecachePaths(
     ...(optionalRoots.canvasExtension ?? []).map((path) => `canvas-extension-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.heicDecoder ?? []).map((path) => `heic-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.worker ?? []).map((path) => `worker-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
