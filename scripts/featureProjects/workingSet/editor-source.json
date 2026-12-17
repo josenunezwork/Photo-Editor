@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7ddbc30fdcc757dc38f97b4a4501fac4237a47eb",
-  "editorRevision": "7ddbc30fdcc757dc38f97b4a4501fac4237a47eb",
+  "qualifiedBase": "2244db6736b9a9a530950578bce2c004ab44cba9",
+  "editorRevision": "2244db6736b9a9a530950578bce2c004ab44cba9",
   "files": [
     {
       "path": "index.html",
@@ -18536,8 +18536,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "9cd5390f752114458f9134109b3b27258bd017ec6a9c8a0010b5c74de97b5272",
-      "bytes": 18573
+      "sha256": "566cb2d27941a22b2d21dc5620721685dc182895df68efddc32a28fd323ccab1",
+      "bytes": 23065
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
@@ -18901,8 +18901,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodEngineCard.tsx",
-      "sha256": "5741c26fd3f9e13ced7f8c971fd43a3bda9ddda9b65bcff9d5fee5f19b2d6bc0",
-      "bytes": 19890
+      "sha256": "f16c1a3795869dd71539d58372fc95c66657e2547b715ea0e06448b386380e76",
+      "bytes": 20101
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodFixLearn.tsx",

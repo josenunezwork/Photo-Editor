@@ -97,30 +97,33 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
     if (state !== 'done' || still) return;
     settle.current?.animate?.([{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
   }, [state, still]);
-  const n = Math.max(1, Math.min(5, count));
+  const n = Math.max(1, Math.min(4, count));
   const rows = Array.from({ length: n }, (_, index) => {
-    const y = 18 + (index - (n - 1) / 2) * 5;
-    return { index, y, d: `M18 ${String(y)}C54 ${String(y)} 62 18 90 18`, preview: previews?.[index] ?? null };
+    const offset = index - (n - 1) / 2;
+    const cx = 12 + index * 6;
+    const y = 24 + offset * 10;
+    return { index, cx, y, tilt: offset * 7, d: `M${String(cx + 7)} ${String(y)}C${String(cx + 40)} ${String(y)} 78 24 104 24`, preview: previews?.[index] ?? null };
   });
   const moving = state === 'working' && !still;
   const lineStyle: CSSProperties = { stroke: state === 'failed' ? 'var(--warn)' : 'var(--ask)', opacity: state === 'idle' ? 0.35 : 0.55, transition: 'opacity 240ms var(--ease-ai-settle)' };
   const glyphHue = state === 'failed' ? 'var(--warn)' : 'var(--ask)';
   return <span aria-hidden="true" className="inline-flex" data-engine-learning={state} data-engine-learning-motion={moving ? 'moving' : 'still'}>
-    <svg viewBox="0 0 120 36" width="120" height="36" focusable="false">
+    <svg viewBox="0 0 132 48" width="132" height="48" focusable="false">
       {rows.map(row => <path d={row.d} data-engine-learning-line="true" fill="none" id={`engine-line-${String(row.index)}`} key={`line-${String(row.index)}`}
         strokeDasharray={state === 'failed' ? '2 3' : undefined} strokeLinecap="round" strokeWidth="1" style={lineStyle} />)}
-      {rows.map(row => <g key={`thumb-${String(row.index)}`} transform={`rotate(${String((row.index - (n - 1) / 2) * 4)} 12 ${String(row.y)})`}>
-        <rect data-engine-learning-thumb={row.preview ? 'preview' : 'tint'} fill={`color-mix(in srgb, var(--ask) ${String(14 + row.index * 5)}%, var(--bg-input))`}
-          height="12" rx="2.5" stroke="var(--border-control)" strokeWidth="1" width="12" x="6" y={row.y - 6} />
-        {row.preview ? <image height="10" href={row.preview.copy.dataUrl} preserveAspectRatio="xMidYMid slice" width="10" x="7" y={row.y - 5} /> : null}
+      {rows.map(row => <g key={`thumb-${String(row.index)}`} transform={`rotate(${String(row.tilt)} ${String(row.cx)} ${String(row.y)})`}>
+        <rect data-engine-learning-thumb={row.preview ? 'preview' : 'tint'} fill={`color-mix(in srgb, var(--ask) ${String(14 + row.index * 6)}%, var(--bg-input))`}
+          height="14" rx="2" width="14" x={row.cx - 7} y={row.y - 7} />
+        {row.preview ? <image height="14" href={row.preview.copy.dataUrl} preserveAspectRatio="xMidYMid slice" width="14" x={row.cx - 7} y={row.y - 7} /> : null}
+        <rect fill="none" height="14" rx="2" stroke="var(--border-control)" strokeWidth="1" width="14" x={row.cx - 7} y={row.y - 7} />
       </g>)}
       {moving ? rows.map(row => <circle data-engine-learning-light="true" fill="var(--ask)" key={`light-${String(row.index)}`} opacity="0" r="1.6">
         <animateMotion begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyPoints="0;1" keySplines="0.2 0 0 1" keyTimes="0;1" calcMode="spline" repeatCount="indefinite" path={row.d} />
         <animate attributeName="opacity" begin={`${String(row.index * 0.25)}s`} dur="1.4s" keyTimes="0;0.15;0.85;1" repeatCount="indefinite" values="0;1;1;0" />
       </circle>) : null}
-      <rect fill={`color-mix(in srgb, ${glyphHue} 14%, var(--bg-input))`} height="24" rx="6" stroke={glyphHue} strokeWidth="1.5" width="24" x="92" y="6"
+      <rect fill={`color-mix(in srgb, ${glyphHue} 14%, var(--bg-input))`} height="24" rx="6" stroke={glyphHue} strokeWidth="1.5" width="24" x="104" y="12"
         style={{ transition: 'stroke 240ms var(--ease-ai-settle)' }} />
-      <g transform="translate(104 18)">
+      <g transform="translate(116 24)">
         {state === 'done'
           ? <g ref={settle} data-engine-learning-check="true" style={{ transformOrigin: 'center' }}>
             <path d="M-4.5 0.2L-1.5 3.2L4.5 -3.2" fill="none" stroke="var(--success)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
