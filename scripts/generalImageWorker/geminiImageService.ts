@@ -17,6 +17,7 @@ import {
   type PreparedGeminiSelectedReference,
 } from './geminiSelectedReferenceContext';
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, geminiPlaneComponentBoxes, GEMINI_AVOID_BISECT_MIN_PIXELS, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiPixelRect, type GeminiFrameMapping } from './geminiFrameMapping';
+import { pasteZoneFacts, sentPasteZone } from './pasteZonePlanes';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, pasteBackArea, softZonePastePlane, type GeminiTaskRegions, type GenerativeSoftZone } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
@@ -1648,7 +1649,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             if (target.mask !== null && transportResampled) {
               registrationReference = mapGeminiFullFrame(preparedSource, mapping);
             }
-            const paste = pasteBackArea({ mask, target, focus, width }, softZone?.paste);
+            // Read only here, after the reply: everything above is built from the mask and the soft zone, as without it.
+            const pasteZone = sentPasteZone(request.pasteZone, focus), writeZone = pasteZone ?? softZone;
+            const paste = pasteBackArea({ mask, target, focus, width }, writeZone?.paste);
             const carrierRegistration = target.mask !== null
               ? registerGeminiCarrierFrame({
                   candidate: decoded,
@@ -1686,7 +1689,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               registrationReference,
               carrierRegistration,
               checkpoint: () => { if (signal.aborted) throw stoppedFailure(); if (!stillBound()) throw bindingFailure(); },
-              ...(softZone ? { softZone } : {}),
+              ...(writeZone ? { softZone: writeZone } : {}),
+              ...(pasteZone ? { follow: pasteZone.follow } : {}),
               ...(checkTrace ? { checkTrace } : {}),
             });
             } catch (error) {
@@ -1708,7 +1712,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
               carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
               providerOutputWidth: returned.width, providerOutputHeight: returned.height, transportResampled: 0,
-              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(regionalPatch ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...hardMaskFacts, ...composed.measurements });
+              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(regionalPatch ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...hardMaskFacts, ...pasteZoneFacts(request.pasteZone), ...composed.measurements });
             const result: GeneralImageServiceResult = {
               pixels,
               summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

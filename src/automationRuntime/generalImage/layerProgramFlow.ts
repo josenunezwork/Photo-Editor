@@ -1248,6 +1248,13 @@ export function resolveBevelRimExclusion(
   };
 }
 
+/** A paid zone's alpha plus the pixels of its shadow-follow allowance this draft really wrote (`written`: its patch alpha). */
+function withFollowedShadow(alpha: Uint8Array, zone: PaidRemovalZone | undefined, written: Uint8Array | undefined): Uint8Array {
+  const follow = zone?.follow;
+  if (!follow || written?.length !== alpha.length || follow.length !== alpha.length) return alpha;
+  return alpha.map((value, i) => value || (follow[i] && written[i] ? 255 : 0));
+}
+
 function resolveVerificationMattes(
   program: LayerProgram,
   layers: readonly import('@/lib/automation/generalImage/layerProgramTypes').Layer[],
@@ -1258,6 +1265,7 @@ function resolveVerificationMattes(
   writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
   recolorTargets?: LayerProgramRunnerDeps['recolorTargets'],
   targetCoverage?: ReadonlyMap<string, readonly GroundedMarkCoverage[]>,
+  retainedPatches?: LayerProgramExecutionResult['retainedPatches'],
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -1285,11 +1293,15 @@ function resolveVerificationMattes(
     const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
     if (paidScope) {
       // A paid removal zone is checked as the runner writes it: the zone, minus every independent exclusion.
-      const scope = layer.kind === 'patch' && paidRemovalZone(layer.source)
+      const zone = layer.kind === 'patch' ? paidRemovalZone(layer.source) : undefined;
+      const scope = zone
         ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask])
         : paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask]);
       const allowed = scope('working', paidScope.roi);
-      rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
+      // Of the shadow-follow allowance only the pixels this draft really followed count as edited: with the whole
+      // allowance in the matte, a change the checks should see around the zone would read as inside it.
+      const extent = withFollowedShadow(paidScope.alpha, zone, retainedPatches?.find(patch => patch.layerId === layer.id)?.alpha);
+      rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(extent, allowed), band: new Uint8Array(paidScope.alpha.length) };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
     const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped, recolorTargets?.get(layer.id)) : clamped;
@@ -1322,7 +1334,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   for (const patch of execution.retainedPatches) {
     if (patch.targetCoverage) targetCoverage.set(patch.layerId, patch.targetCoverage);
   }
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets, targetCoverage);
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask, recolorTargets, targetCoverage, execution.retainedPatches);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -3038,6 +3050,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       plaques: hasPlaques ? plaques : null,
       people,
       relightPer1024Px: PAID_REMOVAL_RELIGHT_PER_1024_PX,
+      followShadow: true,
       ...(haloPx === undefined ? {} : { haloPx }),
     });
   };
@@ -4985,13 +4998,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             && !localDraftIsInpaintOnly(evidence.localProgram, evidence.memberLayerIds ?? [evidence.layer.id]);
           // A witness read this run already took on exactly the showdown's own before, matte (roi and alpha) and core
           // goes with it, so paidPatchWins does not measure it again; any other read (another matte or core) stays out.
-          const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: evidence.matte, core: evidence.core });
+          // The shadow the paid draft followed past its zone is part of the removal: left out of the matte, the compare
+          // reads it as a write outside and hands a clean paid draft to the local one.
+          const followedAlpha = withFollowedShadow(evidence.matte.alpha, paidRemovalZone(evidence.source), retainedPaid?.alpha);
+          const comparedMatte = followedAlpha === evidence.matte.alpha ? evidence.matte : { ...evidence.matte, alpha: followedAlpha };
+          const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: comparedMatte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
           const comparison = measured.fastFailed || escapedScope || vetoed
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
-            : await paidPatchWins({ ...evidence, incumbent: localAlone, paid: paidAlone, layerId: evidence.layer.id,
+            : await paidPatchWins({ ...evidence, matte: comparedMatte, incumbent: localAlone, paid: paidAlone, layerId: evidence.layer.id,
               taskKind: 'clean-plate', localShowsObject, ...(localWitnessDefects ? { localWitnessDefects } : {}),
               ...(() => {
                 const local = showdownRead(localAlone), paid = showdownRead(paidAlone);

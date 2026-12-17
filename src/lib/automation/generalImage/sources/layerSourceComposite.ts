@@ -1,6 +1,6 @@
 import type { NativeRoiPatch } from '@/lib/automation/generalImage/nativeRoiExecution';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
-import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidMarkSourceScope, splitPaidFollow } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { memoizedPhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -509,7 +509,16 @@ export async function renderLayerSource(
       };
       patch = rail ? fillNativeRailExtrusion(crop, alpha, excluded, stage.raster, scale) : continueSeam(crop, alpha, scale);
     } else {
-      patch = await runSource(source, crop, excluded, matte.band, stage);
+      // What is sent as the mask never carries the shadow-follow allowance. Of that allowance the paste takes only what
+      // the reply says it followed (`grownCoverage`), so a source that ignores it writes the zone and nothing more.
+      const sent = paidScope ? splitPaidFollow(source, excluded) : excluded;
+      patch = await runSource(source, crop, sent, matte.band, stage);
+      if (sent !== excluded) {
+        const { grownCoverage: followed, ...zonePatch } = patch;
+        const taken = excluded.map((value, i) => !sent[i] && value === 255 && followed?.alpha[i] ? 255 : 0);
+        patch = followed ? withGrownPixels(zonePatch, followed.data, taken) : zonePatch;
+        alpha = sent.map((value, i) => value || taken[i]!);
+      }
     }
     if (structural && patch.seamContinuation) {
       nativeReplay = { kind: 'seam', continuation: patch.seamContinuation };

@@ -416,6 +416,9 @@ describe('planning receipt export', () => {
 
   it('keeps direct receipt bytes stable when Object.prototype is poisoned', () => {
     const provenance = plan().plannerProvenance!;
+    const clean = serializeAutomationPlanningReceipt(
+      buildAutomationPlanningReceiptFromLocalPlan(provenance)!,
+    );
     const original = Object.getOwnPropertyDescriptor(
       Object.prototype,
       'toJSON',
@@ -429,11 +432,7 @@ describe('planning receipt export', () => {
         serializeAutomationPlanningReceipt(
           buildAutomationPlanningReceiptFromLocalPlan(provenance)!,
         ),
-      ).toBe(
-        serializeAutomationPlanningReceipt(
-          buildAutomationPlanningReceiptFromLocalPlan(provenance)!,
-        ),
-      );
+      ).toBe(clean);
     } finally {
       if (original) Object.defineProperty(Object.prototype, 'toJSON', original);
       else delete (Object.prototype as { toJSON?: unknown }).toJSON;

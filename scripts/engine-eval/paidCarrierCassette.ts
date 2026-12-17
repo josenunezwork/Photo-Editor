@@ -8,6 +8,8 @@ import { composePaidCarrierResult, pasteBackArea, softZonePastePlane, type Gener
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import type { PaidPatchKind } from '../generalImageWorker/paidPatchPrompt';
 import { PAID_REPLAY_REQUEST_FILE } from '../generalImageWorker/paidResponseArchive';
+import { parsePasteZone } from '@/lib/automation/generalImage/pasteZone';
+import { pasteZonePlanes } from '../generalImageWorker/pasteZonePlanes';
 
 /**
  * A $0 replay cassette is one `call-*` directory of a development paid archive (GENERAL_IMAGE_EVAL_PAID_ARCHIVE; live-task
@@ -146,7 +148,9 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
   const resultRecord = await readJson(directory, 'replay-result.json');
   const firstResult = resultRecord && Array.isArray(resultRecord.results) && isRecord(resultRecord.results[0]) ? resultRecord.results[0] : null;
   const resultPlane = firstResult ? await readPlane(directory, text(firstResult.pixels)) : null;
-  const softZone = softZonePlane ? softZoneFor(softZonePlane.data, focus) : null;
+  const sentPasteZone = full ? parsePasteZone(request.pasteZone, width, height) : null;
+  const pasteZone = sentPasteZone ? pasteZonePlanes(sentPasteZone, focus) : null;
+  const softZone = pasteZone ?? (softZonePlane ? softZoneFor(softZonePlane.data, focus) : null);
   return {
     directory,
     fidelity: full ? 'full' : 'regional-only',
@@ -172,6 +176,7 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
       registrationReference: registrationReference ? new Uint8Array(registrationReference.data) : null,
       carrierRegistration: carrierRegistration ? { ...carrierRegistration } : null,
       ...(softZone ? { softZone } : {}),
+      ...(pasteZone ? { follow: pasteZone.follow } : {}),
       checkTrace,
     }),
   };
