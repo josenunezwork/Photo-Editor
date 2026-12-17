@@ -859,11 +859,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     modes: ['agentic'] as const,
     path,
   })),
-  // The compare art and its reduced-motion hook ride with the precached motion primitives. Their readers (Ask's leaf,
-  // Jobs target review, version review) share no first-use chunk, and once the energy edge stopped importing them
-  // they were an install-precached chunk that no precached code reached.
-  { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/motion.ts' },
-  { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' },
   // The approved-mask authority graph, evicted from boot when `CanvasView`
   // stopped importing it eagerly. It stays install-precached in `assets/` —
   // this is a boot-parse eviction, not an on-demand network family, and the
@@ -1107,10 +1102,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
-    'LookRequestField.tsx', 'catalogueLookPreviewCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
-  // The catalogue check strip and the method live stage are its only readers.
-  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
@@ -1424,35 +1416,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
   { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
-  // Ask surfaces CreativePartnerWorkspaceHost loads right after the workspace paints (lazy, preloaded on mount):
-  // the area overlay, demonstration history, protected areas and the region review card, with the modules only
-  // they reach. None of them draws anything until a person marks, demonstrates, protects or reviews an area.
-  // The project brief editor and the reference tray render only inside the lazy Context body, which opens after
-  // these surfaces have been preloaded.
-  ...([
-    'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx',
-    'src/ui/automation/agentRun/projectBriefDrafts.ts',
-    'src/ui/automation/agentRun/projectBriefEditorCopy.ts',
-    'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx',
-    'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx',
-    'src/ui/automation/agentRun/creative/references/referenceCopy.ts',
-    'src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx',
-    'src/ui/automation/agentRun/creative/partner/area/AskAreaCursor.tsx',
-    'src/ui/automation/agentRun/creative/partner/area/AskAreaVectorEdge.tsx',
-    'src/ui/automation/agentRun/creative/partner/area/askAreaBrushSize.ts',
-    'src/ui/automation/agentRun/creative/partner/area/useAskAreaPanPassThrough.ts',
-    'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel.tsx',
-    'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationRangeReview.tsx',
-    'src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.tsx',
-    'src/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy.ts',
-    'src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts',
-    'src/ui/automation/agentRun/creative/partner/demonstration/useDemonstrationForeground.ts',
-    'src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx',
-    'src/ui/automation/agentRun/creative/partner/regions/RegionRectangleDraft.tsx',
-    'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx',
-    'src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.tsx',
-    'src/ui/automation/agentRun/creative/partner/regions/protectionCopy.ts',
-  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-ask-surfaces', match: 'exact', path })),
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
@@ -1552,10 +1515,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // GeneralImageSetup and GeneralImageTaskEntry (agent-run) render the reconnect control; on the generalImage/
     // prefix it closed agent-run -> agent-image-task -> agent-run, a TDZ that crashed History on desktop.
     'src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx',
-    // The connection status and the reconnect control draw these; on the generalImage/ prefix they closed the same
-    // agent-run -> agent-image-task -> agent-run cycle and put the whole image task in Ask's static closure.
-    'src/ui/automation/agentRun/generalImage/EngineCopyCommand.tsx',
-    'src/ui/automation/agentRun/generalImage/EngineSignal.tsx',
     // The engine panel's desktop Start button reads the shell's engine state before any image task exists.
     'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts',
     // Ask reads the engine fail-fast pause and its line before any image task exists.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,44 +43,6 @@ describe('LocalAgentRunShortcut energy', () => {
     expect(energy()).toBe('working');
     view.rerender(<><LocalAgentRunShortcut onOpen={vi.fn()} /><EnergyEdge view={energyView('drained')} /></>);
     expect(energy()).toBe('rest');
-  });
-});
-
-describe('LocalAgentRunShortcut spark', () => {
-  afterEach(() => { act(() => { publishCanvasDraftPresence(false); useAgentWorkspaceStore.setState({ open: false, editorPanelsVisible: false }); }); });
-  const button = () => screen.getByRole('button', { name: ASK_ENTRY_COPY.open });
-  const spark = () => button().querySelector('svg[data-ask-mark-live="true"]')!;
-
-  it('maps the button energy onto the spark and the state line', () => {
-    const view = render(<LocalAgentRunShortcut onOpen={vi.fn()} />);
-    expect(spark().getAttribute('data-ask-mark-waiting')).toBeNull();
-    expect(spark().getAttribute('data-ask-mark-working')).toBeNull();
-    expect(button().getAttribute('aria-description')).toBeNull();
-    act(() => { publishCanvasDraftPresence(true); });
-    expect(button().getAttribute('data-ask-button-energy')).toBe('waiting');
-    expect(spark().getAttribute('data-ask-mark-waiting')).toBe('true');
-    expect(button().getAttribute('aria-description')).toBe(ASK_ENTRY_COPY.waiting);
-    // Ask showing: Keep is the lit control, so the entry spark rests.
-    act(() => { useAgentWorkspaceStore.setState({ open: true, editorPanelsVisible: false }); });
-    expect(spark().getAttribute('data-ask-mark-waiting')).toBeNull();
-    act(() => { useAgentWorkspaceStore.setState({ open: true, editorPanelsVisible: true }); });
-    expect(spark().getAttribute('data-ask-mark-waiting')).toBe('true');
-    view.rerender(<><LocalAgentRunShortcut onOpen={vi.fn()} /><EnergyEdge view={energyView('working')} /></>);
-    expect(spark().getAttribute('data-ask-mark-working')).toBe('true');
-    expect(spark().getAttribute('data-ask-mark-waiting')).toBeNull();
-    expect(button().getAttribute('aria-description')).toBe(ASK_ENTRY_COPY.working);
-  });
-
-  it('engages the spark on hover and focus', () => {
-    render(<LocalAgentRunShortcut onOpen={vi.fn()} />);
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBeNull();
-    fireEvent.pointerEnter(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBe('true');
-    fireEvent.pointerLeave(button());
-    fireEvent.focus(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBe('true');
-    fireEvent.blur(button());
-    expect(spark().getAttribute('data-ask-mark-engaged')).toBeNull();
   });
 });
 

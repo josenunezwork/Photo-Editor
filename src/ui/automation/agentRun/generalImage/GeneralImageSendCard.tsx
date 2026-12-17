@@ -1,7 +1,6 @@
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { ChevronRight } from 'lucide-react';
-import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { ChevronRight, ShieldCheck } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -19,7 +18,6 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, general
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
 import { engineProblemSentence } from './engineProblemCopy';
-import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -635,8 +633,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         {/* Raw tool/model identifiers, planner spending limit, and full setup terms live inside this disclosure. */}
         <details data-general-image-shared="true" className="group min-w-0 flex-1">
           <summary className="focus-ring ask-focus-ring inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
-            <ChevronRight aria-hidden="true" strokeWidth={1.5} absoluteStrokeWidth className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
-            <AskGlyph name="engine" size={14} className="shrink-0" />
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             {COPY.whatLeavesDevice}
           </summary>
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
@@ -684,9 +682,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <span>{ENGINE_CONNECTION_COPY.modelMissing}</span><span>{ENGINE_CONNECTION_COPY.providerSetup}</span>
         </p>
       ) : null}
-      {problemBlocks && engineProblem ? <EngineProblemFixRow problem={engineProblem} blocking={true} /> : null}
       {connected && engineProblem ? <p role="status" data-general-image-send-engine-problem="warning" className="break-words text-[12px] leading-4 text-primary">{engineProblemSentence(engineProblem)}</p> : null}
-      {connected && engineProblem ? <EngineProblemFixRow problem={engineProblem} blocking={false} /> : null}
       {connected && worker.imageProviderRefusal ? <p role="status" className="break-words text-[12px] leading-4 text-primary">
         {PROVIDER_REFUSAL_COPY.declined(worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(service?.provider)}
       </p> : null}

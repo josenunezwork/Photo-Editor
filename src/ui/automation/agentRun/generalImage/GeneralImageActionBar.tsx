@@ -10,7 +10,6 @@ import { generalImagePresentedPhase, requiresGeneralImageFreshTask } from './gen
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageCanvasReview, GeneralImageCheckedAlternative } from './GeneralImageCanvasResult';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
-import { GeneralImageQueuedDirection } from './GeneralImageQueuedDirection';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
@@ -186,7 +185,10 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   };
 
   return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
-    <GeneralImageQueuedDirection view={view} fenced={fenced} onWithdraw={props.onWithdrawDirection} />
+    {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 border-l-2 border-action-border py-0 pl-2 pr-1 text-[11px] leading-4 text-primary">
+      <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}<span data-general-image-direction-applies="true" className="block text-secondary">{COPY.directionAppliesNext}</span></span>
+      <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 min-w-11 px-2 py-1`} disabled={fenced} onClick={props.onWithdrawDirection}>{COPY.withdraw}</button>
+    </div> : null}
 
     {phase === 'idle' || view === null ? <div className="grid gap-1">
       <GeneralImagePaidHoldDisclosure entry="start" summary={props.startHoldSummary} />

@@ -83,7 +83,6 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   originalSizeChip: 'Original Size',
   squareChip: (edge: number) => `Square ${edge}`,
   portraitChip: (width: number, height: number) => `Portrait ${width} × ${height}`,
-  portraitChipShort: 'Portrait',
   softShadow: 'Soft Shadow',
   undoChange: 'Undo Change',
   /** Between a click and its try starting; the previous samples stay on screen, dimmed. */
@@ -94,8 +93,6 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** The quiet field under the panel's buttons: type a change, Enter tries it on the same samples. */
   wordsLabel: 'Tell it what to change',
   wordsPlaceholder: 'Tell it what to change…',
-  /** The round button at the field's right: the same as pressing Enter. */
-  wordsSend: 'Try This Change',
   wordsSuggestionsLabel: 'Things you can change',
   nothingToUndo: 'Nothing to undo yet.',
   changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',

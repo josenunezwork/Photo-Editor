@@ -52,10 +52,10 @@ describe('Ask controls use one 28 px recipe', () => {
     expectCompact(screen.getByRole('button', { name: /Use as Draft/i }));
   });
 
-  it('the More Options popover may grow to the status bar, never under it, at 1280 by 720', () => {
+  it('the More Options popover may grow to the viewport so it needs no scroll at 1280 by 720', () => {
     const source = readFileSync('src/ui/automation/agentRun/creative/partner/AskExperience.tsx', 'utf8');
     const popover = source.split('\n').find(line => line.includes('data-ask-options-popover="true"')) ?? '';
-    expect(popover).toContain('max-h-[calc(100dvh-160px)]');
+    expect(popover).toContain('max-h-[calc(100vh-96px)]');
     expect(popover).not.toContain('60vh');
   });
 });

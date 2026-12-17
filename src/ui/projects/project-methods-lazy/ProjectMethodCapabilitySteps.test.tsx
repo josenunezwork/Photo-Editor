@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SavedCapability } from '@/lib/automation/generalImage/capability/capabilityProof';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
-import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -181,9 +180,6 @@ describe('ProjectMethodCapabilitySteps', () => {
     />);
     expect(container.querySelector('[data-project-method-step="a"] [data-project-method-step-glyph="exclusion-mask"]')).toBeTruthy();
     expect(container.querySelector('[data-project-method-step="c"] [data-project-method-step-glyph="verdict"]')).toBeTruthy();
-    // The verdict glyph is the family's status ring and tick, so it matches Ask's met state.
-    expect(container.querySelector('[data-project-method-step-glyph="verdict"] circle')?.getAttribute('r')).toBe('5.75');
-    expect(container.querySelector('[data-project-method-step-glyph="verdict"] path')?.getAttribute('d')).toBe(ASK_TICK_PATH);
     expect(container.querySelector('[data-project-method-step="b"] [data-project-method-step-connector]')?.getAttribute('data-project-method-step-connector')).toBe('bridged');
     expect(container.querySelector('[data-project-method-step="b"]')?.className).toContain('border-dashed');
     // No connector above the first step; one above each later step.

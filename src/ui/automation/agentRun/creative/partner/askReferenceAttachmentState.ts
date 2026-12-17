@@ -26,8 +26,6 @@ export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
   /** Shown under a pill whose image was sent with a request that was answered without it. */
   unused: 'This image is used only when the image engine answers.',
   unreadable: (name: string) => `Couldn’t read ${name} as an image.`,
-  /** Said instead of reading a file over ASK_REFERENCE_ATTACHMENT_MAX_BYTES; keep the number in step with that limit. */
-  tooLarge: (name: string) => `${name} is over 32 MB. Attach a smaller image.`,
 });
 
 /**

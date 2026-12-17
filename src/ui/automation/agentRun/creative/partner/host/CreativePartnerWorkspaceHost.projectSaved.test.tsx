@@ -28,7 +28,6 @@ vi.mock('./afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work(
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   generalImageConnection: {
     get: () => absentConn,
-    probing: () => false,
     subscribe: () => () => undefined,
     discover: vi.fn(async () => {}),
     connect: vi.fn(async () => {}),

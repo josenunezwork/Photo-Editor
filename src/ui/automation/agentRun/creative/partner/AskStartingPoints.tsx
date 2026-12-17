@@ -1,6 +1,5 @@
 import { ChevronDown } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -9,7 +8,6 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import type { AskStarterSubjectStatus } from './askPresentationTypes';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from './askCopy';
-import { askSparkPath } from '@/ui/primitives/askSpark';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 
 export type AskStarterTileRoom = 'featured';
@@ -94,8 +92,8 @@ export const ASK_STARTER_ENTER_MS = 220;
 export const ASK_STARTER_ENTER_STAGGER_MS = 40;
 /** The chosen tile's badge pops in once, right after the click. */
 export const ASK_STARTER_BADGE_MS = 180;
-/** One sheen crosses a placeholder tile every half loop tempo (1.2 s) while its look is being made. */
-export const ASK_STARTER_SHEEN_SECONDS = MOTION_MS.tempo / 2000;
+/** One sheen crosses a placeholder tile every 1.4 s while its look is being made. */
+export const ASK_STARTER_SHEEN_SECONDS = 1.4;
 /** Each waiting tile's sheen starts this much later than the previous tile's. */
 export const ASK_STARTER_SHEEN_PHASE_S = 0.18;
 
@@ -143,8 +141,6 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
   }, [lookUrl, develop, plainUrl, index]);
   const sheenId = useId().replace(/:/g, '');
   const reduced = prefersReducedMotion();
-  const sheenRef = useRef<SVGSVGElement>(null);
-  useSvgLoopsPauseWhenHidden(sheenRef, placeholder && !reduced);
   const state = placeholder ? 'placeholder' : lookUrl ? 'ready' : 'empty';
   return <>
     <span ref={thumbRef} aria-hidden="true" data-ask-starter-thumb={state} data-ask-starter-id={id ?? undefined}
@@ -160,7 +156,7 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
       {/* The label rises over a soft scrim on hover; drawn from the attribute so the tile's text stays its label alone. */}
       {lookUrl ? <span data-ask-starter-scrim={label}
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-center text-[11px] font-medium leading-4 truncate text-white opacity-0 transition-[opacity,transform] duration-200 ease-pro after:content-[attr(data-ask-starter-scrim)] motion-safe:translate-y-1 group-hover:opacity-100 group-focus-visible:opacity-100 motion-safe:group-hover:translate-y-0 motion-safe:group-focus-visible:translate-y-0 [@media(pointer:coarse)]:hidden" /> : null}
-      {placeholder ? <svg ref={sheenRef} data-ask-starter-sheen="true" aria-hidden="true"
+      {placeholder ? <svg data-ask-starter-sheen="true" aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-[2] size-full opacity-[0.24] [:root[data-theme=light]_&]:opacity-100" preserveAspectRatio="none" viewBox="0 0 100 100">
         <defs><linearGradient id={`${sheenId}-g`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="white" stopOpacity="0" />
@@ -175,8 +171,8 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false, previe
       </svg> : null}
       {chosen ? <span ref={badgeRef} data-ask-starter-badge="true"
         className="pointer-events-none absolute right-1 top-1 z-[3] grid size-4 place-items-center rounded-full bg-[var(--ask-action,var(--ask))]">
-        <svg viewBox="0 0 16 16" width="12" height="12" fill="white" stroke="white" strokeWidth="0.75" strokeLinejoin="round">
-          <path d={askSparkPath(8, 8, 5.5)} />
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="white" strokeWidth="1.5" strokeLinejoin="round">
+          <path d="M8 2.5C8.4 5.4 10.6 7.6 13.5 8C10.6 8.4 8.4 10.6 8 13.5C7.6 10.6 5.4 8.4 2.5 8C5.4 7.6 7.6 5.4 8 2.5Z" />
         </svg>
       </span> : null}
     </span>
@@ -344,7 +340,7 @@ export function AskStartingPoints({
     {extra.length > 0 && !waiting ? <button type="button" data-ask-starters-more="true" aria-expanded={expanded} aria-controls={gridId}
       className="focus-ring -ml-1 inline-flex h-7 w-fit items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
       onClick={toggleMore}>
-      <ChevronDown aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+      <ChevronDown aria-hidden="true" size={14} className={`transition-transform duration-150 ease-pro motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
       {expanded ? ASK_STARTING_POINTS_COPY.fewerStartingPoints : ASK_STARTING_POINTS_COPY.moreStartingPoints}
     </button> : null}
   </div>;

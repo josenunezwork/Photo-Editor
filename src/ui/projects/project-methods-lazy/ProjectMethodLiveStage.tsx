@@ -1,15 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { BusyMark } from '@/ui/primitives/BusyMark';
-import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
-import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { IconButton } from '@/ui/primitives/IconButton';
-import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { SettleIn } from '@/ui/projects/SettleIn';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import type { ProjectSampleTrial } from './projectMethodFlow';
@@ -26,18 +21,6 @@ const STAGE_EDGE = 760;
 // The pairs' language (ProjectMethodComparison): a square frame on the panel tone, `bg-inset` only behind the picture.
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
 const THUMB = 'focus-ring relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-inset transition-shadow duration-150 ease-pro hover:ring-1 hover:ring-border aria-pressed:ring-2 aria-pressed:ring-accent';
-
-const PILL = `absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
-const THUMB_MARK = 'pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-[var(--bg-floating)]';
-
-/** Each trial's candidate gets one number, so the stage can tell new pixels from the same pixels drawn again. */
-const candidateIds = new WeakMap<object, number>();
-let nextCandidateId = 0;
-function candidateId(candidate: object): number {
-  let id = candidateIds.get(candidate);
-  if (id === undefined) { id = ++nextCandidateId; candidateIds.set(candidate, id); }
-  return id;
-}
 
 interface Request { readonly settings: HandBuiltMethodSettings; readonly refId: string }
 
@@ -114,7 +97,6 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
   const modelDownload = useObjectModelDownload();
   const status = busy ? (modelDownload ? LOOK_COPY.downloadingModel(modelDownload) : COPY.updating) : shown && shown.refId === active && !candidate ? (current?.reason ?? COPY.unavailable) : null;
   const noteId = useId();
-  const pixelsId = candidate ? candidateId(candidate) : 0;
 
   // No section box: a Meta label whose sentence ("nothing is saved") is its tooltip and the stage's description.
   return <section aria-describedby={noteId} aria-labelledby="project-method-live-stage" className="grid min-w-0 content-start gap-2" data-project-method-live-stage="true">
@@ -130,32 +112,25 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           onClick={() => setChosen(id)} title={name} type="button">
           <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail}
             wrapperClassName="flex h-full w-full items-center justify-center" />
-          {busy && id === active ? <span className={THUMB_MARK} data-project-method-live-sample-state="busy"><BusyMark size={12} /></span>
-            : shown?.refId === id && !trialCandidate(shown.trial) ? <span className={THUMB_MARK} data-project-method-live-sample-state="held"><span className="size-1.5 rounded-full bg-[var(--warn)]" /></span> : null}
         </button>;
       })}
     </div>
-    <div className="relative w-full min-w-0">
-      <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded-lg${pixels ? '' : ' bg-inset'}`}
-        data-project-method-live-frame="true">
-        {pixels ? <SettleIn identity={pixelsId}>
-          <RgbaView className="max-h-full max-w-full bg-inset" fit
-            label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
-        </SettleIn> : <SkeletonSheen />}
-        {pixels ? <div className="absolute left-2 top-2">
-          <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
-            onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
-        </div> : null}
-        {/* A native title, as on the pairs: the inspect corner needs no tooltip provider of its own. */}
-        {inspectable ? <IconButton className={`absolute right-2 top-2 ${OVERLAY}`} label={INSPECT.inspect}
-          onClick={event => { inspectOpener.current = event.currentTarget; setInspecting(true); }} size="sm" title={INSPECT.inspect}>
-          <Maximize2 aria-hidden="true" size={14} />
-        </IconButton> : null}
-        {/* The status stays one live region, mounted before its words arrive; a pill while there are words. */}
-        <p aria-live="polite" className={status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
-      </div>
-      <EnergyEdge ask={false} shape="frame" size="small" view={busy && pixels ? energyView('working') : ENERGY_REST} />
+    <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded-lg${pixels ? '' : ' bg-inset'}`}
+      data-project-method-live-frame="true">
+      {pixels ? <RgbaView className="max-h-full max-w-full bg-inset" fit
+        label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
+        : <span className="px-3 text-center text-[11px] text-secondary">{status ?? COPY.waiting}</span>}
+      {pixels ? <div className="absolute left-2 top-2">
+        <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
+          onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
+      </div> : null}
+      {/* A native title, as on the pairs: the inspect corner needs no tooltip provider of its own. */}
+      {inspectable ? <IconButton className={`absolute right-2 top-2 ${OVERLAY}`} label={INSPECT.inspect}
+        onClick={event => { inspectOpener.current = event.currentTarget; setInspecting(true); }} size="sm" title={INSPECT.inspect}>
+        <Maximize2 aria-hidden="true" size={14} />
+      </IconButton> : null}
     </div>
+    <p aria-live="polite" className="min-h-4 text-[11px] text-secondary" data-project-method-live-status="true">{pixels ? status ?? '' : ''}</p>
     {inspecting && inspectable ? <ProjectMethodSampleInspector candidate={inspectable} onClose={() => setInspecting(false)}
       returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}
   </section>;

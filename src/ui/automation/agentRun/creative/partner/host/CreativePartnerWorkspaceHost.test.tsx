@@ -33,8 +33,6 @@ import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { askKeepInHistory } from './askDocumentConversations';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { ASK_OPEN_PHOTO_COPY } from '@/ui/automation/agentRun/creative/partner/askOpenPhotoCopy';
-import { ASK_ENGINE_CHIP_COPY } from '@/ui/automation/agentRun/creative/partner/askEngineChipCopy';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { ASK_STARTING_POINTS_COPY } from '@/ui/automation/agentRun/creative/partner/askStartingPointsCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -64,7 +62,7 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
-  get: () => engineConnection.state, subscribe: () => () => undefined, probing: () => false,
+  get: () => engineConnection.state, subscribe: () => () => undefined,
   discover: engineConnection.discover, connect: engineConnection.connect,
 } }));
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn(), sampleMergedPixels: vi.fn(),
@@ -639,8 +637,7 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        // The header's engine chip comes first; its name starts with its visible words.
-        .toEqual([expect.stringMatching(new RegExp(`^${ASK_ENGINE_CHIP_COPY.label.linking}, `, 'u')), ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
+        .toEqual([ASK_COPY.showEditorPanels, ...['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!.label), ASK_STARTING_POINTS_COPY.moreStartingPoints, ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel, ASK_REFERENCE_ATTACHMENT_COPY.attach, ASK_COPY.submit]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();
@@ -2179,7 +2176,7 @@ describe('Ask production workspace host', () => {
     // The photo is being checked: still a photo, still one working line, no separate checking banner.
     expect(admitSource).toHaveBeenCalledOnce();
     expect(screen.queryByText(ASK_COPY.noPhoto)).toBeNull();
-    expect(screen.queryByText(ASK_OPEN_PHOTO_COPY.wordsWaiting)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.noSourceDraft)).toBeNull();
     expect(screen.queryByText(ASK_COPY.noSource)).toBeNull();
     expect(screen.queryByRole('button', { name: HOST_COPY.cancelPendingRequest })).toBeNull();
     expect(document.querySelectorAll('[data-ask-working="true"]')).toHaveLength(1);

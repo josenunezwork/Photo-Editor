@@ -13,7 +13,6 @@ import { ASK_CLEAN_UP_TEXT_STARTER, ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STA
 import { ASK_SET_START_COPY as COPY } from './askSetCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { ASK_HELD_PHOTO_SUGGESTED, askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
-import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
 
 const STRIP_LIMIT = 8;
 const PREVIEW_LIMIT = 4;
@@ -188,7 +187,7 @@ function SetTile({ label, preview, photos, onClick, project = false, suggested =
  * act on the whole set in one click. The project tile opens the project's methods flow, which sends nothing until
  * its own sharing choice; every other tile drafts on this device through the box's own submit.
  */
-export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsistent, renderChip, imageRouteAvailable = false, onLeave }: Readonly<{
+export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsistent, renderChip, imageRouteAvailable = false }: Readonly<{
   label: string | null;
   sendable: boolean;
   onChoose: (starter: AskStarter) => void;
@@ -196,12 +195,9 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   renderChip: (starter: AskStarter) => ReactNode;
   /** The image route is open; only then is the paid Clean up text starter offered for a held text or marks photo. */
   imageRouteAvailable?: boolean;
-  /** Closes Ask after Back to Review has moved the hub to the photo's run. */
-  onLeave?: () => void;
 }>) {
   const { projectId, targets } = useAskSetPhotos();
   const held = useHeldPhotoAnswer(projectId, targets);
-  const arrival = useAskProjectArrival(projectId, targets);
   const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
   const [assessedThumbs, setAssessedThumbs] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const assessStripThumb = (photo: LibraryDocumentRef, img: HTMLImageElement) => {
@@ -238,9 +234,8 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
       </li> : null}
     </ul> : null}
     {label ? <p data-ask-project-set-hint="true" className="text-[12px] leading-4 text-secondary">{label}</p> : null}
-    {arrival && projectId ? <AskProjectArrival projectId={projectId} arrival={arrival} onLeave={onLeave} /> : null}
     {held ? <div data-ask-held-reason="true" className="grid gap-0.5 text-[12px] leading-4">
-      {arrival ? null : <p className="text-primary">{askHeldPhotoReason(held.reason)}</p>}
+      <p className="text-primary">{askHeldPhotoReason(held.reason)}</p>
       {held.line ? <p className="text-secondary">{held.line}</p> : null}
     </div> : null}
     {sendable && cleanUp ? <div data-ask-clean-up-text="true" className="flex flex-wrap gap-1">{renderChip(cleanUp)}</div> : null}

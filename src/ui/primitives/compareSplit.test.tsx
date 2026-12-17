@@ -84,12 +84,9 @@ describe('compareSplit', () => {
     expect(value).toBe(60);
   });
 
-  it('rides in one chunk with the precached motion primitives, so precached code reaches it', () => {
+  it('keeps the energy primitives importing this module, so the install-precached energy chunk carries it', () => {
     // The bundle budget refuses a precached chunk reached only from lazy ones; every compare consumer is lazy.
-    const config = readFileSync('vite.config.ts', 'utf8');
-    expect(config).toContain("{ chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/motion.ts' }");
-    expect(config).toContain("{ chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' }");
-    expect(readFileSync('src/ui/primitives/energyEdge.tsx', 'utf8')).toContain("from './motion'");
+    expect(readFileSync('src/ui/primitives/energyEdge.tsx', 'utf8')).toContain("from './compareSplit'");
   });
 
   it('drops the grip growth live when reduced motion turns on', () => {

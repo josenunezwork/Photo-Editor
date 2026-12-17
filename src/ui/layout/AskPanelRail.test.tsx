@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AskPanelRail } from './AskPanelRail';
-import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 
-afterEach(() => { cleanup(); document.body.replaceChildren(); act(() => { publishCanvasDraftPresence(false); }); });
+afterEach(() => { cleanup(); document.body.replaceChildren(); });
 
 describe('AskPanelRail Ask launch', () => {
   it('seats a live Ask spark ahead of the panels, and only there', () => {
@@ -37,67 +35,5 @@ describe('AskPanelRail Ask launch', () => {
     render(<><textarea data-ask-composer="true" aria-label="Ask box" /><AskPanelRail /></>);
     fireEvent.click(screen.getByRole('button', { name: 'Back to Ask' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Ask box'));
-  });
-});
-
-describe('AskPanelRail state', () => {
-  it('names the Ask seat from the entry copy and says when a draft waits', () => {
-    expect(ASK_ENTRY_COPY.backToAsk).toBe('Back to Ask');
-    render(<AskPanelRail />);
-    const button = screen.getByRole('button', { name: ASK_ENTRY_COPY.backToAsk });
-    expect(button.getAttribute('aria-description')).toBeNull();
-    expect(button.querySelector('svg')!.getAttribute('data-ask-mark-waiting')).toBeNull();
-    act(() => { publishCanvasDraftPresence(true); });
-    expect(button.getAttribute('aria-description')).toBe(ASK_ENTRY_COPY.waiting);
-    expect(button.querySelector('svg')!.getAttribute('data-ask-mark-waiting')).toBe('true');
-  });
-
-  /** What `playEnergyDrain` appends for its target: a fixed element at the target's own left and top. */
-  function landOn(target: Element): HTMLSpanElement {
-    const rect = target.getBoundingClientRect();
-    const landing = document.createElement('span');
-    landing.className = 'energy-landing';
-    landing.style.left = `${String(rect.left)}px`;
-    landing.style.top = `${String(rect.top)}px`;
-    document.body.append(landing);
-    return landing;
-  }
-  const history = () => document.querySelector<HTMLButtonElement>('[data-ask-panel-rail-button="history"]')!;
-  const dot = () => history().querySelector<HTMLElement>('[data-ask-panel-rail-dot]')!;
-
-  it('keeps a dot on History once the Keep light lands, until History is opened', async () => {
-    render(<AskPanelRail />);
-    expect(dot().className).toContain('opacity-0');
-    expect(dot().getAttribute('aria-hidden')).toBe('true');
-    const landing = landOn(history());
-    // The light is still in flight: nothing yet.
-    await act(async () => { await Promise.resolve(); });
-    expect(history().getAttribute('data-ask-panel-rail-new')).toBeNull();
-    act(() => { landing.dispatchEvent(new Event('animationstart')); });
-    expect(history().getAttribute('data-ask-panel-rail-new')).toBe('true');
-    expect(dot().className).toContain('opacity-100');
-    expect(history().getAttribute('aria-label')).toBe('History' + ASK_ENTRY_COPY.historyNew);
-    expect(document.querySelectorAll('[data-ask-panel-rail-new]').length).toBe(1);
-    fireEvent.click(history());
-    expect(history().getAttribute('data-ask-panel-rail-new')).toBeNull();
-    expect(history().getAttribute('aria-label')).toBe('History');
-    expect(dot().className).toContain('opacity-0');
-  });
-
-  it('still shows the dot where the landing never animates, and ignores a light bound elsewhere', async () => {
-    render(<AskPanelRail />);
-    const elsewhere = document.createElement('span');
-    elsewhere.className = 'energy-landing';
-    elsewhere.style.left = '400px';
-    elsewhere.style.top = '300px';
-    document.body.append(elsewhere);
-    await act(async () => { await Promise.resolve(); });
-    act(() => { elsewhere.dispatchEvent(new Event('animationstart')); elsewhere.remove(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(history().getAttribute('data-ask-panel-rail-new')).toBeNull();
-    const landing = landOn(history());
-    await act(async () => { await Promise.resolve(); });
-    landing.remove();
-    await waitFor(() => { expect(history().getAttribute('data-ask-panel-rail-new')).toBe('true'); });
   });
 });

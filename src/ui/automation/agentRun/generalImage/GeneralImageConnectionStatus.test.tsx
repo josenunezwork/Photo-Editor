@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { ENGINE_CHECK_MIN_MS, ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
+import { ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineProviderStateSentence, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
@@ -184,17 +184,14 @@ it.each(STATES)('renders %s honestly', async (state, connection, working, button
   expect(dotClass).not.toMatch(/\b(?:bg|text)-(?:ask|danger)\b/u);
   expect(dot.tagName.toLowerCase()).toBe('svg');
   expect(dot.getAttribute('aria-hidden')).toBe('true');
+  expect(dot.querySelectorAll('[data-engine-signal-arc]')).toHaveLength(3);
   const tone = state === 'checking' ? 'checking' : state === 'connected' || state === 'working' || state === 'replay' ? 'ready' : 'action';
-  expect(dot.querySelectorAll('[data-engine-signal-arc]')).toHaveLength(tone === 'action' ? 2 : 3);
   expect(dot.getAttribute('data-engine-connection-tone')).toBe(tone);
   expect(dotClass).toContain({ ready: 'text-success', action: 'text-warn', checking: 'text-muted' }[tone]);
-  // Each look has its own shape: ready is solid, checking lights its arcs in turn, action is two faint arcs over a solid "!".
-  // No look is dashed: a dash is a speck at 12 px.
+  // Each look has its own shape: ready is solid, checking lights its arcs in turn, action is dashed over a "!".
   expect(dot.querySelectorAll('[data-engine-signal-bang]')).toHaveLength(tone === 'action' ? 1 : 0);
   expect(dot.querySelectorAll('animate')).toHaveLength(tone === 'checking' ? 3 : 0);
-  expect(dot.querySelectorAll('[stroke-dasharray]')).toHaveLength(0);
-  expect([...dot.querySelectorAll('[data-engine-signal-arc]')].every(arc => arc.getAttribute('opacity') === (tone === 'action' ? '0.45' : tone === 'ready' ? '1' : arc.getAttribute('opacity')))).toBe(true);
-  if (tone === 'action') expect(dot.querySelector('[data-engine-signal-bang]')!.hasAttribute('opacity')).toBe(false);
+  expect(dot.querySelectorAll('[stroke-dasharray]')).toHaveLength(tone === 'action' ? 3 : 0);
   // Hovering the dot reads the status sentence.
   expect(dot.parentElement!.getAttribute('title')).toBeNull();
   expect(await tipOf(dot.parentElement!)).toBe(sentence);
@@ -280,14 +277,7 @@ it('checks once when the panel opens, re-checks an absent engine on focus with a
   expect(generalImageConnection.discover).toHaveBeenCalledTimes(2);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.checkAgain })); });
   expect(generalImageConnection.discover).toHaveBeenCalledTimes(3);
-  // The probe answered at once, and the same sentence would come back: the checking look holds so the press is seen.
-  expect(document.querySelector('[data-engine-connection]')!.getAttribute('data-engine-connection')).toBe('checking');
-  await act(async () => { await vi.advanceTimersByTimeAsync(ENGINE_CHECK_MIN_MS - 1); });
-  expect(screen.queryByText(COPY.absent)).toBeNull();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(screen.getByText(COPY.absent)).toBeTruthy();
-  // The sentence takes focus for a keyboard user without drawing a focus ring round a line of text.
-  expect(screen.getByRole('status').className).toContain('outline-none');
 });
 
 it('connects only on the person’s Connect click', async () => {
@@ -390,9 +380,6 @@ it('uses consistent Title Case labels and a stable header badge width across pro
   render(<GeneralImageConnectionStatus variant="header" />);
   const badge = screen.getByRole('button', { name: COPY.idle });
   expect(badge.className).toContain('min-w-[');
-  // Nothing is checking before the badge is opened, so its glyph rests: no loop runs on an idle screen.
-  expect(badge.querySelector('svg')?.getAttribute('data-engine-signal-motion')).toBe('still');
-  expect(badge.querySelectorAll('animate')).toHaveLength(0);
   fireEvent.click(badge);
   await screen.findByText(COPY.absent);
   expect(badge.textContent).toBe('Engine Off');

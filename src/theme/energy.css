@@ -30,12 +30,6 @@
   }
 }
 
-/* The waiting sheen band (`SkeletonSheen`): a 40%-wide band crosses its parent on the compositor. */
-@keyframes energy-sheen {
-  from { transform: translateX(-125%) skewX(-20deg); }
-  to { transform: translateX(325%) skewX(-20deg); }
-}
-
 @keyframes energy-travel {
   to {
     transform: rotate(1turn);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
@@ -6,8 +6,6 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { ASK_AREA_POINT_CURSOR_CLASS, AskAreaCursor } from './AskAreaCursor';
-import { useAskAreaBrushScreenRadius } from './askAreaBrushSize';
 import {
   markEdgeDistance,
   resampleAreaMaskNearest,
@@ -48,10 +46,7 @@ import {
   type AskMarkedAreaBinding,
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
-import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
-import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
-import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
-import { bindAskAreaLinkSection } from './askAreaLink';
+import { noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -93,8 +88,6 @@ export interface MarkGeometry {
 }
 
 const markGeometryCache = new WeakMap<Float32Array, MarkGeometry>();
-/** Marks made by brushing onto a Point pick (or onto such a mark): the pick's outline is part of them as picked. */
-const strokesOnPointPick = new WeakSet<Float32Array>();
 
 /** The first and last rows holding any non-zero weight; stops at the first hit from each end. */
 export function markRows(weights: Float32Array, width: number, height: number): MarkRows {
@@ -565,9 +558,6 @@ export function AskAreaCanvasOverlay({
     }
   }, [active, area.toolMode, suppressed]);
 
-  // The Brush ring's screen radius; `[` and `]` resize it while Brush is on (askAreaBrushSize.ts).
-  const brushScreenRadiusPx = useAskAreaBrushScreenRadius(area.toolMode === 'brush', area.pendingRequest !== null);
-
   useEffect(() => {
     if (area.toolMode === 'idle') {
       setLiveBrushMask(null);
@@ -634,8 +624,6 @@ export function AskAreaCanvasOverlay({
   }, [marking, quickPhotoDocument, quickPhotoKey]);
 
   const interactive = area.toolMode !== 'idle';
-  const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const panPassing = useAskAreaPanPassThrough(interactive, surfaceRef);
   // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
   // adjustment), the photo has changed under the same mark.
   const markKey = area.source === 'selection' ? openDocument?.selection ?? null : area.featheredMask;
@@ -707,14 +695,8 @@ export function AskAreaCanvasOverlay({
   const [resolvingMark, setResolvingMark] = useState<Float32Array | null>(null);
   const brushMark = showsArea && area.source === 'ask' && !liveBrushMask && isAskAreaBrushStroke(area.featheredMask)
     ? area.featheredMask : null;
-  // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
-  // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
-  const brushUse = useAskAreaBrushUse(brushMark);
-  // A stroke added to a Point pick keeps the pick's own outline: the object is not guessed again from the two
-  // together (that guess is looser, and the outline the person saw would move). A request that used an object shows it.
-  const previewsObject = brushMark !== null && (!strokesOnPointPick.has(brushMark) || brushUse === 'object');
   useEffect(() => {
-    if (!brushMark || !previewsObject) return undefined;
+    if (!brushMark) return undefined;
     const abort = new AbortController();
     setResolvingMark(brushMark);
     void resolveAskAreaBrushObject(brushMark, abort.signal).then((object) => {
@@ -723,9 +705,12 @@ export function AskAreaCanvasOverlay({
       if (object) setResolvedObject({ mark: brushMark, object });
     });
     return () => abort.abort();
-  }, [brushMark, previewsObject]);
-  const findingObject = brushMark !== null && previewsObject && resolvingMark === brushMark;
-  const objectMask = brushMark && previewsObject && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
+  }, [brushMark]);
+  const findingObject = brushMark !== null && resolvingMark === brushMark;
+  const objectMask = brushMark && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
+  // The outline is the area the edit uses. Before a request: the object Ask thinks the stroke means, with the stroke
+  // itself quieter inside it. Once a request is understood: only the area it acted on, object or exact stroke.
+  const brushUse = useAskAreaBrushUse(brushMark);
   const [objectShown, setObjectShown] = useState(false);
   useEffect(() => {
     if (!objectMask) {
@@ -737,9 +722,6 @@ export function AskAreaCanvasOverlay({
     return () => cancelAnimationFrame(frame);
   }, [objectMask]);
 
-  // Which raster edges a vector edge has replaced (set below, read by the paints): a clipped-away canvas is not
-  // repainted on zoom. Read through a ref so the vector edge arriving does not repaint the wash.
-  const rasterEdgeReplaced = useRef({ edge: false, quick: false, object: false });
   useEffect(() => {
     if (!visible || !openDocument || !displayedMask) return;
     if (displayedMask.data.length !== displayedMask.width * displayedMask.height) return;
@@ -747,9 +729,9 @@ export function AskAreaCanvasOverlay({
     // The wash and the edge are painted in one walk over the mark's pixels.
     const layers: PaintAskMarkTarget[] = [];
     if (fillCanvasRef.current) layers.push({ element: fillCanvasRef.current, layer: { fill: !outline, contour: false } });
-    if (canvasRef.current && !rasterEdgeReplaced.current.edge) layers.push({ element: canvasRef.current, layer: { fill: false, contour: true } });
+    if (canvasRef.current) layers.push({ element: canvasRef.current, layer: { fill: false, contour: true } });
     paintAskMark(layers, displayedMask, paint);
-    if (objectCanvasRef.current && objectMask && !rasterEdgeReplaced.current.object) {
+    if (objectCanvasRef.current && objectMask) {
       paintAskMark([{ element: objectCanvasRef.current, layer: { fill: false, contour: true } }],
         { data: objectMask, width: openDocument.width, height: openDocument.height }, paint);
     }
@@ -758,48 +740,19 @@ export function AskAreaCanvasOverlay({
   // The quick pick, dashed, while the object finder is still working on the same click.
   const quickMask = quickPick !== null && findingAt !== null && pickAbortRef.current === quickPick.pick ? quickPick.mask : null;
   useEffect(() => {
-    if (!visible || !openDocument || !quickMask || !quickCanvasRef.current || rasterEdgeReplaced.current.quick) return;
+    if (!visible || !openDocument || !quickMask || !quickCanvasRef.current) return;
     if (quickMask.length !== openDocument.width * openDocument.height) return;
     paintAskMark([{ element: quickCanvasRef.current, layer: { fill: false, contour: true, dashed: true } }],
       { data: quickMask, width: openDocument.width, height: openDocument.height },
       { documentWidth: openDocument.width, documentHeight: openDocument.height, zoom });
   }, [openDocument, quickMask, visible, zoom]);
 
-  // Each edge becomes a vector hairline (AskAreaVectorEdge.tsx) once its rings are traced, after the raster edge is
-  // on screen. The raster edges stay underneath, clipped away: they are the first frame, and the fallback when
-  // tracing finds no ring. A Brush stroke being drawn keeps the raster edge (a trace per pointer sample is waste).
-  const edgeMask = liveBrushMask ? null : displayedMask;
-  const edgeRings = useAskAreaContourRings(edgeMask, documentWidth, documentHeight);
-  const quickWash = useMemo<AskAreaWashMask | null>(
-    () => (quickMask ? { data: quickMask, width: documentWidth, height: documentHeight } : null),
-    [documentHeight, documentWidth, quickMask],
-  );
-  const quickRings = useAskAreaContourRings(quickWash, documentWidth, documentHeight);
-  const objectWash = useMemo<AskAreaWashMask | null>(
-    () => (objectMask ? { data: objectMask, width: documentWidth, height: documentHeight } : null),
-    [documentHeight, documentWidth, objectMask],
-  );
-  const objectRings = useAskAreaContourRings(objectWash, documentWidth, documentHeight);
-  const vectorEdge = edgeMask !== null && edgeRings !== null && edgeRings.length > 0;
-  const vectorQuick = quickWash !== null && quickRings !== null && quickRings.length > 0;
-  const vectorObject = objectWash !== null && objectRings !== null && objectRings.length > 0;
-  // Layout effect, so the paints (passive effects) of the same commit already see it.
-  useLayoutEffect(() => {
-    rasterEdgeReplaced.current = { edge: vectorEdge, quick: vectorQuick, object: vectorObject };
-  }, [vectorEdge, vectorObject, vectorQuick]);
-  const strokeEdgeOpacity = !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY;
-
   // A Point mark that just landed traces its outline on, then light runs round it once; at once under reduced motion.
   const traceMask = trace !== null && displayedMask !== null && !outline && area.featheredMask === trace.mask ? displayedMask : null;
   const tracedRef = useRef<typeof trace>(null);
-  /** When the mark landed: a raster trace the vector edge takes over continues from there rather than restarting. */
-  const [traceSince, setTraceSince] = useState<{ readonly trace: typeof trace; readonly at: number } | null>(null);
   useEffect(() => {
     if (!trace || !traceMask || tracedRef.current === trace) return undefined;
     tracedRef.current = trace;
-    setTraceSince({ trace, at: performance.now() });
-    // The vector edge draws the trace along the contour itself; the raster sweep below stops when it takes over.
-    if (vectorEdge) return undefined;
     const contour = canvasRef.current;
     if (!contour || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') return undefined;
     const centre = markCentre(traceMask);
@@ -808,7 +761,7 @@ export function AskAreaCanvasOverlay({
     const dy = trace.from.y / traceMask.height - centre.y;
     const startDeg = (Math.atan2(dx * traceMask.width, -dy * traceMask.height) * 180) / Math.PI;
     return traceMarkOutline(contour, shimmerCanvasRef.current, centre, startDeg);
-  }, [trace, traceMask, vectorEdge]);
+  }, [trace, traceMask]);
 
   if (!visible || !host || !openDocument) return null;
 
@@ -818,7 +771,7 @@ export function AskAreaCanvasOverlay({
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
   };
-  const screenRadiusPx = brushScreenRadiusPx;
+  const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
   const downloadArcRadius = brushRadiusDocPx + 7 / Math.max(0.05, viewport.zoom);
   const downloadPercent = download ? Math.max(1, Math.floor((100 * download.loaded) / Math.max(1, download.total))) : 0;
@@ -1010,7 +963,7 @@ export function AskAreaCanvasOverlay({
     : rasterizeRoughBrushStroke(stroke.points, stroke.radiusDocPx, stroke.width, stroke.height, stroke.baseMask);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!interactive || event.button !== 0 || panPassing) return;
+    if (!interactive || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const grounding = area.pendingRequest?.pointTarget === 'grounding';
@@ -1085,7 +1038,6 @@ export function AskAreaCanvasOverlay({
     target.releasePointerCapture?.(pointerId);
     const committed = strokeMask(stroke);
     setLiveBrushMask(null);
-    if (stroke.baseMask && (isAskAreaPointPick(stroke.baseMask) || strokesOnPointPick.has(stroke.baseMask))) strokesOnPointPick.add(committed);
     if (!stroke.erase && sampleMergedPixels) {
       // An object-level request may later ask which object this rough stroke points at (askAreaBrushObject.ts).
       noteAskAreaBrushStroke(committed, stroke.width, stroke.height, async (seed, signal) => {
@@ -1128,33 +1080,25 @@ export function AskAreaCanvasOverlay({
     }
   };
 
-  // A stroke in progress holds pointer capture, so stepping aside never cuts it short.
-  const passesToCanvas = panPassing && strokeRef.current === null;
-
   return createPortal(
     <section
       aria-label={ASK_AREA_COPY.canvasOverlayRegion}
       data-ask-area-overlay={area.toolMode}
-      // `askAreaLink` sets `data-ask-area-linked` here while the composer chip or the photo tag is hovered or focused.
-      ref={bindAskAreaLinkSection}
-      className="pointer-events-none absolute inset-0 z-[7] overflow-hidden [&_[data-ask-area-wash]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] [&_[data-ask-area-vector-edge]]:[transition:opacity_160ms_var(--ease-out),filter_160ms_var(--ease-out)] motion-reduce:[&_[data-ask-area-wash]]:[transition:none] motion-reduce:[&_[data-ask-area-vector-edge]]:[transition:none] [&[data-ask-area-linked]_[data-ask-area-wash]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))] [&[data-ask-area-linked]_[data-ask-area-vector-edge]]:[filter:brightness(1.35)_drop-shadow(0_0_4px_rgb(255_255_255/.7))]"
+      className="pointer-events-none absolute inset-0 z-[7] overflow-hidden"
     >
       <div
-        ref={surfaceRef}
         data-ask-area-surface={interactive ? area.toolMode : undefined}
         // Keyboard marking: the surface takes focus, arrows place a box, Shift+arrows size it, Enter marks it.
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'application' : undefined}
         aria-label={interactive ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark) : undefined}
-        className={`absolute ${interactive ? `${passesToCanvas ? 'pointer-events-none' : `pointer-events-auto ${area.toolMode === 'point' ? ASK_AREA_POINT_CURSOR_CLASS : 'cursor-crosshair'}`} touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0` : 'pointer-events-none'}`}
+        className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0' : 'pointer-events-none'}`}
         style={frame}
         onKeyDown={handleKeyDown}
         onFocus={() => { if (interactive) setAskAreaSurfaceFocused(true); }}
         onBlur={() => { setKeyboardRect(null); setAskAreaSurfaceFocused(false); }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        // The drawn cursor leaves with the pointer; a stroke in progress keeps its ring.
-        onPointerLeave={() => { if (!strokeRef.current) setCursorDoc(null); }}
         onPointerUp={(event) => {
           if (interactive) {
             event.stopPropagation();
@@ -1181,7 +1125,7 @@ export function AskAreaCanvasOverlay({
               aria-label={ASK_AREA_COPY.canvasWashLabel}
               data-ask-area-wash={outline ? 'outline' : 'true'}
               data-ask-area-finding={findingObject ? 'true' : undefined}
-              style={{ opacity: strokeEdgeOpacity, ...(vectorEdge ? RASTER_EDGE_CLIPPED : {}) }}
+              style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
               className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none`}
             />
             <canvas
@@ -1198,7 +1142,6 @@ export function AskAreaCanvasOverlay({
             ref={quickCanvasRef}
             aria-hidden="true"
             data-ask-area-quick="true"
-            style={vectorQuick ? RASTER_EDGE_CLIPPED : undefined}
             className="pointer-events-none absolute inset-0 h-full w-full select-none animate-fade-in motion-reduce:animate-none"
           />
         ) : null}
@@ -1207,26 +1150,9 @@ export function AskAreaCanvasOverlay({
             ref={objectCanvasRef}
             aria-hidden="true"
             data-ask-area-object="true"
-            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0, ...(vectorObject ? RASTER_EDGE_CLIPPED : {}) }}
+            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
             className="pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none"
           />
-        ) : null}
-        {vectorEdge && edgeMask ? (
-          <AskAreaVectorEdge mask={edgeMask} docWidth={documentWidth} docHeight={documentHeight}
-            variant={strokeEdgeOpacity === QUIET_STROKE_OPACITY ? 'quiet' : 'solid'}
-            traceFrom={trace && traceMask ? trace.from : null}
-            {...(traceSince && traceSince.trace === trace ? { traceSince: traceSince.at } : {})}
-            {...(strokeEdgeOpacity === 0 ? { style: { opacity: 0 } } : {})}
-            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
-        ) : null}
-        {displayedMask && objectMask && vectorObject && objectWash ? (
-          <AskAreaVectorEdge mask={objectWash} docWidth={documentWidth} docHeight={documentHeight} variant="solid" traceFrom={null}
-            style={{ opacity: objectShown && brushUse !== 'stroke' ? 1 : 0 }}
-            className="transition-opacity duration-200 ease-out motion-reduce:transition-none" />
-        ) : null}
-        {vectorQuick && quickWash ? (
-          <AskAreaVectorEdge mask={quickWash} docWidth={documentWidth} docHeight={documentHeight} variant="dashed" traceFrom={null}
-            className="animate-fade-in motion-reduce:animate-none" />
         ) : null}
         {interactive && keyboardRect ? (
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full"
@@ -1270,12 +1196,33 @@ export function AskAreaCanvasOverlay({
             left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
             width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
-        {interactive && area.toolMode === 'point' && cursorDoc && !passesToCanvas ? (
-          <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom} />
-        ) : null}
-        {area.toolMode === 'brush' && cursorDoc && !passesToCanvas ? (
-          <AskAreaCursor mode="brush" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={erasing}
-            pressed={liveBrushMask !== null} zoom={viewport.zoom} />
+        {area.toolMode === 'brush' && cursorDoc ? (
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
+          >
+            <circle
+              cx={cursorDoc.x}
+              cy={cursorDoc.y}
+              r={brushRadiusDocPx}
+              fill="none"
+              stroke="rgb(18 18 24 / 0.85)"
+              strokeWidth="4"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle
+              cx={cursorDoc.x}
+              cy={cursorDoc.y}
+              r={brushRadiusDocPx}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeDasharray={erasing ? '4 3' : undefined}
+              data-ask-area-brush-erasing={erasing ? 'true' : undefined}
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
         ) : null}
       </div>
     </section>,

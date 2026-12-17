@@ -4,10 +4,6 @@ export const ASK_ENTRY_COPY = Object.freeze({
   open: 'Open Ask',
   menu: 'Ask…',
   description: 'Describe a change, then review the draft on your photo',
-  working: 'Working on your photo',
-  waiting: 'A draft is ready to review',
-  backToAsk: 'Back to Ask',
-  historyNew: ', new',
   hubDestination: 'Opens the editor with Ask beside your photo',
   hubProjectDestination: 'Opens Ask beside this project',
   offer: 'Continue in Ask…',
@@ -27,11 +23,6 @@ export const ASK_ENTRY_COPY = Object.freeze({
   draftOccupied: 'Your current Ask draft is still there. Send or clear it before bringing in another request.',
   draftPending: 'Another request is waiting in Ask. Review it before bringing in this request.',
 });
-
-/** The state line under an Ask entry control's name, or `null` at rest. */
-export function askEntryStateLine(state: Readonly<{ working: boolean; waiting: boolean }>): string | null {
-  return state.working ? ASK_ENTRY_COPY.working : state.waiting ? ASK_ENTRY_COPY.waiting : null;
-}
 
 export function askDraftOfferAriaLabel(text: string): string {
   return `Draft “${text}” in Ask; nothing starts until you send the request`;

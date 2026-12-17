@@ -9,9 +9,8 @@ import { askButtonEnergy as askButtonEnergyFromAsk } from '@/ui/automation/agent
  * a lazy Ask chunk into the precached graph, which the bundle guard rejects (that chunk is never warmed at install).
  */
 describe('LocalAgentRunShortcut imports', () => {
-  // The rail's Ask seat is boot chrome too: it draws the same spark and reads the same shell copy.
-  it.each(['LocalAgentRunShortcut.tsx', 'AskPanelRail.tsx'])('%s reaches nothing under ui/automation statically', file => {
-    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+  it('reaches nothing under ui/automation statically', () => {
+    const source = readFileSync(new URL('./LocalAgentRunShortcut.tsx', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map(match => match[1]);
     expect(specifiers.length).toBeGreaterThan(0);
     expect(specifiers.filter(specifier => specifier!.includes('/ui/automation/'))).toEqual([]);
