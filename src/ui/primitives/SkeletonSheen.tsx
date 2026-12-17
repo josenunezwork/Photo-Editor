@@ -1,19 +1,11 @@
-import { useId, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 
-/** One sheen crosses a waiting placeholder every 1.4 s. */
-export const SKELETON_SHEEN_SECONDS = 1.4;
+import { MOTION_MS, motionStill, useMotionStill, watchMotionVisibility } from './motion';
+
+/** One sheen crosses a waiting placeholder every half loop tempo (1.2 s). */
+export const SKELETON_SHEEN_SECONDS = MOTION_MS.tempo / 2000;
 /** Each placeholder in a list starts its sweep this much later than the one before. */
 export const SKELETON_SHEEN_PHASE_S = 0.18;
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-function subscribeReducedMotion(listener: () => void): () => void {
-  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
-  query?.addEventListener?.('change', listener);
-  return () => { query?.removeEventListener?.('change', listener); };
-}
-function prefersReducedMotion(): boolean {
-  try { return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches; } catch { return false; }
-}
 
 /** The sweep's start offset, in seconds, for the `index`th placeholder of a list. */
 export function skeletonSheenPhase(index: number): number {
@@ -22,22 +14,21 @@ export function skeletonSheenPhase(index: number): number {
 
 /**
  * The house waiting look: a soft slanted glass band sweeping a placeholder (white 60% band at about 24% in dark, full in light).
- * The parent must be `relative overflow-hidden`. Under reduced motion the band stays still and centred.
+ * The parent must be `relative overflow-hidden`. The band moves by a CSS transform keyframe (`energy-sheen`), so the compositor
+ * runs it; under reduced motion it stays still and centred.
  */
 export function SkeletonSheen({ index = 0 }: Readonly<{ index?: number }>) {
-  const id = useId().replace(/:/g, '');
-  const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
-  return <svg data-skeleton-sheen="true" aria-hidden="true" focusable="false"
-    className="pointer-events-none absolute inset-0 size-full opacity-[0.24] [:root[data-theme=light]_&]:opacity-100" preserveAspectRatio="none" viewBox="0 0 100 100">
-    <defs><linearGradient id={`${id}-g`} x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stopColor="white" stopOpacity="0" />
-      <stop offset="0.5" stopColor="white" stopOpacity="0.6" />
-      <stop offset="1" stopColor="white" stopOpacity="0" />
-    </linearGradient></defs>
-    <rect x={reduced ? 30 : -50} y="-10" width="40" height="120" fill={`url(#${id}-g)`} transform="skewX(-20)">
-      {reduced ? null : <animate attributeName="x" values="-50;130" dur={`${SKELETON_SHEEN_SECONDS}s`} begin={`-${skeletonSheenPhase(index).toFixed(2)}s`} repeatCount="indefinite" />}
-    </rect>
-  </svg>;
+  const reduced = useMotionStill() || motionStill(); // the hook is false on its first render; the sync read keeps a reduced-motion first paint still
+  useEffect(() => (reduced ? undefined : watchMotionVisibility()), [reduced]);
+  return <span data-skeleton-sheen="true" aria-hidden="true"
+    className="pointer-events-none absolute inset-0 block overflow-hidden opacity-[0.24] [:root[data-theme=light]_&]:opacity-100">
+    <span data-mo-loop className="absolute inset-y-0 left-0 block w-[40%]" style={{
+      background: 'linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.6) 50%, rgb(255 255 255 / 0))',
+      transform: reduced ? 'translateX(75%) skewX(-20deg)' : undefined,
+      animation: reduced ? undefined : `energy-sheen ${String(SKELETON_SHEEN_SECONDS)}s linear infinite`,
+      animationDelay: reduced ? undefined : `-${skeletonSheenPhase(index).toFixed(2)}s`,
+    }} />
+  </span>;
 }
 
 /** A skeleton label bar under a placeholder tile; its width varies by position so a row never looks stamped. */

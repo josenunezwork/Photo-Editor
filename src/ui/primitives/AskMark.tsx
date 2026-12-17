@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+
+import { MOTION_EASE, MOTION_MS, motionStill, useMotionStill } from './motion';
 
 /**
  * Ask's one mark: a four-point spark drawn on a 16-unit grid. The points sit 0.75 inside the 1.5-unit frame and a
@@ -22,16 +24,13 @@ export interface AskMarkProps {
   readonly live?: Readonly<{ engaged?: boolean; working?: boolean; waiting?: boolean }>;
 }
 
-/** The app's ease-out (`--ease-out`), spelled out because Web Animations cannot read the custom property. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+/** The app's ease-out, spelled out in `MOTION_EASE` because Web Animations cannot read the custom property. */
+const EASE_OUT = MOTION_EASE.out;
 export const ASK_MARK_TWINKLE_MS = 300;
 const ASK_MARK_TURN_MS = 240;
-const ASK_MARK_BREATH_MS = 2400;
-/** Local copy of the motion tokens this mark uses; a later lane swaps it for the shared module. */
-const MO = { enter: 240, arrive: 320, exit: 120 } as const;
+const MO = MOTION_MS;
 /** "A draft is waiting": the glyph family's small satellite. Every surface that draws it uses this exact path. */
 export const ASK_MARK_WAITING_PATH = 'M13 1.5Q13.23 2.77 14.5 3Q13.23 3.23 13 4.5Q12.77 3.23 11.5 3Q12.77 2.77 13 1.5Z';
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /** A small four-point sparkle centred on (cx, cy), `r` units to each tip. */
 function satellitePath(cx: number, cy: number, r: number): string {
@@ -43,27 +42,10 @@ const SATELLITES = [
   { id: 'b', cx: 2.25, cy: 13.75, r: 1 },
 ] as const;
 
-function prefersReducedMotion(): boolean {
-  try { return globalThis.matchMedia?.(REDUCED_MOTION).matches === true; } catch { return false; }
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(prefersReducedMotion);
-  useEffect(() => {
-    const query = globalThis.matchMedia?.(REDUCED_MOTION);
-    if (!query) return undefined;
-    const update = () => setReduced(query.matches);
-    update();
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-  return reduced;
-}
-
 function LiveAskMark({ size, paint, className, engaged, working, waiting }: {
   size: 14 | 16; paint: string; className?: string; engaged: boolean; working: boolean; waiting: boolean;
 }) {
-  const reduced = useReducedMotion();
+  const reduced = useMotionStill() || motionStill(); // the hook is false on its first render; the sync read keeps a reduced-motion first paint still
   const body = useRef<SVGGElement>(null);
   const sparks = useRef<SVGGElement>(null);
   const waitingSpark = useRef<SVGPathElement>(null);
@@ -97,9 +79,13 @@ function LiveAskMark({ size, paint, className, engaged, working, waiting }: {
     if (reduced || !working || !group?.animate) return undefined;
     const animation = group.animate(
       [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.72, transform: 'scale(0.9)' }, { opacity: 1, transform: 'scale(1)' }],
-      { duration: ASK_MARK_BREATH_MS, easing: 'ease-in-out', iterations: Infinity },
+      { duration: MOTION_MS.tempo, easing: MOTION_EASE.ai, iterations: Infinity },
     );
-    return () => animation.cancel();
+    // A looping Web Animation keeps running in a hidden tab: hold it there and pick up where it left off.
+    const sync = () => { if (document.visibilityState === 'hidden') animation.pause?.(); else if (animation.playState === 'paused') animation.play?.(); };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => { document.removeEventListener('visibilitychange', sync); animation.cancel(); };
   }, [working, reduced]);
   const turned = engaged && !reduced;
   // Still states (reduced motion) are shown by shape: the satellites stay while engaged or working.
