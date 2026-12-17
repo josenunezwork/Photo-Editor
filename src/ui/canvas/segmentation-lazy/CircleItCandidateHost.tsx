@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertCircle, Check, CircleDashed, LassoSelect, Loader2, ScanSearch } from 'lucide-react';
+import { AlertCircle, Check, CircleDashed, LassoSelect, ScanSearch } from 'lucide-react';
 
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
@@ -55,6 +55,10 @@ import {
 } from './circleItCandidateModel';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 /**
  * CR7 Cut 2 — the ring assist's review surface.
@@ -508,7 +512,7 @@ export function CircleItCandidateHost({
       <div className="space-y-2.5 px-4 pb-3.5 pt-1">
         {status === 'matching' ? (
           <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2 text-[12px] text-secondary">
-            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>
             <p className="leading-5">{CIRCLE_IT_MATCHING_STATUS}</p>
           </div>
         ) : null}

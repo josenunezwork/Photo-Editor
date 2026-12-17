@@ -17,7 +17,6 @@ import {
   Eraser,
   Hand,
   ImageOff,
-  LoaderCircle,
   Lock,
   ScanSearch,
   ShieldCheck,
@@ -74,6 +73,10 @@ import {
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
+
+const SPIN_WORKING = energyView('working');
 
 const STEP_KIND_ICON: Readonly<Record<TeachStepKind, LucideIcon>> = Object.freeze({
   verdict: Hand,
@@ -1014,7 +1017,7 @@ function ProjectMethodTeachStepBody({
             <>
               <div className="flex flex-wrap items-center gap-2">
                 {checkingEngine ? (
-                  <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" strokeWidth={2} />
+                  <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>
                 ) : engineOverride || connection.phase === 'connected' ? (
                   <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />
                 ) : (
@@ -1049,7 +1052,7 @@ function ProjectMethodTeachStepBody({
           data-project-method-teach-step-progress="true"
         >
           <p className="flex items-center gap-2 text-[12px] font-medium text-primary" role="status">
-            <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-ask" strokeWidth={2} />
+            <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>
             <span>{progressText}</span>
           </p>
           <button className={BUTTON} onClick={stopAuthoring} type="button">{COPY.stop}</button>

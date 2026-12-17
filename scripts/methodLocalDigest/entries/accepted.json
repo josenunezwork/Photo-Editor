@@ -645,7 +645,7 @@
     {
       "file": "src/lib/image/pngDecoder.ts",
       "row": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
-      "accepted": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b"
+      "accepted": "9f0655709bc81e6929585f4339d23179b1203404858fa90f41487bca40c92a60"
     },
     {
       "file": "src/lib/image/plainPng.ts",

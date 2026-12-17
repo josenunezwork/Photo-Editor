@@ -1,14 +1,14 @@
 {
-  "base": "3729e9d0002a3e1d52f77027e3215c81a04a81735eca29e136336acef3a55519",
-  "accepted": "8aa55439ca937b14de5d3d3491fbda5933acee9ce00491459f0b180669fead1d",
+  "base": "8aa55439ca937b14de5d3d3491fbda5933acee9ce00491459f0b180669fead1d",
+  "accepted": "ea96e78feec7a22e8a6552093625899159b7fc8523d9dd07c6e1887a7ddd429b",
   "declarations": [
     {
-      "lane": "pf-demosaic",
+      "lane": "pf-pngdec",
       "files": [
-        "src/lib/image/rawImageDecode.ts"
+        "src/lib/image/pngDecoder.ts"
       ],
       "kind": "equivalent",
-      "reason": "Added optional demosaic mode flag ('bilinear' | 'rcd', defaulting to 'bilinear') and updated RAW_WASM_SHA256 for the rebuilt native/raw-wasm/raw_decoder.wasm containing clean-room tiled RCD behind decode_raw_with_demosaic. The default decode_raw / bilinear path is untouched and verified byte-identical against the pre-change baseline binary in src/lib/image/rawImageDecode.demosaic.test.ts and src/lib/image/rawImageDecode.parity.test.ts; no saved-Look or CLI caller enables 'rcd'."
+      "reason": "Decoder speed-up only: fflate inflate, Adler-32 check, slicing-by-8 CRC32 and integer Paeth; decoded RGBA output is bit-identical (pngDecoder, pngCodecExactness, pngSizePack parity tests) and tampering/truncation/trailing bytes are still rejected."
     }
   ],
   "legacyIdentity": []
