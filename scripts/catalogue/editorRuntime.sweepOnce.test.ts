@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { dilate, erode } from './morphology';
+import { dilate, erode } from '@/lib/marketplace/morphology';
 import {
   estimateStudioSweepField, resetStudioSweepMemoryForTests, sampleStudioSweepAt, studioSweepCutout, type StudioSweepField,
-} from './plainBackgroundCutout';
-import { measureSourceObjectEnvelope, type SourceObjectEnvelope } from './qualification';
-import { maskSanity } from './subject';
+} from '@/lib/marketplace/plainBackgroundCutout';
+import { measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
+import { maskSanity } from '@/lib/marketplace/subject';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { measureWorkingSweepAndEnvelope } from '../../../scripts/catalogue/editorRuntime';
+import { measureWorkingSweepAndEnvelope } from './editorRuntime';
 
 // Lane bs-sweeponce: Prepare's analyze measures the studio-sweep field on the working raster and hands it to
 // `measureSourceObjectEnvelope`, which used to look the same field up again on the same bytes. The oracle below is
@@ -19,8 +19,8 @@ import { measureWorkingSweepAndEnvelope } from '../../../scripts/catalogue/edito
 const calls = { field: 0, fieldReturned: [] as (StudioSweepField | null)[], cutoutSweepArgs: [] as unknown[] };
 let counting = false;
 
-vi.mock('./plainBackgroundCutout', async importOriginal => {
-  const actual = await importOriginal<typeof import('./plainBackgroundCutout')>();
+vi.mock('@/lib/marketplace/plainBackgroundCutout', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/marketplace/plainBackgroundCutout')>();
   return {
     ...actual,
     estimateStudioSweepField: (...args: Parameters<typeof actual.estimateStudioSweepField>) => {
@@ -252,7 +252,7 @@ describe('measureSourceObjectEnvelope with a passed studio-sweep field', () => {
     }
     expect(reached).toBe(9);
     // The analyze path (browser-only, not runnable here) gets its field and envelope from the helper above.
-    const runtime = readFileSync(fileURLToPath(new URL('../../../scripts/catalogue/editorRuntime.ts', import.meta.url)), 'utf8');
+    const runtime = readFileSync(fileURLToPath(new URL('./editorRuntime.ts', import.meta.url)), 'utf8');
     const analyze = runtime.slice(runtime.indexOf('async function computeWorkingAnalysisForDocument('), runtime.indexOf('export async function warmCatalogueEditor('));
     expect(analyze).toContain('const { sweep, sourceEnvelope } = measureWorkingSweepAndEnvelope({ width: workingW, height: workingH, data: workingRgba });');
     expect(analyze).not.toMatch(/estimateStudioSweepField\(|measureSourceObjectEnvelope\(/);
