@@ -197,6 +197,7 @@ export function AskAreaComposerBar({
               onRemove={() => clearAskMarkedArea(openDocument)}
               linked={areaLinked}
               onLinkChange={(on) => setAskAreaLinked(on ? 'chip' : null)}
+              marking={area.toolMode !== 'idle'}
             />
           ) : null}
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}

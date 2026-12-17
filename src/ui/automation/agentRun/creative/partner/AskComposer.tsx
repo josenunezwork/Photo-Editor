@@ -1,4 +1,4 @@
-import { ImagePlus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -21,6 +21,8 @@ import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
 import { AskReferencePill, AskReferenceRefusal } from './AskReferencePill';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -119,6 +121,10 @@ export { launchAskSendGlyph };
 
 /** A held send expires so a late recovery never sends words the person has moved on from. */
 export const ASK_HELD_SEND_MS = 5000;
+
+/** The '/' and recall key chips stay mounted and fade over the exit token; with words in the box both are gone. */
+const CHIP_FADE = 'pointer-events-none absolute right-2.5 top-2.5 transition-[opacity,visibility] duration-[var(--mo-exit)] ease-pro';
+const CHIP_GONE: CSSProperties = { opacity: 0, visibility: 'hidden' };
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
@@ -343,6 +349,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     setRecalledAt(null);
     setSent(true);
     launchAskSendGlyph(glyphRef.current);
+    // Draws only; the send below goes in this same tick.
+    launchAskComposerWords(fieldRef.current, text);
     attachSequence.current += 1;
     if (read) stopReading();
     // A held send after an unreadable image keeps the line that says the image did not go.
@@ -373,7 +381,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
-  const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary mo-press hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
     {/* The question is the field's placeholder; the label keeps naming the field for assistive technology. The
@@ -384,8 +392,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
         dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] ${
-        dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised outline-dashed outline-[1.5px] -outline-offset-4 outline-transparent [transition-property:box-shadow,background-color,outline-color] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] data-[ask-composer-drop=true]:bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] data-[ask-composer-drop=true]:outline-ask [&[data-ask-composer-drop=true]>div]:opacity-30`}>
     {/* The light rides on the surface's own border: the core band is centred on the frame line (1px out, 2px wide) and
         the bloom reaches 4px, each band's radius the panel radius plus its offset so it stays concentric at the corners.
         While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
@@ -394,7 +401,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       style={{ '--energy-reach': '3px' } as CSSProperties}
       className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
+      className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="inline-flex animate-fade-in items-center gap-1 rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary"><AskGlyph name="referenceAdd" size={14} />{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     <AskQuickVerbMenu state={quickVerbs} />
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
     {readPending || attached ? <AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
@@ -457,11 +464,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         }
       }} />
     {/* While the field is empty and not focused, a key chip says '/' reaches it from anywhere. */}
-    {text.length === 0 ? <kbd data-ask-composer-slash-hint="true" aria-hidden="true"
-      className="pointer-events-none absolute right-2.5 top-2.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:hidden">/</kbd> : null}
+    <kbd data-ask-composer-slash-hint="true" aria-hidden="true" style={text.length === 0 ? undefined : CHIP_GONE}
+      className={`${CHIP_FADE} inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:invisible peer-focus:opacity-0`}>/</kbd>
     {/* Focused and empty with earlier requests, the same spot shows the key that recalls them. */}
-    {text.length === 0 && requestCount > 0 ? <kbd data-ask-composer-recall-hint="true" aria-hidden="true" title={ASK_COMPOSER_REST_COPY.recall}
-      className="pointer-events-none absolute right-2.5 top-2.5 hidden h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:inline-flex">
+    {requestCount > 0 ? <kbd data-ask-composer-recall-hint="true" aria-hidden="true" title={ASK_COMPOSER_REST_COPY.recall} style={text.length === 0 ? undefined : CHIP_GONE}
+      className={`${CHIP_FADE} invisible inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted opacity-0 peer-focus:visible peer-focus:opacity-100`}>
       <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 8V2M2.5 4.5 5 2l2.5 2.5" /></svg>
     </kbd> : null}
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}
@@ -477,20 +484,21 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.attach}
           className={ghostClass}
-          disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><ImagePlus size={14} aria-hidden="true" /></button></AskTip>
+          disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><AskGlyph name={attached ? 'referenceUsed' : 'referenceAdd'} size={14} /></button></AskTip>
       </> : null}
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      {text.length > 0 ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass}
+      {/* Kept mounted so the row never reflows: it fades in with words and out without them. */}
+      <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
         type="button" aria-label={ASK_COPY.clearUnsentWords} disabled={compositionActive}
-        onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button></AskTip> : null}
+        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
       <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
         tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and
         the line carries it instead, so an absent line takes no room. */}
-    <div data-ask-route-slide="true" className="-mt-2 grid min-w-0 grid-rows-[0fr] transition-[grid-template-rows] duration-[160ms] ease-pro motion-reduce:transition-none [@media(max-height:820px)]:-mt-1 [&:has([data-ask-route-slide-line]:not(:empty))]:grid-rows-[1fr]">
+    <div data-ask-route-slide="true" className="-mt-2 grid min-w-0 grid-rows-[0fr] transition-[grid-template-rows] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [@media(max-height:820px)]:-mt-1 [&:has([data-ask-route-slide-line]:not(:empty))]:grid-rows-[1fr]">
       <div className="min-h-0 min-w-0 [overflow:clip] [overflow-clip-margin:4px]"><div data-ask-route-slide-line="true" className="min-w-0 [&:not(:empty)]:pt-2 [@media(max-height:820px)]:[&:not(:empty)]:pt-1">{estimate}</div></div>
     </div>
     {disabledReason && !reasonId ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}

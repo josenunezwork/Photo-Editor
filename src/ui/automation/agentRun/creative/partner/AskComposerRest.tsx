@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { askComposerRestLines } from './askComposerRestLines';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-/** Motion tokens this overlay uses; a later lane swaps this const for the shared motion module. */
-const MO = { enter: 240, exit: 120 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_IN = 'cubic-bezier(0.4, 0, 1, 1)';
+/** The motion grammar's tokens this overlay uses. */
+const MO = { enter: MOTION_MS.enter, exit: MOTION_MS.exit } as const;
+const EASE_OUT = MOTION_EASE.out;
+const EASE_IN = MOTION_EASE.in;
 
 /** How long the label holds before the first example, and how long each example holds. */
 export const ASK_COMPOSER_REST_LABEL_MS = 5000;

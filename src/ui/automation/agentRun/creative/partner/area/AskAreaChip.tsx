@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
-import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { ASK_AREA_CHIP_COPY } from './askAreaChipCopy';
 import { askAreaChipShape } from './askAreaChipShape';
 
-/** Local copy of the motion tokens this chip uses, until the shared motion module lands. */
-const MO = { swap: 160, exit: 120 } as const;
 const SHAPE_CELLS = 12;
 
 export interface AskAreaChipProps {
@@ -21,6 +21,8 @@ export interface AskAreaChipProps {
   readonly linked?: boolean;
   /** Told when the pointer or keyboard focus enters or leaves the chip. */
   readonly onLinkChange?: (on: boolean) => void;
+  /** Point or Brush is on: the plain area mark's dashes march while the person marks. */
+  readonly marking?: boolean;
 }
 
 /** The 12 px clear cross of the family (1.25 px stroke), shared by the chip and the tag on the photo. */
@@ -51,14 +53,14 @@ export function AskAreaCrossGlyph() {
 function motionAllowed(node: Element | null): node is Element {
   if (node === null || typeof node.animate !== 'function') return false;
   if (typeof document !== 'undefined' && document.hidden) return false;
-  return !(typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches);
+  return !motionStill();
 }
 
 /**
  * The `"This area"` chip above the Ask box: a tiny silhouette of what was marked, the words, and the button that
  * clears the mark. It only shows the mark; marking and clearing stay with the caller.
  */
-export function AskAreaChip({ mask, width, height, source, disabled = false, onRemove, linked = false, onLinkChange }: AskAreaChipProps) {
+export function AskAreaChip({ mask, width, height, source, disabled = false, onRemove, linked = false, onLinkChange, marking = false }: AskAreaChipProps) {
   const draftShowing = useCanvasDraftPresent();
   const reducedMotion = usePrefersReducedMotion();
   const shape = useMemo(() => (mask ? askAreaChipShape(mask, width, height, SHAPE_CELLS) : null), [mask, width, height]);
@@ -74,7 +76,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
     if (!motionAllowed(chip)) return;
     chip.animate(
       [{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'scale(1)' }],
-      { duration: MO.swap, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+      { duration: MOTION_MS.swap, easing: MOTION_EASE.out },
     );
   }, []);
 
@@ -84,8 +86,8 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
     if (previous === null || shape === null || previous === shape) return;
     const next = shapeRef.current;
     if (!motionAllowed(next)) return;
-    next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MO.exit, easing: 'linear' });
-    leavingRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MO.exit, easing: 'linear' });
+    next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.exit, easing: 'linear' });
+    leavingRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.exit, easing: 'linear' });
   }, [shape]);
 
   return (
@@ -96,7 +98,7 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
       data-ask-area-chip-linked={linked ? 'true' : undefined}
       data-ask-area-chip-hidden={draftShowing ? 'true' : undefined}
       title={draftShowing ? ASK_AREA_CHIP_COPY.hiddenUnderDraft : undefined}
-      className={`inline-flex min-h-6 origin-left items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[120ms] ease-pro motion-reduce:transition-none ${
+      className={`inline-flex min-h-6 origin-left items-center gap-1 rounded-full border border-ask bg-ask-muted py-0.5 pr-1 text-[12px] font-medium leading-4 text-primary transition-shadow duration-[var(--mo-exit)] ease-pro motion-reduce:transition-none ${
         shape === null ? 'pl-2.5' : 'pl-1.5'
       } ${linked ? 'shadow-[0_0_0_2px_var(--ask-muted)]' : ''}`}
       onPointerEnter={onLinkChange ? () => onLinkChange(true) : undefined}
@@ -105,7 +107,9 @@ export function AskAreaChip({ mask, width, height, source, disabled = false, onR
       onBlur={onLinkChange ? () => onLinkChange(false) : undefined}
     >
       {shape === null ? (
-        <span aria-hidden="true" data-ask-area-chip-dot="true" className="h-2 w-2 shrink-0 rounded-full bg-ask" />
+        <span aria-hidden="true" data-ask-area-chip-dot="true" className="inline-flex shrink-0">
+          <AskGlyph name="area" size={12} tone="ask" motion={marking ? 'march' : undefined} live={marking} />
+        </span>
       ) : (
         <svg
           data-ask-area-chip-shape="true"

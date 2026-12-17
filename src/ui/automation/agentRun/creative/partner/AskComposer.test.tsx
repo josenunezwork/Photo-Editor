@@ -638,7 +638,9 @@ describe('AskComposer reference thumbnail and drop light', () => {
     fireEvent.dragEnter(form, { dataTransfer: image });
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
     // The drop has its own look (dashed edge and a line), distinct from the focus glow the field usually has.
+    // The dashed edge is always drawn, transparent; the drop attribute colours it so it fades in over swap.
     expect(surface().className).toContain('outline-dashed');
+    expect(surface().className).toContain('data-[ask-composer-drop=true]:outline-ask');
     expect(surface().className).not.toMatch(/(^|\s)shadow-\[0_0_0_1px_var\(--ask\)/);
     expect(document.querySelector('[data-ask-composer-drop-label]')?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.dropHere);
     // Moving onto the field inside the form keeps the light; leaving the form clears it.
@@ -651,7 +653,7 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
     fireEvent.drop(form, { dataTransfer: { ...transfer([]), files: [] } });
     expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
-    expect(surface().className).not.toContain('outline-dashed');
+    expect(surface().className).toContain('outline-transparent');
     expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
   });
 
@@ -660,10 +662,12 @@ describe('AskComposer reference thumbnail and drop light', () => {
     const chip = () => document.querySelector('[data-ask-composer-slash-hint]');
     expect(chip()?.textContent).toBe('/');
     expect(chip()?.getAttribute('aria-hidden')).toBe('true');
-    // Focus hides it through the field's peer-focus state, so it never sits beside the caret.
-    expect(chip()?.className).toContain('peer-focus:hidden');
+    // Focus fades it out through the field's peer-focus state, so it never sits beside the caret.
+    expect(chip()?.className).toContain('peer-focus:invisible');
+    expect((chip() as HTMLElement).style.visibility).toBe('');
+    // Kept mounted so nothing reflows; with words in the box it is faded out and hidden.
     view.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'make the mug warmer' })} />);
-    expect(chip()).toBeNull();
+    expect((chip() as HTMLElement).style.visibility).toBe('hidden');
   });
 });
 
