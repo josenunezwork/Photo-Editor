@@ -250,7 +250,7 @@ it('draws Strength as the Ask dose track: a notch at 100, a fill from 0, the spa
   const slider = screen.getByRole('slider');
   expect(container.querySelector('[data-general-image-dose-track]')).not.toBeNull();
   expect(container.querySelector('[data-general-image-dose-detent]')).not.toBeNull();
-  expect(container.querySelector('[data-general-image-dose-fill]')).toBeNull();
+  expect((container.querySelector('[data-general-image-dose-fill="made"]') as HTMLElement).style.width).toBe('100%');
   expect(container.querySelector('[data-radix-collection-item], [data-orientation]')).toBeNull();
   step(slider, 3, false);
   const fill = container.querySelector('[data-general-image-dose-fill="made"]') as HTMLElement;
