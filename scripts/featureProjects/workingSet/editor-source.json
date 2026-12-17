@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d2a841fedfcf291d5aa869ae2edb57a68039d8f6",
-  "editorRevision": "d2a841fedfcf291d5aa869ae2edb57a68039d8f6",
+  "qualifiedBase": "419faf4df1e34eed321bd6f84d1ad3d357bf9970",
+  "editorRevision": "419faf4df1e34eed321bd6f84d1ad3d357bf9970",
   "files": [
     {
       "path": "index.html",
@@ -17471,8 +17471,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "0a1396347c3d647786db857404eb1f445ca0aa1e210208e709fc407e7e5886cb",
-      "bytes": 8670
+      "sha256": "a8432af026557736f1810017ef738894ba9c3174a2fd130028e9347bf079ae8f",
+      "bytes": 8666
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
@@ -17581,8 +17581,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/SeedControl.tsx",
-      "sha256": "4d4d96c2e947bb1e0bf467148ed5d1381d075ea6bee3d68d407e889e14c950de",
-      "bytes": 6097
+      "sha256": "5e78a78ea782def46c3c530570e9d5e75fa3e12e0860c451a1f6b5c40e55c0bd",
+      "bytes": 6726
     },
     {
       "path": "src/ui/panels/properties/custom/SizePairPad.tsx",
@@ -18966,8 +18966,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodLogoControl.tsx",
-      "sha256": "6adacf965cf25d0e58c6113791f13968e1503cbb114759972e6f1bc620deef13",
-      "bytes": 25961
+      "sha256": "eead0a41cd859f921e2e5f4bf87ffe466bcea33cb35c8a0ee626ac4f0720369c",
+      "bytes": 26454
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodMaskLegend.tsx",
@@ -19001,8 +19001,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRequest.tsx",
-      "sha256": "9a5eb9256bf793e0085c2fb19d15f16a0ef9f3abd8faded1dd8138c55eaa31c0",
-      "bytes": 39777
+      "sha256": "235efe37fe7507ef24c88120e63818450a60ed5e076b63c073e0e10a1b362b76",
+      "bytes": 38798
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
