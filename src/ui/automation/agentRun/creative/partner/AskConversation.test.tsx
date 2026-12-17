@@ -62,6 +62,23 @@ describe('Ask conversation unmet-clause card', () => {
     expect(within(steps).getAllByRole('listitem').map(step => step.textContent)).toEqual([executable.wording]);
   });
 
+  it('lists no draft steps for a kept graph the photo no longer presents as a draft', async () => {
+    // After a Keep the graph stays as `currentDraft` while the photo shows the document; a later refused request moves
+    // publication off `committed`, and the kept requests must not read as Draft Steps.
+    const view = await withUnmetClause();
+    const draft = view.currentDraft!;
+    const [exposure, warmth, region] = draft.graph.operations;
+    const executable = view.brief!.clauses[0]!;
+    const clauses = [{ ...executable, clauseId: 'exposure', wording: 'brighten it', operation: { kind: 'exposure' as const, exposureMilliEv: 250 } }, executable];
+    const graph = { ...draft.graph, operationOrder: 'request' as const, operations: [warmth!, exposure!, region!] };
+    const rendered = render(<AskConversation view={{ ...view, brief: { ...view.brief!, clauses }, currentDraft: { ...draft, graph },
+      presentation: 'live-document', publication: 'none' }} />);
+    expect(screen.queryByRole('region', { name: ASK_COPY.draftSteps })).toBeNull();
+    expect(screen.queryByRole('region', { name: ASK_COPY.remaining })).toBeNull();
+    rendered.rerender(<AskConversation view={{ ...view, brief: { ...view.brief!, clauses }, currentDraft: { ...draft, graph } }} />);
+    expect(screen.getByRole('region', { name: ASK_COPY.draftSteps })).not.toBeNull();
+  });
+
   it('names what is still to address when the runtime did not report a partial result', async () => {
     // The R70 shape: a complete checked draft for this request, with one clause carried in from
     // an earlier submission still listed. The result is not partial, so the card must not say so.

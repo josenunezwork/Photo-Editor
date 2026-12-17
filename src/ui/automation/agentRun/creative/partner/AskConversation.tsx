@@ -487,8 +487,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
-  const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
-  const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
+  // A Keep leaves its graph as `currentDraft` with the photo showing the document; a later request moves publication
+  // off `committed` without a new draft, so only a draft the photo presents is listed (else kept steps read as a draft).
+  const draftPresented = view.presentation !== 'live-document';
+  const unmet = showDraftDetails && draftPresented && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
+  const draftGraph = showDraftDetails && draftPresented && view.publication !== 'committed' ? view.currentDraft?.graph : null;
   // A step "Undo that" set to zero is still in the graph but not on the photo, so it is not listed as a draft step.
   // Each step carries its clause's operation kind, so the change list can draw a per-kind mark; one row per wording.
   const draftStepWordings = new Set<string>();
