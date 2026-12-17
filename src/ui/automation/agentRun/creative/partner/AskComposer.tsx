@@ -110,6 +110,9 @@ function useObjectUrl(file: File | null): string | null {
   return url;
 }
 
+/** AskMark's four-point spark path, drawn at half size for the Send tip (about 6px at 16px). */
+const ASK_SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+
 const ASK_LAUNCH_MS = 200;
 
 function stillMotion(): boolean {
@@ -122,7 +125,7 @@ function SendGlyph({ glyphRef }: { readonly glyphRef: Ref<SVGSVGElement> }) {
     strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M7 14V5.5" />
     <path d="M3.5 8.5 7 5l3.5 3.5" />
-    <path d="M12.5 1.5v3M11 3h3" strokeWidth="1.25" />
+    <path d={ASK_SPARK_PATH} transform="translate(12.5 3.5) scale(0.5) translate(-8 -8)" fill="currentColor" strokeWidth="1.5" />
   </svg>;
 }
 
@@ -377,11 +380,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
         dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1.5px_var(--ask),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent),0_0_24px_var(--ask-glow)] ${
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] ${
         dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
-    {/* While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
+    {/* The bands sit 3px and 6px outside the frame, so each takes the panel radius plus its offset to stay concentric with it.
+        While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
         so it cannot hold the live state it reads. */}
-    <EnergyEdge view={energy === 'working' ? energyView('working') : ENERGY_REST_VIEW} shape="round" size="small" ask={false} />
+    <EnergyEdge view={energy === 'working' ? energyView('working') : ENERGY_REST_VIEW} shape="frame" size="small" ask={false}
+      className="[&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+3px)] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+6px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
