@@ -88,13 +88,15 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept or fixed. */
+/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
 export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
   'needs-check': 'text-warn',
   ready: 'text-accent',
   kept: 'text-muted',
   // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
   fixed: 'text-secondary',
+  // A draft the person held in Review waits on them, not on Keep, so it must not read as ready.
+  held: 'text-secondary',
 };
 
 const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -104,7 +106,8 @@ const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx
 
 /**
  * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
- * dashed ring, a kept photo a filled dot inside its ring, a held photo a solid warn dot, a fixed photo a ring with a tick.
+ * dashed ring, a kept photo a filled dot inside its ring, a photo that needs a check a solid warn dot, a fixed photo a ring
+ * with a tick, a draft the person held in Review a ring with a pause mark.
  */
 export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={'shrink-0 ' + LOOK_STATE_GLYPH_CLASS[state]}
@@ -113,6 +116,7 @@ export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolve
     {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
     {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
     {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M5.2 8.2L7.2 10.2L10.8 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
+    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></> : null}
   </svg>;
 }
 
@@ -306,7 +310,7 @@ function ProjectGridTileView({
   const runState = useProjectRunTileState(projectId, ref.id);
   const finished = useRunFinished(runState, lookState);
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
-  const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
   // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
   const sawRun = useRef(false);

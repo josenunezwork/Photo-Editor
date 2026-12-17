@@ -7,6 +7,7 @@ export const PROJECT_GRID_COPY = {
     ready: 'Ready',
     kept: 'Kept',
     fixed: 'Fixed',
+    held: 'Held',
   },
   runStates: { waiting: 'Waiting', working: 'Working' },
   /** The caption of a held photo whose reason the grid can't name in a few words. */
