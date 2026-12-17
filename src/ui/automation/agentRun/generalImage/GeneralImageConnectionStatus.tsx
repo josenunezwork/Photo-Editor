@@ -159,7 +159,8 @@ export function GeneralImageConnectionStatus({
   const tone = engineConnectionTone(phase, unavailable);
   const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
   const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
-    <EngineSignal tone={tone} live={info.live && !unavailable} />
+    {/* The header badge checks nothing until it is opened: its resting "checking" is a still glyph, never a loop. */}
+    <EngineSignal tone={tone} live={info.live && !unavailable} still={header && !checked && !checking && state.phase === 'checking'} />
   </span></Tooltip>;
   // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
   // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence

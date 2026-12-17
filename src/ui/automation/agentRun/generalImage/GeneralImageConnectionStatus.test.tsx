@@ -390,6 +390,9 @@ it('uses consistent Title Case labels and a stable header badge width across pro
   render(<GeneralImageConnectionStatus variant="header" />);
   const badge = screen.getByRole('button', { name: COPY.idle });
   expect(badge.className).toContain('min-w-[');
+  // Nothing is checking before the badge is opened, so its glyph rests: no loop runs on an idle screen.
+  expect(badge.querySelector('svg')?.getAttribute('data-engine-signal-motion')).toBe('still');
+  expect(badge.querySelectorAll('animate')).toHaveLength(0);
   fireEvent.click(badge);
   await screen.findByText(COPY.absent);
   expect(badge.textContent).toBe('Engine Off');
