@@ -5,7 +5,6 @@ import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY, askStageCopy } from './askCopy';
-import { ASK_OPEN_PHOTO_COPY } from './askOpenPhotoCopy';
 import { resetAskAreaState } from './area/askAreaState';
 
 /* How asking feels, second pass: no control that does nothing, and a working line that can be read. */
@@ -103,7 +102,7 @@ describe('Ask feel: a first request is acknowledged', () => {
   it('does not call an open photo that is being checked "no photo"', () => {
     render(<AskExperience {...props({ messages: [], canAdmitCurrentPhoto: false, checkingPhoto: true, draft: { text: 'Brighter', context: null } })} />);
     expect(screen.queryByText(ASK_COPY.noPhoto)).toBeNull();
-    expect(screen.queryByText(ASK_OPEN_PHOTO_COPY.wordsWaiting)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.noSourceDraft)).toBeNull();
     expect(document.querySelector('[data-ask-photo-target="true"]')).toBeNull();
   });
 });

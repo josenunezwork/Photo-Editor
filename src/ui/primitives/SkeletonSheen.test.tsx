@@ -15,19 +15,16 @@ describe('skeleton sheen', () => {
     expect(skeletonSheenPhase(2)).toBeCloseTo(0.36);
     expect(skeletonSheenPhase(40)).toBeLessThan(SKELETON_SHEEN_SECONDS);
   });
-  it('sweeps an HTML band while motion is allowed and holds it still and centred under reduced motion', () => {
+  it('sweeps while motion is allowed and holds still under reduced motion', () => {
     reduce(false);
+    const moving = render(<svg><foreignObject /></svg>).container;
+    moving.remove();
     const { container, unmount } = render(<SkeletonSheen index={3} />);
-    const band = container.querySelector<HTMLElement>('[data-skeleton-sheen] [data-mo-loop]');
-    expect(band?.tagName).toBe('SPAN');
-    expect(container.querySelector('svg, animate')).toBeNull();
-    expect(band?.style.animation).toContain('energy-sheen 1.2s');
-    expect(band?.style.animationDelay).toBe('-0.54s');
+    const animate = container.querySelector('animate');
+    expect(animate?.getAttribute('begin')).toBe('-0.54s');
     unmount();
     reduce(true);
-    const still = render(<SkeletonSheen />).container.querySelector<HTMLElement>('[data-mo-loop]');
-    expect(still?.style.animation).toBe('');
-    expect(still?.style.transform).toBe('translateX(75%) skewX(-20deg)');
+    expect(render(<SkeletonSheen />).container.querySelector('animate')).toBeNull();
   });
   it('loading projects draw sheen tiles with label bars and no grey pulse', () => {
     reduce(false);
@@ -59,11 +56,10 @@ describe('skeleton sheen', () => {
       removeEventListener: (_: string, fn: () => void) => { listeners.delete(fn); },
     }));
     const { container } = render(<SkeletonSheen />);
-    const band = () => container.querySelector<HTMLElement>('[data-mo-loop]');
-    expect(band()?.style.animation).not.toBe('');
+    expect(container.querySelector('animate')).not.toBeNull();
     act(() => { matches = true; listeners.forEach((fn) => { fn(); }); });
-    expect(band()?.style.animation).toBe('');
+    expect(container.querySelector('animate')).toBeNull();
     act(() => { matches = false; listeners.forEach((fn) => { fn(); }); });
-    expect(band()?.style.animation).not.toBe('');
+    expect(container.querySelector('animate')).not.toBeNull();
   });
 });

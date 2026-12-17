@@ -111,7 +111,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
     saving: 'Saving to your document',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
-  /** The step rail: the canvas pill carries the one running clock; the rail shows finished steps' times and, past 10 s, the quiet seconds of the one call now running, which restart with each call. */
+  /** The step rail: the canvas pill carries the one running clock, so the rail shows only finished steps' times. */
   rail: 'Steps',
   stepDuration: (ms: number) => {
     const seconds = Math.max(1, Math.round(ms / 1000));

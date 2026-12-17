@@ -69,8 +69,7 @@ import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixe
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
-import { ProjectMethodRunningView, runningHoldReasons } from './ProjectMethodRunningView';
-import { RUN_NOW_DONE_SLOTS } from './ProjectMethodRunningNow';
+import { ProjectMethodRunningView, RUNNING_RECENT_LIMIT, runningHoldReasons } from './ProjectMethodRunningView';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
@@ -1628,10 +1627,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const liveReasons = useMemo(() => live ? runningHoldReasons(groupNeedCheckRows(allChecks, { lookDefinition })) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- allChecks is derived from rows each render; rows is the trigger.
     [live, rows, lookDefinition]);
-  // Held photos join the strip with their own badge, so a photo the run held is seen while the run is live.
-  const runningRecent = live ? rows.filter(row => row.state === 'changed' || row.state === 'needs-check').slice(-RUN_NOW_DONE_SLOTS).reverse().map(row => ({
+  const runningRecent = live ? prepared.filter(row => row.state === 'changed').slice(-RUNNING_RECENT_LIMIT).reverse().map(row => ({
     id: row.documentRefId, title: refs.get(row.documentRefId)?.title ?? row.documentRefId, thumbnail: refs.get(row.documentRefId)?.thumbnail,
-    state: row.state === 'changed' ? 'ready' as const : 'held' as const,
   })) : [];
   // ── 7. Prepared Sections and Review JSX ──────────────────────────────────────
   const holdReadyCard = (card: HTMLElement) => {
@@ -2010,7 +2007,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           : undoAllSummary.leftKept.size > 0 && putBackCount < undoAllSummary.ordinals.length
             ? <button className={BUTTON} onClick={() => setShowOnly({ kind: 'undo-left-kept', ordinals: undoAllSummary.leftKept })} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
-    {live ? <ProjectMethodRunningView jobId={jobId} photoOf={id => refs.get(id)} projectId={projectId} recent={runningRecent} summary={{
+    {live ? <ProjectMethodRunningView recent={runningRecent} summary={{
       completed: done, total, ready: readyCount, needsCheck: allChecks.length, holdReasons: liveReasons, retried: workerStatus.retried,
     }} /> : null}
     {referenceCleared && !live ? <p className="text-[11px] text-secondary" data-project-method-reference-cleared="true" role="status">{REVIEW_COPY.referenceCleared}</p> : null}

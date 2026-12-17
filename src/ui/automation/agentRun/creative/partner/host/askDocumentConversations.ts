@@ -21,8 +21,6 @@ export interface AskKeptUndoReceipt {
   /** Null when the Keep cannot come back as a draft exactly, for example because an earlier Keep sits beneath it. */
   readonly restorable: CreativeAssignmentRestorableKeepV1 | null;
   readonly requests: readonly string[];
-  /** The `askTurnKey` of each thread turn this Keep settled; without it no turn is marked Kept by this Keep. */
-  readonly turns?: readonly string[];
 }
 
 export type AskDocumentKeptUndoMemory = GeneralImageKeptUndoMemory<AskKeptUndoReceipt>;

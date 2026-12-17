@@ -9,15 +9,15 @@ import type { AskRequestDraftRefusal } from './askPresentationTypes';
 import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary mo-press ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 /**
  * ASKTOUR: a row in More Options. Menu-style (left-aligned, no border until hover) so a list of launchers reads as a
  * menu, one height, instead of a stack of same-weight buttons; 28 px at a fine pointer, 44 px at a coarse one.
  */
-export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary mo-press ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 /** A row's reason or meaning, attached directly under its label. */
 export const ASK_MENU_ROW_NOTE_CLASS = 'px-2 text-[11px] leading-4 text-secondary';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action mo-press ease-pro hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
@@ -54,8 +54,6 @@ export const ASK_COPY = Object.freeze({
   },
   connectEngine: 'Set Up Image Engine… (needs Docker)',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
-  onDeviceVersionUnavailable: 'I couldn’t make an on-device version of this photo, so nothing changed. The image engine can make this change.',
-  onDeviceVersionUnavailableNoEngine: 'I couldn’t make an on-device version of this photo, so nothing changed.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
   clickSpot: 'Click each spot you want to heal, then choose Keep.',
@@ -92,6 +90,7 @@ export const ASK_COPY = Object.freeze({
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
   optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
+  dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Describe a change, or pick one below. Nothing changes until you Keep.',
   areaStarters: 'What should change here? Nothing changes until you Keep.',
@@ -144,6 +143,7 @@ export const ASK_COPY = Object.freeze({
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
+  noSourceDraft: 'Open a photo, then send these words.',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
@@ -162,7 +162,7 @@ export const ASK_COPY = Object.freeze({
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
   keeping: 'Keeping this draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
-  stop: 'Stop', stopping: 'Stopping…', resume: 'Continue',
+  stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words are kept.',
   reconcile: 'Continue From This Photo', recovery: 'The last change could not be confirmed. Review the known outcome before continuing.',
   sourceUnavailable: 'Return to this photo or choose another one.',
@@ -340,7 +340,7 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
     interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
     evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
-    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: ASK_COPY.stopping, stopped: `Stopped. Type a new request, or choose ${ASK_COPY.resume} to pick up where you left off.`,
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: `Stopped. Type a new request, or choose ${ASK_COPY.resume} to pick up where you left off.`,
   };
   return phases[view.execution];
 }
@@ -462,6 +462,9 @@ const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast'
 /** A starter whose words end open ("Remove ", "Recolor the product to ") is written into the box, never sent as it stands. */
 export const isOpenEndedStarter = (text: string): boolean => /(?:…|\.\.\.|\s)$/u.test(text)
   || /\b(?:to|with|of|from|in|on|at|into|for|by|onto|under|over)$/iu.test(text.trim());
+
+/** Marks engine chips so they read apart from on-device ones; the paid badge is separate. */
+export const ASK_ENGINE_GLYPH = '✦';
 
 /**
  * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to

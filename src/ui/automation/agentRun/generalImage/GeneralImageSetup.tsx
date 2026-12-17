@@ -8,7 +8,6 @@ import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine, type Desktop
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { GeneralImagePaceControl } from './GeneralImagePaceControl';
 import { GeneralImageReconnect, useGeneralImageReconnect } from './GeneralImageReconnect';
-import { EngineSignal } from './EngineSignal';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as COPY, generalImageAssetSummary, generalImageEngineSetupCopy, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
@@ -120,7 +119,7 @@ export function GeneralImageSetup(props: Readonly<SetupProps>) {
         {showReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting || pairing || pairAfterAddressChange.current}
           disabled={props.locked || props.loadingAsset} onReconnect={reconnectEngine} /> :
         <p ref={connectStatus} tabIndex={-1} role="status" data-general-image-engine-status={engineState} className="flex items-start gap-2 text-[12px] leading-5 text-primary">
-          <span aria-hidden="true" className="inline-flex h-5 w-4 shrink-0 items-center justify-center"><EngineSignal tone={engineState === 'replay' || engineState === 'connected' ? 'ready' : engineState === 'connecting' || engineState === 'not-running' ? 'checking' : 'action'} live={connected} still={engineState === 'not-running'} /></span>
+          <span aria-hidden="true" className={`mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-success' : props.pairing ? 'bg-accent' : 'bg-muted'}`} />
           {engineState === 'replay' ? <span>{ENGINE_CONNECTION_COPY.replay}</span> : engineState === 'connected' ? <span>{COPY.workerReady}</span> : engineState === 'connecting' ? <span>{COPY.engineConnecting}</span> : engineState === 'model-missing' ? <span>{ENGINE_CONNECTION_COPY.modelMissing} {ENGINE_CONNECTION_COPY.providerSetup}</span> : engineState === 'unavailable' ? <span>{COPY.workerUnavailable}</span>
             : engineSetup.mode === 'app'
               ? desktopEngine !== null ? <span>{desktopSetupStatusLine(desktopEngine, engineSetup.status)}</span> : <span><span>{engineSetup.status}</span> <span className="text-secondary">{engineSetup.fallback}</span></span>

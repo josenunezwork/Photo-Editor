@@ -164,7 +164,7 @@ export function askAreaHintText(
     return 'Finding the object…';
   }
   if (mode === 'point') {
-    return 'Click an object or background on the photo · Esc to cancel';
+    return 'Click the subject · Esc cancels';
   }
   if (!state.hasMark) {
     return 'Drag to mark an area · Esc to finish';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { useRef } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from './useGlidingMark';
 
@@ -67,28 +67,6 @@ describe('useGlidingMark', () => {
     view.rerender(<Rail active="eraser" />);
     expect(mark.style.opacity).toBe('1');
     expect(mark.style.transform).toBe('translate(4px, 80px)');
-  });
-
-  it('re-seats on the first size report when it was seated before the container had a layout', () => {
-    const reports: (() => void)[] = [];
-    vi.stubGlobal('ResizeObserver', class { constructor(report: () => void) { reports.push(report); } observe() { /* reports are fired by hand */ } disconnect() { /* nothing held */ } });
-    try {
-      const view = render(<Rail active="brush" />);
-      const mark = view.getByTestId('mark');
-      expect(mark.style.width).toBe('36px');
-      // Seated right: the first report changes nothing (no second jump).
-      const writes = recordTransitionWrites(mark);
-      reports[0]!();
-      expect(writes).toEqual([]);
-      view.unmount();
-      // Seated while closed: the control measured 24 px, and is 90 px once its disclosure opens and the observer first reports.
-      const closed = render(<Rail active="brush" />);
-      const stale = closed.getByTestId('mark');
-      stale.style.width = '24px';
-      Object.defineProperty(closed.getByText('brush'), 'offsetWidth', { configurable: true, get: () => 90 });
-      reports[1]!();
-      expect(stale.style.width).toBe('90px');
-    } finally { vi.unstubAllGlobals(); }
   });
 
   it('re-seats on a layout change', () => {

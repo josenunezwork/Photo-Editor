@@ -78,7 +78,6 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompar
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
-import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
@@ -100,8 +99,6 @@ import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpe
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImagePlainShortLabel, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
-import { NEUTRAL_SURFACE_CLASS as PRE_START_PROBLEM_SURFACE_CLASS } from './GeneralImageFailureCard';
-import { EngineStateMark } from './EngineStateMark';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
@@ -2319,7 +2316,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
-          {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="sr-only">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
+          {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="text-[13px] leading-5 text-primary">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
           {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && defaultImageServices && state.worker && !imageService && !state.worker.imageProviderRefusal && !expressNotice && !sourceSeed && !localFrameCapture && !localUpscaleGoal
             ? <p role="status" className="text-[12px] leading-5 text-secondary">{SETUP_COPY.imageServiceUnavailable}</p> : null}
@@ -2328,7 +2325,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           {(launching || expressActive) && !view?.taskId ? <>
             <p role="status" data-general-image-preparing="true" className="sr-only">{GENERAL_IMAGE_STATUS_COPY.planning}</p>
             <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />
-            <GeneralImagePendingSteps line={expressActive ? pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting : undefined} />
+            <GeneralImagePendingSteps />
           </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} min-h-11 w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
           {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
@@ -2397,7 +2394,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               </button>
             </div>
           ) : null}
-          {taskError && !view?.taskId ? <p data-general-image-pre-start-problem="true" className={`${PRE_START_PROBLEM_SURFACE_CLASS} flex items-start gap-2 text-[12px] leading-5 text-primary`}><EngineStateMark kind="unknown" size={16} className="mt-0.5 text-secondary" />{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
+          {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
               <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
@@ -2415,7 +2412,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
                 onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} />
-              {runLive ? <GeneralImageLiveRequirements requirements={view.requirements} activeRequirementIds={view.activeRequirementIds} /> : null}
               {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
                 drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
                 busy={!!view.transitionPending || loadingAsset || pairing}
@@ -2692,8 +2688,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 : stageInDetails ? null : stageSection}
               {view.regions && view.regions.length > 0 && !selected ? (
                 <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} sourceSize={view.source}
-                  documentId={sourceCapture?.binding.documentId ?? null} numbersOnPhoto={progressLayerShown && view.phase !== 'needs-input'} />
+                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} />
               ) : null}
               <details data-general-image-details="true" open={detailsOpen} className="group/details border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
@@ -2719,8 +2714,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>
               {!(view.regions && view.regions.length > 0 && !selected) ? <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} sourceSize={view.source}
-                documentId={sourceCapture?.binding.documentId ?? null} numbersOnPhoto={progressLayerShown && view.phase !== 'needs-input'} /> : null}
+                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} /> : null}
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">

@@ -3,7 +3,6 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { energyView } from './energy';
-import { MOTION_MS } from './motion';
 import { ENERGY_LEAVE_MS, EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); vi.useRealTimers(); });
@@ -84,7 +83,6 @@ describe('energy for work that is not Ask\'s', () => {
   });
 
   it('draws known progress beside words as a still filling ring, and unknown progress as the travelling mark', () => {
-    vi.useFakeTimers();
     const view = render(<EnergyMark view={energyView('working', 0.25)} />);
     const mark = () => view.container.querySelector<HTMLElement>('.energy-mark')!;
     expect(mark().dataset.energyProgress).toBe('known');
@@ -93,25 +91,8 @@ describe('energy for work that is not Ask\'s', () => {
     expect(mark().dataset.energyProgress).toBeUndefined();
     expect(mark().style.getPropertyValue('--energy-arc')).toBe('');
     view.rerender(<EnergyMark view={energyView('drained', 0.5)} />);
-    act(() => { vi.advanceTimersByTime(MOTION_MS.swap); });
     expect(mark().dataset.energy).toBe('drained');
     expect(mark().dataset.energyProgress).toBeUndefined();
-  });
-});
-
-describe('EnergyMark leaving', () => {
-  it('keeps the lit drawing for one swap, fading, then shows the drained ring; presence drops at once', () => {
-    vi.useFakeTimers();
-    const view = render(<><Probe /><EnergyMark view={energyView('working')} /></>);
-    const mark = () => view.container.querySelector<HTMLElement>('.energy-mark')!;
-    view.rerender(<><Probe /><EnergyMark view={energyView('drained')} /></>);
-    expect(live(view.container)).toBe('false');
-    expect(mark().dataset.energy).toBe('working');
-    expect(view.container.querySelector<HTMLElement>('[data-energy-mark-lit]')?.style.opacity).toBe('0');
-    act(() => { vi.advanceTimersByTime(MOTION_MS.swap); });
-    expect(mark().dataset.energy).toBe('drained');
-    expect(view.container.querySelector('[data-energy-mark-lit]')).toBeNull();
-    expect(view.container.querySelector('[data-energy-mark-spark]')?.getAttribute('data-energy-mark-spark')).toBe('still');
   });
 });
 
@@ -132,9 +113,8 @@ describe('EnergyMark spark and comet', () => {
     expect(found.spark?.dataset.energyMarkSpark).toBe('breathing');
     expect(found.comet).not.toBeNull();
     expect(found.animations).toBe(2);
-    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('values')).toBe('1;0.88;1');
-    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('dur')).toBe('2.4s');
-    expect(container.querySelector('animateTransform[type="rotate"]')?.getAttribute('dur')).toBe('1.2s');
+    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('values')).toBe('1;0.85;1');
+    expect(container.querySelector('animateTransform[type="scale"]')?.getAttribute('dur')).toBe('1.6s');
   });
 
   it('keeps a still spark in the grey ring when drained, and fills the ring around a still spark for known progress', () => {

@@ -57,12 +57,6 @@ describe('AskHeader escapes', () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(onShowEditorPanels).not.toHaveBeenCalled();
   });
-
-  it('renders the engine chip first in the icon group, before the panels icon', () => {
-    render(<AskHeader {...props({ engineChip: <button type="button" data-testid="engine-chip">Engine</button> })} />);
-    const group = screen.getByRole('button', { name: ASK_COPY.showEditorPanels }).parentElement!;
-    expect(group.firstElementChild).toBe(screen.getByTestId('engine-chip'));
-  });
 });
 
 describe('AskHeader before a first request', () => {

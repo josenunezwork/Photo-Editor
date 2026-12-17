@@ -28,7 +28,6 @@ import { BUTTON } from './projectMethodsStyles';
 import { FormRow } from './ProjectMethodFormRows';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { MOTION_EASE } from '@/ui/primitives/motion';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 
 const CORNERS: readonly GeneralImageMethodLogoCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
@@ -125,7 +124,7 @@ export function MethodValueGlyph({ kind, label, value, min, max, step, valueText
     handle = { cx: 6 + side, cy: 42 - side };
   }
   const instant = glyphReducedMotion();
-  const ease = instant ? undefined : MOTION_EASE.out;
+  const ease = instant ? undefined : 'cubic-bezier(0.2, 0, 0, 1)';
   return (
     <div
       aria-describedby={describedBy}

@@ -233,8 +233,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
 
     // Editor selection surfaces "This area" chip and marks it with light: inside keeps its own colour under a faint
     // lift (no coral paint), outside is dimmed.
-    // The photo tag carries the same words and Clear, so these read the composer chip.
-    expect(document.querySelector('[data-ask-area-chip]')?.textContent).toBe(ASK_AREA_COPY.thisArea);
+    expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
     expect(workspace.querySelector('[data-ask-area-wash="true"]')).not.toBeNull();
     expect(putImageData).toHaveBeenCalled();
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
@@ -246,7 +245,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
 
     // Removing the chip detaches the selection from Ask without writing History
-    fireEvent.click(document.querySelector('[data-ask-area-chip] button')!);
+    fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
     expect(screen.queryByText(ASK_AREA_COPY.thisArea)).toBeNull();
     expect(resolveActiveAskArea(useEditorStore.getState().document).ignoredDocumentSelection).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -257,7 +256,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(pointSurface).not.toBeNull();
     fireEvent(pointSurface, new MouseEvent('pointerdown', { button: 0, clientX: 80, clientY: 32, bubbles: true }));
 
-    await waitFor(() => expect(document.querySelector('[data-ask-area-chip]')?.textContent).toBe(ASK_AREA_COPY.thisArea));
+    await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy());
     expect(resolveActiveAskArea(useEditorStore.getState().document).source).toBe('ask');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
@@ -488,7 +487,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
   it.each([
     [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
     [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
-  ])('%s names its chord and takes the Ask hue when on', async (name, keys) => {
+  ])('%s names its chord and takes the stronger accent when on', async (name, keys) => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
     render(<AskAreaComposerBar includeTools />);
     const control = screen.getByRole('button', { name });
@@ -498,12 +497,10 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     fireEvent.focus(control);
     expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
     fireEvent.blur(control);
-    expect(control.className).not.toContain('var(--ask)');
+    expect(control.className).not.toContain('bg-accent-surface-strong');
     fireEvent.click(control);
     expect(control.getAttribute('aria-pressed')).toBe('true');
-    // On, it is tinted and edged in the Ask hue alone: the composer round it is coral, so the pill never adds the blue accent.
-    expect(control.className).toContain('shadow-[inset_0_0_0_1px_var(--ask)]');
-    expect(control.className).not.toMatch(/accent/u);
+    expect(control.className).toContain('bg-accent-surface-strong');
     fireEvent.click(control);
   });
 

@@ -335,7 +335,7 @@ it('describes the explicit distort mode', () => {
 });
 
 describe('toolHintText while Ask marks the photo', () => {
-  const POINT_HINT = 'Click an object or background on the photo · Esc to cancel';
+  const POINT_HINT = 'Click the subject · Esc cancels';
   const BRUSH_HINT = 'Drag to mark an area · Esc to finish';
   const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to remove · Esc to finish';
   const DOWNLOAD_HINT = 'Preparing Point (once)…';

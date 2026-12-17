@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal } from 'lucide-react';
 import { projectMethodFixHead, type ProjectMethodFix, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -10,7 +10,6 @@ import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
-import { AskMark } from '@/ui/primitives/AskMark';
 
 /**
  * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.
@@ -95,7 +94,7 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     const recordedHead = fixHeadOf(row.recordedHead);
     // Ask learns why the photo was held even when the ledger cannot record this fix later.
     if (kind === 'ask') {
-      rememberProjectAskFixNote({ projectId: id, documentRefId: row.documentRefId, kind: classifyNeedCheckRow(row), head: photo ? projectAskFixHeadKey(photo) : null, jobId });
+      rememberProjectAskFixNote({ projectId: id, documentRefId: row.documentRefId, kind: classifyNeedCheckRow(row), head: photo ? projectAskFixHeadKey(photo) : null });
     }
     if (!openedHead || !recordedHead) return;
     const key = pendingKey(id, createdAt, jobId, row.ordinal);
@@ -163,20 +162,6 @@ export function openProjectMethodFixMenu(card: HTMLElement): boolean {
   return true;
 }
 
-/** The 14 px mark column plus its 6 px gap, so the Ask row's note lines up under the labels. */
-const LABEL_INSET = 'pl-5';
-
-/**
- * One label in the menu. Only Ask carries the Ask spark, so the door into Ask reads as Ask; the other rows keep an
- * empty 14 px slot so every label starts at the same x. The spark is the entry-safe primitive, never an Ask chunk.
- */
-function MenuLabel({ ask = false, children }: { readonly ask?: boolean; readonly children: ReactNode }) {
-  return <span className="flex items-center gap-1.5">
-    {ask ? <AskMark size={14} tone="current" className="text-ask" /> : <span aria-hidden="true" className="w-3.5 shrink-0" />}
-    <span>{children}</span>
-  </span>;
-}
-
 /** A ghost "…" button: no fill until hover or open, so a card's one named action stays the visible one. */
 const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
 
@@ -218,16 +203,16 @@ export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, o
         <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
           onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
           {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
-            onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}><MenuLabel>{FIX_COPY.byHand}</MenuLabel></DropdownMenu.Item> : null}
+            onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}>{FIX_COPY.byHand}</DropdownMenu.Item> : null}
           {onAsk ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="ask" onSelect={() => { leaving.current = true; onAsk(); }}>
-            <MenuLabel ask>{FIX_COPY.ask}</MenuLabel>
-            <span className={`${LABEL_INSET} text-[11px] text-secondary`}>{FIX_COPY.askNote}</span>
+            <span>{FIX_COPY.ask}</span>
+            <span className="text-[11px] text-secondary">{FIX_COPY.askNote}</span>
           </DropdownMenu.Item> : null}
-          {onOriginal ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="original" onSelect={onOriginal}><MenuLabel>{FIX_COPY.original}</MenuLabel></DropdownMenu.Item> : null}
-          {onLeftOut ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="left-out" onSelect={onLeftOut}><MenuLabel>{FIX_COPY.leftOut}</MenuLabel></DropdownMenu.Item> : null}
+          {onOriginal ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="original" onSelect={onOriginal}>{FIX_COPY.original}</DropdownMenu.Item> : null}
+          {onLeftOut ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="left-out" onSelect={onLeftOut}>{FIX_COPY.leftOut}</DropdownMenu.Item> : null}
           {recorded && onClear ? <>
             <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="clear" onSelect={onClear}><MenuLabel>{FIX_COPY.clear}</MenuLabel></DropdownMenu.Item>
+            <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="clear" onSelect={onClear}>{FIX_COPY.clear}</DropdownMenu.Item>
           </> : null}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

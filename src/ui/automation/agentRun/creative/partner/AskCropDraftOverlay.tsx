@@ -10,13 +10,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
-import { ASK_CROP_DRAFT_COPY, cropSizeReadout } from './askCropDraftCopy';
-import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-
-// Local motion tokens; a later lane swaps these for the shared module.
-const MO = { swap: 160, brackets: 120, readoutHold: 900 } as const;
-const GRIP_MIN_SIDE = 72;
-const BRACKET_DRAG_SCALE = 1.35;
+import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 
@@ -66,12 +60,6 @@ export function AskCropDraftOverlay({
   const [dragPos, setDragPos] = useState<Readonly<{ x: number; y: number }> | null>(null);
   const [dragging, setDragging] = useState(false);
   const originRef = useRef<DragOrigin | null>(null);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [nudged, setNudged] = useState(false);
-  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reducedMotion = usePrefersReducedMotion();
-  useEffect(() => () => { if (nudgeTimer.current) clearTimeout(nudgeTimer.current); }, []);
 
   const cropSignature = `${crop.leftPixels}:${crop.topPixels}:${crop.rightPixels}:${crop.bottomPixels}:${crop.aspectWidth}:${crop.aspectHeight}:${angleMillidegrees}`;
   useEffect(() => {
@@ -197,12 +185,7 @@ export function AskCropDraftOverlay({
       true,
     );
     if (clamped.x !== rect.x || clamped.y !== rect.y) {
-      if (onReposition?.({ x: clamped.x, y: clamped.y }) !== false) {
-        setDragPos({ x: clamped.x, y: clamped.y });
-        setNudged(true);
-        if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
-        nudgeTimer.current = setTimeout(() => setNudged(false), MO.readoutHold);
-      }
+      if (onReposition?.({ x: clamped.x, y: clamped.y }) !== false) setDragPos({ x: clamped.x, y: clamped.y });
     }
   };
 
@@ -210,99 +193,25 @@ export function AskCropDraftOverlay({
   const thirdW = width / 3;
   const thirdH = height / 3;
 
-  const showGrip = movable && Math.min(width, height) >= GRIP_MIN_SIDE;
-  const gripOpacity = dragging ? 0.6 : hovered || focused ? 1 : 0;
-  const thirdsOpacity = dragging ? 0.55 : hovered || focused ? 0.28 : 0.18;
-  const showReadout = dragging || nudged;
-  const readoutHeight = 22;
-  const hostHeight = host.clientHeight;
-  const flipInside = hostHeight > 0 && bottom + 8 + readoutHeight > hostHeight;
-  const readoutTop = flipInside ? bottom - 8 - readoutHeight : bottom + 8;
-  const fade = (property: string, ms: number) => (reducedMotion ? undefined : `${property} ${ms}ms var(--ease-out)`);
-  const bracketScale = dragging ? BRACKET_DRAG_SCALE : 1;
-  const corners = [
-    { x: left, y: top, dx: 1, dy: 1 },
-    { x: right, y: top, dx: -1, dy: 1 },
-    { x: left, y: bottom, dx: 1, dy: -1 },
-    { x: right, y: bottom, dx: -1, dy: -1 },
-  ] as const;
-
   return createPortal(
     <div data-ask-crop-overlay="true" className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
       <svg aria-hidden="true" className="pointer-events-none h-full w-full">
         <path d={shieldPath} fill="rgba(0, 0, 0, 0.52)" fillRule="evenodd" data-ask-crop-shield="true" />
         <rect x={left} y={top} width={width} height={height} fill="none" stroke="rgba(0, 0, 0, 0.55)" strokeWidth={2.5} />
         <rect x={left} y={top} width={width} height={height} fill="none" stroke="rgba(255, 255, 255, 0.92)" strokeWidth={1.5} />
-        <g
-          data-ask-crop-thirds="true"
-          stroke="white"
-          strokeWidth={1}
-          style={{ strokeOpacity: thirdsOpacity, transition: fade('stroke-opacity', MO.swap) }}
-        >
+        <g stroke={dragging ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.28)'} strokeWidth={1}>
           <line x1={left + thirdW} y1={top} x2={left + thirdW} y2={bottom} />
           <line x1={left + thirdW * 2} y1={top} x2={left + thirdW * 2} y2={bottom} />
           <line x1={left} y1={top + thirdH} x2={right} y2={top + thirdH} />
           <line x1={left} y1={top + thirdH * 2} x2={right} y2={top + thirdH * 2} />
         </g>
-        {corners.map(corner => (
-          <g
-            key={`${corner.dx}:${corner.dy}`}
-            data-ask-crop-bracket="true"
-            stroke="white"
-            strokeWidth={3}
-            strokeLinecap="butt"
-            style={{
-              transformOrigin: `${corner.x}px ${corner.y}px`,
-              transform: `scale(${reducedMotion ? 1 : bracketScale})`,
-              transition: fade('transform', MO.brackets),
-            }}
-          >
-            <line x1={corner.x} y1={corner.y} x2={corner.x + corner.dx * bracket} y2={corner.y} vectorEffect="non-scaling-stroke" />
-            <line x1={corner.x} y1={corner.y} x2={corner.x} y2={corner.y + corner.dy * bracket} vectorEffect="non-scaling-stroke" />
-          </g>
-        ))}
-        {showGrip ? (
-          <g
-            data-ask-crop-grip="true"
-            style={{ opacity: gripOpacity, transition: fade('opacity', MO.swap) }}
-          >
-            <circle cx={left + width / 2} cy={top + height / 2} r={14} fill="rgb(18 18 24 / .55)" />
-            <svg
-              data-ask-crop-grip-glyph="true"
-              x={left + width / 2 - 8}
-              y={top + height / 2 - 8}
-              width={16}
-              height={16}
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="white"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M5.5 5.25L8 2.75L10.5 5.25M5.5 10.75L8 13.25L10.5 10.75M5.25 5.5L2.75 8L5.25 10.5M10.75 5.5L13.25 8L10.75 10.5" />
-              <circle cx="8" cy="8" r="1" fill="white" stroke="none" />
-            </svg>
-          </g>
-        ) : null}
+        <path
+          d={`M ${left} ${top + bracket} V ${top} H ${left + bracket} M ${right - bracket} ${top} H ${right} V ${top + bracket} M ${left} ${bottom - bracket} V ${bottom} H ${left + bracket} M ${right - bracket} ${bottom} H ${right} V ${bottom - bracket}`}
+          fill="none"
+          stroke="rgba(255, 255, 255, 1)"
+          strokeWidth={3}
+        />
       </svg>
-      {showReadout ? (
-        <div
-          aria-hidden="true"
-          data-ask-crop-readout="true"
-          className="absolute whitespace-nowrap rounded-full border border-border px-2 text-[11px] leading-[20px] tabular-nums text-primary"
-          style={{
-            left: left + width / 2,
-            top: readoutTop,
-            transform: 'translateX(-50%)',
-            background: 'color-mix(in srgb, var(--bg-panel-raised) 90%, transparent)',
-          }}
-        >
-          {cropSizeReadout(rect.w, rect.h)}
-        </div>
-      ) : null}
       <button
         type="button"
         data-ask-crop-frame="true"
@@ -318,10 +227,6 @@ export function AskCropDraftOverlay({
         onPointerUp={event => settleDrag(event, true)}
         onPointerCancel={event => settleDrag(event, false)}
         onKeyDown={keyDown}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
-        onFocus={event => setFocused(focusIsVisible(event.currentTarget))}
-        onBlur={() => setFocused(false)}
         style={{
           left,
           top,
@@ -335,10 +240,6 @@ export function AskCropDraftOverlay({
     </div>,
     host,
   );
-}
-
-function focusIsVisible(element: HTMLElement): boolean {
-  try { return element.matches(':focus-visible'); } catch { return false; }
 }
 
 const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
