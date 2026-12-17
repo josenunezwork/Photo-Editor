@@ -1,7 +1,19 @@
-import { expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
+import { lookChipView } from './catalogueLookChips';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
-import { lookSummary, plainLookSummary } from './CatalogueLookProposal';
+import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
+
+const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
+vi.mock('./useCatalogueLookProposal', () => ({ useCatalogueLookProposal: () => mocks.proposal }));
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodHandBuilt', async importOriginal => ({
+  ...await importOriginal<typeof import('@/ui/projects/project-methods-lazy/projectMethodHandBuilt')>(),
+  handBuiltSettingsOf: (v: { settings?: unknown }) => v.settings ?? null,
+}));
+afterEach(cleanup);
 
 const settings = { ...HAND_BUILT_DEFAULTS, name: '', request: '', margin: 0.25, size: { width: 4000, height: 3000 } } as HandBuiltMethodSettings;
 
@@ -21,12 +33,122 @@ it('says the look in a word or two per part, with no pixels or percentages', () 
 
 it('keeps the status lines short and counts the photos it found a product in', () => {
   expect(COPY.marginWidened(21)).toBe('Margin 21%, so nothing is enlarged');
-  expect(COPY.tooFew(0)).toBe('Found a product in no photos. Use Change… to pick samples.');
-  expect(COPY.tooFew(1)).toBe('Found a product in only 1 photo. Use Change… to pick samples.');
-  expect(COPY.tooFew(2)).toBe('Found a product in only 2 photos. Use Change… to pick samples.');
+  expect(COPY.tooFew(0)).toBe('Found a product in no photos. Use Looks… at the top to pick samples.');
+  expect(COPY.tooFew(1)).toBe('Found a product in only 1 photo. Use Looks… at the top to pick samples.');
+  expect(COPY.tooFew(2)).toBe('Found a product in only 2 photos. Use Looks… at the top to pick samples.');
   expect(COPY.afterQueued('Vase')).toBe('Vase after, waiting');
 });
 
-it('keeps the reassurance out of the panel (the band says it once)', () => {
-  expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Nothing is sent|until you use it/);
+// The strip (look-fits): one row, no text field, the chips behind Adjust.
+const project = { id: 'shop', documents: [] } as unknown as LibraryProject;
+const handoff = { samples: ['a'] };
+/** `adjusted` false is the look the page made by itself, read from its version; true is one the person changed. */
+function strip(change: { readonly step?: string; readonly adjusted?: boolean; readonly look?: HandBuiltMethodSettings; readonly committing?: boolean } = {}) {
+  const look = change.look ?? settings;
+  mocks.proposal = {
+    availability: 'available', ready: (change.step ?? 'ready') === 'ready', committing: change.committing ?? false, starting: null, note: null, message: null,
+    runCount: 14, step: { kind: change.step ?? 'ready' }, canAdjust: true, adjust: vi.fn(), undoChange: vi.fn(), applyToAll: vi.fn(), handoff, adoptSettings: vi.fn(),
+    marginWhy: null,
+    chips: { view: lookChipView(look, { width: 4000, height: 3000 }), adjusted: change.adjusted ?? false, busy: false, fresh: true, canUndo: false, lastShown: new Map() },
+    authoring: { samples: ['a', 'b', 'c'], suggested: ['a', 'b', 'c'], trials: [], previousTrials: [], trialProgress: null, version: { settings: look }, settings: look,
+      documentById: new Map(), sizeChoice: null },
+  };
+}
+const panel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]> = {}) => <CatalogueLookProposal onNotNow={vi.fn()} onStarted={vi.fn()} project={project} {...extra} />;
+const summary = () => document.querySelector('[data-catalogue-look-proposal-summary]')?.textContent ?? null;
+
+it('has no text field in any state: Ask is the one place to type', () => {
+  for (const change of [{}, { step: 'try' }, { step: 'stuck' }, { adjusted: true }, { committing: true }]) {
+    strip(change);
+    render(panel({ onChangeWithAsk: vi.fn() }));
+    const adjust = document.querySelector<HTMLElement>('[data-catalogue-look-adjust]');
+    if (adjust) fireEvent.click(adjust);
+    expect(document.querySelectorAll('input:not([type="radio"]), textarea, [contenteditable="true"], [role="textbox"]')).toHaveLength(0);
+    cleanup();
+  }
+});
+
+it('hands the look to Ask once per click on Change with Ask, and never opens the Looks dialog', () => {
+  strip();
+  const onChangeWithAsk = vi.fn();
+  const onChange = vi.fn();
+  render(panel({ onChange, onChangeWithAsk }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.changeWithAsk }));
+  expect(onChangeWithAsk).toHaveBeenCalledTimes(1);
+  expect(onChangeWithAsk).toHaveBeenCalledWith(handoff);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Change…' })).toBeNull();
+});
+
+it('offers no Change button on a page that has not given it Ask, and holds it while the look is being saved', () => {
+  strip();
+  render(panel());
+  expect(screen.queryByRole('button', { name: COPY.changeWithAsk })).toBeNull();
+  cleanup();
+  strip({ committing: true });
+  const onChangeWithAsk = vi.fn();
+  render(panel({ onChangeWithAsk }));
+  const button = screen.getByRole('button', { name: COPY.changeWithAsk });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(onChangeWithAsk).not.toHaveBeenCalled();
+});
+
+it('keeps the Size, Background, Room and Shadow chips closed behind Adjust, and opens them as a second row on click', () => {
+  strip();
+  render(panel());
+  const adjust = screen.getByRole('button', { name: COPY.adjust });
+  expect(adjust.getAttribute('aria-expanded')).toBe('false');
+  expect(document.querySelector('[data-catalogue-look-chips]')).toBeNull();
+  expect(document.querySelector('[data-catalogue-look-adjust-row]')).toBeNull();
+  fireEvent.click(adjust);
+  expect(adjust.getAttribute('aria-expanded')).toBe('true');
+  const row = document.querySelector('[data-catalogue-look-adjust-row]')!;
+  expect(row.id).toBe(adjust.getAttribute('aria-controls'));
+  expect(row.querySelector('[data-catalogue-look-chips]')).not.toBeNull();
+  // A second row: under the strip, not inside it.
+  expect(document.querySelector('[data-catalogue-look-proposal-strip]')!.contains(row)).toBe(false);
+  fireEvent.click(adjust);
+  expect(document.querySelector('[data-catalogue-look-adjust-row]')).toBeNull();
+});
+
+it('puts the pairs and the 300 px action column in one strip: primary at full width, the reassurance under it, Not Now as quiet text', () => {
+  strip();
+  render(panel({ onChangeWithAsk: vi.fn() }));
+  const stripRow = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-strip]')!;
+  expect(stripRow.style.getPropertyValue('--look-strip-max')).toContain('208px');
+  expect(stripRow.querySelectorAll('[data-catalogue-look-proposal-sample]')).toHaveLength(3);
+  expect(stripRow.style.getPropertyValue('--look-frame-edge')).toBe('clamp(88px, 15vh, 132px)');
+  expect(document.querySelector('[data-catalogue-look-proposal-sample="a"]')!.className).toContain('basis-[calc(2*var(--look-frame-edge)+4px)]');
+  const column = stripRow.querySelector<HTMLElement>('[data-catalogue-look-proposal-actions]')!;
+  expect(column.style.width).toBe('300px');
+  const use = screen.getByRole('button', { name: COPY.applyToAll(14) });
+  expect(use.classList.contains('w-full')).toBe(true);
+  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you use it');
+  const notNow = screen.getByRole('button', { name: COPY.notNow });
+  expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
+});
+
+it('puts the look into words only once its framing has settled, so the line never rewrites itself', () => {
+  // The first tries can widen the margin by themselves (tight, then roomy): no words until they have ended.
+  const tight = { ...settings, margin: 0.075 };
+  strip({ step: 'try', look: tight });
+  const view = render(panel());
+  expect(summary()).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.adjust })).toBeNull();
+  strip({ step: 'sizing-fix', look: tight });
+  view.rerender(panel());
+  expect(summary()).toBeNull();
+  strip({ step: 'ready', look: settings });
+  view.rerender(panel());
+  expect(summary()).toBe('White · Landscape · Roomy framing');
+  // Once said, the line stays through a later try (the person's own change).
+  strip({ step: 'try', look: settings });
+  view.rerender(panel());
+  expect(summary()).toBe('White · Landscape · Roomy framing');
+});
+
+it('points at the header\'s Looks… where the old Change… button was the way on', () => {
+  expect(COPY.stuck).toContain('Looks…');
+  expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Change…|Tell it what to change/);
 });
