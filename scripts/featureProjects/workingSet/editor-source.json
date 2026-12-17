@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f8cfcb554ac8b9fa4c63cfb0f494d06676a82e10",
-  "editorRevision": "f8cfcb554ac8b9fa4c63cfb0f494d06676a82e10",
+  "qualifiedBase": "d5aced7862d45e060d114031be7ae8791375e4be",
+  "editorRevision": "d5aced7862d45e060d114031be7ae8791375e4be",
   "files": [
     {
       "path": "index.html",
@@ -9111,8 +9111,8 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "68c112f45a7184644dfa1bada1b85913340dd272efdb8bd39da35bf6ee0a24c9",
-      "bytes": 19497
+      "sha256": "94d6ed7080928540b8aa72bbedf830d13fab90ce139a9d2fc785760ed63ab8b5",
+      "bytes": 30290
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
