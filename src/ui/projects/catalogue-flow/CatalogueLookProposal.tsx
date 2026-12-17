@@ -4,6 +4,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -15,6 +16,7 @@ import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-meth
 import { RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import type { HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
+import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
@@ -232,8 +234,6 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   });
 }
 
-// Local to this file (the shared copy file belongs to another lane); move into catalogueLookProposalCopy.ts when it frees up.
-const PREVIEW_COPY = { label: 'Preview of the look, before and after', before: 'Before', valueText: (percent: number) => percent < 5 ? 'After' : percent > 95 ? 'Before' : `Before ${Math.round(percent)}% across` };
 const PREVIEW_EDGE = 120;
 const WIPE_MS = 160;
 const WIPE_KEY_STEP = 10;
@@ -483,7 +483,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       })}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className="mx-auto grid w-full grid-cols-2 gap-1" key={index}
         style={{ maxWidth: `calc(2 * ${FRAME_CAP} + 4px)` }}>
-        <span className={`${FRAME} motion-safe:animate-pulse`} /><span className={`${FRAME} motion-safe:animate-pulse`} />
+        <span className={FRAME}><SkeletonSheen index={index * 2} /></span><span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
       </li>) : null}
     </ul>}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-1">
