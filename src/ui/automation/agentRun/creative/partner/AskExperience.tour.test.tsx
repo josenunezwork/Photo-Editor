@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { useEditorStore } from '@/state/editorStore';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
@@ -88,17 +89,20 @@ describe('Ask tour: failures and keeping', () => {
   });
 });
 
-describe('Ask tour: More Options reads as a menu', () => {
-  it('groups its rows under three labels and keeps every action and its name', async () => {
+describe('Ask tour: More Options reads as a menu (Pro)', () => {
+  const initialMode = useEditorStore.getState().experienceMode;
+  beforeEach(() => { useEditorStore.setState({ experienceMode: 'pro' }); });
+  afterEach(() => { useEditorStore.setState({ experienceMode: initialMode }); });
+  it('groups its rows under labels and keeps every action and its name, with no Use as Draft rows', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     render(<AskExperience {...props({ view: checked, onMarkArea: vi.fn(), onUseRequestAsDraft: vi.fn(),
       slots: { optionActions: <AskOptionAction onAction={vi.fn()}>Follow This Edit…</AskOptionAction>, advanced: <p>Device or model</p> } })} />);
     const popover = document.querySelector('[data-ask-options-popover="true"]') as HTMLElement;
     const groups = [...popover.querySelectorAll('[data-ask-option-group]')].map(group => group.getAttribute('data-ask-option-group'));
-    expect(groups).toEqual(['request', 'reuse', 'engine']);
+    expect(groups).toEqual(['essentials', 'request', 'reuse', 'engine']);
     const request = within(popover).getByRole('group', { name: ASK_COPY.optionGroups.request });
     for (const name of [ASK_COPY.latestRequest, ASK_COPY.interpretation]) within(request).getByRole('button', { name });
-    within(request).getByRole('button', { name: /Use as Draft/u });
+    expect(within(request).queryByRole('button', { name: /Use as Draft/u })).toBeNull();
     within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.reuse })).getByRole('button', { name: 'Follow This Edit…' });
     within(within(popover).getByRole('group', { name: ASK_COPY.optionGroups.engine })).getByText('Device or model');
     // Launchers are menu rows: left-aligned, one height, no standing border.
@@ -108,9 +112,9 @@ describe('Ask tour: More Options reads as a menu', () => {
     }
   });
 
-  it('sets a settled Stop apart from the launchers', () => {
+  it('lists no Stop for a settled request', () => {
     render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1() })} />);
     const popover = document.querySelector('[data-ask-options-popover="true"]') as HTMLElement;
-    expect(within(popover).getByRole('button', { name: ASK_COPY.stop }).getAttribute('data-ask-option-tone')).toBe('stop');
+    expect(within(popover).queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
   });
 });

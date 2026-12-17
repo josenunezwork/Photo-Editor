@@ -123,6 +123,9 @@ const savedRecords = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listSeriesDraftRecordsV1: savedRecords.list } }));
 
 beforeEach(() => {
+  // These reach Context, Activity, Compare, Mark Area and the reuse launchers through More Options, which are Pro's;
+  // Essentials' three-row menu is pinned in AskExperience.options.test.tsx.
+  useEditorStore.setState({ experienceMode: 'pro' });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
     return (this.isConnected && !this.closest('[hidden]') ? [new DOMRect(0, 0, 100, 40)] : []) as unknown as DOMRectList;
@@ -139,7 +142,7 @@ afterEach(() => {
   vi.clearAllMocks();
   engineEntry.express.clear(); engineEntry.open.clear(); engineEntry.exposeKeep = false;
   engineConnection.state = { phase: 'found', worker: null };
-  useEditorStore.setState({ document: null, hubOpen: false });
+  useEditorStore.setState({ document: null, hubOpen: false, experienceMode: 'essentials' });
   // Each test's photo starts at its own History baseline; Keeps from another test are not beneath it.
   useEditorStore.getState().clearHistory();
   useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, hubAskTransientLeaseCount: 0, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
@@ -3374,7 +3377,7 @@ it('keeps the project thread out of a photo opened after Ask was used in the pro
   expect(screen.queryByText('Project-wide request')).toBeNull();
 });
 
-it('opens and focuses Ask without discovery, then checks when More Options opens and stops when it closes', async () => {
+it('opens and focuses Ask without discovery, then checks when More Options shows the engine and stops when it closes', async () => {
   sessionFixture();
   useEditorStore.setState({ document: createBlankDocument(9, 5, 'Sample') });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
@@ -3386,6 +3389,7 @@ it('opens and focuses Ask without discovery, then checks when More Options opens
   const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
   options.open = true;
   fireEvent(options, new Event('toggle'));
+  fireEvent.click(within(options).getByRole('button', { name: 'Engine…' }));
   await waitFor(() => expect(engineConnection.discover).toHaveBeenCalledOnce());
   options.open = false;
   fireEvent(options, new Event('toggle'));
