@@ -79,6 +79,7 @@ function Request({
   onLogosEdited,
   localOnly = true,
   onTryWith,
+  engineBusy = false,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -95,6 +96,7 @@ function Request({
   localOnly?: boolean;
   /** Called with the settings the try would build from, as the parent's Try on Samples reads them. */
   onTryWith?: (settings: HandBuiltMethodSettings) => void;
+  engineBusy?: boolean;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief, documents }} samples={[]} readSource={readSource}
@@ -105,7 +107,7 @@ function Request({
     measuringMargin={measuringMargin}
     sampleCheckStatus={measuringMargin ? COPY.sampleCheckProgress(1, 3) : undefined}
     sizeScope={sizeScope}
-    settings={settings} engineBusy={false} blockedReason={null}
+    settings={settings} engineBusy={engineBusy} blockedReason={null}
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onLogosEdited={onLogosEdited}
     onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
@@ -638,6 +640,48 @@ describe('typed words on this device', () => {
     tryOnSamples();
     expect(tried).toHaveLength(1);
     expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin });
+  });
+
+  describe('the request surface', () => {
+    const animate = vi.fn();
+    beforeEach(() => {
+      animate.mockReset();
+      Object.defineProperty(SVGElement.prototype, 'animate', { configurable: true, value: animate });
+      vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    });
+    afterEach(() => { Reflect.deleteProperty(SVGElement.prototype, 'animate'); });
+
+    it('sends only typed words, with one short launch of the glyph, and calls the try once', async () => {
+      const onTry = vi.fn();
+      render(<Request localOnly={false} onTry={onTry} />);
+      const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Apply description' });
+      expect(send.disabled).toBe(true);
+      await userEvent.setup().type(screen.getByRole('textbox', { name: COPY.requestLabel }), 'light grey background');
+      expect(send.disabled).toBe(false);
+      fireEvent.click(send);
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect((animate.mock.calls[0]![1] as { duration: number }).duration).toBeLessThanOrEqual(320);
+      expect(send.querySelector('[data-project-method-request-send-glyph]')?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('keeps the glyph still under reduced motion', async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      render(<Request localOnly={false} initialSettings={{ request: 'light grey background' }} />);
+      await userEvent.setup().type(screen.getByRole('textbox', { name: COPY.requestLabel }), ' now');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply description' }));
+      expect(animate).not.toHaveBeenCalled();
+    });
+
+    it('lights the surface border only while the request is worked on, and not as Ask work', () => {
+      const idle = render(<Request localOnly={false} />);
+      expect(document.querySelector('[data-project-method-request-surface] [data-energy-live]')).toBeNull();
+      idle.unmount();
+      render(<Request localOnly={false} engineBusy />);
+      const surface = document.querySelector('[data-project-method-request-surface]')!;
+      expect(surface.getAttribute('data-project-method-request-working')).toBe('true');
+      expect(surface.querySelector('[data-energy-live="true"]')).not.toBeNull();
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel }).disabled).toBe(true);
+    });
   });
 
   it('keeps the request step local-only without a description box', () => {
