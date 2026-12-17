@@ -9,15 +9,22 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { ASK_TURN_BUBBLE_STYLE, ASK_TURN_ROW_CLASS, AskTurnAgain } from './AskTurnActions';
+import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 import { askOperationChangesNothing } from './useAskKeep';
 import { AskProjectEarlierLine } from './AskProjectEarlierLine';
+import { AskEarlierDivider, AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
+import { askTurnFate } from './askTurnFate';
+import { AskChangeList, type AskChangeDoneRow } from './AskChangeList';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
+import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
-import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
+import { MOTION_EASE, MOTION_MS, motionStill, playMotion, usePresence } from '@/ui/primitives/motion';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, ASK_THREAD_COPY, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
@@ -57,18 +64,12 @@ function askWithdrawableClause(clause: CreativeAssignmentClauseV1): boolean {
     || clause.support === 'needs-target' || clause.support === 'needs-clarification';
 }
 
-/** The app's ease, as the thread glide already uses it. */
-const ASK_SPOKEN_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+/** The app's ease (`--ease-out`). */
+const ASK_SPOKEN_EASE = MOTION_EASE.out;
 /** Each word adds this to the sweep; the whole reveal stays inside the 120-320 ms band. */
 const ASK_SPOKEN_WORD_MS = 16;
 const ASK_SPOKEN_MIN_MS = 120;
 const ASK_SPOKEN_MAX_MS = 320;
-/** A working sentence swaps for the next by crossfading over this long. */
-const ASK_CROSSFADE_MS = 200;
-
-function askMotionStill(): boolean {
-  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
-}
 
 /** How long a line takes to be "said": a 120 ms base plus 16 ms a word, held inside 120-320 ms. */
 export function askSpokenDurationMs(text: string): number {
@@ -82,7 +83,7 @@ export function askSpokenDurationMs(text: string): number {
  * `textContent` keep the full sentence). Nothing moves under reduced motion or where Web Animations is absent.
  */
 function playAskSpoken(line: HTMLElement | null, text: string): void {
-  if (!line || askMotionStill() || typeof line.animate !== 'function') return;
+  if (!line || motionStill() || typeof line.animate !== 'function') return;
   const mask = 'linear-gradient(90deg, #000 0%, #000 33%, transparent 66%, transparent 100%)';
   line.animate([
     { opacity: 0.25, transform: 'translateY(3px)', maskImage: mask, maskSize: '300% 100%', maskRepeat: 'no-repeat', maskPosition: '100% 0' },
@@ -92,7 +93,7 @@ function playAskSpoken(line: HTMLElement | null, text: string): void {
 
 /** The row around the line (the action beside it) fades up once, with no travel, so it does not pop in beside a line that is arriving. */
 function playAskRowFade(row: HTMLElement | null): void {
-  if (!row || askMotionStill() || typeof row.animate !== 'function') return;
+  if (!row || motionStill() || typeof row.animate !== 'function') return;
   row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ASK_SPOKEN_MIN_MS, easing: ASK_SPOKEN_EASE });
 }
 
@@ -119,9 +120,14 @@ export function AskReply({ line, kind = 'reply', detail = null, action = null, r
   /** False for a line already on screen when the thread opened: it is shown at once, not said again. */
   reveal?: boolean }>) {
   const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
+  const marked = kind === 'kept' || kind === 'undone';
   return line || action ? <div ref={rowRef} data-ask-thread-row="reply" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1">
+    {/* Keep and Undo arrive with their mark; it draws only when the line itself was said (`reveal`). The mark is a
+        sibling of the line (not a wrapper) because the scroll-into-view reads the line's parent as the row; its
+        negative margin plus the row gap leaves 6 px, and the line gives up those 20 px so the two never wrap apart. */}
+    {line && marked ? <AskTurnGlyph key={kind} kind={kind} size={14} drawn={reveal} className="-mr-1.5" /> : null}
     {line ? <p ref={lineRef} data-ask-reply="true" data-ask-reply-kind={kind} data-ask-kept-receipt={kind === 'kept' ? 'true' : undefined}
-      className="min-w-0 max-w-full break-words text-[13px] leading-5 text-primary">{line}</p> : null}
+      className={`min-w-0 ${marked ? 'max-w-[calc(100%-20px)]' : 'max-w-full'} break-words text-[13px] leading-5 text-primary`}>{line}</p> : null}
     {detail ? <p data-ask-kept-summary="true" className="min-w-0 break-words text-[12px] leading-5 text-secondary">{detail}</p> : null}
     {action}
   </div> : null;
@@ -193,6 +199,16 @@ export interface AskConversationProps {
   readonly outcome?: Readonly<{ line: string; action: ReactNode }> | null;
   /** A sent request not yet in `messages`: listed last, as the latest request, and nothing else reads it. */
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
+  /** More Options' Use as Draft path; when present, each request bubble offers "Ask this again" on hover. */
+  readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
+  /** More Options' Review Replacement path, present while the box holds unsent words; "Ask this again" takes it then. */
+  readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
+  readonly requestDraftDisabledReason?: string | null;
+  readonly requestDraftReasonId?: string;
+  /** Puts an open part's words in the box, with Use as Draft's guards; when present, open rows can be clicked. */
+  readonly onUseWordsAsDraft?: (words: string, owner: HTMLButtonElement) => void;
+  /** Why words cannot go in the box right now (unsent words, composing); the open rows are then disabled. */
+  readonly wordsDraftDisabledReason?: string | null;
 }
 
 const ASK_WORKING_ENERGY = energyView('working');
@@ -216,8 +232,24 @@ function useAskWorkingClock(): number | null {
  * Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. A long
  * request also says, quietly, how long it has run; the clock is hidden from screen readers so they are not told each second.
  */
-export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
+export function AskWorking({ line, action, leaving = null }: Readonly<{ line: string; action: ReactNode;
+  /**
+   * Set while the reply takes the working line's place: the row stays over that place (`top`, in the thread's own
+   * coordinates), inert and hidden from screen readers, and fades out while the reply is said underneath it.
+   */
+  leaving?: Readonly<{ top: number }> | null }>) {
   const seconds = useAskWorkingClock();
+  const row = useRef<HTMLDivElement>(null);
+  const isLeaving = leaving !== null;
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return undefined;
+    element.toggleAttribute('inert', isLeaving);
+    if (!isLeaving || typeof element.animate !== 'function') return undefined;
+    // Cancelled if work starts again inside the swap, so the row it becomes again is not left faded out.
+    const fade = element.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.exit, easing: MOTION_EASE.in, fill: 'forwards' });
+    return () => { fade.cancel(); };
+  }, [isLeaving]);
   const sentence = useRef<HTMLSpanElement>(null);
   const previous = useRef(line);
   // A new sentence fades in while the one it replaces fades out from the same place; the first one is simply there.
@@ -226,8 +258,8 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
     previous.current = line;
     const now = sentence.current;
     const holder = now?.parentElement;
-    if (!now || !holder || before === line || askMotionStill() || typeof now.animate !== 'function') return undefined;
-    now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ASK_CROSSFADE_MS, easing: ASK_SPOKEN_EASE });
+    if (!now || !holder || before === line || motionStill() || typeof now.animate !== 'function') return undefined;
+    now.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: ASK_SPOKEN_EASE });
     const ghost = document.createElement('span');
     ghost.setAttribute('aria-hidden', 'true');
     ghost.setAttribute('data-ask-working-leaving', 'true');
@@ -235,11 +267,13 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
     ghost.textContent = before;
     holder.appendChild(ghost);
     const gone = () => { ghost.remove(); };
-    const fade = typeof ghost.animate === 'function' ? ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ASK_CROSSFADE_MS, easing: ASK_SPOKEN_EASE }) : null;
+    const fade = typeof ghost.animate === 'function' ? ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION_MS.swap, easing: ASK_SPOKEN_EASE }) : null;
     if (fade) fade.onfinish = gone; else gone();
     return gone;
   }, [line]);
-  return <div data-ask-working="true" data-ask-thread-row="working" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-slide-up-fade">
+  return <div ref={row} data-ask-working="true" data-ask-thread-row="working" aria-hidden={isLeaving ? 'true' : undefined}
+    style={leaving ? { top: leaving.top } : undefined}
+    className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 ${leaving ? 'pointer-events-none absolute inset-x-0' : 'animate-slide-up-fade'}`}>
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span className="relative min-w-0"><span ref={sentence}>{line}</span></span>
@@ -251,9 +285,14 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
 
 /** A request that ended without a draft, said where the working line stood. Its words are announced by the live region, so this copy is hidden from screen readers. */
 function AskOutcome({ line, action, reveal }: Readonly<{ line: string; action: ReactNode; reveal: boolean }>) {
-  const { lineRef, rowRef } = useAskSpoken<HTMLParagraphElement, HTMLDivElement>(line, reveal);
-  return <div ref={rowRef} data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1">
-    <p ref={lineRef} aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{line}</p>
+  const { lineRef, rowRef } = useAskSpoken<HTMLSpanElement, HTMLDivElement>(line, reveal);
+  // The mark sits in the working mark's seat, outside the sentence's reveal, so the words do not shift when working becomes outcome.
+  const retry = useAskOutcomeRetry(line);
+  return <div ref={rowRef} data-ask-outcome="true" data-ask-thread-row="outcome" className="grid min-w-0 gap-2 px-1" onClickCapture={retry.onClickCapture}>
+    <p aria-hidden="true" className="flex min-w-0 items-start gap-1.5 text-[13px] leading-5 text-primary">
+      <AskOutcomeSeat kind={askOutcomeKind(line)} reveal={reveal} phase={retry.phase} onTurned={retry.onTurned} working={<EnergyMark view={ASK_WORKING_ENERGY} />} />
+      <span ref={lineRef} className="min-w-0 break-words">{line}</span>
+    </p>
     {action}
   </div>;
 }
@@ -304,9 +343,6 @@ export function AskRefusalChips({ point, removal, heal, getCommands, engine, sta
   </div>;
 }
 
-/** How long a row glides to its new place when the thread above the composer grows or shrinks. */
-const ASK_THREAD_GLIDE_MS = 200;
-
 /**
  * FLIP for the bottom-anchored thread: each row's place is measured in the scroll content after every commit and every
  * resize of the thread or its scroll area (the composer growing moves the thread too), and a row that moved plays the
@@ -322,7 +358,7 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
     if (!element) return;
     const scroller = element.closest<HTMLElement>('[data-ask-conversation-scroll]');
     const origin = scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : 0;
-    const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = motionStill();
     const next = new Map<string, Readonly<{ place: number; from: number; glide: Animation | null }>>();
     for (const row of element.querySelectorAll<HTMLElement>('[data-ask-row-id]')) {
       const id = row.dataset.askRowId!;
@@ -341,7 +377,7 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
       const from = seenAt - place;
       const glide = row.animate([{ transform: `translateY(${from.toFixed(1)}px)` }, { transform: 'translateY(0)' }],
         // Added on top of a row's own slide-up entrance, so a new row that also moves does not lose either motion.
-        { duration: ASK_THREAD_GLIDE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', composite: 'add' });
+        { duration: MOTION_MS.enter, easing: MOTION_EASE.settle, composite: 'add' });
       next.set(id, { place, from, glide });
     }
     places.current = next;
@@ -358,8 +394,47 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
   }, [root]);
 }
 
+/** After Undo: the History button is lit once where it stands (the landing half of `playEnergyDrain`, with no flight). */
+function lightAskHistoryOnce(target: Element | null): void {
+  const box = target?.getBoundingClientRect();
+  if (!box || !(box.width > 0 && box.height > 0)) return;
+  const light = document.createElement('span');
+  light.className = 'energy-landing';
+  light.setAttribute('aria-hidden', 'true');
+  const px = (value: number) => `${String(Math.round(value))}px`;
+  Object.assign(light.style, { left: px(box.left), top: px(box.top), width: px(box.width), height: px(box.height) });
+  const remove = () => { light.remove(); };
+  light.addEventListener('animationend', remove);
+  light.addEventListener('animationcancel', remove);
+  window.setTimeout(remove, 4000);
+  document.body.append(light);
+}
+
+const ASK_REVEALED_CHIPS = '[data-ask-follow-up], [data-ask-refusal-starters] button';
+
+/**
+ * Follow-up chips and the chips under a refusal arrive one after another (*reveal*, staggered), but only those that
+ * were not there on the previous commit: chips on screen when the thread opened, or still there after a re-render, stay
+ * still. The next-step row (`AskNextWords`) staggers its own chips and is not touched here.
+ */
+function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void {
+  const seen = useRef<ReadonlySet<Element> | null>(null);
+  useLayoutEffect(() => {
+    const chips = [...root.current?.querySelectorAll(ASK_REVEALED_CHIPS) ?? []].filter(chip => !chip.closest('[inert]'));
+    const before = seen.current;
+    seen.current = new Set(chips);
+    if (!before) return;
+    chips.filter(chip => !before.has(chip)).forEach((chip, index) => {
+      // Let go of the end frame once it has played, so the chip's own press scale is not held at `none`.
+      const reveal = playMotion(chip, 'reveal', { index });
+      // A stand-in `Element.animate` may hand back something that is not an Animation: then there is no end frame to let go.
+      if (typeof reveal?.addEventListener === 'function') reveal.addEventListener('finish', () => { reveal.cancel(); });
+    });
+  });
+}
+
 /** An earlier reply reads in two lines; one that runs longer becomes a button that shows all of it, so history never hides what Ask said. */
-function AskEarlierReply({ text }: Readonly<{ text: string }>) {
+function AskEarlierReply({ text, kept = false }: Readonly<{ text: string; /** A kept turn reads one step stronger than the rest. */ kept?: boolean }>) {
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
   const lineRef = useRef<HTMLElement | null>(null);
@@ -367,26 +442,42 @@ function AskEarlierReply({ text }: Readonly<{ text: string }>) {
     const line = lineRef.current;
     if (line && !open) setClipped(line.scrollHeight > line.clientHeight + 1);
   }, [text, open]);
-  const className = `justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 text-secondary ${open ? '' : 'line-clamp-2'}`;
+  const className = `justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 ${kept ? 'text-primary' : 'text-secondary'} ${open ? '' : 'line-clamp-2'}`;
   return clipped || open ? <button ref={node => { lineRef.current = node; }} type="button" aria-expanded={open} title={text}
     aria-description={open ? undefined : ASK_THREAD_COPY.showFullReply} onClick={() => setOpen(value => !value)} className={`focus-ring ${className}`}>{text}</button>
     : <p ref={node => { lineRef.current = node; }} title={text} className={className}>{text}</p>;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
-  // Only a change to `kept` while mounted plays it; reopening Ask on an old receipt does not.
-  const wasKept = useRef(replyKind === 'kept');
+  // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
+  // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
+  const previousKind = useRef(replyKind);
   useEffect(() => {
-    const kept = replyKind === 'kept';
-    if (kept && !wasKept.current) {
+    const history = () => document.querySelector('[data-ask-panel-rail-button="history"]');
+    if (replyKind === 'kept' && previousKind.current !== 'kept') {
       const photo = document.getElementById('canvas-workspace')?.getBoundingClientRect();
-      if (photo && photo.width > 0) playEnergyDrain({ x: photo.left + photo.width / 2, y: photo.top + photo.height / 2 }, document.querySelector('[data-ask-panel-rail-button="history"]'));
+      if (photo && photo.width > 0) playEnergyDrain({ x: photo.left + photo.width / 2, y: photo.top + photo.height / 2 }, history());
     }
-    wasKept.current = kept;
+    if (replyKind === 'undone' && previousKind.current !== 'undone') lightAskHistoryOnce(history());
+    previousKind.current = replyKind;
   }, [replyKind]);
   const threadRef = useRef<HTMLDivElement>(null);
   useAskThreadGlide(threadRef);
+  useAskChipsReveal(threadRef);
+  // The working line hands off to the reply in place: for one swap it stays over its place, fading, while the reply
+  // or outcome is said underneath. Not under reduced motion or without Web Animations (nothing would fade).
+  const workingNow = working && !question ? working : null;
+  const lastWorking = useRef(workingNow);
+  if (workingNow) lastWorking.current = workingNow;
+  const workingTop = useRef(0);
+  const workingPresence = usePresence(workingNow !== null, MOTION_MS.swap);
+  const workingLeaving = workingPresence.leaving && !question && lastWorking.current !== null && !motionStill()
+    && typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.animate === 'function';
+  useLayoutEffect(() => {
+    const row = workingNow ? threadRef.current?.querySelector<HTMLElement>('[data-ask-working]:not([inert])') : null;
+    if (row) workingTop.current = row.offsetTop;
+  });
   // A reply or outcome already on screen when the thread opened is shown at once; later ones are said.
   const spoken0 = useRef({ reply, outcome: outcome?.line ?? null });
   // Rows on screen when the thread opened stay still; rows added after slide up into place.
@@ -399,11 +490,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
   // A step "Undo that" set to zero is still in the graph but not on the photo, so it is not listed as a draft step.
-  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
+  // Each step carries its clause's operation kind, so the change list can draw a per-kind mark; one row per wording.
+  const draftStepWordings = new Set<string>();
+  const draftSteps: readonly AskChangeDoneRow[] = draftGraph ? draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
     view.brief?.clauses.filter(clause => clause.support === 'executable' && clause.operation?.kind === operation.kind
       && (clause.scope.kind === 'whole-photo' ? operation.scope.kind === 'whole-photo'
-        : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).map(clause => clause.wording) ?? []
-  ))] : [];
+        : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).flatMap(clause => clause.operation ? [{ wording: clause.wording, kind: clause.operation.kind }] : []) ?? []
+  ).filter(step => { const first = !draftStepWordings.has(step.wording); draftStepWordings.add(step.wording); return first; }) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   const listed: readonly AskMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
@@ -411,12 +504,16 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   for (const message of listed) if (message.role === 'user') latestRequestId = message.id;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
+  // A reopened thread marks where it left off: one divider above the first row added since, never above the first row.
+  const firstNewRow = mountedRows.current.size > 0 ? listed.findIndex(message => !mountedRows.current!.has(message.id)) : -1;
   // What the project chose before for photos held like this one: read only once Ask has replied in this thread.
   const askReplied = reply !== null || messages.some(message => message.role === 'assistant' || !!message.reply);
   const earlierLine = useAskProjectEarlierChoices(askReplied);
+  // A kept turn says Kept only while its Keep stands in History; one undone without its draft coming back does not.
+  const keepStanding = useAskKeepStanding();
   // E1-3: the conversation reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area
   // so the newest exchange sits directly above the composer.
-  return <div ref={threadRef} data-ask-conversation="true" className="grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
+  return <div ref={threadRef} data-ask-conversation="true" className="relative grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure.
         MAGIC1 A1: a conversation — the person's words, then Ask's one line. The request's number stays the item's name
@@ -424,13 +521,22 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {listed.length ? <ol className="grid min-w-0 grid-cols-1 gap-2">{listed.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
+      const fate = askTurnFate(message, keepStanding);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
       data-ask-request={ordinal !== null ? 'true' : undefined}
       className={`${ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}${mountedRows.current?.has(message.id) ? '' : ' animate-slide-up-fade'}`}>
+      {firstNewRow > 0 && listed[firstNewRow] === message ? <AskEarlierDivider /> : null}
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
-      <p title={message.text} className={`${ordinal !== null ? ASK_REQUEST_BUBBLE_CLASS : ''} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
+      {ordinal !== null ? <div data-ask-turn-row="true" className={ASK_TURN_ROW_CLASS}>
+        <p data-ask-turn-bubble="true" title={message.text} style={ASK_TURN_BUBBLE_STYLE} className={`${ASK_REQUEST_BUBBLE_CLASS} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
+        {/* Not on the request still running, nor on one only acknowledged: neither has words Ask has finished with. */}
+        {onUseRequestAsDraft && message.id !== acknowledged?.id && !(working && message.id === latestRequestId)
+          ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={onReviewRequestReplacement ?? onUseRequestAsDraft}
+            label={onReviewRequestReplacement ? ASK_TURN_ACTIONS_COPY.againReview : undefined} disabledReason={requestDraftDisabledReason} reasonId={requestDraftReasonId} /> : null}
+      </div>
+      : <p title={message.text} className={` ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>}
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
       {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
         <summary className="focus-ring cursor-pointer">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
@@ -443,39 +549,26 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         })}</ul>
       </details> : null}
       {/* An earlier exchange's reply is Ask's words, so it sits under the bubble at the left, not inside it. */}
-      {message.discarded ? <p className="justify-self-stretch truncate px-1 text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <AskEarlierReply text={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} /> : null}
+      {message.discarded ? <div data-ask-turn-fate="discarded" className="flex min-w-0 items-start gap-1 justify-self-stretch">
+          <AskTurnMark fate="discarded" /><p className="min-w-0 flex-1 truncate px-1 text-[11px] leading-5 text-muted">{ASK_COPY.discarded}</p></div>
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
+          {fate ? <AskTurnMark fate={fate} /> : null}
+          <div className="grid min-w-0 flex-1"><AskEarlierReply kept={fate === 'kept'} text={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} /></div></div> : null}
     </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
       {questionActions}
     </div> : null}
     {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
-    {working && !question ? <AskWorking line={working.line} action={replyAction ? <>{working.action}{replyAction}</> : working.action} />
+    {workingNow ? <AskWorking line={workingNow.line} action={replyAction ? <>{workingNow.action}{replyAction}</> : workingNow.action} />
+      : workingLeaving ? <AskWorking line={lastWorking.current!.line} action={lastWorking.current!.action} leaving={{ top: workingTop.current }} /> : null}
+    {working && !question ? null
       : outcome && !question ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : (messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
-    {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
-      data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
-      <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>
-      <ol className="list-decimal space-y-0.5 pl-5">{draftSteps.map(step => <li key={step} className="break-words">{step}</li>)}</ol>
-    </section> : null}
-    {unmet.length > 0 ? <section className="rounded border border-warn-border bg-warn-surface p-3" aria-label={ASK_COPY.remaining} data-ask-unmet-steps="true">
-      {/* CP1 §8 / R70: "Partial Draft" is the disposition of this result, not a count of the
-          clauses listed below. A clause carried in from an earlier submission that the current
-          request never claimed leaves the result complete, so the card goes back to naming what
-          is still to address — which is also what its own accessible name says. */}
-      <h3 className="font-medium">{view.decision?.kind === 'partial' ? ASK_COPY.partial : ASK_COPY.remaining}</h3>
-      <ul className="mt-2 grid gap-2">{unmet.map(clause => <li key={clause.clauseId} className="grid gap-1">
-        <p className="break-words">{clause.wording}</p>
-        <p className="text-[11px] text-secondary">{ASK_SUPPORT_COPY[clause.support]}</p>
-        {/* CP1 §5: "ignore the dress constraint" removes only that clause. The same correction as
-            a control, so an unmet clause a person has stopped wanting has one honest way out. */}
-        {withdrawable && askWithdrawableClause(clause) ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
-          aria-label={askWithdrawLabel(clause.wording)} disabled={!view.actions['withdraw-clause'].enabled}
-          onClick={() => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); }}>{ASK_COPY.withdraw}</button> : null}
-      </li>)}</ul>
-    </section> : null}
+    <AskChangeList done={draftSteps} partial={view.decision?.kind === 'partial'} withdrawEnabled={view.actions['withdraw-clause'].enabled}
+      onAnswer={onUseWordsAsDraft} answerDisabledReason={wordsDraftDisabledReason} open={unmet.map(clause => ({ id: clause.clauseId, wording: clause.wording, note: ASK_SUPPORT_COPY[clause.support],
+        onWithdraw: withdrawable && askWithdrawableClause(clause) ? () => { onWithdrawClause({ type: 'withdraw-clause', clauseId: clause.clauseId, context }); } : null }))} />
     {followUps}
   </div>;
 }
@@ -509,14 +602,14 @@ export function AskRequestOptions({ view, messages = [], onUseRequestAsDraft, on
   return <div data-ask-request-options="true" className="grid gap-1 text-[12px] leading-5 text-primary">
     {reuse && (onReviewRequestReplacement || requestDraftDisabledReason) ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
       {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
-    {reuse ? <ul className="grid gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
+    {reuse ? <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">{requests.map(({ message, ordinal }) => <li key={message.id} className="flex items-center gap-2 px-2">
       <p className="min-w-0 flex-1 truncate text-secondary">{`“${message.text}”`}</p>
       {onReviewRequestReplacement
-      ? <button type="button" className={ASK_CONTROL_CLASS}
+      ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`}
         aria-label={askReviewRequestReplacementLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftReasonId}
         onClick={event => onReviewRequestReplacement(message.id, event.currentTarget)}>{ASK_COPY.reviewReplacement}</button>
-      : onUseRequestAsDraft ? <button type="button" className={ASK_CONTROL_CLASS}
+      : onUseRequestAsDraft ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`}
         aria-label={askUseRequestLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
         onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}</li>)}</ul> : null}

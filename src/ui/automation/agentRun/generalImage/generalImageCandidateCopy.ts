@@ -27,6 +27,7 @@ export const GENERAL_IMAGE_CANDIDATE_COPY = {
   filmstrip: 'Image options',
   option: (number: number) => `Option ${String(number)}`,
   keys: 'Hover to compare. Use ← / → or 1–3 to choose.',
+  keyWords: { hover: 'Hover to compare. Press', or: 'or', choose: 'to choose.' },
   ready: (ready: number, requested: number, sent?: number) => {
     const words = (count: number) => ['Zero', 'One', 'Two', 'Three'][count] ?? String(count);
     const missing = requested - ready;

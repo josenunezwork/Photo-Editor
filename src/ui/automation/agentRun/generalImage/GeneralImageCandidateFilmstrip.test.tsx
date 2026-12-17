@@ -10,15 +10,39 @@ const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: {
 function Fixture() { const [selectedId, select] = useState('candidate-1'); return <GeneralImageCandidateFilmstrip candidates={candidates} selectedId={selectedId} busy={false} onSelect={select} />; }
 afterEach(() => { cleanup(); localStorage.clear(); });
 describe('candidate filmstrip', () => {
-  it('shows the keyboard hint once per device and leaves notes out of compact canvas controls', () => {
+  it('shows a standing key line in the strip and leaves it and the ring out of compact canvas controls', () => {
     const first = render(<GeneralImageCandidateNotes />);
-    expect(screen.getByText(COPY.keys)).toBeTruthy();
+    expect(first.container.querySelectorAll('kbd').length).toBe(4);
     first.unmount();
     const second = render(<GeneralImageCandidateNotes />);
-    expect(screen.queryByText(COPY.keys)).toBeNull();
+    expect(second.container.querySelectorAll('kbd').length).toBe(4);
     second.unmount();
-    render(<GeneralImageCandidateFilmstrip compact candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
-    expect(screen.queryByText(COPY.keys)).toBeNull();
+    const { container } = render(<GeneralImageCandidateFilmstrip compact candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
+    expect(container.querySelector('kbd')).toBeNull();
+    expect(container.querySelector('[data-general-image-ring]')).toBeNull();
+    expect(container.querySelector('[data-glide-target]')).toBeNull();
+    expect(screen.getAllByRole('button')[0]!.className).toContain('h-8 w-9');
+  });
+  it('sizes thumbnails at 64x48 and moves the ring target with the selection', () => {
+    const { container } = render(<Fixture />);
+    const group = screen.getByRole('group', { name: COPY.filmstrip });
+    expect(screen.getByRole('button', { name: COPY.option(1) }).className).toContain('h-12 w-16');
+    expect(container.querySelectorAll('[data-general-image-ring]').length).toBe(1);
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    expect(screen.getByRole('button', { name: COPY.option(2) }).getAttribute('data-glide-target')).toBe('candidate-2');
+    expect(container.querySelectorAll('[data-general-image-selected-check]').length).toBe(1);
+    expect(screen.getByRole('button', { name: COPY.option(2) }).querySelector('[data-general-image-selected-check]')).toBeTruthy();
+  });
+  it('fills each thumbnail with the photo and keeps the number bottom right in both sizes', () => {
+    for (const compact of [false, true]) {
+      const { container, unmount } = render(<GeneralImageCandidateFilmstrip compact={compact} candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
+      const first = container.querySelector('button')!;
+      expect(first.querySelector('img')!.className).toContain('object-cover');
+      expect(first.querySelector('img')!.className).not.toContain('object-contain');
+      const number = [...first.querySelectorAll('span')].find(span => span.textContent === '1')!;
+      expect(number.className).toContain('bottom-0 right-0');
+      unmount();
+    }
   });
   it('switches with arrows, number keys, focus and hover', () => {
     render(<Fixture />);
@@ -51,6 +75,37 @@ it('offers only the existing options: no paid try-more control or hold', () => {
   const { container } = render(<GeneralImageCandidateFilmstrip candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
   expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([COPY.option(1), COPY.option(2), COPY.option(3)]);
   expect(container.querySelector('[data-general-image-paid-hold]')).toBeNull();
+});
+
+describe('draft arrival and sheen ids', () => {
+  const media = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  afterEach(() => { vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; });
+  const strip = (count: number, selectedId = 'candidate-1') => <GeneralImageCandidateFilmstrip candidates={[...candidates, { ...candidates[0]!, id: 'candidate-4' }].slice(0, count)} selectedId={selectedId} busy={false} onSelect={vi.fn()} />;
+  it('animates only a draft that was not there at mount', () => {
+    media(false);
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    const view = render(strip(3));
+    expect(animate).not.toHaveBeenCalled();
+    view.rerender(strip(4));
+    expect(animate).toHaveBeenCalledTimes(1);
+  });
+  it('plays no arrival under reduced motion', () => {
+    media(true);
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
+    const view = render(strip(3));
+    view.rerender(strip(4));
+    expect(animate).not.toHaveBeenCalled();
+  });
+  it('gives each drafting slot its own gradient id', () => {
+    media(false);
+    const copy = { tries: 'Tries', drafting: 'Drafting…', label: (n: number, s: string) => `${String(n)} ${s}`, state: { checking: 'C', flagged: 'F', passed: 'P' } };
+    const { container } = render(<><GeneralImageTriesStrip candidates={[]} states={new Map()} drafting selectedId={null} busy={false} onSelect={vi.fn()} copy={copy} /><GeneralImageTriesStrip candidates={[]} states={new Map()} drafting selectedId={null} busy={false} onSelect={vi.fn()} copy={copy} /></>);
+    const ids = [...container.querySelectorAll('linearGradient')].map(node => node.id);
+    expect(ids.length).toBe(2);
+    expect(new Set(ids).size).toBe(2);
+  });
 });
 
 describe('tries strip while a run is active', () => {

@@ -284,3 +284,14 @@ it('moves Strength with the pointer and sends once on release', () => {
   pointer(slider, 'pointerup', 60);
   expect(fake.strength).toHaveBeenCalledExactlyOnceWith(0.3);
 });
+
+it('lays the next actions out as a wrapping row of pills, with drawn glyphs only on Try again and Undo', () => {
+  render(<GeneralImageFollowups session={steps(2, 2)} />);
+  const row = document.querySelector('[data-general-image-followup-chips="true"]')!;
+  expect(row.className).toContain('flex-wrap');
+  const chips = within(row as HTMLElement).getAllByRole('button');
+  expect(chips.map(chip => chip.textContent)).toEqual([COPY.detail, COPY.less, COPY.retry, COPY.undo]);
+  for (const chip of chips) expect(chip.className).toContain('rounded-full');
+  expect(chips.map(chip => chip.querySelector('svg')?.getAttribute('data-ask-glyph') ?? null)).toEqual([null, null, 'again', 'return']);
+  for (const glyph of row.querySelectorAll('svg')) expect(glyph.getAttribute('aria-hidden')).toBe('true');
+});

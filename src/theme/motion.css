@@ -1,0 +1,9 @@
+:root{--mo-press:90ms;--mo-swap:160ms;--mo-enter:var(--motion-slow);--mo-arrive:var(--motion-ai-enter);--mo-reveal:var(--energy-reveal);--mo-handoff:var(--energy-drain);--mo-exit:var(--motion-fast);--mo-tempo:var(--energy-turn);--mo-stagger:40ms;--mo-rise:var(--motion-distance);--mo-press-scale:.97}
+@media (prefers-reduced-motion:reduce){:root{--mo-press:1ms;--mo-swap:1ms;--mo-enter:1ms;--mo-arrive:1ms;--mo-exit:1ms;--mo-rise:0px;--mo-stagger:0ms;--mo-press-scale:1}}
+@keyframes mo-reveal{from{opacity:0;transform:translateY(var(--mo-rise))}}
+@keyframes mo-tick{from{stroke-dashoffset:1}}
+:root .mo-press{transition:transform var(--mo-press),background-color var(--mo-swap),color var(--mo-swap),border-color var(--mo-swap);transition-timing-function:var(--ease-out)}
+:root .mo-press:active:not(:disabled,[aria-disabled=true]){transform:scale(var(--mo-press-scale))}
+.mo-reveal{animation:mo-reveal var(--mo-arrive) var(--ease-ai) calc(min(var(--mo-i,0),5)*var(--mo-stagger)) backwards}
+.mo-tick{stroke-dasharray:1;animation:mo-tick 220ms var(--ease-out)}
+:root[data-mo-paused] [data-mo-loop]{animation-play-state:paused}

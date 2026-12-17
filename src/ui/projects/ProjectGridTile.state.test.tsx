@@ -68,6 +68,21 @@ describe('one state per grid card', () => {
     expect(reads.count).toBe(1);
   });
 
+  it('draws the reason in place of the plain dot once it is read, and keeps the dot until then', async () => {
+    useAutomationJobsStore.setState({ jobs: [job('run', ['bottle'])] });
+    reads.items = [item(0, 'bottle', ['shadow-policy-conflict'])];
+    const { container } = renderTile(photo('bottle'), 'needs-check');
+    const state = () => container.querySelector('[data-project-look-state="needs-check"]');
+    expect(state()?.querySelector('svg[data-project-look-glyph="needs-check"]')).not.toBeNull();
+    expect(state()?.querySelector('[data-project-hold-glyph]')).toBeNull();
+    await waitFor(() => expect(state()?.querySelector('svg[data-project-hold-glyph="light"]')).not.toBeNull());
+    expect(state()?.querySelector('[data-project-look-glyph]')).toBeNull();
+    const glyph = state()!.querySelector('svg[data-project-hold-glyph]')!;
+    expect(glyph.getAttribute('aria-hidden')).toBe('true');
+    expect(glyph.getAttribute('class')).toContain('text-warn');
+    expect(state()?.querySelectorAll('svg')).toHaveLength(1);
+  });
+
   it('says Open to check when the held photo carries no reason it can name', async () => {
     useAutomationJobsStore.setState({ jobs: [job('run', ['lamp'], 2)] });
     reads.items = [item(0, 'lamp', null, 'engine said no')];

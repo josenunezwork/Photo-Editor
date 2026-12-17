@@ -206,14 +206,14 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn(), imageRouteAvailable: true })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
   });
 
   it('shows image starting points without enabling an image service or requiring a connection', () => {
     const onDraftChange = vi.fn();
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''));
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''));
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
@@ -290,6 +290,26 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
   });
 
+  it('follows a draft, a Keep and a Discard with next steps that send through the box', async () => {
+    const base = await creativeAssignmentCheckedViewFixtureV1();
+    const messages = [{ id: 'turn-1', role: 'user' as const, text: 'make it warmer', unkept: true, replyDrafted: true }];
+    const onInput = vi.fn(), onDraftChange = vi.fn();
+    const mounted = render(<AskExperience {...props({ view: base, messages, onInput, onDraftChange })} />);
+    // Beside "A bit more / less" one step fits; neither repeats a kind the draft already has.
+    expect(document.querySelector('[data-ask-next-words="draft"]')?.textContent).toBe('More Contrast');
+    mounted.rerender(<AskExperience {...props({ view: { ...base, publication: 'committed' }, messages, onInput, onDraftChange })} />);
+    expect(screen.getByText(ASK_COPY.keptReceipt)).toBeTruthy();
+    expect(document.querySelector('[data-ask-next-words="kept"]')?.textContent).toBe('NextMore ContrastMore VibrantVignette');
+    fireEvent.click(screen.getByRole('button', { name: 'More Vibrant' }));
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Make it more vibrant', context: base.inputContext }));
+    const discarded = { ...base, currentDraft: null, presentation: 'live-document' as const };
+    mounted.rerender(<AskExperience {...props({ view: discarded, messages: [{ ...messages[0], discarded: true }], onInput, onDraftChange })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.tryAgain }));
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'make it warmer', context: base.inputContext }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.editWords }));
+    expect(onDraftChange).toHaveBeenLastCalledWith({ text: 'make it warmer', context: base.inputContext });
+  });
+
   it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id immediately on focus and hover without duplicate previews', async starter => {
     const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(async () => null) };
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
@@ -338,10 +358,10 @@ describe('Ask controlled continuity and admission', () => {
     await waitFor(() => expect(photo.endAudition).toHaveBeenCalledOnce());
   });
 
-  it('withdraws the starters once the composer holds words', () => {
+  it('dims the starters, rather than withdrawing them, once the composer holds words', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null });
     render(<AskExperience {...props({ view, draft: { text: 'Warmer', context: view.inputContext } })} />);
-    expect(screen.queryByRole('group', { name: ASK_COPY.starters })).toBeNull();
+    expect(screen.getByRole('group', { name: ASK_COPY.starters }).closest<HTMLElement>('[data-ask-stage]')?.dataset.askStage).toBe('typing');
   });
 
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {
@@ -383,7 +403,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace(/Paid$/u, ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -1075,7 +1095,7 @@ describe('Ask after a request (UX10)', () => {
     const content = options.querySelector('summary')!.nextElementSibling!;
     expect(content.className).toContain('absolute');
     expect(content.className).toContain('w-80');
-    expect(content.className).toContain('max-h-[calc(100vh-96px)]');
+    expect(content.className).toContain('max-h-[calc(100dvh-160px)]');
     expect(content.className).toContain('overflow-y-auto');
     const header = document.querySelector('[data-ask-header-band="true"]')!;
     expect(header.className).toContain('h-11');
@@ -1132,7 +1152,7 @@ describe('Ask after a request (UX10)', () => {
     expect(document.activeElement).toBe(box);
   });
 
-  it('leaves More Options open while a person changes the view or involvement, or reads an option it holds', async () => {
+  it('closes More Options onto a picked view, and leaves it open while a person changes involvement or reads an option it holds', async () => {
     const view = await creativeAssignmentCheckedViewFixtureV1();
     const onBodyChange = vi.fn();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
@@ -1141,7 +1161,9 @@ describe('Ask after a request (UX10)', () => {
     const options = openOptions();
     fireEvent.click(within(options).getByRole('radio', { name: ASK_COPY.context }));
     expect(onBodyChange).toHaveBeenCalledExactlyOnceWith('context');
-    expect(options.open).toBe(true);
+    // A picked view closes the menu so the body it changed is seen.
+    expect(options.open).toBe(false);
+    openOptions();
     const involvement = within(options).getByRole('combobox');
     const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
     proto.hasPointerCapture ??= () => false; proto.setPointerCapture ??= () => undefined;
@@ -1361,7 +1383,7 @@ it('does not retain the old reply while a successor is queued or still rendering
   expect(onReply).toHaveBeenCalledExactlyOnceWith('New reply.', true);
 });
 
-it('puts the first-screen invitation and chips in the body and preserves the composer after a request', () => {
+it('puts the first-screen invitation and chips in the body and preserves the composer after a request', async () => {
   const empty = creativeAssignmentViewFixtureV1({ brief: null });
   const mounted = render(<AskExperience {...props({ view: empty })} />);
   const composer = screen.getByRole('textbox');
@@ -1370,7 +1392,9 @@ it('puts the first-screen invitation and chips in the body and preserves the com
   expect(starters.closest('[data-ask-composer-band]')).toBeNull();
   expect(screen.getByText(ASK_STARTING_POINTS_COPY.intro)).toBeTruthy();
   mounted.rerender(<AskExperience {...props()} />);
-  expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull();
+  // The request folds the invitation away: inert while it goes, then gone.
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.intro).closest('[inert]')).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull());
   expect(screen.getByRole('textbox')).toBe(composer);
 });
 
@@ -2150,6 +2174,19 @@ describe('an engine-only request with no engine drafts its on-device version', (
     expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersion('Blurred background'));
   });
 
+  it('says no draft was made, and offers the engine, when no on-device version can be drafted', async () => {
+    const words = 'Replace the background with a sunny beach';
+    const sent: string[] = [], onConnectEngine = vi.fn();
+    const mounted = render(<Harness words={words} sent={sent} onConnectEngine={onConnectEngine} answer={(_text, revision) => hintFor(words, revision)} />);
+    await send(mounted.container);
+    expect(sent).toEqual([expect.stringMatching(/^(?:submit|steer):/u), 'submit:Make the background white', 'submit:Blur the background']);
+    // Nothing is on the photo, so nothing in the thread may say it is.
+    expect(document.body.textContent).not.toMatch(/here is the on-device version/iu);
+    expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.onDeviceVersionUnavailable);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.connectEngine }));
+    expect(onConnectEngine).toHaveBeenCalledWith(words);
+  });
+
   it('drafts warmer, brighter light and then keeps it to the named side', async () => {
     const words = 'Add soft morning light from left and realistic cast shadow';
     const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -2325,8 +2362,11 @@ describe('starting point honesty', () => {
     const chips = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter]'));
     const engine = chips.filter(chip => chip.getAttribute('data-ask-starter') === 'engine');
     expect(engine.length).toBeGreaterThan(0);
-    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
-    expect(chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device').some(chip => chip.textContent?.includes('✦'))).toBe(false);
+    for (const chip of engine) {
+      expect(chip.querySelector('[data-ask-glyph]')).not.toBeNull();
+      expect(chip.querySelector('[data-ask-glyph-spark]')?.getAttribute('fill')).toBe('var(--ask)');
+    }
+    for (const chip of chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device')) expect(chip.querySelector('[data-ask-glyph-spark]')?.getAttribute('fill') ?? '').not.toBe('var(--ask)');
     expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(ASK_ENGINE_STARTERS.length + ASK_IMAGE_STARTERS.length);
     for (const id of ['white-background', 'contact-shadow', 'recolor']) {
       const chip = engine.find(c => c.textContent?.includes(ASK_ENGINE_STARTERS.find(s => s.id === id)!.label));
@@ -2334,7 +2374,7 @@ describe('starting point honesty', () => {
       expect(chip?.getAttribute('title')).toBe(ASK_COPY.starterMayUsePaid);
     }
     expect(engine.find(c => c.textContent?.includes('Remove'))?.getAttribute('title')).toBe('Uses paid image generation');
-    const labels = chips.map(chip => chip.textContent?.replace('✦', '').replace(/Paid$/u, '').trim().toLowerCase());
+    const labels = chips.map(chip => chip.textContent?.replace(/Paid$/u, '').trim().toLowerCase());
     expect(new Set(labels).size).toBe(labels.length);
   });
 });
@@ -2345,7 +2385,7 @@ it('shows no Paid badge on engine chips when the image route is unknown or block
     const { unmount } = render(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter: vi.fn(), onSendToEngine: vi.fn(), imageRouteAvailable })} />);
     const engine = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter="engine"]'));
     expect(engine.length).toBeGreaterThan(0);
-    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
+    for (const chip of engine) expect(chip.querySelector('[data-ask-glyph]')).not.toBeNull();
     expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(0);
     unmount();
   }
@@ -2358,4 +2398,62 @@ it('says what the engine does next and Docker before setup, as a secondary butto
     messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
   const button = screen.getByRole('button', { name: ASK_COPY.connectEngine });
   expect(button.className).not.toContain('bg-ask-action');
+});
+
+describe('Ask starting points while typing and on Send', () => {
+  function StageHarness() {
+    const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+    const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+    const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+    return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onInput: input => {
+      if (input.type !== 'submit' && input.type !== 'steer') return;
+      setMessages(current => [...current, { id: String(current.length), role: 'user', text: input.text }]);
+      setDraft({ text: '', context: null });
+      setView(creativeAssignmentViewFixtureV1());
+    } })} />;
+  }
+  const stage = () => document.querySelector('[data-ask-starters]')?.closest<HTMLElement>('[data-ask-stage]') ?? null;
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('dims the starters while words are in the box, restores the same block when emptied, and folds it after Send', async () => {
+    render(<StageHarness />);
+    const block = stage()!;
+    expect(block.dataset.askStage).toBe('rest');
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'w' } });
+    expect(stage()).toBe(block);
+    expect(block.dataset.askStage).toBe('typing');
+    // Dimmed, not disabled: the looks are still buttons a person can reach.
+    expect(within(block).getByRole('button', { name: ASK_STARTERS[0]!.label })).toBeTruthy();
+    fireEvent.change(field, { target: { value: '' } });
+    expect(stage()).toBe(block);
+    expect(block.dataset.askStage).toBe('rest');
+    fireEvent.change(field, { target: { value: 'warmer' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(block.dataset.askStage).toBe('folding');
+    expect(block.hasAttribute('inert')).toBe(true);
+    expect(block.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('button', { name: ASK_STARTERS[0]!.label })).toBeNull();
+    // No transitionend in jsdom: the timeout fallback unmounts the folded copy.
+    await waitFor(() => expect(document.querySelector('[data-ask-starters]')).toBeNull());
+  });
+
+  it('unmounts the starters at once on Send under reduced motion', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(<StageHarness />);
+    await act(async () => {});
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'warmer' } });
+    expect(stage()?.dataset.askStage).toBe('typing');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(document.querySelector('[data-ask-starters]')).toBeNull();
+    expect(document.querySelector('[data-ask-stage]')).toBeNull();
+  });
+
+  it('removes the starters at once when they leave without a send', () => {
+    const mounted = render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }) })} />);
+    expect(stage()).not.toBeNull();
+    mounted.rerender(<AskExperience {...props({ view: noSource() })} />);
+    expect(document.querySelector('[data-ask-stage]')).toBeNull();
+  });
 });
