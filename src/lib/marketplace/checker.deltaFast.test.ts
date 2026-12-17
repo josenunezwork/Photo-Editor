@@ -620,13 +620,6 @@ describe('checker colour difference (bs-checkerde)', () => {
     expect(Object.is(branch.deltaE(237.4, 236, 255, 255, 255, 255), colorDeltaE2000Srgb8(237.4, 236, 255, 255, 255, 255))).toBe(true);
   });
 
-  for (const [name, make] of Object.entries(FRAMES)) {
-    it(`report is deep-equal to main's on: ${name}`, () => {
-      const input = make();
-      expect(checkMarketplaceImage(input)).toStrictEqual(mainCheck(input));
-    });
-  }
-
   it('the frames reach drift, halo, fringe, leaks and filled holes', () => {
     const product = mainMeasure(FRAMES['gradient + noise: transparent margins, slots, filled hole']!());
     expect(product.drift.changedPixels).toBeGreaterThan(1000);

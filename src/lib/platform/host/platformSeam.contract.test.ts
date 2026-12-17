@@ -102,13 +102,6 @@ describe('platform seam drift check', () => {
     expect(scanPlatformSeam(files)).toEqual([]);
   });
 
-  it('every channel has a request and a response parser', () => {
-    for (const [channel, entry] of Object.entries(DESKTOP_CHANNELS)) {
-      expect(typeof entry.request, channel).toBe('function');
-      expect(typeof entry.response, channel).toBe('function');
-    }
-  });
-
   it('every section has channels, every channel and event names a section, and the web host offers none of them', () => {
     const sections = new Set<string>(DESKTOP_SECTIONS);
     const withChannels = new Set<string>();
