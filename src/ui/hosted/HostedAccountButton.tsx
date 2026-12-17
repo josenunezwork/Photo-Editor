@@ -2,7 +2,6 @@ import { useState } from 'react';
 
 import {
   CreditCard,
-  LoaderCircle,
   LogOut,
   ShieldCheck,
   Sparkles,
@@ -13,6 +12,7 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { useHostedAccess } from './HostedAccessContext';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export function HostedAccountButton() {
   const hosted = useHostedAccess();
@@ -78,7 +78,7 @@ export function HostedAccountButton() {
           }}
           type="button"
         >
-          {hosted.billingBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
+          {hosted.billingBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <CreditCard aria-hidden="true" className="h-4 w-4" />}
           {paid ? 'Manage subscription' : 'Review Pro options'}
         </button>
         {!paid ? <p className="mt-2 text-[10px] leading-4 text-muted">The current price, taxes, and renewal terms are shown by Stripe before you pay.</p> : null}
@@ -146,7 +146,7 @@ export function HostedAccountButton() {
           onClick={() => void confirmDeletion()}
           type="button"
         >
-          {hosted.deleteBusy ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
+          {hosted.deleteBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
           {hosted.deleteBusy ? 'Deleting hosted account…' : 'Permanently delete hosted account'}
         </button>
       </Dialog>

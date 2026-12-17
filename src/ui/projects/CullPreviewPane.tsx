@@ -1,6 +1,6 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 
-import { ImageIcon, Loader2 } from 'lucide-react';
+import { ImageIcon } from 'lucide-react';
 
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -27,6 +27,7 @@ import {
   CULL_PREVIEW_ZOOMED,
   CULL_PREVIEW_ZOOMED_INACTIVE,
 } from './cullPreviewCopy';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export function CullPreviewPane({
   current,
@@ -139,7 +140,7 @@ export function CullPreviewPane({
         <span aria-live="polite" className="text-[12px] text-on-canvas" role="status">
           {preview.loading ? (
             <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
-              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
               {CULL_PREVIEW_LOADING}
             </span>
           ) : null}
