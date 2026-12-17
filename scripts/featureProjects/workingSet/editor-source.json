@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "66ab5a969ea744903606dc012a65c3fc03b9bbb5",
-  "editorRevision": "66ab5a969ea744903606dc012a65c3fc03b9bbb5",
+  "qualifiedBase": "0726bf3881e008d414e51612b7556f55374cb0e2",
+  "editorRevision": "0726bf3881e008d414e51612b7556f55374cb0e2",
   "files": [
     {
       "path": "index.html",
@@ -18531,13 +18531,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
-      "sha256": "2119c97c1dfb4f6ddd18479d489796895498e870cd18838d95522f2b21d35fe2",
-      "bytes": 23447
+      "sha256": "1077ef431f3a66c20c8c1aaf2e4ce97621feada455e13311ebad584778a062c3",
+      "bytes": 23764
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "e4524377383cdf69063e631bc38bb801e6713f0eddf5dd15e5a599e12d0e0ae5",
-      "bytes": 25302
+      "sha256": "c4a90005ae0ec74c786d9baa7eeb3be894d85c755d8dd532b0cdff1942ae672d",
+      "bytes": 25567
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
