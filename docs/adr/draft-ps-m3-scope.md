@@ -33,12 +33,15 @@ person brings them back. It must survive a reload and a restart.
    run (and saves nothing) when every photo is left alone.
 6. **Only a photo with no result.** A photo with a draft, a ready or kept result, a check waiting, or a fix cannot be
    left alone (`none → left-alone` is the only legal move into that state).
-7. **Before a look exists.** The choice is held on the page and written under the look's id when the look is first
-   used, once.
+7. **Before a look exists.** The choice is held on the page (and in the tab's session storage, so a reload keeps it)
+   and written under the look's id when the look is first used, once, from the strip or from Looks > Apply.
 8. **A record write never blocks.** A refused write still holds for the visit; a failed or partial read shows the
    photo as waiting, which is safe because a run only makes drafts.
 9. **Still the person's photos.** Exports include left-alone photos as they are. Nothing is deleted or hidden.
    Removing the project permanently removes these rows with the rest of its record.
+10. **One set for every count.** The page counts a photo as left alone only while it is still in the project and still
+   has no result; the band, the line, the filter, Details and Looks > Apply read that one set. Looks > Apply leaves
+   those photos out of its whole-project, new and waiting scopes and says how many before it runs.
 
 ## Not decided here
 

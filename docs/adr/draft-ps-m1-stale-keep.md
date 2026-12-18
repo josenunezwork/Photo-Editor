@@ -59,10 +59,9 @@ A kept photo could otherwise differ from the look the person now sees under that
 
 ## Not decided here
 
-- Until the copy owner adds a sentence for a changed look, one photo refused in Review or by hand shows the existing
-  `stale-look` sentence, which speaks of an earlier version of the editor and does not say to use the look again.
-  Keep already names the cause (`onStaleLook`), so the caller can choose that sentence when the cause is
-  `look-changed` and keep today's sentence for `editor-updated`.
+- Settled at mount: Review passes `onStaleLook`. A card refused for `look-changed` reads "Made with an earlier version
+  of the look. Use the look on it again to keep it.", and a line above the cards offers Apply Updated Look (the
+  newest version). `editor-updated` keeps today's sentence.
 - The hub's "Look out of date" status follows the saved look's own stale flag, not this rule.
 - A draft made by deliberately running an older saved version (Run again on an earlier version in the look's list)
   is refused whenever a newer version with other content is saved, even one saved before the run. The rule cannot
