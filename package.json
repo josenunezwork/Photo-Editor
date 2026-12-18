@@ -95,6 +95,8 @@
     "engine:draft-choice": "vite-node scripts/engine-eval/draftChoiceEval.ts --dump \"$HOME/.gimpshop-tools/engine-captures/dev/choicebank\" --allow-incomplete",
     "engine:replay-ab": "vite-node --script scripts/engine-eval/replayAb.ts",
     "engine:doctor": "node scripts/engine-launch.mjs --doctor",
+    "standin:engine": "vite-node scripts/standin/engine.ts",
+    "flow:group": "vite-node scripts/standin/run.ts",
     "dev:engine": "VITE_AGENTIC_BUILD=true node node_modules/vite/bin/vite.js --host 127.0.0.1",
     "automation:image-worker:qualify": "vite-node scripts/generalImageWorker/qualifyDocker.ts",
     "automation:image-worker:qualify-task": "VITE_AGENTIC_BUILD=true vite-node scripts/generalImageWorker/qualifyTask.ts",

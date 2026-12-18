@@ -13,7 +13,19 @@ import { loadStandinScenario } from './scenario';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..', '..');
 const STANDIN = join(ROOT, 'scripts', 'standin');
-const ENTRIES = readdirSync(STANDIN).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => join(STANDIN, name));
+const OWN_FILES = readdirSync(STANDIN).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => join(STANDIN, name));
+/**
+ * The engine's entry points: what `npm run standin:engine` loads and what a run starts in-process. The walk follows
+ * their imports, so every stand-in file the engine can reach is held to the no-outbound rule below.
+ */
+const ENTRIES = [join(STANDIN, 'engine.ts'), join(STANDIN, 'backend.ts')];
+/**
+ * The scripted run's own files that the engine never loads: the run (it starts and polls the dev server on loopback),
+ * the page helper and the page seed (they run in the dev page). They may make loopback requests, never another host.
+ */
+let engineGraph: ReturnType<typeof moduleGraph> | null = null;
+const engineFiles = () => (engineGraph ??= moduleGraph(ENTRIES)).files;
+const HARNESS_FILES = () => OWN_FILES.filter(file => !engineFiles().has(file));
 
 /** Modules that read credentials, launch the keyed engine, or call a model or image provider: never loaded. */
 const FORBIDDEN_FILES: readonly RegExp[] = [
@@ -107,9 +119,23 @@ describe('the stand-in engine boundary', () => {
   });
 
   it('names no outbound request API in its own files', () => {
-    for (const file of ENTRIES) {
+    const reached = OWN_FILES.filter(file => engineFiles().has(file));
+    // Every engine file is walked; a list that lost one would pass vacuously.
+    expect(reached.map(file => relative(STANDIN, file)).sort()).toEqual(expect.arrayContaining(['backend.ts', 'engine.ts', 'identify.ts', 'journal.ts', 'pictures.ts', 'scenario.ts']));
+    for (const file of reached) {
       const text = readFileSync(file, 'utf8');
       expect(text, relative(ROOT, file)).not.toMatch(/\bfetch\s*\(|node:https|from 'node:http'|XMLHttpRequest|WebSocket|process\.env/);
+    }
+  });
+
+  it('lets the scripted run\'s other files name loopback addresses only', () => {
+    const harness = HARNESS_FILES().map(file => relative(STANDIN, file));
+    expect(harness).toEqual(expect.arrayContaining(['flow.ts', 'pageRun.ts', 'run.ts']));
+    expect(harness).not.toContain('backend.ts');
+    for (const file of HARNESS_FILES()) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, relative(ROOT, file)).not.toMatch(/node:https|XMLHttpRequest|WebSocket|wss?:\/\/|https:\/\/|http:\/\/(?!127\.0\.0\.1[:/])/);
+      expect(text, relative(ROOT, file)).not.toMatch(/host:\s*'(?!127\.0\.0\.1')/);
     }
   });
 });

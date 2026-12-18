@@ -119,7 +119,8 @@ describe('the page client against the stand-in engine', () => {
         assignmentId, assignmentAllowanceMicros: 0, assignmentModelAllowanceMicros: 400_000, assignmentTotalAllowanceMicros: 400_000,
       });
       const snap = controller.getSnapshot();
-      expect(['complete', 'partial'], snap.summary || snap.error || '').toContain(snap.phase);
+      // A fine send's review passes, so its draft waits ready to keep; a needs-look one may arrive as partial.
+      expect(needsLook ? ['ready', 'complete', 'partial'] : ['ready'], snap.summary || snap.error || '').toContain(snap.phase);
       const entries = engine.journal.entries();
       expect(standinSentPhotos(entries)).toHaveLength(1);
       expect(entries.some(entry => entry.mode === 'review')).toBe(true);

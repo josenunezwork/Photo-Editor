@@ -179,8 +179,9 @@ export function createStandinBackend(options: StandinBackendOptions): Readonly<{
         return answer({ kind: 'question', question: `${STANDIN_LABEL}: should the warm tint be stronger or lighter?`, options: ['Stronger', 'Lighter'] });
       }
       const needsLook = task.behaviour.kind === 'needs-look';
-      if (request.role === 'critic') return answer(critiqueProposal(request, needsLook));
+      // A layer-program review arrives with the critic role; it wants a review answer, not a critique (as the replay engine answers).
       if (mode === 'review') return answer(reviewProposal(request, needsLook));
+      if (request.role === 'critic') return answer(critiqueProposal(request, needsLook));
       if (mode === 'repair') {
         return answer({ kind: 'layer-program-cannot-meet', layerId: request.layerProgram!.repair!.targetLayerId, reason: `${STANDIN_LABEL}: scripted to stop repairing.`, deliverBestDraft: true, summary: STANDIN_LABEL } as GeneralImageProposal);
       }

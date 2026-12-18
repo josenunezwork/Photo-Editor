@@ -119,3 +119,26 @@ it('shows only the set spend line, not a conflicting group spent sentence, when 
   expect(card.textContent).not.toMatch(/spent/i);
   expect(card.textContent).not.toContain('$0.07');
 });
+
+it.each([
+  ['replay', true],
+  ['connected', false],
+] as const)('marks the group card and the set spend line as the stand-in only for the replay engine (%s)', async (connectionState, standIn) => {
+  const { container } = render(<AskSetRuntime request={{ id: 1, repeat: plan }} actions={null} visible inline engineCost={{ ...engineCost, connectionState }}
+    onReply={vi.fn()} bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+  await settle();
+  // Offered, before anything is sent: the card already says what it is talking to.
+  expect(Boolean(container.querySelector('[data-group-engine-card="offered"] [data-group-engine-stand-in]'))).toBe(standIn);
+  fireEvent.click(screen.getByRole('button', { name: 'Try It on 2' }));
+  await settle();
+  fireEvent.load(container.querySelector('img[src="blob:first-after"]')!);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Send the Other One' }));
+  await settle();
+  expect(Boolean(container.querySelector('[data-group-engine-card="done"] [data-group-engine-stand-in]'))).toBe(standIn);
+  const spendLine = [...container.querySelectorAll('[data-ask-set-engine-cost] [role="status"]')].map(node => node.textContent ?? '').find(text => text.includes('Spent'));
+  // A real engine's line is unchanged, word for word.
+  expect(spendLine).toBe(standIn
+    ? 'Stand-in engine, nothing is charged · Reserved $0.00 · Spent $0.10 · Remaining $0.90'
+    : 'Reserved $0.00 · Spent $0.10 · Remaining $0.90');
+});

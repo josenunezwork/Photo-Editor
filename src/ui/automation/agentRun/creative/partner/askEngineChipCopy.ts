@@ -18,6 +18,8 @@ export const ASK_ENGINE_CHIP_COPY = Object.freeze({
     off: ENGINE_STATE_WORDS.off,
     attention: ENGINE_STATE_WORDS.attention,
   } satisfies Record<ShownKind, string | null>),
+  /** The tip while the on engine is the replay stand-in: a scripted engine is never named as a real one that is on. */
+  standInTip: ENGINE_STATE_WORDS.standIn,
   imagesOn: 'Images on',
   imagesOff: 'Images off',
 });

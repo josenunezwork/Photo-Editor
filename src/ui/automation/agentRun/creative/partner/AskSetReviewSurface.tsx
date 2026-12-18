@@ -905,7 +905,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p>{COPY.engineConcurrency}</p>
             <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={() => setConfirmEngine(false)}>{COPY.cancelEngine}</button></div>
           </div> : null}
-          {view.engineSpend ? <p className="w-full" role="status">{COPY.engineSpend(generalImageMoney(view.engineSpend.heldMicros + view.engineSpend.unconfirmedMicros), generalImageMoney(view.engineSpend.settledMicros + (view.engineSpend.unmatchedMicros ?? 0)), generalImageMoney(view.engineSpend.remainingMicros))}</p> : null}
+          {view.engineSpend ? <p className="w-full" role="status">{(engineState === 'replay' ? COPY.engineSpendStandIn : COPY.engineSpend)(generalImageMoney(view.engineSpend.heldMicros + view.engineSpend.unconfirmedMicros), generalImageMoney(view.engineSpend.settledMicros + (view.engineSpend.unmatchedMicros ?? 0)), generalImageMoney(view.engineSpend.remainingMicros))}</p> : null}
           {view.engineSpendUnavailable ? <p className="w-full" role="status">{COPY.engineSpendUnavailable}</p> : null}
           {engineStatus && setupOpen && !canReviewEngine ? (
             <div className="w-full" id={`${headingId}-engine-setup`}>

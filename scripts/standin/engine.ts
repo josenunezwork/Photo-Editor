@@ -10,6 +10,7 @@
  */
 import { join, resolve } from 'node:path';
 import { STANDIN_DEFAULT_ORIGIN, STANDIN_DEFAULT_PORT, STANDIN_LABEL, startStandinEngine, type StandinEngine } from './backend';
+import { identifyStandinPicture } from './identify';
 import { loadStandinScenario } from './scenario';
 
 const OPTIONS = ['--scenario', '--origin', '--port', '--journal'] as const;
@@ -40,7 +41,7 @@ let engine: StandinEngine;
 try {
   const parsed = parseArguments(process.argv.slice(2));
   const scenario = loadStandinScenario(parsed.scenario);
-  engine = await startStandinEngine({ scenario, origin: parsed.origin, port: parsed.port, journalPath: parsed.journal });
+  engine = await startStandinEngine({ scenario, origin: parsed.origin, port: parsed.port, journalPath: parsed.journal, identify: identifyStandinPicture });
   process.stdout.write(`${STANDIN_LABEL}. No credentials are read and no provider requests are made.\n`);
   process.stdout.write(`Scenario ${scenario.name}: ${scenario.about}\n`);
   process.stdout.write(`Listening on 127.0.0.1:${String(parsed.port)} for ${parsed.origin}. Journal: ${parsed.journal}\n`);
