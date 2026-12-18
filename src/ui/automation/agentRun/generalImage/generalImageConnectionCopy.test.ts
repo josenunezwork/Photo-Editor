@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_STATE_WORDS, engineConnectionState, engineNewerModelSentence, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+
+it('labels the replay engine as a stand-in and leaves every real engine label as it was', () => {
+  expect(ENGINE_CONNECTION_STATES.replay.label).toBe('Stand-in engine');
+  expect(ENGINE_STATE_WORDS.standIn).toBe('Stand-in engine');
+  expect(ENGINE_STATE_WORDS).toMatchObject({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look' });
+  const labels = Object.fromEntries(Object.entries(ENGINE_CONNECTION_STATES).map(([state, info]) => [state, info.label]));
+  expect(labels).toEqual({
+    checking: 'Engine', absent: 'Engine off', 'origin-refused': 'Engine needs a look', 'proof-required': 'Engine needs a look', found: 'Engine needs a look',
+    'model-missing': 'Engine needs a look', 'provider-limited': 'Engine needs a look', 'runtime-unavailable': 'Engine needs a look',
+    connected: 'Engine on', working: 'Engine working', interrupted: 'Engine needs a look', capacity: 'Engine needs a look', replay: 'Stand-in engine',
+  });
+});
 
 it('names the repository folder and quotes spaces and apostrophes for the terminal', () => {
   expect(engineSetupCommand('/tmp/photo editor', 'engine')).toBe("cd '/tmp/photo editor' && npm run engine");

@@ -142,6 +142,14 @@ it('keeps the replay label visible while working', () => {
   expect(screen.getByText(DOOR.headline.replay)).toBeTruthy();
 });
 
+it('labels the replay engine\u2019s door headline as a stand-in, and a real engine\u2019s headlines as before', () => {
+  expect(DOOR.headline.replay).toBe('Stand-in engine · replay');
+  expect(DOOR.headline.onImagesOn).toBe('Engine on · images on');
+  expect(DOOR.headline.onImagesOff).toBe('Engine on · images off');
+  expect(DOOR.headline.working).toBe('Engine working');
+  expect(DOOR.connected).toBe('Engine on');
+});
+
 it('covers every engine state', () => {
   expect(new Set(STATES.map(([state]) => state))).toEqual(new Set(Object.keys(ENGINE_CONNECTION_STATES)));
 });
@@ -237,6 +245,16 @@ it('connects only on the person’s Connect click', async () => {
   expect(generalImageConnection.connect).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.connect })); });
   expect(generalImageConnection.connect).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['the replay engine', { ...candidateFixtureStatus, workerId: 'replay-engine' }, 'Stand-in engine'],
+  ['a real engine', candidateFixtureStatus, 'Engine on'],
+] as const)('the header badge names %s as %s', (_name, worker, label) => {
+  absent.phase = 'connected'; absent.worker = worker;
+  render(<GeneralImageConnectionStatus variant="header" onConnected={vi.fn()} />);
+  const badge = document.querySelector('[data-engine-status-badge]');
+  expect(badge?.textContent).toBe(label);
 });
 
 it('the header badge opens the door, checks once, and connects only on the person’s click', async () => {
