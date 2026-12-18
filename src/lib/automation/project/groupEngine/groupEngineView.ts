@@ -37,5 +37,7 @@ export interface GroupEngineBoardView {
   readonly jobId: string;
   readonly phase: GroupRunPhase;
   readonly count: number;
+  /** Photos the set has actually dispatched to the image engine so far. */
+  readonly sent: number;
   readonly cameBack: number;
 }

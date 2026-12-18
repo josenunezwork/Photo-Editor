@@ -16,8 +16,8 @@ export interface GroupEngineBoardLineProps {
 function liveSentence(live: GroupEngineBoardPublication): string {
   switch (live.phase) {
     case 'offered': return COPY.waiting(live.count);
-    case 'first-sending':
-    case 'rest-sending': return COPY.working(live.count, live.cameBack);
+    case 'first-sending': return COPY.firstWorking(live.count, live.sent);
+    case 'rest-sending': return COPY.restWorking(live.sent, live.count, live.cameBack);
     case 'first-shown': return COPY.firstBack(live.count);
     case 'done': return COPY.made(live.cameBack);
     case 'stopped': return COPY.stopped(live.cameBack, live.count);

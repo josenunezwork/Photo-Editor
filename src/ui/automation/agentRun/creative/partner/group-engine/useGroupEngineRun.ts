@@ -7,7 +7,7 @@
  * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
  * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
  */
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   approvalStillHolds,
   approveGroup,
@@ -486,8 +486,13 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     spentMicros: groupSpend(spend, spendBase),
     stop: run.stop,
   };
-  const board: GroupEngineBoardView | null = !governing || !plan ? null
-    : { projectId: plan.projectId, jobId: plan.jobId, phase: run.phase, count: members.length, cameBack };
+  // One object per change of what the line says, so publishing it does not churn the page on every Ask render.
+  const boardProject = governing && plan ? plan.projectId : null;
+  const boardJob = governing && plan ? plan.jobId : null;
+  const count = members.length;
+  const sent = dispatched.size;
+  const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 ? null
+    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
   return { governing, locked, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }

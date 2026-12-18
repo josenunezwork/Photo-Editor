@@ -506,6 +506,34 @@ describe('useGroupEngineRun', () => {
     expect(again.result.current.card?.phase).toBe('offered');
   });
 
+  it('the board says what has actually gone: the first only, then the count the set dispatched; one object per change', async () => {
+    const made = new MadeSet(refs(12));
+    const plan = consentPlan(refs(12));
+    const live = mount(made, plan);
+    const before = live.result.current.board;
+    live.rerender({ plan, engineCost: { ...COST } });
+    expect(live.result.current.board).toBe(before);
+    expect(before).toMatchObject({ phase: 'offered', count: 12, sent: 0 });
+    act(() => { live.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    expect(live.result.current.board).toMatchObject({ phase: 'first-sending', count: 12, sent: 1, cameBack: 0 });
+    const first = made.starts[0]!.sent[0]!;
+    await act(async () => { made.settle(first, 'ok'); });
+    await waitFor(() => expect(live.result.current.board?.phase).toBe('first-shown'));
+    act(() => { live.result.current.firstShown(`blob:result-${first}`); });
+    act(() => { live.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    expect(live.result.current.board).toMatchObject({ phase: 'rest-sending', count: 12, sent: 3, cameBack: 1 });
+  });
+
+  it('publishes no board line for a group with no photo left', () => {
+    const made = new MadeSet(refs(3));
+    for (const refId of refs(3)) made.patch(refId, { skipped: true });
+    made.emit();
+    const hook = mount(made, consentPlan(refs(3)));
+    expect(hook.result.current.board).toBeNull();
+  });
+
   it('refuses without a receiver, limit or key and sends nothing', async () => {
     const made = new MadeSet(refs(3));
     const plan = consentPlan(refs(3));

@@ -18,7 +18,13 @@ export function groupEngineSendDate(at: number, now: number = Date.now()): strin
 
 export const GROUP_ENGINE_BOARD_COPY = Object.freeze({
   waiting: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'waits' : 'wait'} in Ask for your word.`,
-  working: (count: number, back: number) => `The image engine is working on ${countNoun(count, 'photo')} · ${back.toString()} back`,
+  /** Only the first is out: the line never says the engine has more than the photos that went. */
+  firstWorking: (count: number, sent: number) => {
+    const which = count === 1 ? 'the photo' : `the first of ${count.toString()}`;
+    return sent > 0 ? `The image engine is working on ${which}` : `Sending ${which} to the image engine`;
+  },
+  restWorking: (sent: number, count: number, back: number) =>
+    `Sent ${sent.toString()} of ${count.toString()} to the image engine · ${back.toString()} back`,
   firstBack: (count: number) => `The first of ${count.toString()} is back. ${count === 2 ? 'The other one waits' : 'The rest wait'} for your word in Ask.`,
   made: (back: number) => `Made by the image engine · ${back.toString()}, ${back === 1 ? 'open it' : 'open each'} to keep`,
   stopped: (back: number, count: number) => `The image engine stopped · ${back.toString()} of ${count.toString()} back`,

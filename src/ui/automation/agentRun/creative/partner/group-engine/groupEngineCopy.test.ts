@@ -52,7 +52,8 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
 
 const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: readonly string[] } = {
   waiting: COUNTS.map(GROUP_ENGINE_BOARD_COPY.waiting),
-  working: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.working(count, 5)),
+  firstWorking: COUNTS.flatMap(count => [0, 1].map(sent => GROUP_ENGINE_BOARD_COPY.firstWorking(count, sent))),
+  restWorking: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.restWorking(3, count, 2)),
   firstBack: COUNTS.map(GROUP_ENGINE_BOARD_COPY.firstBack),
   made: COUNTS.map(GROUP_ENGINE_BOARD_COPY.made),
   stopped: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.stopped(3, count)),
