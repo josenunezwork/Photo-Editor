@@ -218,3 +218,41 @@ describe('startFullSizePass', () => {
     }
   });
 });
+
+/**
+ * Cost bench, numbers only: 50 review drafts at 1,536 px measured through the pass with the real materialize and
+ * validation (the main-thread path Keep falls back to without a worker). Opt-in: `GIMPSHOP_FULLSIZE_BENCH=1`.
+ */
+describe.runIf(process.env.GIMPSHOP_FULLSIZE_BENCH === '1')('full-size pass cost', () => {
+  it('measures 50 drafts at 1,536 px', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/automation/project/jobs/projectMethodCandidate')>('@/lib/automation/project/jobs/projectMethodCandidate');
+    const { methodJobTestSetup } = await import('@/lib/automation/project/jobs/projectMethodTestFixtures');
+    const { prepareProjectMethodItem } = await import('@/lib/automation/project/jobs/projectMethodPrepareItem');
+    const { projectMethodTargetHead } = await import('@/lib/automation/project/jobs/projectMethodPlan');
+    const { projectMethodSource } = await import('@/lib/automation/project/jobs/projectMethodTypes');
+    const setup = await methodJobTestSetup(() => 1_000, false, [], { targetEdge: 1536, sourceScale: 28 });
+    const claim = await setup.database.claim('method-job', 'tab', 10_000);
+    if (claim.status !== 'claimed') throw new Error('Expected an active method job.');
+    const { plan } = claim.job;
+    const target = plan.projectMethod!.targets[0]!;
+    const prepared = await prepareProjectMethodItem({ source: setup.sources[0]!, expected: projectMethodSource(target),
+      definition: setup.version.definition, parameters: setup.proof.parameters, markSet: null, assertActive: () => undefined, reviewDraft: true });
+    if (prepared.kind !== 'passed' || prepared.result.status !== 'review-draft') throw new Error('Expected a review-sized draft.');
+    const made = await actual.createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
+    expect(made.candidate.width).toBe(1536);
+    expect(made.candidate.deferredRaster).toBeTruthy();
+    validate.mockImplementation(async (_plan, record) => actual.validateMethodCandidate(plan, record as ProjectMethodCandidateRecord));
+    const job = { ...fakeJob(50), plan: { ...plan, projectMethod: { ...plan.projectMethod!, targets: Array.from({ length: 50 }, () => target) } } } as AutomationJobRecord;
+    const p = ports(job, {
+      readDraft: vi.fn(async (jobId: string, ordinal: number) => ({ ...made, jobId, ordinal })),
+      materialize: vi.fn(async () => actual.materializeProjectMethodCandidate(plan, made)),
+    });
+    const started = performance.now();
+    startFullSizePass(job, ordinals(50), p);
+    await vi.waitFor(() => expect(fullSizePassState(job.id)?.working).toBe(false), { timeout: 600_000, interval: 50 });
+    const seconds = (performance.now() - started) / 1000;
+    expect(fullSizePassState(job.id)).toMatchObject({ failed: 0, left: 0 });
+    expect(fullSizePassState(job.id)!.passed.size).toBe(50);
+    console.log(`full-size pass: 50 drafts at ${made.candidate.width}x${made.candidate.height} in ${seconds.toFixed(1)} s (${(seconds * 20).toFixed(0)} ms each)`);
+  }, 900_000);
+});
