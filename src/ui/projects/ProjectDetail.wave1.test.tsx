@@ -24,6 +24,8 @@ import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { ProjectDetail } from './ProjectDetail';
+import { askProjectStanding } from './askProjectStanding';
+import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/askProjectRestState';
 
 // Wave 1 joined on the project page: the full-size pass in the band and Keep, the Keep sentence, Details' run
 // sections, the record never reaching the person, and the photos left out of the look.
@@ -244,7 +246,7 @@ describe('ProjectDetail: the full-size pass on the band', () => {
     await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 4'));
     fireEvent.click(bandButton(/^Keep \d+$/)!);
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
-    expect(mocks.keepCalls[0]!.onlyOrdinals).toBeUndefined();
+    expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort()).toEqual([0, 1, 2, 3]);
   });
 
   it('says which drafts Keep left because they were made with an earlier version of the look', async () => {
@@ -265,6 +267,46 @@ describe('ProjectDetail: the full-size pass on the band', () => {
     expect(pending.querySelector('[data-project-look-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-run-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+  });
+});
+
+describe('ProjectDetail: one count for the band, Ask, Details and Keep', () => {
+  // A saved look used again over five kept photos and one new one: the run has six drafts, the grid shows one ready.
+  async function mountReapplied(passed: ReadonlySet<number> | null) {
+    const photoIds = ids(6, 'r');
+    project = projectOf(photoIds);
+    mocks.states = new Map(photoIds.map((id, index) => [id, index === 0 ? 'ready' : 'kept']));
+    mocks.passed = passed;
+    mocks.waiting = readyWaiting(6);
+    useAutomationJobsStore.setState({ jobs: [finishedRun(photoIds)] });
+    return mount(project);
+  }
+  const askNow = () => askProjectRestState({ band: askProjectStanding(project.id)!.band! });
+
+  for (const passed of [new Set([0, 1, 2, 3, 4, 5]), null]) {
+    it(`reads 1 ready and Keep 1, and Keep keeps exactly that one (${passed ? 'measured' : 'not measured'})`, async () => {
+      await mountReapplied(passed);
+      await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 1'));
+      expect(band()).toContain('1 ready');
+      expect(band()).not.toContain('6 ready');
+      const ask = askNow();
+      expect(ask.steps.find(step => step.kind === 'keep-ready')).toMatchObject({ count: 1 });
+      fireEvent.click(bandButton(/^Keep \d+$/)!);
+      await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+      expect([...mocks.keepCalls[0]!.onlyOrdinals!]).toEqual([0]);
+    });
+  }
+
+  it('offers no Keep once every photo of the run reads kept, though the run still lists drafts', async () => {
+    await mountReapplied(null);
+    await waitFor(() => expect(bandButton(/^Keep \d+$/)).toBeDefined());
+    act(() => { mocks.states = new Map(ids(6, 'r').map(id => [id, 'kept'])); mocks.waiting = readyWaiting(5); });
+    cleanup();
+    await mount(project);
+    await waitFor(() => expect(bandEl()).not.toBeNull());
+    expect(bandButton(/^Keep \d+$/)).toBeUndefined();
+    expect(band()).not.toContain('ready');
+    expect(askNow().steps.some(step => step.kind === 'keep-ready')).toBe(false);
   });
 });
 

@@ -251,7 +251,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     const measuring = band.run?.measured !== undefined && band.run.measured < band.run.ready;
     const readyCount = bandStage.primary?.kind === 'keep-ready'
       ? bandStage.primary.count
-      : measuring ? 0 : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+      : measuring ? 0 : band.run?.measured !== undefined ? band.run.ready : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
     const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
     const readyJobId = bandStage.primary?.kind === 'keep-ready'
       ? bandStage.primary.jobId

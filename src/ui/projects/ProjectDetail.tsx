@@ -2239,11 +2239,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
   const keepReadyFromBand = (jobId: string, total: number) => {
     if (!actions) return;
-    const signal = beginCatalogueKeepAll(project.id, total);
+    // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
+    // while the pass works). Any other run keeps every ready draft, as Review's Keep All does.
+    const counted = jobId === resultRunId ? [...fullSize.keepAllOrdinals ?? readyOrdinals].sort((a, b) => a - b) : null;
+    const onlyOrdinals = counted ? new Set(counted) : undefined;
+    const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
     if (!signal) return;
     focusCatalogueBand();
-    // Only the drafts measured at full size, when the pass measures this run; any other run keeps every ready draft.
-    const onlyOrdinals = jobId === resultRunId ? fullSize.keepAllOrdinals : undefined;
     void import('./catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
         signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count), onlyOrdinals,
@@ -2288,10 +2290,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
   const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
-  // A finished run whose ready drafts the full-size pass measures: every ready draft, and how many Keep may take now.
+  // The finished run on the grid, counted from the grid's own states (one source for the band, Ask, Details and Keep):
+  // its ready drafts, and how many Keep may take now (the measured ones while the full-size pass works, else all).
   const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
-  const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId && fullSize.keepAllOrdinals
-    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals.size } : null;
+  const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
+    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length } : null;
   const leftAloneCount = lookScope.leftAloneIds.size;
   // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
   // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.

@@ -3,7 +3,7 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { RUN_PACE_COPY as RUN_COPY } from './runPaceCopy';
-import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
 
 /**
  * Where a project's catalogue stands, derived on every render and never stored. The page shows exactly one band
@@ -243,9 +243,17 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     }
     // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
     const results = destination.kind === 'review' && destination.section === 'ready';
-    const ready = results ? waiting.readyCount ?? 0 : 0;
-    // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
+    // The page's own count of the finished run, when it gives one (`run.measured` set), is the grid's: a draft over a
+    // photo already kept reads Kept there, so the band, Ask, Details and Keep do not count it as ready either. The
+    // waiting item's count is the run's drafts, and is used only by a page that does not count.
     const { run } = inputs;
+    const pageCounts = results && run !== null && run !== undefined && run.measured !== undefined;
+    const ready = pageCounts ? run.ready : results ? waiting.readyCount ?? 0 : 0;
+    if (pageCounts && ready === 0 && run.held === 0 && (inputs.needYou ?? 0) === 0) {
+      // Nothing of the run is left to keep or decide on the grid: the band reads as the project stands without it.
+      return catalogueStage({ ...inputs, waiting: null, run: null });
+    }
+    // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
     const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
       ? { drafts: run.ready, measured: Math.max(0, run.measured) } : null;
     const keepCount = measuring ? measuring.measured : ready;
@@ -266,7 +274,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const exported = exportRun && !exportRun.problem;
     return exported
       ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
-      : result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
+      : result(waitingStage(waiting), pageCounts && ready === 0 ? RESULT_GRID_COPY.needYou(inputs.needYou ?? run.held) : waiting.label, waitingTone(waiting), primary,
         secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
