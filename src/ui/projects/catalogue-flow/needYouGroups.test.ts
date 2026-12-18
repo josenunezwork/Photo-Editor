@@ -121,11 +121,6 @@ describe('needYouGroups', () => {
       'failed-checks': 'a prepare skip that names no single cause',
       unknown: 'by definition unnamed',
     };
-    // Where this mapper is more specific than the board model. Reported, not fixed here: the model is not this file's.
-    const mapperMoreSpecific: Readonly<Record<string, string>> = {
-      'logo-residual': 'model other-check, mapper logo-check',
-      'stale-source': 'model other-check, mapper source-changed',
-    };
     const disagreements: string[] = [];
     for (const token of CONTEXT_HOLD_REASONS) {
       const row: ProjectMethodResultRow = {
@@ -141,7 +136,10 @@ describe('needYouGroups', () => {
         expect(bothOtherCheck[token], `${token} is named now, drop it from the list`).toBeUndefined();
       }
     }
-    expect(disagreements).toEqual(Object.entries(mapperMoreSpecific).map(([token, text]) => `${token}: ${text}`));
+    // The mapper and the board model name one group for every token, logo-residual and stale-source included.
+    expect(disagreements).toEqual([]);
+    expect(resolveNeedYouReason('logo-residual')).toBe('logo-check');
+    expect(resolveNeedYouReason('stale-source')).toBe('source-changed');
   });
 
   it('shows the new labels, largest group first, for the renamed kinds', () => {

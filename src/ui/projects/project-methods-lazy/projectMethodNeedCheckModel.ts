@@ -405,7 +405,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'adjacent-text-or-marks') return 'adjacent-text-or-marks';
       if (token === 'detached-ink-islands') return 'background-check';
       if (token === 'mark-not-found' || token === 'logo-uncertain' || token === 'logo-differs' || token === 'logo-aspect-mismatch'
-        || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark' || token === 'mark-check-failed') {
+        || token === 'mark-not-on-plain-background' || token === 'mark-not-visible' || token === 'invalid-replacement-mark' || token === 'mark-check-failed'
+        || token === 'logo-residual') {
         return 'logo-check';
       }
       if (NO_PRODUCT_TOKENS.has(token)) return 'no-product-found';
@@ -413,7 +414,8 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
       if (token === 'low-contrast') return 'low-contrast';
       if (token === 'not-separated' && subjectRoute === 'busy-scene') return 'busy-background';
       if (OUTLINE_UNCERTAIN_TOKENS.has(token)) return 'outline-uncertain';
-      if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence') {
+      if (token === 'stale-sample' || token === 'stale-subject-evidence' || token === 'stale-mark-evidence' || token === 'invalid-mark-evidence'
+        || token === 'stale-source') {
         return 'source-changed';
       }
       if (UNREADABLE_TOKENS.has(token)) return 'source-unreadable';
