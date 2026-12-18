@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectRecordDb, type ProjectRecordDb } from './projectRecordDb';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
-import { catchUpLookRun, lookRunFactsFromScope, recordFullSizeResult, type LookRunFactsV1, type LookRunItemLike, type LookRunSource } from './recorder';
+import { catchUpLookRun, catchUpLookRunItem, lookRunFactsFromScope, recordFullSizeResult, type LookRunFactsV1, type LookRunItemLike, type LookRunSource } from './recorder';
 import { H, PROJECT } from './recordTestFixtures';
 import { readinessOf } from './verifierResult';
 
@@ -49,6 +49,7 @@ function source(items: LookRunItemLike[], count = items.length): LookRunSource &
     items,
     readRun: async () => facts(count),
     async listItems() { return this.items; },
+    async readItem(_jobId, ordinal) { return this.items.find(item => item.ordinal === ordinal) ?? null; },
     replacementEpochOf: () => 0,
   };
 }
@@ -113,6 +114,20 @@ describe('look run recorder', () => {
     expect(await types('ref-1')).toEqual(['result-kept']);
   });
 
+  it('catches up one photo without reading the whole run: draft, then full-size, then the kept event', async () => {
+    const run = source([
+      { ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson } },
+      { ordinal: 1, documentRefId: 'ref-1', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-1', state: 'kept' } },
+    ]);
+    run.listItems = () => Promise.reject(new Error('the whole run was read'));
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 1, { receipt: fullReceipt })).toEqual({ wrote: 2, skipped: 0, failed: 0 });
+    const rows = (await db.readResultEvidenceOfJob('job-1')).rows;
+    expect(rows.map(r => [r.ordinal, r.stage])).toEqual([[1, 'draft'], [1, 'full-size']]);
+    expect((await db.readEventsOfPhoto(PROJECT, 'ref-1')).rows[0]).toMatchObject({ type: 'result-kept', outputDigest: H('f') });
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 1, { receipt: fullReceipt })).toMatchObject({ wrote: 0, failed: 0 });
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 7)).toEqual({ wrote: 0, skipped: 0, failed: 0 });
+  });
+
   it('writes the missing kept event before the undone one when only the undo was seen', async () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-9', state: 'undone' } }]);
     await catchUpLookRun(db, run, PROJECT, 'job-1');
@@ -161,7 +176,7 @@ describe('look run recorder', () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-1', state: 'kept' } }]);
     await expect(catchUpLookRun(throwing, run, PROJECT, 'job-1')).resolves.toMatchObject({ wrote: 0 });
     await expect(recordFullSizeResult(throwing, { project: PROJECT, refId: 'ref-0', jobId: 'job-1', ordinal: 0, receipt: fullReceipt, checks, replacementEpoch: 0 })).resolves.toBeUndefined();
-    const broken: LookRunSource = { readRun: () => Promise.reject(new Error('jobs gone')), listItems: async () => [], replacementEpochOf: () => 0 };
+    const broken: LookRunSource = { readRun: () => Promise.reject(new Error('jobs gone')), listItems: async () => [], readItem: async () => null, replacementEpochOf: () => 0 };
     await expect(catchUpLookRun(db, broken, PROJECT, 'job-1')).resolves.toMatchObject({ wrote: 0, failed: 1 });
   });
 

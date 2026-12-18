@@ -46,6 +46,8 @@ export interface LookRunFactsV1 {
 export interface LookRunSource {
   readRun(jobId: string): Promise<LookRunFactsV1 | null>;
   listItems(jobId: string): Promise<readonly LookRunItemLike[]>;
+  /** One item, for a catch-up of one photo; null when the run has none at that ordinal. */
+  readItem(jobId: string, ordinal: number): Promise<LookRunItemLike | null>;
   /** The photo's current replacement epoch, or null when the photo is no longer in the project. */
   replacementEpochOf(refId: string): number | null;
 }
@@ -128,7 +130,8 @@ function hasEvent(events: readonly RecordEventV1[], type: 'result-kept' | 'resul
 }
 
 async function catchUpItem(db: ProjectRecordDb, project: ProjectKeyV1, jobId: string, facts: LookRunFactsV1, item: LookRunItemLike,
-  epoch: number, written: ReadonlySet<string>, counts: { wrote: number; skipped: number; failed: number }): Promise<void> {
+  epoch: number, written: ReadonlySet<string>, counts: { wrote: number; skipped: number; failed: number },
+  beforeEvents?: () => Promise<void>): Promise<void> {
   const resultId = lookResultId(jobId, item.ordinal);
   const refId = item.documentRefId;
   const receipt = parseReceipt(item.methodResult?.executionJson) ?? parseReceipt(item.methodFailureJson);
@@ -148,6 +151,7 @@ async function catchUpItem(db: ProjectRecordDb, project: ProjectKeyV1, jobId: st
       else counts.failed += 1;
     }
   } else if (receipt) counts.skipped += 1;
+  await beforeEvents?.();
 
   const keep = item.methodKeep;
   if (!keep || (keep.state !== 'kept' && keep.state !== 'undone')) return;
@@ -199,6 +203,36 @@ async function catchUpInTurn(db: ProjectRecordDb, source: LookRunSource, project
     }
   } catch { counts.failed += 1; }
   return counts;
+}
+
+/** A full-size measurement of one result, for {@link catchUpLookRunItem}. */
+export interface ItemFullSize {
+  readonly receipt: LookReceiptLike;
+  readonly override?: ProjectAdjustmentOutcome | null;
+}
+
+/**
+ * Catch-up of one photo of a run: its draft row, then `fullSize` when given (so a kept event can name the kept
+ * picture), then its kept and undone events. Reads only that item, not the whole run. Resolves with counts; never throws.
+ */
+export function catchUpLookRunItem(db: ProjectRecordDb, source: LookRunSource, project: ProjectKeyV1, jobId: string, ordinal: number,
+  fullSize?: ItemFullSize): Promise<CatchUpCounts> {
+  return inTurn(db, async () => {
+    const counts = { wrote: 0, skipped: 0, failed: 0 };
+    try {
+      const [facts, item] = await Promise.all([source.readRun(jobId), source.readItem(jobId, ordinal)]);
+      if (!facts || !item || item.ordinal !== ordinal) return counts;
+      const epoch = source.replacementEpochOf(item.documentRefId);
+      if (epoch === null) { counts.skipped += 1; return counts; }
+      const existing = await db.readResultEvidence(project, item.documentRefId, lookResultId(jobId, ordinal));
+      const written = new Set([existing.draft, existing.fullSize].flatMap(row => (row ? [`${row.ordinal}:${row.stage}`] : [])));
+      await catchUpItem(db, project, jobId, facts, item, epoch, written, counts, fullSize && (() => fullSizeInTurn(db, {
+        project, refId: item.documentRefId, jobId, ordinal, receipt: fullSize.receipt, checks: facts.checks, parameters: facts.parameters,
+        replacementEpoch: epoch, ...(fullSize.override !== undefined ? { override: fullSize.override } : {}),
+      })));
+    } catch { counts.failed += 1; }
+    return counts;
+  });
 }
 
 /**

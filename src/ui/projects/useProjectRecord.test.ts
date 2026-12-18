@@ -10,7 +10,7 @@ import { readinessOf } from '@/lib/automation/project/record/verifierResult';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { ProjectMethodFullSizeResult } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
-import { startProjectRecordSession, useProjectRecord, type ProjectRecordView } from './useProjectRecord';
+import { PROJECT_RECORD_MIN_GAP_MS, startProjectRecordSession, useProjectRecord, type ProjectRecordView } from './useProjectRecord';
 
 // The keep host is mocked so a test can play the part of Keep's full-size pass.
 const host = vi.hoisted(() => ({ listeners: new Set<(result: ProjectMethodFullSizeResult) => void>() }));
@@ -44,7 +44,8 @@ async function lookJob(): Promise<AutomationJobRecord> {
   const s = await methodJobTestSetup();
   const real = (await s.database.loadItemWithJob('method-job', 0)).job!;
   const scope = { ...real.plan.projectMethod!, projectCreatedAt: project.createdAt, targets: [target(0), target(1)] };
-  return { ...real, id: jobId, plan: { ...real.plan, projectMethod: scope } };
+  // The fixture job is still queued; these tests read a run that has finished.
+  return { ...real, id: jobId, status: 'succeeded', plan: { ...real.plan, projectMethod: scope } } as AutomationJobRecord;
 }
 const item = (ordinal: number, extra: Partial<AutomationJobItem> = {}) =>
   ({ jobId, ordinal, documentRefId: `ref-${ordinal}`, methodResult: { executionJson: draftJson }, ...extra }) as unknown as AutomationJobItem;
@@ -58,6 +59,7 @@ beforeEach(async () => {
   })) } as LibraryProject;
   items = [item(0), item(1)];
   vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async () => ({ items, corruptCount: 0 }));
+  vi.spyOn(automationJobsDatabase, 'loadItemWithJob').mockImplementation(async (_id, ordinal) => ({ job: null, item: items.find(row => row.ordinal === ordinal) ?? null }));
   useAutomationJobsStore.setState({ jobs: [await lookJob()], hydrationState: 'ready' });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); host.listeners.clear(); useAutomationJobsStore.setState({ jobs: [] }); });
@@ -105,14 +107,48 @@ describe('useProjectRecord', () => {
   });
 });
 
+describe('useProjectRecord: what it reads', () => {
+  it('records a full-size result by reading only that photo, never the whole run', async () => {
+    const { result } = renderHook(() => useProjectRecord(project, jobId));
+    await waitFor(() => expect(result.current.evidence).toHaveLength(2));
+    await waitFor(() => expect(host.listeners.size).toBe(1));
+    vi.mocked(automationJobsDatabase.listItems).mockClear();
+    const [listener] = [...host.listeners];
+    listener!({ jobId, ordinal: 1, receipt: fullReceipt });
+    listener!({ jobId, ordinal: 0, receipt: fullReceipt });
+    await waitFor(() => expect(result.current.evidence).toHaveLength(4), { timeout: 4_000 });
+    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
+    expect(vi.mocked(automationJobsDatabase.loadItemWithJob).mock.calls.map(call => call[1])).toEqual([1, 0]);
+  });
+
+  it('does not read the whole run while it is live, and catches up once it ends', async () => {
+    const live = (status: string) => act(() => {
+      useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job, status }) as AutomationJobRecord) }));
+    });
+    live('running');
+    const { result } = renderHook(() => useProjectRecord(project, jobId));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    live('running');
+    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 300));
+    expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
+    live('succeeded');
+    await waitFor(() => expect(result.current.evidence).toHaveLength(2), { timeout: 4_000 });
+    expect(automationJobsDatabase.listItems).toHaveBeenCalledTimes(1);
+  }, 10_000);
+});
+
 describe('startProjectRecordSession', () => {
-  it('joins refresh requests and stops reporting once stopped', async () => {
+  it('joins refresh requests and stops reporting once stopped', { timeout: 10_000 }, async () => {
     const views: ProjectRecordView[] = [];
     const session = startProjectRecordSession(() => project, jobId, view => views.push(view));
     for (let i = 0; i < 5; i += 1) session.refresh();
     await waitFor(() => expect(views).toHaveLength(1));
-    // Five requests while the first pass ran become at most one more pass, after the minimum gap.
+    // Five more requests right after a pass become one more pass, after the minimum gap.
+    for (let i = 0; i < 5; i += 1) session.refresh();
     await waitFor(() => expect(views).toHaveLength(2), { timeout: 4_000 });
+    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    expect(views).toHaveLength(2);
     expect(vi.mocked(automationJobsDatabase.listItems).mock.calls.length).toBe(2);
     session.stop();
     session.refresh();

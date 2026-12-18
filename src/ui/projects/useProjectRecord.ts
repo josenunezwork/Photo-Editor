@@ -40,81 +40,90 @@ export interface ProjectRecordSession {
   stop(): void;
 }
 
-/** One run's record work while the page is open. Exported for its test; the page uses `useProjectRecord`. */
+/** A run that is still writing its items: catching up the whole run then would only compete with it. */
+const isLive = (status: string | undefined) => status === 'queued' || status === 'running';
+
+/**
+ * One run's record work while the page is open. Exported for its test; the page uses `useProjectRecord`. All of it
+ * goes through one queue: a full-size result first catches up only its own photo, and the whole run is caught up only
+ * when the queue has been quiet for the minimum gap and the run is not live (its end refreshes the jobs list).
+ */
 export function startProjectRecordSession(getProject: () => LibraryProject, jobId: string, onView: (view: ProjectRecordView) => void,
   load: () => Promise<Pieces> = loadPieces, now: () => number = Date.now): ProjectRecordSession {
   let stopped = false;
-  let running: Promise<void> | null = null;
-  let again = false;
-  let lastEnded = -Infinity;
+  let working = false;
+  let catchUpWanted = false;
+  let readWanted = false;
+  let lastWork = -Infinity;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let offFullSize: (() => void) | null = null;
+  /** By ordinal; a later measurement of the same result replaces an earlier one. */
+  const fullSizes = new Map<number, ProjectMethodFullSizeResult>();
   const pieces = load().catch(() => null);
 
   function context(p: Pieces) {
     const project = getProject();
     const job = useAutomationJobsStore.getState().jobs.find(row => row.id === jobId);
     const scope = job?.plan.projectMethod;
-    if (!scope || scope.projectCreatedAt !== project.createdAt) return null;
+    if (!job || !scope || scope.projectCreatedAt !== project.createdAt) return null;
     const facts = p.record.lookRunFactsFromScope(scope, p.catalog.LOCAL_METHOD_IMPLEMENTATION_DIGEST);
     if (!facts) return null;
     const db: ProjectRecordDb = p.record.projectRecord();
     const key = { projectId: project.id, projectCreatedAt: project.createdAt };
-    const epochOf = (refId: string): number | null => {
-      const ref = getProject().documents.find(row => row.id === refId);
-      return ref ? p.head.photoReplacementEpoch(ref) : null;
-    };
     const source = {
       readRun: async () => facts,
       listItems: async (id: string) => (await p.jobs.automationJobsDatabase.listItems(id)).items,
-      replacementEpochOf: epochOf,
+      readItem: async (id: string, ordinal: number) => (await p.jobs.automationJobsDatabase.loadItemWithJob(id, ordinal)).item,
+      replacementEpochOf: (refId: string): number | null => {
+        const ref = getProject().documents.find(row => row.id === refId);
+        return ref ? p.head.photoReplacementEpoch(ref) : null;
+      },
     };
-    return { db, key, facts, source, epochOf };
+    return { db, key, source, live: isLive(job.status) };
   }
 
-  async function pass(): Promise<void> {
-    const p = await pieces;
-    const ctx = p && !stopped ? context(p) : null;
-    if (!p || !ctx) return;
-    await p.record.catchUpLookRun(ctx.db, ctx.source, ctx.key, jobId);
-    const read = await ctx.db.readResultEvidenceOfJob(jobId);
-    if (stopped) return;
-    onView({
-      evidence: read.rows.filter(row => row.projectId === ctx.key.projectId && row.projectCreatedAt === ctx.key.projectCreatedAt),
-      unreadable: read.unreadable,
-    });
-  }
-
-  function run(): void {
-    if (stopped) return;
-    if (running) { again = true; return; }
-    const wait = lastEnded + PROJECT_RECORD_MIN_GAP_MS - now();
-    if (wait > 0) {
-      if (!timer) timer = setTimeout(() => { timer = null; run(); }, wait);
-      return;
+  async function step(p: Pieces): Promise<boolean> {
+    const ctx = context(p);
+    if (!ctx) { fullSizes.clear(); catchUpWanted = false; readWanted = false; return false; }
+    const next = fullSizes.entries().next();
+    if (!next.done) {
+      const [ordinal, result] = next.value;
+      fullSizes.delete(ordinal);
+      await p.record.catchUpLookRunItem(ctx.db, ctx.source, ctx.key, jobId, ordinal,
+        { receipt: result.receipt, override: overrideOf(result.reviewOverride) });
+      readWanted = true;
+      lastWork = now();
+      return true;
     }
-    running = pass().catch(() => undefined).finally(() => {
-      running = null;
-      lastEnded = now();
-      if (again) { again = false; run(); }
-    });
+    if (!catchUpWanted && !readWanted) return false;
+    const wait = lastWork + PROJECT_RECORD_MIN_GAP_MS - now();
+    if (wait > 0) {
+      timer ??= setTimeout(() => { timer = null; void drain(); }, wait);
+      return false;
+    }
+    const catchUp = catchUpWanted && !ctx.live;
+    // While live, the wish is dropped: the run's end refreshes the jobs list, which asks again.
+    catchUpWanted = false;
+    readWanted = false;
+    if (catchUp) await p.record.catchUpLookRun(ctx.db, ctx.source, ctx.key, jobId);
+    const read = await ctx.db.readResultEvidenceOfJob(jobId);
+    lastWork = now();
+    if (!stopped) {
+      onView({
+        evidence: read.rows.filter(row => row.projectId === ctx.key.projectId && row.projectCreatedAt === ctx.key.projectCreatedAt),
+        unreadable: read.unreadable,
+      });
+    }
+    return true;
   }
 
-  async function fullSize(result: ProjectMethodFullSizeResult): Promise<void> {
-    const p = await pieces;
-    const ctx = p && !stopped ? context(p) : null;
-    const target = ctx?.facts.targets[result.ordinal] as { readonly documentRefId?: string } | undefined;
-    const refId = target?.documentRefId;
-    const epoch = refId ? ctx!.epochOf(refId) : null;
-    if (!p || !ctx || !refId || epoch === null) return;
-    // The full-size row takes its basis from the draft row, so the draft is caught up first.
-    await running;
-    await p.record.catchUpLookRun(ctx.db, ctx.source, ctx.key, jobId);
-    await p.record.recordFullSizeResult(ctx.db, {
-      project: ctx.key, refId, jobId, ordinal: result.ordinal, receipt: result.receipt, checks: ctx.facts.checks,
-      parameters: ctx.facts.parameters, replacementEpoch: epoch, override: overrideOf(result.reviewOverride),
-    });
-    run();
+  async function drain(): Promise<void> {
+    if (working || stopped) return;
+    working = true;
+    try {
+      const p = await pieces;
+      for (let more = !!p; more && !stopped;) more = await step(p!).catch(() => false);
+    } finally { working = false; }
   }
 
   void import('@/ui/projects/project-methods-lazy/projectMethodKeepHost').then(host => {
@@ -122,14 +131,16 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
     offFullSize = host.onFullSizeResult(result => {
       if (result.jobId !== jobId) return;
       // Off Keep's path: the listener returns at once and the record work starts on a later task.
-      setTimeout(() => { void fullSize(result).catch(() => undefined); }, 0);
+      fullSizes.set(result.ordinal, result);
+      setTimeout(() => { void drain(); }, 0);
     });
   }).catch(() => undefined);
 
   return {
-    refresh: run,
+    refresh() { catchUpWanted = true; readWanted = true; void drain(); },
     stop() {
       stopped = true;
+      fullSizes.clear();
       if (timer) clearTimeout(timer);
       offFullSize?.();
     },
