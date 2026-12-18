@@ -90,10 +90,17 @@ describe('source-bound subject preparation', () => {
     expect(await next).not.toBeNull(); expect(f.cutout).toHaveBeenCalledTimes(2);
     f.clear(); expect(f.cache.getStatus()).toBe('idle');
   });
-  it.each(['S1', 'S4'] as const)('does not borrow whole-photo qualification from %s', async sourceTier => {
-    const f = fixture(); f.change({ sourceTier });
+  it('does not borrow whole-photo qualification from S1 without a preview', async () => {
+    const f = fixture(); f.change({ sourceTier: 'S1' });
     expect(await f.cache.get('background', 'local', new AbortController().signal)).toBeNull();
     expect(f.cache.getStatus()).toBe('unsupported'); expect(f.capture).not.toHaveBeenCalled();
+  });
+  it('finds the subject on a layered photo (S4), as after one kept Ask edit, from what the photo shows', async () => {
+    const f = fixture(); f.change({ sourceTier: 'S4' });
+    const background = f.cache.get('background', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await background).not.toBeNull();
+    expect(f.cache.getStatus()).toBe('ready'); expect(f.capture).toHaveBeenCalledOnce();
   });
   it.each([0, -1, 1.5, 3_000_001])('rejects a non-admitted width %s before reading pixels', async width => {
     const f = fixture(); f.change({ width });

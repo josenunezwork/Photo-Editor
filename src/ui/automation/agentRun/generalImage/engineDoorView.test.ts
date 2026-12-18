@@ -99,3 +99,9 @@ describe('engineDoorView', () => {
     expect(engineDoorDisplayedCommand(engineSetupCommand(null, 'engine:doctor', null))).toBe('cd …/gimpshop-web && npm run engine:doctor');
   });
 });
+
+it('titles a never-connected engine with what to do, not "Engine off"', () => {
+  const view = engineDoorView({ ...base, state: 'absent', surface: 'browser' });
+  expect(view.headline).toBe('Turn on the image engine');
+  expect(view.headline).not.toMatch(/\boff\b/u);
+});

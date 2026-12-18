@@ -14,7 +14,8 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   entry: 'Engine…',
   headline: Object.freeze({
     checking: 'Checking the engine…',
-    off: 'Engine off',
+    /** Also the headline for an engine never connected, so it names what to do rather than a state the person never saw. */
+    off: 'Turn on the image engine',
     found: 'Engine found',
     fix: 'Engine needs a fix',
     signIn: 'Engine needs a sign-in',

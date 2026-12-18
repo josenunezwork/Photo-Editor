@@ -182,8 +182,9 @@ export function AskAreaComposerBar({
   const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
+  // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
   if (!includeTools && !area.hasArea && shownHint === null) {
-    return null;
+    return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
   }
 
   return (

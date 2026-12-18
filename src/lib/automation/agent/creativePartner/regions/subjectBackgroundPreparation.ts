@@ -297,7 +297,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     const dimensionsValid = Number.isSafeInteger(current.width) && Number.isSafeInteger(current.height) && current.width > 0 && current.height > 0
       && Number.isSafeInteger(current.width * current.height);
     if (!dimensionsValid || (large && !hasCapturePreview)) { status = 'too-large'; return; }
-    if (current.sourceTier === 'S4' || (current.sourceTier === 'S1' && !hasCapturePreview)) { status = 'unsupported'; return; }
+    // A layered photo (S4, as after one kept Ask edit) is read as its composite like any other; the compiler admits its
+    // subject and background areas through the capability ticket, so refusing here only told people to flatten.
+    if (current.sourceTier === 'S1' && !hasCapturePreview) { status = 'unsupported'; return; }
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
