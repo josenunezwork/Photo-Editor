@@ -2,14 +2,15 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_GRID_COPY, PROJECT_GRID_HOLD_REASONS, projectGridHoldReason } from './projectGridCopy';
-import { HOLD_GLYPH_FAMILIES, ProjectHoldGlyph } from './projectHoldGlyphs';
+import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askGlyphs';
+import { HOLD_GLYPH_FAMILIES, LINE_GLYPHS, ProjectHoldGlyph, ProjectLineGlyph } from './projectHoldGlyphs';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const draw = (family: typeof HOLD_GLYPH_FAMILIES[number], enter = false) =>
   render(<ProjectHoldGlyph family={family} enter={enter} />).container.querySelector('svg')!;
 
-/** Every point a path names (ends and control points), in absolute commands only; an arc gives its end point. */
+/** Every point a path names (ends and control points), in absolute commands and the relative `l`; an arc gives its end point. */
 function pathPoints(d: string): Array<[number, number]> {
   const points: Array<[number, number]> = [];
   let x = 0;
@@ -20,6 +21,10 @@ function pathPoints(d: string): Array<[number, number]> {
     if (command === 'H') x = n[0]!;
     else if (command === 'V') y = n[0]!;
     else if (command === 'A') { x = n[5]!; y = n[6]!; }
+    else if (command === 'l') {
+      for (let i = 0; i < n.length; i += 2) { x += n[i]!; y += n[i + 1]!; points.push([x, y]); }
+      continue;
+    }
     else if (command === 'M' || command === 'L' || command === 'C') {
       for (let i = 0; i < n.length; i += 2) points.push([n[i]!, n[i + 1]!]);
       x = n[n.length - 2]!; y = n[n.length - 1]!;
@@ -105,6 +110,74 @@ describe('ProjectHoldGlyph', () => {
       // The still form is the whole drawing, with its dashed half carrying the state.
       expect(still.querySelector('[stroke-dasharray]')).not.toBeNull();
       expect(still.querySelector('animate, animateTransform')).toBeNull();
+    } finally { Element.prototype.animate = original; }
+  });
+});
+
+const drawLine = (kind: typeof LINE_GLYPHS[number], enter = false) =>
+  render(<ProjectLineGlyph kind={kind} enter={enter} />).container.querySelector('svg')!;
+
+describe('ProjectLineGlyph', () => {
+  it('draws each line mark with the hold glyphs\' svg attributes, whole inside the 16-unit box', () => {
+    expect(LINE_GLYPHS).toEqual(['aside', 'alert', 'tick']);
+    const hold = draw('edge');
+    const drawings = LINE_GLYPHS.map(kind => {
+      const svg = drawLine(kind);
+      expect(svg.getAttribute('data-project-line-glyph')).toBe(kind);
+      expect(svg.hasAttribute('data-project-hold-glyph')).toBe(false);
+      for (const name of ['aria-hidden', 'focusable', 'viewBox', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'class']) {
+        expect(svg.getAttribute(name), `${kind} ${name}`).toBe(hold.getAttribute(name));
+      }
+      expect(svg.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|var\(|stroke-width|fill-opacity/i);
+      const reach = Number(svg.getAttribute('stroke-width')) / 2;
+      const points = strokeCentres(svg);
+      expect(points.length, kind).toBeGreaterThan(1);
+      for (const [x, y] of points) {
+        expect(Math.min(x, y) - reach, `${kind} ${x},${y}`).toBeGreaterThanOrEqual(0);
+        expect(Math.max(x, y) + reach, `${kind} ${x},${y}`).toBeLessThanOrEqual(16);
+        // The quarter grid the family is drawn on, bar the alert's dot (a 0.01 stub that the round cap turns into a point).
+        if (!(kind === 'alert' && y === 11.01)) expect([x * 4 % 1, y * 4 % 1], `${kind} ${x},${y}`).toEqual([0, 0]);
+      }
+      return svg.innerHTML;
+    });
+    expect(new Set(drawings).size).toBe(LINE_GLYPHS.length);
+  });
+
+  it('draws the tick Ask draws and the band\'s attention mark, and stands the flag as tall as a hold frame', () => {
+    const paths = (kind: typeof LINE_GLYPHS[number]) => [...drawLine(kind).querySelectorAll('path')].map(path => path.getAttribute('d'));
+    expect(paths('tick')).toEqual([ASK_BARE_TICK_PATH]);
+    const alert = drawLine('alert');
+    expect(['cx', 'cy', 'r'].map(name => alert.querySelector('circle')!.getAttribute(name))).toEqual(['8', '8', '6.25']);
+    expect(paths('alert')).toEqual(['M8 4.75V8.5M8 11V11.01']);
+    const flag = strokeCentres(drawLine('aside'));
+    const ys = flag.map(([, y]) => y);
+    const frame = strokeCentres(draw('edge')).map(([, y]) => y);
+    expect(Math.max(...ys)).toBe(Math.max(...frame));
+    expect(Math.min(...ys) - Math.min(...frame)).toBeLessThanOrEqual(0.25);
+    // The pole is the flag's left edge: nothing is drawn to the left of it.
+    expect(Math.min(...flag.map(([x]) => x))).toBe(3.75);
+  });
+
+  it('stays out of the hold families, which a test ties to the hold reasons', () => {
+    for (const kind of LINE_GLYPHS) expect(HOLD_GLYPH_FAMILIES as readonly string[]).not.toContain(kind);
+  });
+
+  it('enters exactly as a hold glyph does, and mounts still under reduced motion', () => {
+    const animate = vi.fn();
+    const original = Element.prototype.animate;
+    Element.prototype.animate = animate as unknown as typeof original;
+    try {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
+      drawLine('tick');
+      expect(animate).not.toHaveBeenCalled();
+      draw('light', true);
+      drawLine('tick', true);
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(animate.mock.calls[1]).toEqual(animate.mock.calls[0]);
+      expect(animate.mock.calls[1]![1]).toMatchObject({ duration: 160 });
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query }));
+      drawLine('aside', true);
+      expect(animate).toHaveBeenCalledTimes(2);
     } finally { Element.prototype.animate = original; }
   });
 });
