@@ -12,9 +12,10 @@ export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
 /**
  * `fixed` is the person's own resolution; it is not a Keep and is never counted as kept. `left-alone` is not a resolved
  * state (such a photo resolves to `none`): it keeps the photos the person took out of the look, by id, from the set the
- * caller passes.
+ * caller passes. `usual-choice` likewise keeps, by id, the photos a remembered choice was used on (the caller passes that
+ * set in the same place); it is never saved with the grid's view.
  */
-export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoResolvedLookState | 'left-alone';
+export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoResolvedLookState | 'left-alone' | 'usual-choice';
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
 export interface ProjectPhotoQuery extends ProjectSourceCriteria {
@@ -118,7 +119,7 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
   if (!matchesSize(ref, query.size)) return false;
   if (!matchesShape(ref, query.shape)) return false;
   // Without the set nothing is known to be left alone, so the filter shows no photo, never every photo.
-  if (query.lookState === 'left-alone') { if (!leftAlone?.has(ref.id)) return false; }
+  if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
   if (title && !photoMatchesText(ref, title)) return false;
   const flag = documentFlag(ref);

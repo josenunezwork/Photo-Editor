@@ -99,6 +99,8 @@ export interface ProjectGridTileProps {
   corner?: ReactNode;
   /** The state word in place of the plain one (a set-aside result reads "Set aside", not "Held"). */
   lookStateWord?: string;
+  /** The result was made by a choice the person asked the app to remember: "Your usual choice" follows the state word. */
+  usualChoice?: boolean;
 }
 
 /** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
@@ -244,11 +246,13 @@ export function ProjectGridLookState({ state, reason, finished = false, word: sh
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, holdReason = null, runState = 'none', finished = false, tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, usualChoice = false, holdReason = null, runState = 'none', finished = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
   /** The state word in place of the plain one. */
   lookStateWord?: string;
+  /** "Your usual choice" after the state word. */
+  usualChoice?: boolean;
   /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
   holdReason?: ProjectGridHoldReason | null;
   /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
@@ -291,6 +295,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
           </span>
           {PROJECT_GRID_COPY.runStates[runState]}
         </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} /> : null}
+        {usualChoice ? <span className="min-w-0 truncate text-secondary" data-usual-choice="">{PROJECT_GRID_COPY.usualChoice}</span> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -335,7 +340,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, lookStateWord,
+  measuring = false, corner, lookStateWord, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -490,7 +495,7 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} holdReason={holdReason} runState={runState} finished={finished}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
