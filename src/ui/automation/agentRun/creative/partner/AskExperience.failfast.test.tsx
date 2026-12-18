@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { ENGINE_FAIL_FAST_COPY } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import type { AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_COPY } from './askCopy';
@@ -14,7 +14,8 @@ import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partne
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
+// The paused line's failure card is imported on demand too.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody(), import('@/ui/automation/agentRun/generalImage/EngineProblemFixRow')]));
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
 vi.mock('./askCanvasExtension', () => canvasExtension);
@@ -105,13 +106,14 @@ function visibleOccurrences(text: string) {
   clone.querySelectorAll('.sr-only, [hidden]').forEach(node => node.remove());
   return (clone.textContent ?? '').split(text).length - 1;
 }
-/** The one paused answer: its line once, Ask's own engine sentence gone, one Open in engine. Returns that button. */
+/** The one paused answer: its line once, Ask's own engine sentence gone, one Engine… button. Returns that button. */
 function expectOnePausedAnswer() {
-  expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
-  expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+  expect(visibleOccurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
+  expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(1);
   expect(occurrences(ASK_COPY.engineReply)).toBe(0);
   expect(occurrences('optional image engine')).toBe(0);
-  const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+  // The paused hand-off is the engine failure card: without a door its Engine… makes the held hand-off.
+  const buttons = screen.getAllByRole('button', { name: ENGINE_FAILURE_COPY.actions.engine });
   expect(buttons).toHaveLength(1);
   return buttons[0]!;
 }
@@ -126,7 +128,7 @@ describe('Ask routes the same paused or not; a held hand-off is one line and one
     expect(open).toHaveBeenCalledWith(words);
     expect(onOpenEngine).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+    expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
   });
 
   it('without onAutoOpenEngine, the automatic open falls back to onOpenEngine (other hosts unchanged)', async () => {
@@ -162,7 +164,7 @@ describe('Ask routes the same paused or not; a held hand-off is one line and one
       expect(open).toHaveBeenCalledWith(words);
       expect(onOpenEngine).not.toHaveBeenCalled();
       // Once made, Ask's own engine sentence and button come back, and nothing opens a second time.
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
       expect(open).toHaveBeenCalledTimes(1);
     });
   }
@@ -181,7 +183,7 @@ describe('Ask routes the same paused or not; a held hand-off is one line and one
     await send(control.container);
     expect(unheld).toHaveBeenCalledTimes(1);
     expect(unheld).toHaveBeenCalledWith(removal);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+    expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
   });
 
   it('editor tools offered with a held hand-off: the paused line replaces the engine sentence, once', async () => {
@@ -198,6 +200,6 @@ describe('Ask routes the same paused or not; a held hand-off is one line and one
     const mounted = render(<ToolsOffered held={null} />);
     await send(mounted.container);
     expect(occurrences(ASK_COPY.engineReply)).toBeGreaterThan(0);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+    expect(occurrences(ENGINE_FAILURE_COPY.paused)).toBe(0);
   });
 });

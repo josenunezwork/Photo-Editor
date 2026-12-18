@@ -11,7 +11,7 @@ import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPho
 import { AskExperience } from './AskExperience';
 import { ASK_RESULT_BAR_COPY } from './askResultBarCopy';
 import { ASK_COPY } from './askCopy';
-import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
@@ -142,6 +142,10 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       reply: { kind: 'hint', reason: 'needs-area', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmNamedSubject('the bag') },
     };
     rendered.rerender(<AskExperience {...initial} view={correction} messages={[...messages, { id: 'm2', role: 'user', text: words }]} />);
+    // A request that came back with a draft never arms a pick on its own (a click on the photo corrects it); the
+    // person arms the mark, and while it waits the photo shows without the draft.
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    act(() => beginAskAreaPendingRequest({ key: 'correction', text: words, prompt: correction.reply!.text, mode: 'point' }));
     expect(getAskAreaRawState().toolMode).toBe('point');
     await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="marking"]')).not.toBeNull());
     expect(off(barKeep())).toBe(true);

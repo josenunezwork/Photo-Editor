@@ -1638,7 +1638,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive ? slots?.conversationNote : null}
         {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
-        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(slots?.workspaceSwitch ?? null, engineNode)}</div>
+        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
         {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">

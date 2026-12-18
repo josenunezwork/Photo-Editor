@@ -8,7 +8,7 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_COPY, ASK_CROP_FOLLOW_UPS } from './askCopy';
+import { ASK_COPY } from './askCopy';
 import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
@@ -158,13 +158,9 @@ describe('AskCropDraftOverlay and straighten draft controls', () => {
     fireEvent.keyDown(frame, { key: 'ArrowUp', shiftKey: true });
     expect(onRepositionCrop).toHaveBeenLastCalledWith({ x: 0, y: 180 });
 
-    // Crop follow-ups offer A bit tighter, Wider, Make it landscape; Discard takes the draft back, so no Undo that.
-    const followUps = document.querySelector('[data-ask-follow-ups="true"]')!;
-    expect(within(followUps as HTMLElement).getAllByRole('button').map(b => b.textContent)).toEqual(
-      ASK_CROP_FOLLOW_UPS.filter(c => c.id !== 'undo').map(c => c.label),
-    );
-    fireEvent.click(within(followUps as HTMLElement).getByRole('button', { name: 'A bit tighter' }));
-    expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'A bit tighter' }));
+    // An unjudged crop draft has no next-words chips under it (EXPERIENCE decision 4): the frame and the bar steer it.
+    expect(document.querySelector('[data-ask-follow-ups="true"] button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'A bit tighter' })).toBeNull();
 
     // Showing Before hides the crop overlay so the uncropped photo is visible cleanly; the next click on Before ends it.
     const bar = workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;

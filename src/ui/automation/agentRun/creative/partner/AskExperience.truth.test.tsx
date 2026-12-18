@@ -22,6 +22,16 @@ function input(view: AskExperienceProps['view']): AskExperienceProps {
 }
 afterEach(() => { cleanup(); document.getElementById('canvas-workspace')?.remove(); });
 
+
+/**
+ * The checked fixture with its draft trimmed to one operation: a draft of two or more is named by its parts on the bar
+ * (askDraftParts), so the naming these tests are about (description, request words) shows on a one-operation draft.
+ */
+async function singleOperationDraftFixture(): Promise<Awaited<ReturnType<typeof creativeAssignmentCheckedViewFixtureV1>>> {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const draft = checked.currentDraft!;
+  return { ...checked, currentDraft: { ...draft, graph: { ...draft.graph, operations: draft.graph.operations.slice(0, 1) } } };
+}
 it('hands keyboard focus back to the composer when Keep or Undo replaces its button', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
   const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -47,7 +57,7 @@ it('hands keyboard focus back to the composer when Keep or Undo replaces its but
 
 it.each(['capacity', 'unsupported'] as const)('keeps the successful draft description after %s and gives the new request its own retained reply', async refusal => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'The successful draft';
   const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const onReply = vi.fn();
@@ -92,7 +102,7 @@ it.each([
 ] as const)('hands off “%s” without taking ownership of the previous draft', async (text, target, refusal, describeFailure) => {
   const offerEngine = true;
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'Sharper, +90 %';
   const initial = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const priorRequest = { ...request, text: 'make it sharper', replyDrafted: true, reply: description };
@@ -175,7 +185,7 @@ it.each([
 
 it('names a draft Ask has not described yet with the words that asked for it, never with a later failed request', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const name = () => document.querySelector('[data-ask-full-draft-name]')?.textContent;
   const mounted = render(<AskExperience {...input({ ...checked, reply: null })} />);
   expect(name()).toBe(request.text);
@@ -192,7 +202,7 @@ it('names a draft Ask has not described yet with the words that asked for it, ne
 
 it('says a hint about the draft in view verbatim and keeps the not-applied line for a refusal with no hint', async () => {
   const canvas = document.createElement('div'); canvas.id = 'canvas-workspace'; document.body.append(canvas);
-  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const checked = await singleOperationDraftFixture();
   const description = 'The successful draft';
   const view = { ...checked, reply: { kind: 'draft' as const, text: description, parts: [] } };
   const mounted = render(<AskExperience {...input(view)} />);

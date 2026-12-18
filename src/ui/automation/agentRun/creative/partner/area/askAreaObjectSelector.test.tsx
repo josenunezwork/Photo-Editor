@@ -163,7 +163,7 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(runPointObjectWorker).toHaveBeenCalledOnce();
   });
 
-  it('hovering Point or arming it starts the open revision’s quick-pick matte; a photo merely shown starts nothing', async () => {
+  it('hovering Brush or arming Point starts the open revision’s quick-pick matte; a photo merely shown starts nothing', async () => {
     // The composer's tools read the real navigator (their shortcut labels); the quick pick needs no WebGPU.
     vi.unstubAllGlobals();
     vi.stubGlobal('Worker', class {});
@@ -176,7 +176,8 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(preparePointObjectWorker).not.toHaveBeenCalled();
     expect(warmPointObjectWorker).not.toHaveBeenCalled();
 
-    fireEvent.pointerEnter(document.querySelector('[data-ask-area-tool="point"]')!);
+    // Brush is the composer's one area tool now; Point is armed by its chord, not a button.
+    fireEvent.pointerEnter(document.querySelector('[data-ask-area-tool="brush"]')!);
     await waitFor(() => expect(preparePointObjectWorker).toHaveBeenCalledOnce());
     const [hovered, read] = preparePointObjectWorker.mock.calls[0]!;
     expect(hovered).toMatchObject(expected);

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, afterEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { useEditorStore } from '@/state/editorStore';
+import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -63,6 +64,9 @@ it('in Pro keeps the view switcher and the older workspace, but no engine comman
 
 it('opens the engine’s door from the header chip, not the menu', async () => {
   useEditorStore.setState({ experienceMode: 'essentials' });
+  // The chip shows only to a browser that has had an engine (EXPERIENCE: no chip at all if never connected).
+  const seenOff = vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null, seen: true });
+  onTestFinished(() => { seenOff.mockRestore(); });
   const input = props();
   render(<AskExperience {...input} />);
   const chip = document.querySelector<HTMLButtonElement>('button[data-ask-engine-chip-button]');

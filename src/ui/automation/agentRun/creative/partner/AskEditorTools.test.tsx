@@ -14,6 +14,7 @@ import { makeSpotFixture, SPOT_FIXTURE_POINTS } from '@/test/markedSpotHealFixtu
 import { markAskSpot } from '@/ui/canvas/agent/askSpotPointPort';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
+import { ASK_STEP_COPY } from './askStepCopy';
 import { ASK_COPY } from './askCopy';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
@@ -90,7 +91,8 @@ describe('Ask tool handoff', () => {
     const tool = command();
     render(experience([tool], { view }));
     expect(screen.getByRole('button', { name: tool.title })).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: ASK_COPY.remaining })).getByText(clause.wording)).toBeTruthy();
+    // The thread's step stack names what the draft has not done (one-thread); it was headed Still to Address.
+    expect(within(screen.getByRole('region', { name: ASK_STEP_COPY.notDone })).getByText(clause.wording)).toBeTruthy();
     expect(tool.run).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ask-keep]')).toBeTruthy();
   });

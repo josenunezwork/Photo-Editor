@@ -185,35 +185,25 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(screen.getByRole('status').textContent).toBe(ASK_THREAD_COPY.cannot);
   });
 
-  it('chips after an unkept draft send their words through the box’s path; no Undo That while the draft is open', async () => {
+  it('an unkept draft has no next-words chips, with or without its slider; no Undo That while the draft is open', async () => {
+    // EXPERIENCE decision 4: under an unjudged draft there are no new-edit chips; the refine row on the photo steers it.
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     const rendered = render(<AskExperience {...props(view, { onInput })} />);
-    // The strength slider is on the bar, so it alone says more or less, and Discard takes the draft back: no chips.
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
     rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
-    const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
-    // Chips follow Ask's line directly.
-    const reply = document.querySelector('[data-ask-reply="true"]')!;
-    expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const noSlider = within(chips);
-    expect(noSlider.queryByRole('button', { name: 'Undo that' })).toBeNull();
-    expect(noSlider.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
-    fireEvent.click(noSlider.getByRole('button', { name: 'A bit less' }));
-    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
+    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    expect(onInput).not.toHaveBeenCalled();
   });
 
-  it('a straighten after a look keeps the slider, named for that look, and both chips', async () => {
+  it('a straighten after a look keeps the slider, named for that look, and no chips under the draft', async () => {
     const view = await drafted({ strength: { percent: 100, earlierLook: 'Brighter, +0.35 EV.' }, reply: { kind: 'draft', text: 'Straightened.', parts: [] } });
-    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
-    render(<AskExperience {...props(view, { onInput })} />);
+    render(<AskExperience {...props(view)} />);
     expect((await screen.findByRole('slider')).getAttribute('aria-label')).toBe('Strength: Brighter');
     expect(within(bar()).getByRole('group', { name: 'Strength: Brighter' })).not.toBeNull();
-    const chips = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
-    expect(chips.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
-    fireEvent.click(chips.getByRole('button', { name: 'A bit more' }));
-    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit more', context: view.inputContext });
+    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
   });
 
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {

@@ -57,11 +57,12 @@ describe('AskAreaComposerBar after a Point pick whose model could not start', ()
 });
 
 describe('AskAreaComposerBar Point and Brush glyphs', () => {
-  it('draws its own glyph on each tool and before the armed tool\'s hint', () => {
+  it('draws its own glyph on the Brush tool and before the armed tool\'s hint', () => {
     const doc = createBlankDocument(16, 8, 'Product');
     act(() => useEditorStore.getState().setDocument(doc));
     render(<TooltipProvider><AskAreaComposerBar includeTools /></TooltipProvider>);
-    expect(document.querySelector('[data-ask-area-tool="point"] [data-ask-area-glyph="point"]')).toBeTruthy();
+    // Point is armed by its chord (the photo answers clicks); only Brush is a composer button.
+    expect(document.querySelector('[data-ask-area-tool="point"]')).toBeNull();
     expect(document.querySelector('[data-ask-area-tool="brush"] [data-ask-area-glyph="brush"]')).toBeTruthy();
     expect(document.querySelector('[data-ask-area-bar] svg.lucide')).toBeNull();
     expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
