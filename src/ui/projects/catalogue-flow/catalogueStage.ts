@@ -181,7 +181,10 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   // A live run's tally, tab advice and finish notice sit behind Details; the band itself is the running screen.
   if (waiting?.destination.kind === 'review' && waiting.destination.section === 'progress') details.push('run');
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
-  if (importResult) details.push('import');
+  // An import's plain receipt ("6 photos added…") is news until a look has run; after that it is a leftover beside
+  // Full Review. One with something to look at, or an import still landing (its Stop lives here), always stays.
+  const lookHasRun = waiting?.destination.kind === 'review' || withLook > 0;
+  if (importResult && (importResult.needsLook || importing !== null || !lookHasRun)) details.push('import');
   if (exportRun && !exportRun.pending) details.push('export-run');
   if (delivery) details.push('delivery');
   const importNote = importResult?.needsLook ? COPY.importNeedsLook : undefined;

@@ -131,3 +131,12 @@ export function continueStripCards(tabs: readonly DocumentTabSummary[], activeTa
     tabNumber: titleCounts.get(tab.title)! > 1 ? index + 1 : undefined,
   }] : []);
 }
+
+/**
+ * The Continue editing cards on a project's own page. That page already shows every one of its photos and has
+ * Continue This Project, so the strip earns its row only while one of the project's open photos has unsaved changes;
+ * otherwise it pushed the photos down a row for a card that repeated a tile.
+ */
+export function projectPageContinueTabs<T extends Pick<DocumentTabSummary, 'dirty'>>(projectTabs: readonly T[]): readonly T[] {
+  return projectTabs.some(tab => tab.dirty) ? projectTabs : [];
+}

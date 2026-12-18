@@ -4,13 +4,14 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
-import { askSetBarLine, askSetGridFor, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
+import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
   type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
@@ -456,8 +457,9 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
   const keeping = set.keepingAll;
   const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label);
-  const keepCount = results.keepAllTileIds.length;
-  const keepRefused = keeping || set.preparing || keepCount === 0;
+  // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
+  const keep = askSetGridKeep(results);
+  const keepRefused = keeping || set.preparing || keep.count === 0;
   return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
@@ -469,8 +471,8 @@ function AskSetGridBar({ set, results, before }: { set: AskSetGridPublication; r
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
         <button type="button" className={`${ASK_GRID_PRIMARY} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} aria-disabled={keepRefused || undefined}
-          title={ASK_SET_GRID_COPY.keepAllMeaning(keepCount)} data-ask-set-grid-keep-all={keepCount}
-          onClick={() => { if (!keepRefused) set.onKeepAll(); }}>{ASK_SET_GRID_COPY.keepAll}</button>
+          title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
+          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
       </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
@@ -724,10 +726,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const askGridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
   const askSet = triageResult ? null : askSetGridFor(project.id, askGridBridge);
   const askResults = triageResult ? null : askSetGridResultsFor(project.id, askGridBridge);
-  // The project whose look proposal is folded: asking Ask for something folds it, and it stays folded until Show.
+  // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
+  // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
   const askedHere = askSet !== null;
-  useEffect(() => { if (askedHere) setLookFoldedFor(project.id); }, [askedHere, project.id]);
+  useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
   const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
@@ -2219,7 +2222,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
   exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
   const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
-  const stageModel = catalogueStage({
+  const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
@@ -2253,6 +2256,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     needYou: resultPinned.length,
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
+  };
+  const stageModel = catalogueStage(stageInputs);
+  // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
+  useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
+    onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+    onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+    onShowHeld: () => {
+      const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
+      if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
+    },
+    onChangeLook: () => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null }); },
+    onExport: () => beginProjectExportReview(),
+    onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+    onOpenWaiting: target => { if (methodsTriggerRef.current) openWaitingDestination(target.destination, methodsTriggerRef.current); },
+    onStopImport: stopIngest,
+    onStopExport: batchExport.stop,
+    onStopKeep: () => stopCatalogueKeepAll(project.id),
   });
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway

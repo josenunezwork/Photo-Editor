@@ -19,6 +19,9 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCop
 import { CATALOGUE_LOOK_PREVIEW_COPY as PREVIEW_COPY } from './catalogueLookPreviewCopy';
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
+import { provideAskProjectLook } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
+import { publishAskProjectStandingLook } from '@/ui/projects/askProjectStanding';
+import { lookRequestRoute } from './lookRequestRoute';
 import { LOOK_ACTION_COLUMN_WIDTH, LOOK_FRAME_EDGE_CSS, LOOK_STRIP_MAX_HEIGHT_CSS } from './lookProposalLayout';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 import { useObjectModelDownload } from './useObjectModelDownload';
@@ -348,29 +351,6 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
   </div>;
 }
 
-const GLYPH_SVG = { 'aria-hidden': true, className: 'h-4 w-4 shrink-0', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.5, viewBox: '0 0 16 16' } as const;
-const GLYPH_CHIP = 'inline-flex h-5 items-center gap-1 rounded-full border border-border bg-input px-1.5 text-[11px] tabular-nums text-secondary';
-
-/** The crop glyph: the frame, and the product's box inside it, inset by the look's margin (3 to 6 on the 16 grid). */
-function CropGlyph({ margin }: { readonly margin: number }) {
-  const inset = 3 + (Math.min(0.4, Math.max(0, margin)) / 0.4) * 3;
-  return <svg {...GLYPH_SVG}><rect height="13" rx="2" width="13" x="1.5" y="1.5" />
-    <rect fill="currentColor" fillOpacity="0.25" height={16 - 2 * inset} rx="1" width={16 - 2 * inset} x={inset} y={inset} /></svg>;
-}
-
-/** The look's key adjustments as three small marks (background swatch, crop, shadow), beside the plain words. */
-export function LookGlyphs({ settings }: { readonly settings: HandBuiltMethodSettings }) {
-  const shadow = settings.shadow === 'add' || settings.shadow === 'remove' ? settings.shadow : null;
-  return <span aria-hidden="true" className="inline-flex items-center gap-1" data-catalogue-look-glyphs>
-    <span className={GLYPH_CHIP} data-catalogue-look-glyph="background"><span className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
-      style={{ backgroundColor: settings.background }} /></span>
-    <span className={GLYPH_CHIP} data-catalogue-look-glyph="crop"><CropGlyph margin={settings.margin} />{Math.round(settings.margin * 1000) / 10}%</span>
-    {shadow ? <span className={GLYPH_CHIP} data-catalogue-look-glyph={`shadow-${shadow}`}>
-      <svg {...GLYPH_SVG}><rect height="7" rx="1.5" width="8" x="4" y="2.5" /><ellipse cx="8" cy="13" fill="currentColor" fillOpacity="0.35" rx="5" ry="1.5" stroke="none" />
-        {shadow === 'remove' ? <path d="M2.5 13.5 13.5 2.5" /> : null}</svg></span> : null}
-  </span>;
-}
-
 const SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center justify-center border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent aria-pressed:bg-active aria-pressed:text-primary';
 // The ways back from a widened margin: small, rounded and quiet, so the status line stays one line high.
 const SUGGESTION = 'focus-ring -my-0.5 inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40';
@@ -481,6 +461,31 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const [settled, setSettled] = useState(false);
   const settlesNow = availability === 'available' && (chips.adjusted || step.kind === 'ready' || step.kind === 'stuck');
   useEffect(() => { if (settlesNow) setSettled(true); }, [settlesNow]);
+  // Project Ask reaches the look through this port: look words typed there revise this look, on this device, instead
+  // of becoming a set request. Without it every look word made set drafts and folded the proposal away. The port reads
+  // the newest render through the ref, so it is given once per project and never while no look applies.
+  const askLook = useRef({ proposal, shown: null as HandBuiltMethodSettings | null });
+  useEffect(() => availability !== 'available' ? undefined : provideAskProjectLook({
+    projectId: project.id,
+    route: words => {
+      const { proposal: now } = askLook.current;
+      return now.canAdjust ? lookRequestRoute({ words, look: { settings: now.authoring.settings, photoSize: now.authoring.photoDefaults.size,
+        sampleCount: now.authoring.samples.length } }) : null;
+    },
+    revise: revision => {
+      const { proposal: now } = askLook.current;
+      return Boolean(now.canAdjust && now.chips.revise(revision.settings, revision.followsPhotos));
+    },
+    summary: () => askLook.current.shown ? plainLookSummary(askLook.current.shown) : null,
+  }), [availability, project.id]);
+  // The same look, as project Ask's rest state shows it (one row and the strip's own primary). Published after every
+  // render and compared there, because the settled look is only known below the early return.
+  useEffect(() => {
+    const { proposal: now, shown: look } = askLook.current;
+    publishAskProjectStandingLook(project.id, availability === 'available' && look ? { summary: plainLookSummary(look), settings: look,
+      photoCount: now.runCount, ready: now.ready, apply: () => { void askLook.current.proposal.applyToAll(); } } : null);
+  });
+  useEffect(() => () => publishAskProjectStandingLook(project.id, null), [project.id]);
   // Called before the early return below, so the hook order never changes.
   const sampleSlots = useSampleSlots(proposal.authoring.samples.slice(0, 5));
   if (availability !== 'available') return null;
@@ -494,6 +499,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
   // The look in words, and the changes to it, once its framing has settled.
   const shown = settled || settlesNow ? tried : null;
+  askLook.current = { proposal, shown };
   const failedCount = samples.filter(id => { const trial = trialFor(id); return trial && trial.trial?.result.status !== 'checks-passed'; }).length;
   // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
   const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
@@ -527,10 +533,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
   const downloaded = modelDownload && modelDownload.total > 0 ? Math.min(1, Math.max(0, modelDownload.loaded / modelDownload.total)) : 0;
   const adjustable = shown !== null && !nothingToShow;
-  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2`}
+  return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-1 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
-    {/* One row on a desktop window, never taller than the layout's limit; in a narrow window the column wraps under the pairs. */}
-    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 lg:max-h-[var(--look-strip-max)] lg:overflow-y-auto" data-catalogue-look-proposal-strip
+    {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
+        Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}
+    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 [@container_(min-width:636px)]:max-h-[var(--look-strip-max)] [@container_(min-width:636px)]:overflow-y-auto" data-catalogue-look-proposal-strip
       style={{ '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
       {sampleSlots.map(({ id, motion }) => {
@@ -546,15 +553,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
-      {shown ? <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <p className="min-w-0 text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p>
+      {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
+          when they arrive. */}
+      {nothingToShow ? null : <div className="flex min-h-[18px] min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-catalogue-look-proposal-summary-line>
+        {shown ? <p className="min-w-0 text-[12px] leading-[18px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(shown)}</p> : null}
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
         {adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-[11px] text-secondary underline decoration-dotted underline-offset-2 hover:text-primary"
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
           {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
         {chips.canUndo ? <button className={`${QUIET_TEXT} -my-1.5 text-[11px]`} data-catalogue-look-undo disabled={!proposal.canAdjust}
           onClick={() => proposal.undoChange()} type="button">{COPY.undoChange}</button> : null}
-      </div> : null}
+      </div>}
       {/* One reserved line under the look: what is happening now, then what the look leaves for a check. */}
       <div className="flex min-h-4 flex-wrap items-baseline gap-x-3 text-[11px] text-secondary">
         <p aria-live="polite" className="empty:-mr-3" role="status">{message}</p>
@@ -591,8 +600,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     </div>
     {adjustable && adjustOpen ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-2" data-catalogue-look-adjust-row id={adjustId}>
       <LookChips chips={chips} disabled={!proposal.canAdjust} onChip={chip => proposal.adjust(chip)} />
-      <LookGlyphs settings={shown} />
-      {/* The exact size and margin, for the person who needs the numbers. */}
+      {/* The exact size and margin, for the person who needs the numbers. Words only: an unlabelled swatch and a second
+          percentage chip used to sit here and read as unfinished controls. */}
       <span className="numeric text-[11px] text-secondary" data-catalogue-look-proposal-exact>{lookSummary(shown, ownSize)}</span>
     </div> : null}
   </section>;

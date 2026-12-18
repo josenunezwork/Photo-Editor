@@ -25,7 +25,11 @@ export const ASK_SET_GRID_COPY = {
   },
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
   keepAll: 'Keep All',
+  /** The filled button once some drafts are ticked: it keeps those, and says how many. */
+  keepCount: (count: number) => `Keep ${count}`,
   keepAllMeaning: (count: number) => count > 0 ? `Keeps the ${countNoun(count, 'ticked photo')}, with one Undo each.` : 'Tick a photo to keep it.',
+  /** Nothing ticked: Keep All means all of them. */
+  keepEveryMeaning: (count: number) => count > 0 ? `Keeps all ${countNoun(count, 'draft')}, with one Undo each.` : 'No draft can be kept yet.',
   keeping: (done: number, total: number) => `Keeping ${done} of ${total}…`,
   discard: 'Discard',
   discardMeaning: 'Drops the drafts. No photo changes.',
@@ -38,7 +42,8 @@ export const ASK_SET_GRID_COPY = {
     if (readsAsChange(change)) {
       return drafts === total ? `Made all ${drafts} ${change}. Check them on the grid.` : `Made ${drafts} of ${total} ${change}. Check them on the grid.`;
     }
-    return `Made ${countNoun(drafts, 'draft')}${change ? `: ${change}` : ''}. Check them on the grid.`;
+    // Never the person's own words back at them ("Made 6 drafts: light grey background"): the bar on the grid names the change.
+    return drafts === total ? `Made ${countNoun(drafts, 'draft')} on the grid.` : `Made ${drafts} of ${total} drafts on the grid.`;
   },
   /** The look proposal folded to its title row once a person asks for something. */
   showLook: 'Show',

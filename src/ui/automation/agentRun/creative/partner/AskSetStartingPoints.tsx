@@ -6,6 +6,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
+import { useAskProjectStanding } from '@/ui/projects/askProjectStanding';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -77,6 +78,11 @@ export interface AskSetStartingPointsProps {
   readonly actions?: AskProjectRestActions;
   /** Overrides the active selection count when supplied by a caller; defaults to the remembered grid selection. */
   readonly selectedCount?: number;
+  /**
+   * The thread already has a request: only the standing line and the band's next steps stay, as one compact row
+   * above the thread. The look row, its changes, the hints and the selection strip belong to the empty thread.
+   */
+  readonly pinned?: boolean;
 }
 
 /** The photos a set covers, in project order: the remembered selection, or every photo with pixels when none is. */
@@ -163,16 +169,25 @@ export function AskSetStartingPoints({
   renderChip,
   imageRouteAvailable = false,
   onLeave,
-  band,
+  band: bandProp,
   runCounts,
-  lookOnPage = null,
-  actions,
+  lookOnPage: lookOnPageProp = null,
+  actions: actionsProp,
   selectedCount: selectedCountProp,
+  pinned = false,
 }: Readonly<AskSetStartingPointsProps>) {
   const { projectId, projectPhotoCount, selectedCount: storeSelectedCount, targets } = useAskSetPhotos();
   const selectedCount = selectedCountProp ?? storeSelectedCount;
   const held = useHeldPhotoAnswer(projectId, targets);
   const arrival = useAskProjectArrival(projectId, targets);
+  // What the caller does not pass comes from the project's own page (askProjectStanding): its band, the band's
+  // actions and the look on it. With neither, the line can only count photos.
+  const standing = useAskProjectStanding(projectId);
+  const band = bandProp ?? standing?.band ?? null;
+  const lookOnPage = useMemo<AskProjectLookOnPageView | null>(() => lookOnPageProp ?? (standing?.look ? { summary: standing.look.summary,
+    settings: standing.look.settings, photoCount: standing.look.photoCount, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
+  const actions = useMemo<AskProjectRestActions | undefined>(() => actionsProp ?? (standing ? { ...standing.actions,
+    ...(standing.look ? { onApplyLook: standing.look.apply } : {}) } : undefined), [actionsProp, standing]);
 
   const effectiveBand = useMemo<CatalogueStageInputs>(() => band ?? {
     photoCount: projectPhotoCount,
@@ -198,7 +213,17 @@ export function AskSetStartingPoints({
   const strip = rest.showThumbnailStrip ? photos.slice(0, STRIP_LIMIT) : [];
   const hidden = rest.showThumbnailStrip ? photos.length - strip.length : 0;
   const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
-  const lookRowSteps = rest.lookRow ? rest.steps.filter(step => step.kind !== 'apply-look') : rest.steps;
+  const lookRowSteps = rest.lookRow && !pinned ? rest.steps.filter(step => step.kind !== 'apply-look') : rest.steps;
+  const stepButtons = lookRowSteps.map(step => {
+    const disabled = isStepDisabled(step) || (step.kind === 'apply-look' && rest.lookRow?.ready === false);
+    return <button key={step.kind} type="button"
+      data-ask-project-rest-step={step.kind}
+      aria-disabled={disabled || undefined}
+      className={step.primary ? PRIMARY : SECONDARY}
+      onClick={() => { if (!disabled) runRestStep(step, actions); }}>
+      {step.label}
+    </button>;
+  });
 
   const chooseLookChange = (option: AskProjectLookChangeOption) => {
     if (actions?.onReviseLook) {
@@ -215,6 +240,17 @@ export function AskSetStartingPoints({
     className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-inset">
     {photos[0] ? <LibraryThumbnailImage value={photos[0].thumbnail} fallback={null} alt="" decoding="async" className="h-full w-full object-cover" /> : null}
   </span>;
+
+  if (pinned) {
+    // A selection's own scope is said by the composer; the pinned row is for where the whole project stands.
+    if (rest.scope.kind !== 'project' || !rest.sentence) return null;
+    return <div data-ask-set-start="pinned" data-ask-project-rest-stage={rest.group} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+      <p data-ask-project-rest-status="true" className="min-w-0 flex-1 basis-40 text-[12px] leading-4 text-primary">{rest.sentence}</p>
+      {stepButtons.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
+        className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
+    </div>;
+  }
+
   return <div data-ask-set-start="true" data-ask-project-rest-stage={rest.group} className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
       {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-inset">
@@ -263,17 +299,6 @@ export function AskSetStartingPoints({
     </div> : null}
 
     {lookRowSteps.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
-      className="flex flex-wrap gap-1.5">
-      {lookRowSteps.map(step => {
-        const disabled = isStepDisabled(step);
-        return <button key={step.kind} type="button"
-          data-ask-project-rest-step={step.kind}
-          aria-disabled={disabled || undefined}
-          className={step.primary ? PRIMARY : SECONDARY}
-          onClick={() => runRestStep(step, actions)}>
-          {step.label}
-        </button>;
-      })}
-    </div> : null}
+      className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
   </div>;
 }

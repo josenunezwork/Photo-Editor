@@ -55,6 +55,7 @@ import {
   initialHubSection,
   nextHubSection,
   showHubSearch,
+  projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
@@ -255,12 +256,12 @@ export function ProjectHub(props: ProjectHubProps) {
   const visibleContinueTabs = useMemo(() => {
     void projectLinkEpoch;
     if (!inProjectDetail) return continueTabs;
-    return continueTabs.filter((tab) => {
+    return projectPageContinueTabs(continueTabs.filter((tab) => {
       const docId = tab.id === (props.activeTabId ?? null)
         ? liveDocumentId
         : tabSessions.find((entry) => entry.id === tab.id)?.session?.document?.id ?? null;
       return docId !== null && getProjectDocumentLink(docId)?.projectId === hubProjectId;
-    });
+    }));
   }, [continueTabs, hubProjectId, inProjectDetail, liveDocumentId, projectLinkEpoch, props.activeTabId, tabSessions]);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project

@@ -4,6 +4,7 @@ import {
   askSetBarLine,
   askSetGridFor,
   askSetGridHosted,
+  askSetGridKeep,
   askSetGridOrder,
   askSetGridResults,
   askSetNeedsPanel,
@@ -65,10 +66,13 @@ describe('askSetGridResults', () => {
     expect(askSetBarLine({ drafts: 0, kept: 6 }, 'warmer')).toBe('6 kept · Warmer');
   });
 
-  it('orders the grid through the shared result order: drafts in set order first, the rest as the grid had them', () => {
+  it('orders the grid through the shared result order: drafts first, in the grid\'s own order, never the set\'s', () => {
     const tiles = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' })];
     const order = askSetGridOrder(['a', 'b', 'c'], id => id, tiles, askSetGridResults(tiles));
-    expect(order.order).toEqual(['c', 'a', 'b']);
+    expect(order.order).toEqual(['a', 'c', 'b']);
+    // Drafts on every photo leave the grid exactly as the person sorted it.
+    const all = [tile(1, { projectRefId: 'c' }), tile(2, { projectRefId: 'a' }), tile(3, { projectRefId: 'b' })];
+    expect(askSetGridOrder(['a', 'b', 'c'], id => id, all, askSetGridResults(all)).order).toEqual(['a', 'b', 'c']);
     expect(order.pinned).toEqual([]);
   });
 
@@ -81,11 +85,37 @@ describe('askSetGridResults', () => {
   });
 });
 
+describe('the bar\'s Keep button', () => {
+  it('keeps every draft when none is ticked, and only the ticked ones, by number, once some are', () => {
+    const none = askSetGridResults(six().map(item => ({ ...item, checked: false })));
+    expect(none.keepAllTileIds).toEqual([]);
+    expect(askSetGridKeep(none)).toEqual({ label: 'Keep All', meaning: 'Keeps all 6 drafts, with one Undo each.', count: 6,
+      tickFirst: ['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6'] });
+    const two = askSetGridResults(six().map(item => ({ ...item, checked: item.ordinal <= 2 })));
+    expect(askSetGridKeep(two)).toEqual({ label: 'Keep 2', meaning: 'Keeps the 2 ticked photos, with one Undo each.', count: 2, tickFirst: [] });
+  });
+
+  it('never ticks a draft a batch Keep cannot take, and refuses only when there is none', () => {
+    const results = askSetGridResults([
+      tile(1, { checked: false, busyAction: 'keep' as AskSetTileView['busyAction'] }),
+      tile(2, { checked: false, smallerVersionAvailable: true }),
+      tile(3, { checked: false, skipped: true }),
+      tile(4, { checked: false }),
+    ]);
+    expect(askSetGridKeep(results).tickFirst).toEqual(['tile-4']);
+    const refused = askSetGridKeep(askSetGridResults([tile(1, { checked: false, skipped: true })]));
+    expect(refused).toMatchObject({ label: 'Keep All', count: 0, tickFirst: [] });
+  });
+});
+
 describe('the panel line', () => {
   it('says what was made in one line and points at the grid', () => {
     expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'warmer')).toBe('Made all 6 warmer. Check them on the grid.');
     expect(ASK_SET_GRID_COPY.panelLine(5, 6, 'warmer')).toBe('Made 5 of 6 warmer. Check them on the grid.');
-    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'White background')).toBe('Made 6 drafts: white background. Check them on the grid.');
+    // A request is never quoted back: only a comparative finishes the sentence.
+    expect(ASK_SET_GRID_COPY.panelLine(6, 6, 'White background')).toBe('Made 6 drafts on the grid.');
+    expect(ASK_SET_GRID_COPY.panelLine(1, 1, 'light grey background')).toBe('Made 1 draft on the grid.');
+    expect(ASK_SET_GRID_COPY.panelLine(4, 6, 'light grey background')).toBe('Made 4 of 6 drafts on the grid.');
   });
 });
 

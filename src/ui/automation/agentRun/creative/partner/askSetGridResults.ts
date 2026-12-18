@@ -10,8 +10,8 @@ import {
 } from '@/ui/projects/askSetGridBridge';
 
 export {
-  askSetBarLine, askSetGridFor, askSetGridHosted, askSetGridOrder, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
-  type AskSetGridPublication, type AskSetGridResult, type AskSetGridResults,
+  askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridHosted, askSetGridOrder, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
+  type AskSetGridKeep, type AskSetGridPublication, type AskSetGridResult, type AskSetGridResults,
 } from '@/ui/projects/askSetGridBridge';
 
 /**
@@ -31,6 +31,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
   const byRef = new Map<string, AskSetGridResult>();
   const states = new Map<string, ProjectPhotoResolvedLookState>();
   const keepAllTileIds: string[] = [];
+  const keepableTileIds: string[] = [];
   let drafts = 0, kept = 0;
   for (const tile of tiles) {
     if (!tile.projectRefId || tile.isReferenceSource || byRef.has(tile.projectRefId)) continue;
@@ -39,6 +40,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
     if (state === 'kept') kept += 1;
     const included = state === 'ready' && canKeepSetTileInBatch(tile);
     if (included) keepAllTileIds.push(tile.id);
+    if (state === 'ready' && canKeepSetTile(tile) && !tile.smallerVersionAvailable) keepableTileIds.push(tile.id);
     byRef.set(tile.projectRefId, {
       tileId: tile.id, refId: tile.projectRefId, name: tile.name,
       afterUrl: state === 'ready' ? tile.afterUrl : null,
@@ -46,7 +48,7 @@ export function askSetGridResults(tiles: readonly GridTile[]): AskSetGridResults
     });
     if (state !== 'none') states.set(tile.projectRefId, state);
   }
-  return { byRef, states, drafts, kept, keepAllTileIds };
+  return { byRef, states, drafts, kept, keepAllTileIds, keepableTileIds };
 }
 
 /**

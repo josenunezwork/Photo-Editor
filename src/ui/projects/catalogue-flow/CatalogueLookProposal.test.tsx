@@ -6,6 +6,9 @@ import { lookChipView } from './catalogueLookChips';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { CatalogueLookProposal, lookSummary, plainLookSummary } from './CatalogueLookProposal';
+import { LOOK_ONE_ROW_MIN_WIDTH } from './lookProposalLayout';
+import { askProjectStanding } from '@/ui/projects/askProjectStanding';
+import { askProjectLookPort } from '@/ui/automation/agentRun/creative/partner/host/askProjectLookPort';
 
 const mocks = vi.hoisted(() => ({ proposal: {} as Record<string, unknown> }));
 vi.mock('./useCatalogueLookProposal', () => ({ useCatalogueLookProposal: () => mocks.proposal }));
@@ -129,6 +132,18 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(notNow.className).not.toMatch(/\bbg-|\bborder\b/);
 });
 
+it('caps the strip\'s height only while the panel is wide enough for one row, so a wrapped strip never clips Use This Look', () => {
+  strip();
+  render(panel({ onChangeWithAsk: vi.fn() }));
+  const stripRow = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-strip]')!;
+  const capped = stripRow.className.split(/\s+/).filter(name => name.includes('max-h-') || name.includes('overflow-y-'));
+  expect(LOOK_ONE_ROW_MIN_WIDTH).toBe(636);
+  // Both limits hang on the panel's own width, never on the window's (`lg:`), which stays wide when Ask opens beside the page.
+  expect(capped).toEqual([`[@container_(min-width:${LOOK_ONE_ROW_MIN_WIDTH}px)]:max-h-[var(--look-strip-max)]`,
+    `[@container_(min-width:${LOOK_ONE_ROW_MIN_WIDTH}px)]:overflow-y-auto`]);
+  expect(stripRow.closest('section')!.className).toContain('[container-type:inline-size]');
+});
+
 it('puts the look into words only once its framing has settled, so the line never rewrites itself', () => {
   // The first tries can widen the margin by themselves (tight, then roomy): no words until they have ended.
   const tight = { ...settings, margin: 0.075 };
@@ -151,4 +166,68 @@ it('puts the look into words only once its framing has settled, so the line neve
 it('points at the header\'s Looks… where the old Change… button was the way on', () => {
   expect(COPY.stuck).toContain('Looks…');
   expect(Object.values(COPY).filter(value => typeof value === 'string').join(' ')).not.toMatch(/Change…|Tell it what to change/);
+});
+
+it('gives project Ask the look on the page: look words revise it through the chips\' own path, other words are handed on', () => {
+  strip();
+  const revise = vi.fn(() => true);
+  Object.assign(mocks.proposal.chips as object, { revise });
+  Object.assign(mocks.proposal.authoring as object, { photoDefaults: { size: { width: 4000, height: 3000 } } });
+  const view = render(panel());
+  const port = askProjectLookPort('shop')!;
+  expect(port).not.toBeNull();
+  expect(port.summary?.()).toBe('White · Landscape · Roomy framing');
+  const route = port.route('light grey background')!;
+  expect(route.kind).toBe('revise');
+  if (route.kind !== 'revise') return;
+  expect(route.settings.background.toLowerCase()).toBe('#f2f2f2');
+  expect(route.line).toBe('Light grey background. Trying it on the 3 samples.');
+  expect(port.revise(route)).toBe(true);
+  expect(revise).toHaveBeenCalledWith(route.settings, route.followsPhotos);
+  expect(port.route('remove the price stickers')).toEqual({ kind: 'hand-to-ask', words: 'remove the price stickers' });
+  // While the look cannot change (being saved, or not tried yet) nothing is routed or revised.
+  mocks.proposal = { ...mocks.proposal, canAdjust: false };
+  view.rerender(panel());
+  expect(port.route('light grey background')).toBeNull();
+  expect(port.revise(route)).toBe(false);
+  // The look leaves the page with its strip.
+  view.unmount();
+  expect(askProjectLookPort('shop')).toBeNull();
+});
+
+it('offers project Ask no look on a project the suggestion does not apply to', () => {
+  strip();
+  mocks.proposal = { ...mocks.proposal, availability: 'unavailable' };
+  render(panel());
+  expect(askProjectLookPort('shop')).toBeNull();
+});
+
+it('tells project Ask the settled look and runs the strip\'s own primary from there', () => {
+  strip();
+  const view = render(panel());
+  const standing = askProjectStanding('shop')!;
+  expect(standing.look).toMatchObject({ summary: 'White · Landscape · Roomy framing', photoCount: 14, ready: true });
+  standing.look!.apply();
+  expect(mocks.proposal.applyToAll).toHaveBeenCalledTimes(1);
+  view.unmount();
+  expect(askProjectStanding('shop')).toBeNull();
+  // A look still being tried has no words yet, so Ask is told of none.
+  strip({ step: 'try', look: { ...settings, margin: 0.075 } });
+  render(panel());
+  expect(askProjectStanding('shop')).toBeNull();
+});
+
+it('holds the look line\'s height while the look is still being tried, so its words arriving do not push the photos down', () => {
+  strip({ step: 'try', look: { ...settings, margin: 0.075 } });
+  const view = render(panel());
+  const line = () => document.querySelector<HTMLElement>('[data-catalogue-look-proposal-summary-line]')!;
+  expect(summary()).toBeNull();
+  expect(line().classList.contains('min-h-[18px]')).toBe(true);
+  const before = line();
+  strip({ step: 'ready', look: settings });
+  view.rerender(panel());
+  // The same reserved line now carries the words, at the reserved height.
+  expect(line()).toBe(before);
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.classList.contains('leading-[18px]')).toBe(true);
+  expect(line().previousElementSibling!.id).toBe('catalogue-look-proposal-title');
 });

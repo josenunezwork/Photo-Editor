@@ -129,7 +129,8 @@ export function StartSection({
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
+    // The gutter is kept whether or not the page scrolls, so opening More (which makes it scroll) moves nothing sideways.
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 [scrollbar-gutter:stable] sm:px-10" data-start-scroll="true">
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 

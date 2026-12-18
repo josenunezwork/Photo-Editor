@@ -203,3 +203,20 @@ describe('a sample tile answers the click at once', () => {
     expect(openFileByMode).not.toHaveBeenCalled();
   });
 });
+
+describe('Start is one centred column', () => {
+  it('centres the door, the sample row and More in one 480 px column, with the More content opening under it', async () => {
+    const { container } = renderEntry();
+    const door = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
+    const samples = container.querySelector<HTMLElement>('[data-start-sample-row="true"]')!;
+    const moreSeat = moreButton().parentElement!;
+    for (const part of [door, samples, moreSeat]) {
+      expect(part.classList.contains('mx-auto'), part.outerHTML.slice(0, 60)).toBe(true);
+      expect(part.classList.contains('max-w-[480px]'), part.outerHTML.slice(0, 60)).toBe(true);
+    }
+    await userEvent.setup().click(moreButton());
+    // The specialist tools keep the page's full width; they are not squeezed into the door's column.
+    const more = container.querySelector<HTMLElement>('[data-start-more-actions="true"]')!;
+    expect(more.closest('.max-w-\\[480px\\]')).toBeNull();
+  });
+});

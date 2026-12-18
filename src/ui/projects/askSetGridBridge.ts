@@ -34,9 +34,33 @@ export interface AskSetGridResults {
   readonly kept: number;
   /** The tiles Keep All keeps: the ticked ready drafts. */
   readonly keepAllTileIds: readonly string[];
+  /** Every draft a batch Keep could take once ticked: ready, nothing running on it, no smaller version waiting on a choice. */
+  readonly keepableTileIds: readonly string[];
 }
 
-/** The grid's order with set drafts on it, by the shared result order: drafts in set order, then everything else. */
+/** What the bar's one filled button does now. */
+export interface AskSetGridKeep {
+  readonly label: string;
+  readonly meaning: string;
+  /** Drafts the press keeps; 0 refuses the button. */
+  readonly count: number;
+  /** Drafts to tick before the set's own Keep All runs, which keeps only ticked drafts. */
+  readonly tickFirst: readonly string[];
+}
+
+/**
+ * "Keep All" keeps all: with nothing ticked the press ticks every keepable draft and keeps them. Once the person has
+ * ticked some, the button keeps those and says how many ("Keep 2"). It used to wait, greyed, for a first tick while
+ * its label still said All.
+ */
+export function askSetGridKeep(results: Pick<AskSetGridResults, 'keepAllTileIds' | 'keepableTileIds'>): AskSetGridKeep {
+  const ticked = results.keepAllTileIds.length;
+  if (ticked > 0) return { label: ASK_SET_GRID_COPY.keepCount(ticked), meaning: ASK_SET_GRID_COPY.keepAllMeaning(ticked), count: ticked, tickFirst: [] };
+  const every = results.keepableTileIds;
+  return { label: ASK_SET_GRID_COPY.keepAll, meaning: ASK_SET_GRID_COPY.keepEveryMeaning(every.length), count: every.length, tickFirst: every };
+}
+
+/** The grid's order with set drafts on it, by the shared result order: drafts as the grid had them, then everything else. */
 export function askSetGridOrder<T>(photos: readonly T[], idOf: (photo: T) => string, tiles: readonly AskSetGridTile[],
   results: AskSetGridResults): ResultGridOrder<T> {
   const ordinal = new Map(tiles.flatMap(tile => tile.projectRefId ? [[tile.projectRefId, tile.ordinal] as const] : []));
