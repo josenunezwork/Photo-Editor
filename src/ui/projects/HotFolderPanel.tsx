@@ -45,6 +45,8 @@ import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
+import { keptFilePort } from './away/keptFiles';
+import { replacePort, reshotPort } from './away/reshot';
 import { startWatchRuntime } from './away/watchRuntime';
 
 // The project page's watched folder (desktop app only). A person picks the folder, the Look and the
@@ -127,24 +129,33 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
   submit: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'], grantId: string): HotFolderDeps {
   let ingestable = null as ((name: string) => boolean) | null;
   void import('@/lib/library/bulkIngest').then(({ isIngestableFileName }) => { ingestable = isIngestableFileName; });
+  const addPhoto: HotFolderDeps['addPhoto'] = async (file) => {
+    const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+    const store = useLibraryStore.getState();
+    const written: LibraryDocumentRef[] = [];
+    const summary = await ingestFilesToProject([{ file }], projectId,
+      { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
+      { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
+    const ref = written[0];
+    if (ref) {
+      return { kind: 'added', documentId: ref.id, head: headOf(ref) };
+    }
+    if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
+    // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
+    const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
+    return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
+  };
   return {
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
-    async addPhoto(file) {
-      const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
-      const store = useLibraryStore.getState();
-      const written: LibraryDocumentRef[] = [];
-      const summary = await ingestFilesToProject([{ file }], projectId,
-        { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
-        { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
-      const ref = written[0];
-      if (ref) {
-        return { kind: 'added', documentId: ref.id, head: headOf(ref) };
-      }
-      if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
-      // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
-      const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
-      return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
+    addPhoto,
+    // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
+    reshot: reshotPort(projectId),
+    replacePhoto: (documentId, file) => replacePort({ id: projectId }, addPhoto)(documentId, file),
+    // Each written file is remembered for the page's kept-files line and the project's delivery record.
+    onWritten(written) {
+      const project = currentProject(projectId);
+      if (project) keptFilePort(project)(written);
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([

@@ -7,9 +7,12 @@ import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { savedFor } from './away/keptFiles';
+import { answerReshot, pendingReshots, replacePort, reshotKey, resetReshotsForTests } from './away/reshot';
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
+import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
-import { HOT_FOLDER_COPY as COPY } from './hotFolderCopy';
+import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 
 const LOOK_DIGEST = 'a'.repeat(64);
@@ -17,7 +20,9 @@ const fake = vi.hoisted(() => ({
   pick: vi.fn(),
   read: vi.fn(async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{ version: { contentDigest: 'a'.repeat(64), definition: {} }, proof: {}, stale: false }] }] })) as unknown as ReturnType<typeof vi.fn>,
   /** The running hot folder the panel sees; null means off. */
-  running: null as null | { config: Record<string, string>; status: () => unknown; start: () => Promise<void>; pause: () => Promise<void>; recheck?: () => void },
+  running: null as null | { config: Record<string, string>; status: () => unknown; start: () => Promise<void>; pause: () => Promise<void>; recheck?: () => void; collectKept?: () => Promise<void> },
+  /** Everything subscribed to the library store. */
+  libraryListeners: new Set<() => void>(),
   switchOn: vi.fn(async (_config: unknown) => undefined),
   projects: [] as unknown[],
   /** Photos with no result for the look yet. */
@@ -35,6 +40,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
 vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   runningHotFolder: () => fake.running,
+  runningHotFolders: () => (fake.running ? [fake.running] : []),
   switchOnHotFolder: fake.switchOn,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
@@ -54,8 +60,15 @@ vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
 }));
 vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: async () => false, objectModelOnDevice: async () => false }));
 vi.mock('@/state/libraryStore', () => ({
-  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
+  useLibraryStore: Object.assign(() => undefined, {
+    getState: () => ({ projects: fake.projects }),
+    subscribe: (listener: () => void) => { fake.libraryListeners.add(listener); return () => { fake.libraryListeners.delete(listener); }; },
+  }),
 }));
+vi.mock('@/ui/projects/away/reshot', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./away/reshot')>();
+  return { ...actual, replacePort: vi.fn(actual.replacePort) };
+});
 
 const project = { id: 'p1', name: 'Project', documents: [], createdAt: 1_700_000_000_000 } as unknown as LibraryProject;
 const KEY = { projectId: 'p1', projectCreatedAt: 1_700_000_000_000 };
@@ -83,6 +96,7 @@ const describedText = (element: HTMLElement): string =>
 afterEach(() => {
   cleanup(); fake.running = null; fake.switchOn.mockClear(); fake.pick.mockReset(); fake.recheck.mockClear();
   fake.projects = []; fake.newIds = []; fake.submissionPolicies = [];
+  stopWatchRuntimeForTests(); fake.libraryListeners.clear(); resetReshotsForTests();
   resetProjectRecordHandleForTests(); vi.unstubAllGlobals();
 });
 
@@ -347,5 +361,50 @@ describe('a watched folder\'s run', () => {
     submit.mockClear();
     expect(await deps().runLook(ids)).toBe('started');
     expect(submit).not.toHaveBeenCalled();
+  });
+});
+
+describe('a watched folder\'s kept results', () => {
+  it('a kept photo is collected once per library change with the popover open (the watch runtime owns it)', async () => {
+    const collectKept = vi.fn(async () => undefined);
+    const watching = { kind: 'watching', ...counts, waiting: 0, asking: 0 } as const;
+    runAs(watching);
+    fake.running!.collectKept = collectKept;
+    await openRunningPanel(hotFolderLaunchLabel(watching));
+    startWatchRuntime();
+    for (const listener of [...fake.libraryListeners]) listener();
+    expect(collectKept).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a watched folder\'s re-shot files and written files', () => {
+  const deps = () => hotFolderDeps({} as PlatformFoldersSection, 'p1', 'look-1', vi.fn() as never, 'g1');
+  beforeEach(() => {
+    localStorage.clear();
+    fake.projects = [{ ...project, documents: [{ id: 'photo-1', source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' }, revisionAtAdd: 1 }] }];
+  });
+
+  it('asks about a re-shot file until the person answers, then gives that answer once', async () => {
+    const file = { path: 'a.jpg', size: 4, modified: 7, documentId: 'photo-1' };
+    const port = deps();
+    expect(await port.reshot?.(file)).toBe('ask');
+    expect(pendingReshots('p1')).toHaveLength(1);
+    const recheck = vi.fn();
+    answerReshot('p1', reshotKey(file), 'add', recheck);
+    expect(await port.reshot?.(file)).toBe('add');
+    expect(await port.reshot?.(file)).toBe('ask');
+  });
+
+  it('replaces through the re-shot replace port for this project', async () => {
+    const replaced = { kind: 'added', documentId: 'photo-1', head: 'h' } as const;
+    vi.mocked(replacePort).mockReturnValueOnce(async () => replaced);
+    const file = new File(['x'], 'a.jpg');
+    expect(await deps().replacePhoto?.('photo-1', file)).toEqual(replaced);
+    expect(replacePort).toHaveBeenCalledWith({ id: 'p1' }, expect.any(Function));
+  });
+
+  it('remembers each written file for the page', () => {
+    deps().onWritten?.({ path: 'a.jpg', documentId: 'photo-1', output: 'Done/a.png' });
+    expect(savedFor('p1', ['photo-1'])).toEqual([expect.objectContaining({ documentId: 'photo-1', output: 'Done/a.png' })]);
   });
 });
