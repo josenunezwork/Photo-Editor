@@ -100,7 +100,7 @@ describe('catalogueStage: Details seats for spot checks and time away', () => {
     const model = catalogueStage({ ...base, ...EVERY[name], runSummary: true });
     expect(model.stage).toBe(name);
     if (['ready', 'keeping', 'settled', 'delivered'].includes(name)) {
-      expect(model.details.slice(0, 4)).toEqual(['this-run', 'spot-checks', 'not-looked-after', 'away']);
+      expect(model.details.slice(0, 5)).toEqual(['this-run', 'remembered', 'spot-checks', 'not-looked-after', 'away']);
     } else {
       expect(model.details).not.toContain('spot-checks');
       expect(model.details).not.toContain('away');

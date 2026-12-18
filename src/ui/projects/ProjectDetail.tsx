@@ -130,6 +130,10 @@ import { useProjectPhotoQuery } from './useProjectPhotoQuery';
 import { useProjectRecord } from './useProjectRecord';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
 import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
+import { useRememberedChoices } from './useRememberedChoices';
+import { usualChoiceFirst } from './usualChoiceOrder';
+import type { ForgetOpening } from './remember/forgetRuntime';
+import type { RememberOfferV1, RememberedOverride } from '@/lib/automation/project/record/rememberLedger';
 import { KeptFilesLine } from './away/KeptFilesLine';
 import { keepAndSave } from './away/keptFiles';
 import { KEPT_FILES_COPY } from './away/keptFilesCopy';
@@ -309,6 +313,13 @@ const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/
 const NeedYouThumb = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/NeedYouRow')).NeedYouThumb }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The model question loads with the line it asks on; the page holds the one state it shares with the look proposal.
 const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@/ui/projects/away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
+// Remember this, its band lines, the Remembered list and Forget: region names are literals, never an import from the
+// pinned folder, so the page carries none of it until a line is drawn.
+const RememberLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberLine')).RememberLine }), 'Remember this', 'inline');
+const AskAgainLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/AskAgainLine')).AskAgainLine }), 'Remember this', 'inline');
+const RememberedBandLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedBandLine')).RememberedBandLine }), 'Remembered', 'inline');
+const RememberedList = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedList')).RememberedList }), 'Remembered', 'inline');
+const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/ForgetDialog')).ForgetDialog }), 'Forget');
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
 const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
@@ -475,6 +486,8 @@ function backTipWanted(button: HTMLElement | null): boolean {
 
 const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
 const NO_ORDINALS: readonly number[] = [];
+/** Forget could not start (the plan or its code did not load); nothing changed. */
+const REMEMBER_FORGET_FAILED = 'This choice could not be forgotten. Press Forget again.';
 const NO_TARGET_IDS: readonly string[] = [];
 const NO_LOOKED: ReadonlySet<string> = new Set();
 /** The first row's tiles are this wide whatever the grid's View size, so the row and its policy never depend on the window. */
@@ -710,6 +723,67 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
+  // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
+  const remembered = useRememberedChoices(project, resultRunJob ?? null);
+  // "Show the 2": the grid narrowed to the results one remembered choice made, through the look filter's id set.
+  const [usualShownFix, setUsualShownFix] = useState<string | null>(null);
+  const usualShownIds = useMemo(() => usualShownFix
+    ? new Set(remembered.touches.filter(touch => touch.fixId === usualShownFix).map(touch => touch.refId)) : null,
+  [usualShownFix, remembered.touches]);
+  // Each Remember this line's own state, by look and reason: saving while the tick is written, then on or failed.
+  const [rememberStates, setRememberStates] = useState<ReadonlyMap<string, 'saving' | 'on' | 'failed'>>(() => new Map());
+  const rememberKey = (offer: Pick<RememberOfferV1, 'lookMethodId' | 'reason'>) => `${offer.lookMethodId}:${offer.reason}`;
+  const rememberOffer = useCallback((offer: RememberOfferV1) => {
+    const key = `${offer.lookMethodId}:${offer.reason}`;
+    setRememberStates(states => new Map(states).set(key, 'saving'));
+    void remembered.turnOn(offer).then(on => on, () => false)
+      .then(on => setRememberStates(states => new Map(states).set(key, on ? 'on' : 'failed')));
+  }, [remembered]);
+  // Forget: the plan from every result the choice still carries; an empty one forgets at once, otherwise the dialog asks.
+  const [forgetting, setForgetting] = useState<{ readonly choice: RememberedOverride; readonly opening: ForgetOpening;
+    readonly progress: { readonly done: number; readonly total: number } | null } | null>(null);
+  const forgetBusy = useRef(false);
+  const settleForget = useCallback(async (opening: ForgetOpening, putBack: boolean, onProgress?: (done: number, total: number) => void) => {
+    if (!actions) return;
+    const [runtime, copy] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), import('@/ui/projects/remember/forgetCopy')]);
+    const outcome = await runtime.runForget(project, actions, opening.plan, putBack, onProgress);
+    actions.showToast(copy.forgetResultSentence(outcome, putBack), outcome.forgotten ? 'info' : 'error');
+    remembered.refresh();
+    void useAutomationJobsStore.getState().refresh();
+  }, [actions, project, remembered]);
+  const startForget = useCallback((fixId: string) => {
+    const choice = remembered.active.find(entry => entry.fixId === fixId)?.override ?? null;
+    if (!actions || !choice || forgetBusy.current) return;
+    forgetBusy.current = true;
+    void (async () => {
+      const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
+      const opening = runtime.openForget(project, fixId, touches);
+      if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
+      else setForgetting({ choice, opening, progress: null });
+    })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });
+  }, [actions, project, remembered, settleForget]);
+  const runForgetChoice = (putBack: boolean) => {
+    const current = forgetting;
+    if (!current || current.progress) return;
+    setForgetting({ ...current, progress: { done: 0, total: current.opening.plan.drafts.length + current.opening.plan.kept.length } });
+    void settleForget(current.opening, putBack, (done, total) => setForgetting(open => open ? { ...open, progress: { done, total } } : open))
+      .catch(() => actions?.showToast(REMEMBER_FORGET_FAILED, 'error'))
+      .finally(() => setForgetting(null));
+  };
+  // The need-you row's second line for one reason: the offer to remember, else the question asking an earlier answer again.
+  const needYouSecondLine = (_reason: string, row: { readonly photos: number; readonly applying: boolean;
+    readonly holds: (holdReason: string) => boolean; readonly again: (outcome: 'original' | 'omit') => void }) => {
+    const offer = remembered.offers.find(entry => row.holds(entry.reason));
+    if (offer) {
+      const active = remembered.active.find(entry => entry.reason === offer.reason);
+      return <Suspense fallback={null}><RememberLine choice={offer.override} photos={offer.photos} runs={offer.runs}
+        state={rememberStates.get(rememberKey(offer)) ?? 'offered'} onRemember={() => rememberOffer(offer)}
+        onForget={() => { if (active) startForget(active.fixId); }} /></Suspense>;
+    }
+    const asked = remembered.askAgain.find(entry => row.holds(entry.reason));
+    return asked ? <Suspense fallback={null}><AskAgainLine outcome={asked.outcome} photos={row.photos} disabled={row.applying}
+      onAgain={() => row.again(asked.outcome)} /></Suspense> : null;
+  };
   const lookScope = useLookScope(project, resultRunJob?.plan.recipeId ?? null, photoResolvedStates);
   // The photos left alone as every count on the page reads them: still in the project and still with no result. The
   // record is add-only, so a photo removed since, or one a later run gave a result, stays in it; it is not left out.
@@ -718,7 +792,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
     return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
   }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, leftAloneIds);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
+  const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
+  useEffect(() => {
+    // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
+    if (showingUsualChoice && (!usualShownIds || usualShownIds.size === 0)) { setUsualShownFix(null); photoQuery.change({ lookState: 'any' }); }
+    else if (!showingUsualChoice && usualShownFix !== null) setUsualShownFix(null);
+  }, [showingUsualChoice, usualShownIds, usualShownFix, photoQuery]);
   // "Show Them" narrows the grid to the left-alone photos; once none is left alone the filter has nothing to show.
   const showingLeftAlone = photoQuery.query.lookState === 'left-alone';
   useEffect(() => {
@@ -872,8 +952,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (resultGridShown(askOrder)) return askOrder;
     }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
-    return resultGridShown(order) ? order : null;
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
+    if (!resultGridShown(order)) return null;
+    // Results a remembered choice made come first among the ready ones; the first row still takes its spot checks out.
+    const ready = usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds);
+    return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
   // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
@@ -2500,11 +2583,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onMakeRoom={() => { if (roomReviewJobId) requestProjectMethodReview(project.id, roomReviewJobId); }}
     onOpenProject={id => openProjectHub({ section: 'projects', projectId: id })} />;
   const modelAsking = modelAsk.state === 'ask' || modelAsk.state === 'failed';
+  // One line per remembered choice that made results in the shown run (or while it is applying), Keep Own Size first.
+  const rememberedBandLines = [...remembered.active]
+    .filter(entry => entry.usedOn > 0 || remembered.applying !== null)
+    .sort((a, b) => (a.override === 'keep-size' ? 0 : 1) - (b.override === 'keep-size' ? 0 : 1))
+    .map(entry => <Suspense key={`remembered-${entry.fixId}`} fallback={null}><RememberedBandLine choice={entry.override} photos={entry.usedOn}
+      making={remembered.applying ? remembered.applying.total - remembered.applying.done : null}
+      changedSince={remembered.secondThoughts.get(entry.fixId) ?? 0}
+      showing={showingUsualChoice && usualShownFix === entry.fixId}
+      onShow={() => { setUsualShownFix(entry.fixId); photoQuery.change({ lookState: 'usual-choice' }); }}
+      onShowAll={() => { setUsualShownFix(null); photoQuery.change({ lookState: 'any' }); }}
+      onForget={() => startForget(entry.fixId)} /></Suspense>);
   const bandLines = [
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
     watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={null}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
     watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
+    ...rememberedBandLines,
     watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
       saving={lastKeep.saving} onRetry={recheckWatched} /> : null,
   ].filter(line => line !== null);
@@ -2869,6 +2964,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
           onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
             <div className="flex min-w-0 flex-col gap-1">
               <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
@@ -3211,6 +3307,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
+      {forgetting ? <Suspense fallback={null}><ForgetDialog choice={forgetting.choice} drafts={forgetting.opening.plan.drafts.length}
+        kept={forgetting.opening.plan.kept.length} exportedNames={forgetting.opening.exportedNames} progress={forgetting.progress}
+        onPutBack={() => runForgetChoice(true)} onForgetOnly={() => runForgetChoice(false)}
+        onCancel={() => { if (!forgetting.progress) setForgetting(null); }} /></Suspense> : null}
       {resultWalk && resultRunJob && actions ? <Suspense fallback={null}><ResultWalk project={project} actions={actions} job={resultRunJob}
         stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
         titleOf={id => projectDocumentsById.get(id)?.title ?? id}
@@ -3542,6 +3642,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
           'this-run': runDetails ? <Suspense fallback={null}><RunSummary input={runDetails} /></Suspense> : null,
+          remembered: remembered.active.length ? <Suspense fallback={null}><RememberedList
+            rows={remembered.active.map(entry => ({ fixId: entry.fixId, choice: entry.override, usedOn: entry.usedOn }))}
+            onShow={fixId => { setUsualShownFix(fixId); photoQuery.change({ lookState: 'usual-choice' }); }}
+            onForget={startForget} /></Suspense> : null,
           'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={null}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
           away: (watched && unattendedTick.on) || roomShown ? <div className="space-y-1 text-[11px] text-secondary" data-project-away-details="true">
             {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{UNATTENDED_COPY.detailsOn(watched.name)}</span>
@@ -3849,6 +3953,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={readyOrdinals.length}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
+            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}

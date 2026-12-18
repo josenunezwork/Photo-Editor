@@ -10,6 +10,7 @@ import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
 import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
+import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
 
 // Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
 // of ProjectMethodsDialog unchanged so the project page can start the same run with no dialog mounted. The host
@@ -108,6 +109,8 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       signal.throwIfAborted();
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
+      // A run the person started here, on this device, may use their remembered choices; any other run binds none.
+      await bindPersonStartedRun(project, result.job.id, browserOnly === true);
       return { jobId: result.job.id, unreadable };
     });
   };

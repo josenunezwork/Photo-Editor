@@ -50,7 +50,7 @@ export type CataloguePrimary =
   | { readonly kind: 'look-through'; readonly label: string; readonly jobId: string; readonly keep: { readonly label: string; readonly count: number; readonly review: ProjectWaiting } };
 
 /** What Details holds, in this order. The first four describe a run's results and lead the list. */
-export type CatalogueDetail = 'this-run' | 'spot-checks' | 'not-looked-after' | 'away' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+export type CatalogueDetail = 'this-run' | 'remembered' | 'spot-checks' | 'not-looked-after' | 'away' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
 
 export type CatalogueTone = 'quiet' | 'active' | 'attention';
 
@@ -218,7 +218,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,
-      details: inputs.runSummary && RUN_SUMMARY_STAGES.has(stage) ? ['this-run', 'spot-checks', 'not-looked-after', 'away', ...details] : details,
+      details: inputs.runSummary && RUN_SUMMARY_STAGES.has(stage) ? ['this-run', 'remembered', 'spot-checks', 'not-looked-after', 'away', ...details] : details,
       ...(secondary ? { secondary } : {}),
       ...(primary ? { primary } : {}),
       ...(secondaryChecks ? { secondaryChecks } : {}),

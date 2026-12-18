@@ -18,7 +18,7 @@ import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './cata
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
 import type { NeedYouReasonKind } from './needYouCopy';
 import { NeedYouRow, type NeedYouRowProps } from './NeedYouRow';
-import type { NeedYouGroup } from './needYouGroups';
+import { resolveNeedYouReason, type NeedYouGroup } from './needYouGroups';
 import { pageChoiceOrdinals, resolveGroupOnPage, type PageChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 import { NeedYouChoices } from '@/ui/projects/remember/NeedYouChoices';
 import { NEED_YOU_CHOICES_COPY } from '@/ui/projects/remember/needYouChoicesCopy';
@@ -409,9 +409,13 @@ export interface CatalogueNeedYouProps {
   readonly secondLine?: (reason: NeedYouReasonKind, row: NeedYouSecondLineRow) => ReactNode;
 }
 
-/** What the page's second line may use from the row: the reason's photo count, whether a choice is applying, and its decision. */
+/**
+ * What the page's second line may use from the row: the reason's photo count, whether a choice is applying, its
+ * decision, and whether a stored hold reason is this row's (the page cannot read the mapping without this chunk).
+ */
 export interface NeedYouSecondLineRow {
   readonly photos: number;
+  readonly holds: (holdReason: string) => boolean;
   readonly applying: boolean;
   readonly again: (outcome: AskAgainOutcome) => void;
 }
@@ -484,7 +488,7 @@ export function CatalogueNeedYou({
         onChoose={choice => { void choose(choice); }} />
       : null;
     const second = secondLine?.(group.reason, {
-      photos: group.refs.length, applying: choosing !== null,
+      photos: group.refs.length, applying: choosing !== null, holds: holdReason => resolveNeedYouReason(holdReason) === group.reason,
       again: outcome => decide(group.refs, outcome === 'original' ? 'original' : 'left-out'),
     }) ?? null;
     if (!page && choices === null && second === null) return null;
