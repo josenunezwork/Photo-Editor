@@ -100,6 +100,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodPrepareItem.ts',
   'src/lib/automation/project/jobs/projectMethodResources.ts',
   'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
+  'src/lib/automation/project/jobs/projectMethodRunCommit.ts',
+  'src/lib/automation/project/jobs/projectMethodRunDriver.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
   'src/lib/automation/project/jobs/projectMethodStorage.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
