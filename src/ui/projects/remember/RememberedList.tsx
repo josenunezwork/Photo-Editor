@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react';
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { GHOST, SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
 import { REMEMBER_COPY as COPY, type RememberChoice } from './rememberCopy';
 
 export interface RememberedListRow {
@@ -16,8 +16,7 @@ export interface RememberedListProps {
   readonly onForget: (fixId: string) => void;
 }
 
-/** The section heading Details' other sections wear (`RunDetails.tsx`). */
-const HEADING = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-secondary';
+const HEADING = `mb-1 ${SECTION_HEADING}`;
 /** Keep Own Size is listed first wherever both choices show. */
 const ORDER: Readonly<Record<RememberChoice, number>> = { 'keep-size': 0, 'smaller-result': 1 };
 

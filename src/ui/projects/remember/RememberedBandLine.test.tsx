@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BAND_LINE } from '@/ui/projects/projectButtonStyles';
 import { RememberedBandLine, type RememberedBandLineProps } from './RememberedBandLine';
 
 afterEach(cleanup);
@@ -116,6 +117,35 @@ it('keeps Show All beside the question, so a narrowed grid always has a way back
   expect(labels()).toEqual(['Forget', 'Not Now', 'Show All']);
   fireEvent.click(screen.getByRole('button', { name: 'Show All' }));
   expect(props.onShowAll).toHaveBeenCalledTimes(1);
+});
+
+it('wears the band line recipe with no inset of its own: the seat it sits in has the side padding', () => {
+  const { view } = line();
+  const row = view.container.querySelector<HTMLElement>('[data-remembered-band-line]')!;
+  expect(row.className).toBe(BAND_LINE);
+  expect(row.querySelector('[class*="-mr-3"]')).toBeNull();
+});
+
+it('turns the waiting ring beside the sentence only while drafts are being made', () => {
+  const { view, show } = line({ making: 3, photos: 0 });
+  const ring = view.container.querySelector('[data-busy-mark="unknown"]')!;
+  expect(ring.nextElementSibling).toBe(screen.getByRole('status'));
+  expect(sentence()).toBe('Your usual choice: making 3 drafts…');
+  show({ making: 0, photos: 3 });
+  expect(view.container.querySelector('[data-busy-mark]')).toBeNull();
+});
+
+it('reveals the question’s controls when they take the quiet pair’s place, and not the quiet pair', () => {
+  const { show } = line({ changedSince: 1 });
+  const group = () => screen.getAllByRole('button')[0]!.parentElement!;
+  expect(group().className).not.toContain('mo-reveal');
+  const quiet = group();
+  show({ changedSince: 2 });
+  // The same element, so the class arriving starts the animation.
+  expect(group()).toBe(quiet);
+  expect(group().className).toContain('mo-reveal');
+  fireEvent.click(screen.getByRole('button', { name: 'Not Now' }));
+  expect(group().className).not.toContain('mo-reveal');
 });
 
 it('is one row that never wraps: the sentence gives way, the buttons do not', () => {

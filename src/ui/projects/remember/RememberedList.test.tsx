@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
 import RememberedListDefault, { RememberedList, type RememberedListProps } from './RememberedList';
 
 afterEach(cleanup);
@@ -19,7 +20,7 @@ it('renders nothing, heading included, when nothing is remembered', () => {
 
 it('lists each choice with how many photos it was used on, under its heading', () => {
   list([{ fixId: 'fix-a', choice: 'keep-size', usedOn: 5 }, { fixId: 'fix-b', choice: 'smaller-result', usedOn: 0 }]);
-  expect(screen.getByRole('heading', { name: 'Remembered' }).className).toContain('uppercase');
+  expect(screen.getByRole('heading', { name: 'Remembered' }).className).toBe(`mb-1 ${SECTION_HEADING}`);
   expect(screen.getByRole('region', { name: 'Remembered' })).toBeTruthy();
   expect(rowTexts()).toEqual(['Small photos keep their own size · used on 5 photos', 'Small photos get a smaller result · not used yet']);
 });

@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BAND_LINE, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { REMEMBER_COPY as COPY, type RememberChoice } from './rememberCopy';
 
 export interface RememberedBandLineProps {
@@ -55,12 +56,15 @@ export function RememberedBandLine(props: RememberedBandLineProps) {
       showing ? showAll : { id: 'show', label: COPY.bandShow(photos), quiet: true, run: onShow },
       { id: 'forget', label: COPY.forget, quiet: true, run: onForget },
     ];
-  return <div className="flex min-h-7 items-center justify-between gap-x-3 px-3 text-[12px] text-secondary"
+  return <div className={BAND_LINE}
     data-remembered-band-line={choice} data-remembered-band-state={stillMaking ? 'making' : asking ? 'asking' : 'used'}>
-    <p className="min-w-0 truncate tabular-nums" id={sentence} role="status">{text}</p>
+    <div className="flex min-w-0 items-center gap-1.5">
+      {stillMaking ? <BusyMark size={12} /> : null}
+      <p className="min-w-0 truncate tabular-nums" id={sentence} role="status">{text}</p>
+    </div>
     {/* Two choices can be on at once, so two rows can each hold a Forget: the sentence beside it says which. */}
-    {/* A quiet control has no fill, so its label, not its padding, lines up with the band's right edge. */}
-    {controls.length ? <span className="-mr-3 flex shrink-0 items-center gap-1">
+    {/* The group stays mounted from the count to the question, so the class arriving is what plays the reveal. */}
+    {controls.length ? <span className={`flex shrink-0 items-center gap-1${asking ? ' mo-reveal' : ''}`}>
       {controls.map(control => <button aria-describedby={sentence} className={control.quiet ? GHOST : SECONDARY}
         data-remembered-control={control.id} key={control.id} onClick={control.run} type="button">{control.label}</button>)}
     </span> : null}
