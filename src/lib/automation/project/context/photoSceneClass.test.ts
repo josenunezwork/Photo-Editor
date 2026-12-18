@@ -222,6 +222,7 @@ describe('scene in the photo context and the note', () => {
     const local = {
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
       key: (i: number) => [...map.keys()][i] ?? null,
       get length() { return map.size; },
     };
