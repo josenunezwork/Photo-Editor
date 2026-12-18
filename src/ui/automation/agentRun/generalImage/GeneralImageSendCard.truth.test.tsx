@@ -817,3 +817,18 @@ it('keeps keyboard focus on Add a reference when opening the picker moves it out
   fireEvent.click(moved);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
 });
+
+it('says "Stand-in engine" above the recipients for the replay stand-in only; a real engine\'s card is unchanged', () => {
+  const props = { goal: 'Make the photo a little warmer.', photoUrl: null, maxModelCostMicros: 1_500_000, sending: false, blockedReason: null, onSend: vi.fn(), onMoreOptions: vi.fn() };
+  const real = render(<GeneralImageSendCard {...props} worker={readyWorker()} />);
+  const footer = (root: HTMLElement) => root.querySelector('[data-general-image-send-footer]')?.textContent ?? '';
+  const realText = real.container.textContent ?? '';
+  const realFooter = footer(real.container);
+  expect(real.container.querySelector('[data-general-image-send-stand-in]')).toBeNull();
+  expect(realText).not.toContain('Stand-in');
+  cleanup();
+  const standIn = render(<GeneralImageSendCard {...props} worker={{ ...readyWorker(), workerId: 'replay-engine' }} />);
+  expect(standIn.container.querySelector('[data-general-image-send-stand-in]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.standIn);
+  // The recipients and Send read as they do for a real engine, under the stand-in line.
+  expect(footer(standIn.container).replace(GENERAL_IMAGE_SEND_CARD_COPY.standIn, '')).toBe(realFooter);
+});

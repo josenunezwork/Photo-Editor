@@ -46,8 +46,10 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   // A check (Disconnect, a re-check on focus) keeps what the chip last said rather than blinking it out and back:
   // a loopback check answers in a frame or two, and a first check on a fresh browser shows nothing at all.
   const shown = useRef<ShownKind | null>(null);
+  // Whether what the chip shows came from the replay stand-in; held through a check like the look itself.
+  const shownStandIn = useRef(false);
   const folded = askEngineChipKind(state, connection.seen === true);
-  if (folded !== 'hidden') shown.current = folded;
+  if (folded !== 'hidden') { shown.current = folded; shownStandIn.current = state === 'replay'; }
   else if (state !== 'checking') shown.current = null;
   const kind = shown.current;
   const imagesOn = (connection.worker?.imageService ?? null) !== null;
@@ -55,7 +57,8 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const narrow = useNarrowHeader(buttonRef, kind !== null);
   if (kind === null) return null;
-  const tip = kind === 'on' || kind === 'working' ? askEngineChipTip(ASK_ENGINE_CHIP_COPY.tip[kind], images) : ASK_ENGINE_CHIP_COPY.tip[kind];
+  const tip = kind === 'on' && shownStandIn.current ? ASK_ENGINE_CHIP_COPY.standInTip
+    : kind === 'on' || kind === 'working' ? askEngineChipTip(ASK_ENGINE_CHIP_COPY.tip[kind], images) : ASK_ENGINE_CHIP_COPY.tip[kind];
   const label = ASK_ENGINE_CHIP_COPY.label[kind];
   return <AskTip content={tip} side="bottom">
     <button ref={buttonRef} type="button" data-ask-engine-chip-button={kind} aria-label={askEngineChipName(kind, tip)} onClick={() => { (onOpenDoor ?? onOpenEngineOptions)(); }}

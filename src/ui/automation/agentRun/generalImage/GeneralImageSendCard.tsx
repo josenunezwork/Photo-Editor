@@ -1,4 +1,4 @@
-import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, REPLAY_ENGINE_WORKER_ID } from './generalImageConnectionCopy';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ChevronRight } from 'lucide-react';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -667,6 +667,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     >
       {connected ? (
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-1.5 text-[12px] leading-4">
+          {worker.workerId === REPLAY_ENGINE_WORKER_ID ? <p data-general-image-send-stand-in="true" className="break-words font-semibold text-primary">{COPY.standIn}</p> : null}
           <div data-general-image-send-recipient-row="planner" className="grid min-w-0 gap-0.5">
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.plannerRecipientLabel}</span>{recipients.plannerName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.plannerName}</span> : null}</p>
             <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} className="break-words text-secondary">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</p>

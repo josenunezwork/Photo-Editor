@@ -3,13 +3,10 @@ import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTes
 import { StorageFullError, STORAGE_FULL_OPERATION } from '@/lib/platform/storageFullCopy';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
-import { createMethodCandidateRecord } from './projectMethodCandidate';
 import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { runProjectMethodJob, type ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { projectMethodTargetHead } from './projectMethodPlan';
-import { prepareProjectMethodItem } from './projectMethodPrepareItem';
-import { projectMethodSource } from './projectMethodTypes';
+import { realPreparedOutcome } from './projectMethodBatchWorker.testFixture';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -74,11 +71,7 @@ it('records the hold the worker path returns on the paused job', async () => {
   vi.stubGlobal('Worker', class {});
   vi.stubGlobal('OffscreenCanvas', class {});
   vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
-    const target = (await s.database.load('method-job')).job!.plan.projectMethod!.targets[ordinal]!;
-    const result = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
-      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
-    if (result.kind !== 'passed') throw new Error('Expected a candidate.');
-    return { kind: 'candidate', record: await createMethodCandidateRecord('method-job', ordinal, result.result, undefined, projectMethodTargetHead(target)) };
+    return realPreparedOutcome({ jobId: 'method-job', plan: (await s.database.load('method-job')).job!.plan, ordinal, source: s.sources[ordinal]! });
   });
   const stage = s.database.stageNextMethodItem.bind(s.database);
   let ownBytes = 0;

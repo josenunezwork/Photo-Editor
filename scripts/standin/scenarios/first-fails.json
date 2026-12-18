@@ -1,0 +1,8 @@
+{
+  "name": "first-fails",
+  "about": "Send 1 (the single Ask fix) is fine; send 2 (the group's first) fails with a worker error; later sends are fine.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine", "fail"],
+  "otherwise": "fine"
+}

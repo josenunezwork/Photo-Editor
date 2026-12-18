@@ -25,7 +25,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     working: 'Engine working',
     onImagesOn: 'Engine on · images on',
     onImagesOff: 'Engine on · images off',
-    replay: 'Engine on · replay',
+    replay: 'Stand-in engine · replay',
   }),
   sentence: Object.freeze({
     checking: 'Looking for the image engine on this computer.',

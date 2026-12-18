@@ -1,0 +1,8 @@
+{
+  "name": "question",
+  "about": "Sends 1 and 2 are fine; send 3 (the group's second) asks a question first and continues as fine once answered.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine", "fine", "question"],
+  "otherwise": "fine"
+}

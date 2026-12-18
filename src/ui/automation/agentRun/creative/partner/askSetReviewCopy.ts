@@ -136,6 +136,8 @@ export const ASK_SET_REVIEW_COPY = {
   engineImageSharing: 'The image service may receive the photos for editing.',
   engineLimit: (amount: string) => `Spending limit: ${amount}.`,
   engineSpend: (reserved: string, spent: string, remaining: string) => `Reserved ${reserved} · Spent ${spent} · Remaining ${remaining}`,
+  /** The same line while the engine is the replay stand-in, so its scripted money is never read as a real charge. */
+  engineSpendStandIn: (reserved: string, spent: string, remaining: string) => `Stand-in engine, nothing is charged · Reserved ${reserved} · Spent ${spent} · Remaining ${remaining}`,
   engineSpendUnavailable: 'The engine spending status is unavailable.',
   engineAuthorizeWhole: 'Allow Editing This Whole Photo',
   engineAnswerLabel: 'Answer for this photo',

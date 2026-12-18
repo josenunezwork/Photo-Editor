@@ -77,6 +77,21 @@ describe('AskEngineChip', () => {
     expect(on.querySelector('[data-ask-engine-chip-spark]')?.getAttribute('data-ask-engine-chip-spark')).toBe('images');
   });
 
+  it('names the replay stand-in as "Stand-in engine" in its tip and name, through a check, and a real engine still as "Engine on"', () => {
+    const { button } = mount({ phase: 'connected', worker: worker({ workerId: 'replay-engine' }) });
+    expect(glyph()).toBe('on');
+    expect(button()!.textContent).toBe('');
+    expect(button()!.getAttribute('aria-label')).toBe('Stand-in engine');
+    act(() => { store.set({ phase: 'checking', worker: null, seen: true }); store.setProbing(true); });
+    expect(button()!.getAttribute('aria-label')).toBe('Stand-in engine');
+    act(() => { store.set({ phase: 'connected', worker: worker(), seen: true }); store.setProbing(false); });
+    expect(button()!.getAttribute('aria-label')).toBe('Engine on · Images off');
+    cleanup();
+    const real = mount({ phase: 'connected', worker: worker({ imageService: { provider: 'gemini' } as GeneralImageWorkerStatus['imageService'] }) }).button()!;
+    expect(real.getAttribute('aria-label')).toBe('Engine on · Images on');
+    expect(real.getAttribute('aria-label')).not.toContain('Stand-in');
+  });
+
   it('says "Engine working" with travelling dots while the engine works', () => {
     reduceMotion(false);
     const button = mount({ phase: 'connected', worker: worker(), working: true }).button()!;

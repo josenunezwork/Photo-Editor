@@ -7,7 +7,7 @@ import { inferProjectAdjustments, type ProjectAdjustmentV1 } from '@/lib/automat
 import { readContextNotes, recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
 import { createProjectMethodContextShadow } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
-import { standInProjectMethodWorkers } from './projectMethodWorkerTestFixtures';
+import { readTestSnapshot, realProjectMethodWorkers, realWorkerJobSetup, type ProjectMethodSnapshotPixels } from './projectMethodBatchWorker.testFixture';
 import { methodJobJson } from './projectMethodPlan';
 import {
   projectMethodContextNote, runProjectMethodJob, type ProjectMethodContextShadow, type ProjectMethodExecutionPorts,
@@ -15,7 +15,13 @@ import {
 
 // Photos whose identity is listed here come back from the real runner as a size hold, as a Look whose framing needs
 // more enlargement than it allows reports one. Every other photo runs the real Method.
-const shared = vi.hoisted(() => ({ held: new Set<string>(), fast: false }));
+const shared = vi.hoisted(() => ({ held: new Set<string>(), fast: false, snapshots: new Map() as ProjectMethodSnapshotPixels }));
+// The one seam of the worker block: the real worker reads a snapshot photo's pixels from the library's snapshot store.
+vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/library/projectDocuments')>(),
+  loadProjectDocumentSnapshotResource: async (tileDocumentId: string, _resource: string, maxPixels?: number) =>
+    readTestSnapshot(shared.snapshots, tileDocumentId, maxPixels),
+}));
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
   const sizeHold = (receipt: object) => ({ status: 'needs-check' as const, receipt: { ...receipt,
@@ -34,7 +40,7 @@ vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal 
   };
 });
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); shared.held.clear(); shared.fast = false; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); shared.held.clear(); shared.fast = false; shared.snapshots.clear(); });
 
 const TOTAL = 8;
 const HELD = [3, 5, 7];
@@ -61,7 +67,7 @@ async function setup(total = TOTAL, held = HELD) {
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-async function run(s: Setup, ports: Partial<ProjectMethodExecutionPorts> = {}) {
+async function run(s: Pick<Setup, 'database' | 'publication' | 'project'>, ports: Partial<ProjectMethodExecutionPorts> = {}) {
   const claimed = await s.database.claim('method-job', 'tab', 100_000);
   if (claimed.status !== 'claimed') throw new Error('Missing method job');
   await runProjectMethodJob(claimed.job, claimed.fence, s.database, { readSource: s.publication.readSource, ...ports },
@@ -69,7 +75,7 @@ async function run(s: Setup, ports: Partial<ProjectMethodExecutionPorts> = {}) {
 }
 
 /** Everything a run leaves behind that a person or a later step reads: item rows, receipts and candidate payloads. */
-async function output(s: Setup) {
+async function output(s: Pick<Setup, 'database'>) {
   const { items } = await s.database.listItems('method-job');
   const candidates = await Promise.all(items.map(async item => {
     const record = await s.database.readMethodCandidate('method-job', item.ordinal);
@@ -219,18 +225,25 @@ function memoryStorage() {
 }
 
 describe('project run shadow context notes on the worker path', () => {
+  // The real worker module, over photos shaped as it reads them (a snapshot per photo in the mocked store).
+  async function workerSetup() {
+    const s = await realWorkerJobSetup(shared.snapshots, { total: TOTAL, now: () => 5_000 });
+    for (const ordinal of HELD) shared.held.add(s.sources[ordinal]!.identity);
+    return s;
+  }
   const worker = { browserWorker: { ensureReadPermission: async () => false } };
 
   it('stores each held photo\'s note through the app\'s shadow before the run ends, none for a passed photo, and changes no output', async () => {
-    const main = await setup();
-    const mainConfigs = standInProjectMethodWorkers(main);
+    const main = await workerSetup();
+    const mainTrace = realProjectMethodWorkers();
+    const mainConfigs = mainTrace.configs;
     await run(main, worker);
     // Without a shadow the workers are not asked for context, so their replies are as before.
     expect(mainConfigs.length).toBeGreaterThan(0);
     expect(mainConfigs.every(config => !('photoContext' in config))).toBe(true);
 
-    const s = await setup();
-    const configs = standInProjectMethodWorkers(s);
+    const s = await workerSetup();
+    const configs = realProjectMethodWorkers().configs;
     const serialClaims = vi.spyOn(s.database, 'beginItem');
     const storage = memoryStorage();
     const appShadow = createProjectMethodContextShadow({ loadProject: async () => s.project, database: s.database, now: () => 50,
@@ -263,8 +276,8 @@ describe('project run shadow context notes on the worker path', () => {
   }, 60_000);
 
   it('a throwing or rejecting notes source, or a throwing recorder, notes nothing and never fails the run', async () => {
-    const main = await setup();
-    standInProjectMethodWorkers(main);
+    const main = await workerSetup();
+    realProjectMethodWorkers();
     await run(main, worker);
     const expected = await output(main);
     const record = vi.fn(() => { throw new Error('storage full'); });
@@ -273,8 +286,8 @@ describe('project run shadow context notes on the worker path', () => {
       async () => { throw new Error('source rejected'); },
       async () => ({ adjustments: keepSizeAdjustments(), recordContextNote: record }),
     ] as ProjectMethodExecutionPorts['contextShadow'][]) {
-      const s = await setup();
-      standInProjectMethodWorkers(s);
+      const s = await workerSetup();
+      realProjectMethodWorkers();
       await run(s, { ...worker, contextShadow, recordReleasedScene: () => { throw new Error('storage full'); } });
       expect(await output(s)).toEqual(expected);
     }
