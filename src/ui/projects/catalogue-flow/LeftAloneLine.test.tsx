@@ -2,8 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BAND_LINE, GHOST, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { LeftAloneLine, leftAloneLineShows, type LeftAloneLineProps } from './LeftAloneLine';
 import { LEFT_ALONE_COPY as COPY } from './leftAloneCopy';
+import { LEFT_ALONE_LINE_HEIGHT } from './lookProposalLayout';
 
 afterEach(cleanup);
 
@@ -102,13 +104,25 @@ it('offers the way back for all of them, and the whole grid, while it shows the 
 it('is one 28 px row of real buttons under the strip, with the sentence as a live region', () => {
   const { view } = line({ leftAlone: 36 });
   const row = view.container.querySelector<HTMLElement>('[data-left-alone-line="under-strip"]')!;
-  expect(row.style.minHeight).toBe('28px');
+  // The shared band line, and nothing of the line's own: no inline height, no side padding, no pull to the right.
+  expect(row.className).toBe(BAND_LINE);
+  expect(row.hasAttribute('style')).toBe(false);
+  expect(row.querySelector('[style]')).toBeNull();
+  expect(row.className).not.toMatch(/\bp[xlr]-/);
+  expect(row.lastElementChild!.className).not.toContain('-mr-');
+  // The layout sets aside this many pixels for the row; `min-h-7` is the same 28.
+  expect(row.classList.contains('min-h-7')).toBe(true);
+  expect(LEFT_ALONE_LINE_HEIGHT).toBe(28);
   expect(row.firstElementChild).toBe(screen.getByRole('status'));
   const button = screen.getByRole('button');
   expect(button.tagName).toBe('BUTTON');
   expect(button.getAttribute('type')).toBe('button');
   // The project page's own button recipe is 28 px tall, so the row is no taller than its height.
-  expect(button.className).toContain('min-h-7');
+  expect(button.className).toBe(GHOST);
+  cleanup();
+  // While the grid shows the photos left alone: the one action is a button, the way back is quiet, in that order.
+  line({ leftAlone: 36, showing: true });
+  expect(screen.getAllByRole('button').map(control => control.className)).toEqual([SECONDARY, GHOST]);
 });
 
 it('has a short form for the ready heading: the count and one Show that toggles', () => {
@@ -133,7 +147,16 @@ it('says the same words inside the strip, as text-sized controls and no fixed he
   expect(row.style.minHeight).toBe('');
   expect(text()).toBe('36 photos are left alone.');
   expect(names()).toEqual(['Show Them (36)']);
-  expect(screen.getByRole('button').className).not.toContain('min-h-7');
+  expect(row.hasAttribute('style')).toBe(false);
+  // The page's one in-sentence control: a text link with a focus ring, not a 28 px button and not a dotted underline.
+  const link = screen.getByRole('button');
+  expect(link.className).toBe(TEXT_LINK);
+  expect(link.classList.contains('focus-ring')).toBe(true);
+  expect(link.className).not.toContain('min-h-7');
+  expect(link.className).not.toContain('decoration-dotted');
+  cleanup();
+  line({ leftAlone: 36, showing: true, variant: 'in-strip' });
+  expect(screen.getAllByRole('button').map(control => control.className)).toEqual([TEXT_LINK, TEXT_LINK]);
 });
 
 // Every sentence and label the line can say, over the counts that change its wording.
