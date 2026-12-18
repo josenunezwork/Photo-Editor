@@ -73,7 +73,8 @@ const holdsResult = (items: ItemList, ordinal: number) =>
 
 /**
  * Runs Review's own group entry from the project page with Review closed. Never throws. `promoted` is a before/after
- * diff of the run's items, so a photo that already held a result is never counted as made by this press.
+ * diff of the run's items, so a photo that already held a result is never counted as made by this press. The diff is
+ * taken also when the entry throws or is stopped part way: drafts it made before that are counted, never lost.
  */
 export async function resolveGroupOnPage(input: {
   readonly project: LibraryProject; readonly jobId: string; readonly choice: PageChoice;
@@ -87,19 +88,20 @@ export async function resolveGroupOnPage(input: {
   let p: PageResolvePorts;
   try { p = ports ?? await pagePorts(); } catch { return nothing; }
   const refresh = () => p.refresh().catch(() => undefined);
+  let before: ItemList;
+  try { before = (await p.listItems(jobId)).items; } catch { await refresh(); return nothing; }
   try {
-    const before = (await p.listItems(jobId)).items;
     await p.resolve({
       jobId, ordinals, override: choice, project, database: p.database, readSource: p.readSource,
       ...(p.subjectEvidence ? { subjectEvidence: p.subjectEvidence } : {}),
       ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
     });
+  } catch { /* Stopped or failed part way: what it made before that is read below. */ }
+  let promoted: number[] = [];
+  try {
     const after = (await p.listItems(jobId)).items;
-    const promoted = ordinals.filter(ordinal => !holdsResult(before, ordinal) && holdsResult(after, ordinal));
-    await refresh();
-    return { requested, promoted, stillNeedYou: requested - promoted.length };
-  } catch {
-    await refresh();
-    return nothing;
-  }
+    promoted = ordinals.filter(ordinal => !holdsResult(before, ordinal) && holdsResult(after, ordinal));
+  } catch { promoted = []; }
+  await refresh();
+  return { requested, promoted, stillNeedYou: requested - promoted.length };
 }
