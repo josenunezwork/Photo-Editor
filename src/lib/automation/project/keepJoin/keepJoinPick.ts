@@ -16,22 +16,27 @@ export interface KeepJoin {
 }
 
 /**
- * 'no-record': the record could not answer. `openEach` then holds the ordinals whose stored run items say a part
- * written by the image engine acted on them, when the items could be read.
+ * 'loading': the record has not answered yet (the page just opened, or a new run is on the grid); nothing joins.
+ * 'no-record': the record answered that it could not tell. `openEach` then holds the ordinals whose stored run items
+ * say a part written by the image engine acted on them, when the items could be read.
  */
 export type KeepJoinRead =
+  | { readonly status: 'loading' }
   | { readonly status: 'no-record'; readonly openEach?: ReadonlySet<number> }
   | ({ readonly status: 'ready' } & KeepJoin);
 
 export const NO_KEEP_JOIN_RECORD: KeepJoinRead = Object.freeze({ status: 'no-record' as const });
+export const KEEP_JOIN_LOADING: KeepJoinRead = Object.freeze({ status: 'loading' as const });
 
 /**
- * The ordinals Keep N may take, in the given order. With a ready answer: those in `join`, plus those the record has
+ * The ordinals Keep N may take, in the given order. While 'loading': none, so a press in the moment before the
+ * record answers cannot sweep up a result nobody looked at. With a ready answer: those in `join`, plus those the record has
  * no row for only when `openEach` is empty, so a run with no engine-written part keeps exactly as before. With
  * 'no-record': all of them except the ones the run's own items put in `openEach`; a failed record write must never
  * block the person.
  */
 export function joinable(ordinals: readonly number[], read: KeepJoinRead): readonly number[] {
+  if (read.status === 'loading') return [];
   if (read.status === 'no-record') return read.openEach?.size ? ordinals.filter(ordinal => !read.openEach!.has(ordinal)) : ordinals;
   const unknownJoins = read.openEach.size === 0;
   return ordinals.filter(ordinal => read.join.has(ordinal) || (unknownJoins && !read.held.has(ordinal)));

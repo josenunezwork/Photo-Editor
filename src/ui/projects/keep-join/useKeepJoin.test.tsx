@@ -33,11 +33,13 @@ afterEach(() => {
 });
 
 describe('useKeepJoin', () => {
-  it('answers no-record first, then the record\'s answer for the run', async () => {
+  it('answers loading first, so a Keep pressed before the record answers takes nothing; then the record\'s answer', async () => {
     mocks.answers = [ready];
     const { useKeepJoin } = await import('./useKeepJoin');
+    const { joinable } = await import('@/lib/automation/project/keepJoin/keepJoinPick');
     const { result } = renderHook(() => useKeepJoin(project, 'job-1'));
-    expect(result.current).toEqual({ status: 'no-record' });
+    expect(result.current).toEqual({ status: 'loading' });
+    expect(joinable([0, 1, 2], result.current)).toEqual([]);
     await waitFor(() => expect(result.current).toBe(ready));
     expect(mocks.calls[0]).toEqual({ project: { projectId: 'project-1', projectCreatedAt: 7 }, jobId: 'job-1', hasItems: true });
   });
@@ -62,7 +64,7 @@ describe('useKeepJoin', () => {
   });
 
   // Last in the file: `doMock` after `resetModules` replaces the file's own mock of the module for any later test.
-  it('stays no-record and throws nothing when the record code fails to load', async () => {
+  it('answers no-record, not loading, and throws nothing when the record code fails to load', async () => {
     vi.resetModules();
     vi.doMock('@/lib/automation/project/keepJoin/keepJoin', () => { throw new Error('chunk failed to load'); });
     const { useKeepJoin } = await import('./useKeepJoin');

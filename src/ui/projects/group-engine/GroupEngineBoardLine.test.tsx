@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 const publish = (overrides: Partial<GroupEngineBoardPublication> = {}) =>
-  act(() => publishGroupEngineBoard({ projectId: 'project-1', jobId: 'job-1', phase: 'offered', count: 12, cameBack: 0, ...overrides }));
+  act(() => publishGroupEngineBoard({ projectId: 'project-1', jobId: 'job-1', phase: 'offered', count: 12, sent: 0, cameBack: 0, ...overrides }));
 
 const line = () => document.querySelector('[data-group-engine-board]');
 
@@ -30,17 +30,18 @@ describe('GroupEngineBoardLine', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it.each<[GroupRunPhase, number, string, string]>([
-    ['offered', 0, '12 photos wait in Ask for your word.', 'Open Ask'],
-    ['first-sending', 0, 'The image engine is working on 12 photos · 0 back', 'Open Ask'],
-    ['rest-sending', 5, 'The image engine is working on 12 photos · 5 back', 'Open Ask'],
-    ['first-shown', 1, 'The first of 12 is back. The rest wait for your word in Ask.', 'Open Ask'],
-    ['stopped', 3, 'The image engine stopped · 3 of 12 back', 'Open Ask'],
-  ])('says where the group stands in %s and opens Ask', (phase, cameBack, sentence, button) => {
+  it.each<[GroupRunPhase, number, number, string, string]>([
+    ['offered', 0, 0, '12 photos wait in Ask for your word.', 'Open Ask'],
+    ['first-sending', 0, 0, 'Sending the first of 12 to the image engine', 'Open Ask'],
+    ['first-sending', 1, 0, 'The image engine is working on the first of 12', 'Open Ask'],
+    ['rest-sending', 7, 5, 'Sent 7 of 12 to the image engine · 5 back', 'Open Ask'],
+    ['first-shown', 1, 1, 'The first of 12 is back. The rest wait for your word in Ask.', 'Open Ask'],
+    ['stopped', 5, 3, 'The image engine stopped · 3 of 12 back', 'Open Ask'],
+  ])('says where the group stands in %s (%i sent) and opens Ask', (phase, sent, cameBack, sentence, button) => {
     const onOpenAsk = vi.fn(() => true);
     const onOpenFirst = vi.fn();
     render(<GroupEngineBoardLine projectId="project-1" jobId="job-1" onOpenAsk={onOpenAsk} />);
-    publish({ phase, cameBack, onOpenFirst });
+    publish({ phase, sent, cameBack, onOpenFirst });
     expect(screen.getByRole('status').textContent).toBe(sentence);
     expect(line()!.getAttribute('data-group-engine-board')).toBe(phase);
     const buttons = screen.getAllByRole('button');
@@ -90,8 +91,8 @@ describe('GroupEngineBoardLine', () => {
     expect(screen.getByRole('status').textContent).toBe(`Sent 12 photos to the image engine on ${when!} · $0.84 spent`);
     expect(line()!.getAttribute('data-group-engine-board')).toBe('last-send');
     expect(screen.queryByRole('button')).toBeNull();
-    publish({ phase: 'rest-sending', cameBack: 5 });
-    expect(screen.getByRole('status').textContent).toBe('The image engine is working on 12 photos · 5 back');
+    publish({ phase: 'rest-sending', sent: 7, cameBack: 5 });
+    expect(screen.getByRole('status').textContent).toBe('Sent 7 of 12 to the image engine · 5 back');
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 

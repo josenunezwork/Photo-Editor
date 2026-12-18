@@ -6,8 +6,11 @@ import { GROUP_ENGINE_COPY as COPY } from './groupEngineCopy';
 
 export interface GroupEngineCardProps {
   readonly view: GroupEngineCardView;
-  readonly onApprove: () => void;
+  /** Called with the photos the card drew, so the approval covers exactly what the person saw. */
+  readonly onApprove: (drawn: readonly string[]) => void;
   readonly onRelease: () => void;
+  /** The first result's picture loaded on screen; the driver lets the rest go only after this. */
+  readonly onFirstShown: (url: string) => void;
   /** Stop is 'person'; Stop Here and Stop the Rest are 'not-right'. */
   readonly onStop: (cause: 'person' | 'not-right') => void;
   readonly onNotNow: () => void;
@@ -60,11 +63,46 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
 }
 
 /**
- * The approval for sending a group of photos to the image engine, and what happened after. Props in, callbacks out:
- * it sends nothing and decides nothing. The button that sends the rest exists only in `first-shown`, so nothing on
- * the card can release them before the person has seen the first result.
+ * The first result and the choice about the rest. "Send the Other N" is drawn only once the picture has loaded and
+ * the driver has taken that report (`first.shown`); a picture that is missing or fails to load says so, and the card
+ * then offers only to show it again or to stop.
  */
-export function GroupEngineCard({ view, onApprove, onRelease, onStop, onNotNow, onOpenFirst, onOpenEngine }: GroupEngineCardProps): ReactElement | null {
+function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirst }: {
+  readonly view: GroupEngineCardView;
+  readonly nameId: string;
+} & Pick<GroupEngineCardProps, 'onRelease' | 'onFirstShown' | 'onStop' | 'onOpenFirst'>): ReactElement {
+  const first = view.first;
+  const url = first?.resultUrl ?? null;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const failed = url !== null && failedUrl === url;
+  const shown = url !== null && !failed && first?.shown === true;
+  const name = first?.name ?? null;
+  const sentence = url === null ? COPY.firstNotReady(name) : failed ? COPY.firstNotShown(name) : shown ? COPY.firstShown(name) : COPY.firstLoading(name);
+  return <>
+    {url !== null && !failed
+      ? <img key={`${url}-${attempt.toString()}`} src={url} alt={first?.name ?? ''} decoding="async" className="w-60 max-w-full rounded bg-input"
+        onLoad={() => { onFirstShown(url); }} onError={() => { setFailedUrl(url); }} />
+      : null}
+    <div className={`${ROW} justify-between`}>
+      <p id={nameId} role={shown ? undefined : 'status'}>{sentence}</p>
+      {shown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenFirst}>{COPY.openFullSize}</button> : null}
+    </div>
+    {view.notSent > 0 ? <p>{COPY.othersNotSent(view.notSent)}</p> : null}
+    <div className={ROW}>
+      {shown && view.notSent > 0 ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onRelease}>{COPY.release(view.notSent)}</button> : null}
+      {failed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setFailedUrl(null); setAttempt(value => value + 1); }}>{COPY.showAgain}</button> : null}
+      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopHere}</button>
+    </div>
+  </>;
+}
+
+/**
+ * The approval for sending a group of photos to the image engine, and what happened after. Props in, callbacks out:
+ * it sends nothing and decides nothing. The button that sends the rest exists only in `first-shown`, and there only
+ * once the first result's picture has loaded, so nothing on the card can release them before the person saw it.
+ */
+export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
@@ -90,7 +128,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onStop, onNotNow, 
           {count > 1 ? <p>{COPY.firstBeforeRest}</p> : null}
         </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>
-          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onApprove}>{COPY.approve(count)}</button> : null}
+          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => onApprove(view.members.map(member => member.refId))}>{COPY.approve(count)}</button> : null}
           {block === 'connect' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button> : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={onNotNow}>{COPY.notNow}</button>
         </div>
@@ -102,18 +140,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onStop, onNotNow, 
         <div className={ROW}><button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button></div>
       </>);
     case 'first-shown':
-      return card(<>
-        {view.first?.resultUrl ? <img src={view.first.resultUrl} alt={view.first.name} decoding="async" className="w-60 max-w-full rounded bg-input" /> : null}
-        <div className={`${ROW} justify-between`}>
-          <p id={nameId}>{COPY.firstShown(view.first?.name ?? null)}</p>
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenFirst}>{COPY.openFullSize}</button>
-        </div>
-        {view.notSent > 0 ? <p>{COPY.othersNotSent(view.notSent)}</p> : null}
-        <div className={ROW}>
-          {view.notSent > 0 ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onRelease}>{COPY.release(view.notSent)}</button> : null}
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopHere}</button>
-        </div>
-      </>);
+      return card(<FirstResult view={view} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} />);
     case 'rest-sending':
       return card(<>
         <p id={nameId} role="status">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>

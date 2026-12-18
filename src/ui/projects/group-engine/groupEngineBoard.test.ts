@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 const publication = (overrides: Partial<GroupEngineBoardPublication> = {}): GroupEngineBoardPublication =>
-  ({ projectId: 'project-1', jobId: 'job-1', phase: 'offered', count: 12, cameBack: 0, ...overrides });
+  ({ projectId: 'project-1', jobId: 'job-1', phase: 'offered', count: 12, sent: 0, cameBack: 0, ...overrides });
 
 describe('the group engine board slot', () => {
   it('gives a reader the publication when it is published and null once it is cleared', () => {

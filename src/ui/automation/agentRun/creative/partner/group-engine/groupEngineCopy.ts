@@ -47,6 +47,12 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   workingOnFirst: (name: string | null) => name ? `Working on the first one: ${name}.` : 'Working on the first one.',
   stop: 'Stop',
   firstShown: (name: string | null) => name ? `Here is the first one: ${name}.` : 'Here is the first one.',
+  firstLoading: (name: string | null) => name ? `The first one is back: ${name}. Showing it…` : 'The first one is back. Showing it…',
+  firstNotReady: (name: string | null) => name ? `The first one is back: ${name}. Its picture is not ready to show yet.`
+    : 'The first one is back. Its picture is not ready to show yet.',
+  firstNotShown: (name: string | null) => name ? `The first one is back: ${name}. Its picture could not be shown.`
+    : 'The first one is back. Its picture could not be shown.',
+  showAgain: 'Try Showing It Again',
   openFullSize: 'Open at Full Size',
   othersNotSent: (others: number) => others === 1 ? 'The other one has not been sent.' : `The other ${others.toString()} have not been sent.`,
   release: (others: number) => others === 1 ? 'Send the Other One' : `Send the Other ${others.toString()}`,
@@ -62,6 +68,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     switch (cause) {
       case 'two-failures': return `Stopped: two in a row did not come back.${notSentSentence(notSent)}`;
       case 'first-failed': return 'The first one did not come back. Nothing else was sent.';
+      case 'refused': return `The image engine did not take the photos.${notSentSentence(notSent)}`;
       case 'approval-void': return `Stopped: ${why ? VOID_WHAT[why] : 'something'} changed after you said yes. Nothing more was sent.`;
       case 'person':
       case 'not-right': return `Stopped.${notSentSentence(notSent)}`;

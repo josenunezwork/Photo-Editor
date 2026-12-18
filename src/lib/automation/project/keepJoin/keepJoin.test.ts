@@ -4,7 +4,8 @@ import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from '@/lib/automation/proje
 import type { RecordRead } from '@/lib/automation/project/record/projectRecordDb';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import {
-  KEEP_JOIN_MAX_JOBS, askTileMayJoinKeepAll, engineWrittenOrdinals, joinable, keepJoinOf, readKeepJoin, sampleLooksByStep, setAsideResultIds,
+  KEEP_JOIN_MAX_JOBS, askTileMayJoinKeepAll, engineWrittenOrdinals, joinable, keepJoinOf, keepJoinOrdinals, readKeepJoin, sampleLooksByStep,
+  setAsideResultIds,
   type KeepJoinRead,
 } from './keepJoin';
 
@@ -183,6 +184,24 @@ describe('readKeepJoin', () => {
   });
 });
 
+describe('keepJoinOrdinals', () => {
+  const page = { id: PROJECT.projectId, createdAt: PROJECT.projectCreatedAt };
+  it('gives any bulk keep, of any run, only what may join: an engine-written part nobody looked at stays out', async () => {
+    // A computed result, a taught part with no counted looks, and an engine-made result: only the first may join.
+    const db = fakeDb({ 'job-7': [row(0, {}, 'job-7'), taught(1, H('7'), 'job-7'), { ...generated(2), resultId: 'method:job-7:2', jobId: 'job-7' }] });
+    const sources = { record: () => db, listItems: async () => [] };
+    expect(await keepJoinOrdinals(page, 'job-7', [0, 1, 2, 3], sources)).toEqual([0]);
+  });
+  it('leaves out what the stored items name when the record cannot answer', async () => {
+    const items = async () => [{ ordinal: 1, methodResult: { executionJson: JSON.stringify({ appliedCapabilities: [{ capabilityId: 'cap-1' }] }) } }];
+    expect(await keepJoinOrdinals(page, 'job-1', [0, 1, 2], { record: () => fakeDb({}), listItems: items })).toEqual([0, 2]);
+  });
+  it('a record that fails to load keeps as before', async () => {
+    const broken = { record: () => { throw new Error('closed'); }, listItems: async () => [] };
+    expect(await keepJoinOrdinals(page, 'job-1', [0, 1, 2], broken)).toEqual([0, 1, 2]);
+  });
+});
+
 describe('engineWrittenOrdinals', () => {
   it('reads appliedCapabilities from each receipt and skips the rest', () => {
     expect(engineWrittenOrdinals([
@@ -198,6 +217,7 @@ describe('joinable', () => {
   const ordinals = [0, 1, 2, 3];
   it('keeps every ordinal when the record has no answer', () => {
     expect(joinable(ordinals, { status: 'no-record' })).toEqual(ordinals);
+    expect(joinable(ordinals, { status: 'loading' })).toEqual([]);
   });
   it('leaves out what the stored items put in openEach when the record has no answer', () => {
     expect(joinable(ordinals, { status: 'no-record', openEach: new Set([2]) })).toEqual([0, 1, 3]);

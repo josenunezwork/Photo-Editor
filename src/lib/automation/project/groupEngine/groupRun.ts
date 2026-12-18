@@ -9,7 +9,8 @@ export const GROUP_BATCH_SIZE = 2;
 export const GROUP_FAILURES_IN_A_ROW_TO_STOP = 2;
 
 export type GroupRunPhase = 'offered' | 'first-sending' | 'first-shown' | 'rest-sending' | 'done' | 'stopped';
-export type GroupStopCause = 'person' | 'not-right' | 'two-failures' | 'first-failed' | 'approval-void';
+/** 'refused': the set's `startEngine` did not dispatch a member it was asked to send; nothing of that batch left. */
+export type GroupStopCause = 'person' | 'not-right' | 'two-failures' | 'first-failed' | 'approval-void' | 'refused';
 
 export interface GroupRunState {
   readonly phase: GroupRunPhase;

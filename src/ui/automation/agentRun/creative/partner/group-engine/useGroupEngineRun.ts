@@ -7,14 +7,13 @@
  * `approve` and `release` are the only ways in; effects only carry on a run the person approved. The approval and
  * the run live in this hook's state: unmounting or a new plan object drops them, and nothing is stored.
  */
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   approvalStillHolds,
   approveGroup,
   GROUP_RUN_START,
   groupRunReducer,
   nextSend,
-  notSent,
   pickFirstMember,
   type GroupApprovalRefusal,
   type GroupEngineApproval,
@@ -37,10 +36,15 @@ export interface GroupEngineRun {
   readonly locked: boolean;
   readonly card: GroupEngineCardView | null;
   readonly board: GroupEngineBoardView | null;
-  /** Call only from the card's button handler. */
-  readonly approve: () => void;
-  /** "Send the Other N". Call only from the card's button handler. */
+  /**
+   * Call only from the card's button handler, with the photos the card drew; a press is ignored when the photos
+   * would differ from those (the card then draws the new ones for the next press).
+   */
+  readonly approve: (drawn?: readonly string[]) => void;
+  /** "Send the Other N". Call only from the card's button handler; refused until `firstShown` reported the picture. */
   readonly release: () => void;
+  /** The card's picture of the first result loaded on screen. Call only from that image's load handler. */
+  readonly firstShown: (url: string) => void;
   readonly stopHere: (cause: 'person' | 'not-right') => void;
   /** Leaves the photos queued and unsent; the card closes. Acts before approval and after the run ended. */
   readonly notNow: () => void;
@@ -59,21 +63,32 @@ export interface GroupEngineRunInput {
   readonly now?: () => number;
 }
 
+type SpendSnapshot = NonNullable<GroupEngineSetPort['view']['engineSpend']>;
+
 interface Box {
   readonly plan: AskProjectRepeatPlan | null;
   readonly run: GroupRunState;
   readonly refusal: GroupApprovalRefusal | null;
   readonly closed: boolean;
+  /** The first result's picture the card reported loaded, for this run. */
+  readonly shownUrl: string | null;
+  /** Members the set actually dispatched to the image engine; only these get a `sent` row. */
+  readonly dispatched: ReadonlySet<string>;
+  /** The set's assignment spend when the person approved, so the group's own cost is told apart from earlier runs'. */
+  readonly spendBase: SpendSnapshot | null;
 }
 
 type BoxEvent =
   | { readonly type: 'reset'; readonly plan: AskProjectRepeatPlan | null }
   | { readonly type: 'run'; readonly event: GroupRunEvent }
   | { readonly type: 'refused'; readonly refusal: GroupApprovalRefusal }
+  | { readonly type: 'shown'; readonly url: string }
+  | { readonly type: 'dispatched'; readonly refIds: readonly string[] }
+  | { readonly type: 'spend-base'; readonly spend: SpendSnapshot | null }
   | { readonly type: 'close' };
 
 function startBox(plan: AskProjectRepeatPlan | null): Box {
-  return { plan, run: GROUP_RUN_START, refusal: null, closed: false };
+  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, shownUrl: null, dispatched: new Set(), spendBase: null };
 }
 
 function boxReducer(box: Box, event: BoxEvent): Box {
@@ -86,6 +101,12 @@ function boxReducer(box: Box, event: BoxEvent): Box {
     }
     case 'refused':
       return box.run.phase === 'offered' ? { ...box, refusal: event.refusal } : box;
+    case 'shown':
+      return box.run.phase === 'first-shown' ? { ...box, shownUrl: event.url } : box;
+    case 'dispatched':
+      return { ...box, dispatched: new Set([...box.dispatched, ...event.refIds]) };
+    case 'spend-base':
+      return box.run.phase === 'offered' ? { ...box, spendBase: event.spend } : box;
     case 'close':
       return { ...box, closed: true };
   }
@@ -134,14 +155,41 @@ function offeredMembers(
   return members;
 }
 
-/** A member's outcome from its tile; null while it is out or waits on the person's answer to the engine. */
+/**
+ * A member's outcome from its tile; null while it is out or waits on the person's answer to the engine. A draft
+ * while the run is still out may be an in-between candidate, so it counts only once the run has ended (or the set
+ * presented it as ready). Coming back says a result exists, not that its picture was shown: see `firstShown`.
+ */
 function outcomeOf(tile: AskSetTileView | undefined, runEnded: boolean): 'came-back' | 'failed' | null {
-  if (tile && (tile.status === 'kept' || tile.engineDraft)) return 'came-back';
+  if (tile && (tile.status === 'kept' || tile.status === 'ready')) return 'came-back';
   if (tile?.status === 'error') return 'failed';
   if (!runEnded) return null;
   // The engine asked the person something: only their answer moves this photo on.
   if (tile?.engineQuestion || tile?.engineWholePhotoQuestion) return null;
-  return 'failed';
+  return tile?.engineDraft ? 'came-back' : 'failed';
+}
+
+/**
+ * Whether the set really dispatched this tile to the image engine: it opened a task for it, or the task has already
+ * produced a draft or an engine failure. `startEngine` refuses silently (busy, key, provider, allowance), and a
+ * refused tile shows none of these; an allowance refusal is an error with `engineRetry: false`.
+ */
+function dispatchedTile(tile: AskSetTileView | undefined): boolean {
+  if (!tile) return false;
+  return tile.engineTaskOpen === true || tile.engineDraft === true || tile.status === 'ready' || tile.status === 'kept'
+    || (tile.status === 'error' && tile.engineRetry === true);
+}
+
+/** Everything the assignment may have cost: settled, unmatched receipts and calls whose cost is not confirmed yet. */
+const spendTotal = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0) + spend.unconfirmedMicros;
+
+/**
+ * What this group cost: the set's assignment total, less what that same assignment had already cost when the person
+ * approved (a set's later runs reuse its assignment). A new assignment started from nothing, so all of it counts.
+ */
+function groupSpend(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
+  if (!spend) return null;
+  return Math.max(0, spendTotal(spend) - (base && base.assignmentId === spend.assignmentId ? spendTotal(base) : 0));
 }
 
 function sentSoFar(run: GroupRunState): ReadonlySet<string> {
@@ -182,8 +230,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const governing = plan?.needsConsent === true;
   const [tick, setTick] = useState(0);
 
-  const latest = useRef({ input, run, tick });
-  useLayoutEffect(() => { latest.current = { input, run, tick }; });
+  const latest = useRef({ input, run, tick, shownUrl: box.shownUrl });
+  useLayoutEffect(() => { latest.current = { input, run, tick, shownUrl: box.shownUrl }; });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -191,18 +239,21 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   }, []);
   const step = useRef<Step>(IDLE);
   const busy = useRef(false);
-  // The approval a run's end was already reported for, so `set.stop` and `sink.spent` happen once per run.
+  // The approval a run's end was already reported for, so `set.stop` happens once per run.
   const ended = useRef<GroupEngineApproval | null>(null);
+  // The amount the last `spent` row said for an approval; a later, higher amount writes a corrected row.
+  const spentWritten = useRef<{ readonly approval: GroupEngineApproval; readonly micros: number } | null>(null);
   useEffect(() => { step.current = IDLE; }, [plan]);
 
   const stillOffered = useCallback((asked: AskProjectRepeatPlan) =>
     mounted.current && latest.current.input.plan === asked && latest.current.run.phase === 'offered', []);
 
-  const approve = useCallback(() => {
+  const approve = useCallback((drawn?: readonly string[]) => {
     const { input: now, run: current } = latest.current;
     const asked = now.plan;
     if (asked?.needsConsent !== true || current.phase !== 'offered' || busy.current) return;
     const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf);
+    if (drawn && (drawn.length !== members.length || members.some((member, index) => member.refId !== drawn[index]))) return;
     const facts = groupEngineFacts({ plan: asked, members, engineCost: now.engineCost });
     if (!facts) {
       dispatch({ type: 'refused', refusal: missingGroupEngineFact(now.engineCost) ?? 'no-members' });
@@ -217,6 +268,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId));
         if (first === null || !stillOffered(asked)) return;
         // The send itself is the effect below: it skips all but `first`, checks that took, then calls startEngine.
+        dispatch({ type: 'spend-base', spend: latest.current.input.set.view.engineSpend ?? null });
         dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
       } finally {
         busy.current = false;
@@ -224,16 +276,26 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     })();
   }, [stillOffered]);
 
-  const release = useCallback(() => {
+  const firstShown = useCallback((url: string) => {
     const { input: now, run: current } = latest.current;
+    if (current.phase !== 'first-shown' || !current.first || !current.approval || !url) return;
+    if (tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first)?.afterUrl === url) dispatch({ type: 'shown', url });
+  }, []);
+
+  const release = useCallback(() => {
+    const { input: now, run: current, shownUrl } = latest.current;
     const approval = current.approval;
-    if (current.phase !== 'first-shown' || !approval || busy.current) return;
+    if (current.phase !== 'first-shown' || !approval || !current.first || busy.current) return;
+    // The rest go only after the person saw the first: its picture as it is now, reported loaded by the card.
+    const firstUrl = tileOf(now.set.view.tiles, approval.facts.projectId, current.first)?.afterUrl ?? null;
+    if (firstUrl === null || shownUrl !== firstUrl) return;
     busy.current = true;
     void (async () => {
       try {
         const holds = await approvalStillHolds(approval, factsNow(approval, current, now.set.view.tiles, now.engineCost, now.headKeyOf),
           sentSoFar(current));
-        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown') return;
+        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown'
+          || latest.current.shownUrl !== firstUrl) return;
         dispatch({ type: 'run', event: holds.ok ? { type: 'release' } : { type: 'stop', cause: 'approval-void', why: holds.why } });
       } finally {
         busy.current = false;
@@ -260,6 +322,26 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const tiles = set.view.tiles;
   const engineRunning = set.view.engineRunning === true;
 
+  // The record's `sent` rows: written when the set is seen to have dispatched a member, also after a stop, and never
+  // for a member `startEngine` refused.
+  const { dispatched, spendBase } = box;
+  useEffect(() => {
+    const approval = run.approval;
+    if (!approval || !mounted.current) return;
+    const projectId = approval.facts.projectId;
+    const fresh = run.order.filter(refId => (run.inFlight.includes(refId) || run.outcomes.has(refId))
+      && !dispatched.has(refId) && dispatchedTile(tileOf(tiles, projectId, refId)));
+    if (fresh.length === 0) return;
+    dispatch({ type: 'dispatched', refIds: fresh });
+    const sink = latest.current.input.sink ?? NO_GROUP_ENGINE_SEND_SINK;
+    for (const refId of fresh) {
+      try {
+        sink.sent({ projectId, refId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
+          sentTo: approval.facts.recipients, whole: approval.facts.wholePhotos, first: refId === run.first });
+      } catch { /* the record never blocks a send */ }
+    }
+  }, [run, tiles, dispatched]);
+
   // The send loop. It acts only on an approved run and sends only what the run's `nextSend` allows.
   useEffect(() => {
     const now = latest.current.input;
@@ -269,8 +351,17 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const current = step.current;
     const runEnded = current.kind === 'sending' && current.ended && !engineRunning;
     if (run.phase === 'done' || run.phase === 'stopped') return;
+    const wasDispatched = (refId: string) => dispatched.has(refId) || dispatchedTile(tileOf(tiles, projectId, refId));
+    // The set's run ended without dispatching a member: `startEngine` refused. Nothing of it left the device.
+    if (runEnded && run.inFlight.some(refId => !wasDispatched(refId))) {
+      step.current = IDLE;
+      dispatch({ type: 'run', event: { type: 'stop', cause: 'refused' } });
+      return;
+    }
     let reported = false;
     for (const refId of run.inFlight) {
+      // A member the set has not dispatched has no outcome yet, whatever its tile says (an allowance refusal is an error).
+      if (!wasDispatched(refId)) continue;
       const outcome = outcomeOf(tileOf(tiles, projectId, refId), runEnded);
       if (outcome) {
         dispatch({ type: 'run', event: { type: outcome, refId } });
@@ -337,33 +428,36 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       if (mounted.current) setTick(value => value + 1);
     };
     now.set.startEngine(approval.facts.consentKey).then(finish, finish);
-    const sink = now.sink ?? NO_GROUP_ENGINE_SEND_SINK;
-    for (const refId of batch) {
-      try {
-        sink.sent({ projectId, refId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
-          sentTo: approval.facts.recipients, whole: approval.facts.wholePhotos, first: refId === run.first });
-      } catch { /* the record never blocks a send */ }
-    }
-  }, [run, tiles, engineRunning, tick]);
+  }, [run, tiles, engineRunning, tick, dispatched]);
 
-  // The end of a run: the set stops what is still out (unless it finished), and the spend is reported once.
+  // The end of a run: the set stops what is still out (unless it finished).
   useEffect(() => {
     const approval = run.approval;
     if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || ended.current === approval) return;
     ended.current = approval;
     step.current = IDLE;
-    const now = latest.current.input;
-    if (run.phase === 'stopped') now.set.stop();
-    const spend = now.set.view.engineSpend;
-    if (!spend) return;
+    if (run.phase === 'stopped') latest.current.input.set.stop();
+  }, [run]);
+
+  // The `spent` row: written once the set has nothing live and nothing held, so calls still out after a Stop are in
+  // it, and written again whenever a late settlement raises the amount; the board reads the newest row, so it is
+  // never lower than what the group cost.
+  const engineSpend = set.view.engineSpend;
+  useEffect(() => {
+    const approval = run.approval;
+    if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || engineRunning || !engineSpend || engineSpend.heldMicros > 0) return;
+    const micros = groupSpend(engineSpend, spendBase);
+    const written = spentWritten.current?.approval === approval ? spentWritten.current.micros : null;
+    if (micros === null || (written !== null && micros <= written)) return;
+    spentWritten.current = { approval, micros };
     try {
-      (now.sink ?? NO_GROUP_ENGINE_SEND_SINK).spent({
+      (latest.current.input.sink ?? NO_GROUP_ENGINE_SEND_SINK).spent({
         projectId: approval.facts.projectId, jobId: approval.facts.jobId, approvalDigest: approval.digest,
-        settledMicros: spend.settledMicros + (spend.unmatchedMicros ?? 0), limitMicros: approval.facts.limitMicros,
-        photos: sentSoFar(run).size, ended: run.phase === 'done' ? 'done' : 'stopped',
+        settledMicros: micros, limitMicros: approval.facts.limitMicros,
+        photos: dispatched.size, ended: run.phase === 'done' ? 'done' : 'stopped',
       });
     } catch { /* the record never blocks the run */ }
-  }, [run]);
+  }, [run, engineRunning, engineSpend, dispatched, spendBase]);
 
   const approval = run.approval;
   const cardProject = approval?.facts.projectId ?? plan?.projectId ?? '';
@@ -373,7 +467,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const outcomes = [...run.outcomes.values()];
   // Results that arrive after a stop are not run outcomes, but the person still sees them come back.
   const lateBack = run.phase === 'stopped'
-    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), false) === 'came-back').length : 0;
+    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back').length : 0;
   const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBack;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const spend = set.view.engineSpend;
@@ -387,15 +481,22 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
     mostMicros: mostMicros(limit, spend),
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
-    first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null } : null,
+    first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
+      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
     cameBack,
     failed: outcomes.filter(outcome => outcome === 'failed').length,
-    notSent: approval ? notSent(run).length : members.length,
-    spentMicros: spend ? spend.settledMicros + (spend.unmatchedMicros ?? 0) : null,
+    // Not dispatched by the set, whether never sent or refused: what the person still has unsent.
+    notSent: approval ? run.order.filter(refId => !dispatched.has(refId)).length : members.length,
+    spentMicros: groupSpend(spend, spendBase),
     stop: run.stop,
   };
-  const board: GroupEngineBoardView | null = !governing || !plan ? null
-    : { projectId: plan.projectId, jobId: plan.jobId, phase: run.phase, count: members.length, cameBack };
+  // One object per change of what the line says, so publishing it does not churn the page on every Ask render.
+  const boardProject = governing && plan ? plan.projectId : null;
+  const boardJob = governing && plan ? plan.jobId : null;
+  const count = members.length;
+  const sent = dispatched.size;
+  const board = useMemo<GroupEngineBoardView | null>(() => boardProject === null || boardJob === null || count === 0 ? null
+    : { projectId: boardProject, jobId: boardJob, phase: run.phase, count, sent, cameBack }, [boardProject, boardJob, run.phase, count, sent, cameBack]);
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
-  return { governing, locked, card, board, approve, release, stopHere, notNow, openFirst };
+  return { governing, locked, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }

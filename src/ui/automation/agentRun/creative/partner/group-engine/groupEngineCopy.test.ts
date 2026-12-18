@@ -7,7 +7,7 @@ import { GROUP_ENGINE_COPY } from './groupEngineCopy';
 const COUNTS = [0, 1, 2, 12, 256] as const;
 const NAMES = [null, 'Dark mug'] as const;
 const MONEY = '$1.40';
-const CAUSES: readonly GroupStopCause[] = ['person', 'not-right', 'two-failures', 'first-failed', 'approval-void'];
+const CAUSES: readonly GroupStopCause[] = ['person', 'not-right', 'two-failures', 'first-failed', 'approval-void', 'refused'];
 const VOIDS: readonly (GroupApprovalVoid | undefined)[] = [undefined, 'members-changed', 'recipients-changed', 'sent-changed',
   'limit-changed', 'connection-changed', 'words-changed', 'run-changed'];
 
@@ -31,6 +31,10 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
   workingOnFirst: NAMES.map(GROUP_ENGINE_COPY.workingOnFirst),
   stop: [GROUP_ENGINE_COPY.stop],
   firstShown: NAMES.map(GROUP_ENGINE_COPY.firstShown),
+  firstLoading: NAMES.map(GROUP_ENGINE_COPY.firstLoading),
+  firstNotReady: NAMES.map(GROUP_ENGINE_COPY.firstNotReady),
+  firstNotShown: NAMES.map(GROUP_ENGINE_COPY.firstNotShown),
+  showAgain: [GROUP_ENGINE_COPY.showAgain],
   openFullSize: [GROUP_ENGINE_COPY.openFullSize],
   othersNotSent: COUNTS.map(GROUP_ENGINE_COPY.othersNotSent),
   release: COUNTS.map(GROUP_ENGINE_COPY.release),
@@ -48,7 +52,8 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
 
 const BOARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_BOARD_COPY]: readonly string[] } = {
   waiting: COUNTS.map(GROUP_ENGINE_BOARD_COPY.waiting),
-  working: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.working(count, 5)),
+  firstWorking: COUNTS.flatMap(count => [0, 1].map(sent => GROUP_ENGINE_BOARD_COPY.firstWorking(count, sent))),
+  restWorking: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.restWorking(3, count, 2)),
   firstBack: COUNTS.map(GROUP_ENGINE_BOARD_COPY.firstBack),
   made: COUNTS.map(GROUP_ENGINE_BOARD_COPY.made),
   stopped: COUNTS.map(count => GROUP_ENGINE_BOARD_COPY.stopped(3, count)),

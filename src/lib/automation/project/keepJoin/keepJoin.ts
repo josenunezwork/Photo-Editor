@@ -8,7 +8,7 @@ import {
   MIN_COUNTED_LOOK_MS, mayJoinSetKeep,
   type ProjectKeyV1, type ProjectRecordDb, type RecordEventType, type RecordEventV1, type RecordRead, type ResultEvidenceV1,
 } from '@/lib/automation/project/record/index';
-import type { KeepJoin, KeepJoinRead } from './keepJoinPick';
+import { joinable, NO_KEEP_JOIN_RECORD, type KeepJoin, type KeepJoinRead } from './keepJoinPick';
 
 export { askTileMayJoinKeepAll, joinable, type KeepJoin, type KeepJoinRead } from './keepJoinPick';
 
@@ -179,4 +179,33 @@ async function readFromRecord(db: Pick<ProjectRecordDb, 'readResultEvidenceOfJob
     .then(read => read.rows.filter(ofProject(project)), () => [] as ResultEvidenceV1[])));
   const looks = sampleLooksByStep([...rows, ...otherRows.flat()], looked);
   return keepJoinOf(jobId, rows, looks, setAsideResultIds([...setAside, ...putBack]));
+}
+
+/** Where `keepJoinOrdinals` reads from; the defaults are the device's project record and stored run items. */
+export interface KeepJoinSources {
+  readonly record: () => Pick<ProjectRecordDb, 'readResultEvidenceOfJob' | 'readEventsOfType'>;
+  readonly listItems: (jobId: string) => Promise<readonly KeepJoinItemLike[]>;
+}
+
+async function deviceSources(): Promise<KeepJoinSources> {
+  const [handle, jobs] = await Promise.all([
+    import('@/lib/automation/project/record/projectRecordHandle'),
+    import('@/lib/automation/project/jobs/database'),
+  ]);
+  return { record: () => handle.projectRecord(), listItems: async jobId => (await jobs.automationJobsDatabase.listItems(jobId)).items };
+}
+
+/**
+ * The same rule for every other bulk keep, read at the press: Review's Keep Passing, and the band's Keep for a run
+ * that is not the one on the grid. Returns the given ordinals that may join, in order. A failed load or read
+ * answers as 'no-record' does; an opened single result never comes through here.
+ */
+export async function keepJoinOrdinals(project: { readonly id: string; readonly createdAt: number }, jobId: string,
+  ordinals: readonly number[], sources?: KeepJoinSources): Promise<readonly number[]> {
+  let read: KeepJoinRead = NO_KEEP_JOIN_RECORD;
+  try {
+    const from = sources ?? await deviceSources();
+    read = await readKeepJoin(from.record(), { projectId: project.id, projectCreatedAt: project.createdAt }, jobId, () => from.listItems(jobId));
+  } catch { read = NO_KEEP_JOIN_RECORD; }
+  return joinable(ordinals, read);
 }
