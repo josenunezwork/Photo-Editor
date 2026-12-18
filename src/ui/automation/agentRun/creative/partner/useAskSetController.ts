@@ -4879,7 +4879,11 @@ export function useAskSetController(options: {
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
         referenceLook: null, directAdjustmentWords: null, reusedOperations: undefined, reuseCurrentLook: false,
       }) : read;
+      // runPreparation can end before it replaces the set (Stop, a newer request), leaving the earlier set's tiles for
+      // these same photos: only a set this call published (its teardown moved the revision) is counted.
+      const revisionBefore = reviewRevisionRef.current;
       await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
+      if (reviewRevisionRef.current === revisionBefore) return null;
       const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
       if (drafted.length === 0) return null;
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
