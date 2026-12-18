@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3ddeb72fb93f4ee9992cf99a063d94b12b85b95e",
-  "editorRevision": "3ddeb72fb93f4ee9992cf99a063d94b12b85b95e",
+  "qualifiedBase": "8b06af2c8b30b42ad0bdc10a43307e10bfcf7a4b",
+  "editorRevision": "8b06af2c8b30b42ad0bdc10a43307e10bfcf7a4b",
   "files": [
     {
       "path": "index.html",
@@ -7171,8 +7171,8 @@
     },
     {
       "path": "src/lib/automation/project/groupEngine/groupEngineView.ts",
-      "sha256": "aa1490b1d25643443973818edac9ac1b0bb58a7507d2808b83e23953fb9b8fa0",
-      "bytes": 1803
+      "sha256": "933b91f9fc8628ce6709d73c70a2ebb7fe9353690d1cf3c79e31d5fbdec87216",
+      "bytes": 1913
     },
     {
       "path": "src/lib/automation/project/groupEngine/groupFirstPick.ts",
@@ -12356,13 +12356,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "ccabbbab5e59968a1c224230802f474f8c516a11f78285a933ebd86fcbddd11f",
-      "bytes": 50841
+      "sha256": "7e9019151ac83051ae5d23af0117e5ef1c8d4199b0e2f259d8b3ccf6c94e87a6",
+      "bytes": 53103
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
-      "sha256": "40f101ed5d1070b4a153a35232fc20ea4685004c95a6311f20827934be725fdf",
-      "bytes": 8739
+      "sha256": "83166bc406ad36a6ab4aa78c41c15fedffa5388bffc9577fb54826195bb135cc",
+      "bytes": 8770
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
@@ -12966,8 +12966,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts",
-      "sha256": "5cfa8f247567d2dfc28b274bb7134f37f7093da53b913192b69c7bb4eae047cc",
-      "bytes": 16254
+      "sha256": "4d4fd545ab5e8a62f9710c8214e08197371b1425ce7331314fc8b288a37c33eb",
+      "bytes": 16513
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts",
@@ -13241,13 +13241,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx",
-      "sha256": "b1f5a39f2b2580fc17fd72eb2c0327ae97389f07bb939f7e6ad3d74ee5f7d9c8",
-      "bytes": 14815
+      "sha256": "8601560ee0b696ffc9e3bb6fcaaa4744ef037b218a4b051234ca4e119c6d27af",
+      "bytes": 15185
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy.ts",
-      "sha256": "d4abb201bf7df1f8222ee91f0135a416efebaf53fc00e37b4a4f0c262a69f5e4",
-      "bytes": 5337
+      "sha256": "04b9b44f1b4890d98bdf504fee0dd8515455236f606893869e859aecfff1c5f2",
+      "bytes": 5660
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/groupEngineFacts.ts",
@@ -13261,8 +13261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/group-engine/useGroupEngineRun.ts",
-      "sha256": "259522cc7aa1cb55c4b05bd8fa496f8c80b2961485618b6a7e5f7d4a3bdd421f",
-      "bytes": 28423
+      "sha256": "efbe5354d8e2e5ff515fe19d4b2285053f5c615f47fd27933e87abbe682f22cf",
+      "bytes": 28429
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/AskDocumentWorkspace.tsx",
@@ -20016,8 +20016,8 @@
     },
     {
       "path": "src/ui/projects/group-engine/groupEngineBoardCopy.ts",
-      "sha256": "525db37435f7f0aafd7ce02aa864c5057d9f4dbcb6c4bce00abaa1ca629dd60c",
-      "bytes": 2318
+      "sha256": "be1a4832c1716bc5e8162dc38f6211271b4c01421b9c0a2854115739e02c0799",
+      "bytes": 2472
     },
     {
       "path": "src/ui/projects/group-engine/useLastGroupSend.ts",
