@@ -488,7 +488,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickLabel} side="top"><button type="button" className={fill}
+  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason} open={primaryDisabledReason === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"

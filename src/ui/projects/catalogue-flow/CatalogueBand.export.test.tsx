@@ -42,6 +42,20 @@ describe('CatalogueBand: export where the work ends', () => {
     expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
   });
 
+  it('gives the one-click export a tooltip only for a held reason, never its own label again', async () => {
+    const reason = 'Unavailable while another action finishes';
+    const view = render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} handlers={handlers()} />);
+    const quickButton = () => document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]')!;
+    fireEvent.focus(quickButton());
+    // A tooltip opens a moment after focus; none has by then.
+    await new Promise(resolve => { setTimeout(resolve, 50); });
+    expect(screen.queryAllByRole('tooltip')).toEqual([]);
+    fireEvent.blur(quickButton());
+    view.rerender(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason={reason} handlers={handlers()} />);
+    fireEvent.focus(quickButton());
+    expect((await screen.findAllByRole('tooltip'))[0]!.textContent).toBe(reason);
+  });
+
   it('keeps the dialog button until the remembered settings are read', () => {
     const spy = handlers();
     render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={spy} />);
