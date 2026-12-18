@@ -452,6 +452,54 @@ describe('hot folder: a file that comes back with new contents', () => {
   });
 });
 
+describe('hot folder: add while the earlier photo still waits for its Keep', () => {
+  async function submittedThenAdded() {
+    const written: string[] = [];
+    const h = harness(new FakeFolder(), { extra: { reshot: () => 'add', onWritten: (w) => { written.push(`${w.path}>${w.documentId}>${w.output}`); } } });
+    h.folder.put('a.jpg', 'aaa');
+    await h.hot.start();
+    await h.tick();
+    // doc1's Look started; its result is not kept yet when the file comes back with new contents.
+    h.folder.put('a.jpg', 'bbbb', 7);
+    h.folder.emit(['a.jpg']);
+    await h.tick();
+    await h.tick();
+    return { h, written };
+  }
+
+  it('keeps the earlier photo under a second key, so both Keeps are written and neither over the other', async () => {
+    const { h, written } = await submittedThenAdded();
+    expect(h.added).toEqual(['a.jpg', 'a.jpg']);
+    expect(h.runs).toEqual([['doc1'], ['doc2']]);
+    const stored = ledgerOf(h.folder);
+    expect(stored.entries['a.jpg']).toMatchObject({ size: 4, modified: 7, state: 'queued', documentId: 'doc2', submitted: true });
+    expect(stored.entries['a.jpg:doc1']).toMatchObject({ size: 3, modified: 1, state: 'queued', documentId: 'doc1', submitted: true });
+    expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+    h.heads.set('doc2', 'kept');
+    await h.hot.collectKept();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc1');
+    expect(text(h.folder, `${OUT}/a (2).png`)).toBe('result-doc2');
+    expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }]);
+    expect(written).toEqual([`a.jpg>doc1>${OUT}/a.png`, `a.jpg>doc2>${OUT}/a (2).png`]);
+    expect(ledgerOf(h.folder).entries['a.jpg:doc1']).toMatchObject({ state: 'done', output: `${OUT}/a.png` });
+    expect(h.hot.pendingKeptIds()).toEqual(new Set());
+  });
+
+  it('the newer photo kept first: the earlier one\'s later Keep gets its own file', async () => {
+    const { h } = await submittedThenAdded();
+    h.heads.set('doc2', 'kept');
+    await h.hot.collectKept();
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(text(h.folder, `${OUT}/a.png`)).toBe('result-doc2');
+    expect(text(h.folder, `${OUT}/a (2).png`)).toBe('result-doc1');
+    expect(h.folder.writes.filter(w => w.path === `${OUT}/a.png`)).toEqual([{ path: `${OUT}/a.png`, replace: false }]);
+  });
+});
+
 describe('hot folder: written files', () => {
   it('reports each written file once, and a throwing listener does not stop the pass', async () => {
     const written: unknown[] = [];

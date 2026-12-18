@@ -15,6 +15,8 @@ import {
   emptyHotFolderLedger,
   HOT_FOLDER_LEDGER_FILE,
   HotFolderLedgerDamagedError,
+  hotFolderEarlierKey,
+  hotFolderSourcePath,
   isHotFolderOwnOutput,
   isNewToHotFolderLedger,
   parseHotFolderLedger,
@@ -285,15 +287,22 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return true;
   };
 
-  /** Exclusive by default; replaces only a file this hot folder wrote itself. */
-  const writeOutput = async (sourcePath: string, previous: string | undefined, file: File): Promise<string | null> => {
+  /** True when another entry for the same watched file (an earlier or newer photo of it) wrote `output`. */
+  const ownedBySibling = (key: string, sourcePath: string, output: string) => Object.entries(ledger.entries)
+    .some(([other, entry]) => other !== key && entry.output === output && hotFolderSourcePath(other, entry) === sourcePath);
+
+  /**
+   * Exclusive by default; replaces only a file this hot folder wrote itself, and never the file of another
+   * photo made from the same watched file.
+   */
+  const writeOutput = async (key: string, sourcePath: string, previous: string | undefined, file: File): Promise<string | null> => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const stem = outputStem(sourcePath);
     const ext = outputExtension(file);
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       const path = `${sub}/${attempt === 1 ? stem : `${stem} (${attempt})`}.${ext}`;
       if (!isSafeRelativePath(path)) return null;
-      const ours = path === previous || isHotFolderOwnOutput(ledger, path);
+      const ours = path === previous || (isHotFolderOwnOutput(ledger, path) && !ownedBySibling(key, sourcePath, path));
       const written = await folders.write(ours ? { grantId, path, bytes, replace: true } : { grantId, path, bytes });
       if (written.ok) return path;
       if (written.code !== 'exists') {
@@ -305,20 +314,21 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const collectKeptNow = async () => {
-    for (const [path, entry] of Object.entries(ledger.entries)) {
+    for (const [key, entry] of Object.entries(ledger.entries)) {
       if (!running) return;
       if (entry.state !== 'queued' || !entry.submitted || !entry.documentId) continue;
+      const path = hotFolderSourcePath(key, entry);
       const head = deps.photoHead(entry.documentId);
-      if (head === null) { record(path, { ...entry, state: 'failed' }); continue; }
+      if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
       if (head === entry.head) continue;
       let file = null as File | null;
       try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
       if (!running) return;
       if (!file) continue;
-      const output = await writeOutput(path, entry.output, file);
+      const output = await writeOutput(key, path, entry.output, file);
       if (!running) return;
       if (!output) continue;
-      record(path, { ...entry, state: 'done', output });
+      record(key, { ...entry, state: 'done', output });
       try { deps.onWritten?.({ path, documentId: entry.documentId, output }); } catch { /* A listener never stops the hot folder. */ }
     }
   };
@@ -391,6 +401,13 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       let added: HotFolderAddResult;
       try { added = await deps.addPhoto(bytesFile); } catch { added = { kind: 'failed' }; }
       seen.delete(entry.path);
+      // An `add` leaves the earlier photo as it was: one still waiting for its Look or its Keep moves to a second key,
+      // so its result is still written. Its stored entry is copied, never rewritten.
+      if (answer === 'add' && earlier?.documentId && earlier.state === 'queued'
+        && (added.kind === 'failed' || added.documentId !== earlier.documentId)) {
+        const earlierKey = hotFolderEarlierKey(entry.path, earlier.documentId);
+        if (earlierKey && !ledger.entries[earlierKey]) record(earlierKey, earlier);
+      }
       // Without a re-shot answer (today's behaviour) a changed original keeps the name of its earlier result,
       // so the new result replaces that file. An `add` answer is a different product: its result gets its own name.
       const previous = answer === 'add' ? undefined : earlier?.output;
