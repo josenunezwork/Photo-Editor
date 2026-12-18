@@ -73,7 +73,7 @@ describe('decodeVerifierResult', () => {
 });
 
 describe('verifierFromLocalCheck', () => {
-  const facts = { threshold: 0.1, revision: '2', digest: null, unit: 'fraction' as const, measuredAt: 'draft' as const, receiptHasFailures: false };
+  const facts = { threshold: 0.1 as number | null, revision: '2', digest: null, unit: 'fraction' as const, measuredAt: 'draft' as const, receiptHasFailures: false };
   const check = (overrides: Partial<LocalCheckLike>): LocalCheckLike => ({ metric: 'tone-clipping', required: true, status: 'pass', value: 0.05, reason: null, ...overrides });
   const mapped = (c: Partial<LocalCheckLike>, f: Partial<typeof facts> = {}) => verifierFromLocalCheck(check(c), { ...facts, ...f });
 
