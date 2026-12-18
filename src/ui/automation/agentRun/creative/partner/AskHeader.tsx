@@ -102,8 +102,10 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
       <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
     </span>
     <div className="flex min-w-0 flex-1 items-baseline">
-      {/* A marked area is named by its tag on the photo; the header says nothing more about it (it stays for assistive technology). */}
-      <p className={sourceLabel || markedArea && !projectScopeLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
+      {/* No scope sentence beside "Ask" for one photo ("This Photo", "This Area"): the photo and its mark's tag say what
+          Ask works on, and the words stay for assistive technology. A set keeps its visible count line, since what Ask
+          acts on is then not what is on screen. The photo's name stays: it tells open photos apart. */}
+      <p className={projectScopeLabel && !sourceLabel ? metaLine : 'sr-only'} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
       {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
           1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
       {sourceLabel ? <p className={metaLine} aria-label={ASK_COPY.source} role="group" title={sourceLabel}>{shortenName(sourceLabel, 28)}</p> : null}

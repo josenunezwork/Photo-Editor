@@ -127,9 +127,9 @@ describe('AskHeader task workspace', () => {
 });
 
 describe('AskHeader options', () => {
-  it('shows a Meta line when the host supplies no name, in the same 44 px row', () => {
+  it('draws no "This Photo" line when the host supplies no name, in the same 44 px row', () => {
     render(<AskHeader {...props({ simplifiedEmpty: true })} />);
-    expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).toBe('sr-only');
     expect(header().className).toContain('h-11');
   });
 
