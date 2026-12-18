@@ -205,6 +205,7 @@ import { useProjectOpenSessionWorkflow } from './useProjectOpenSessionWorkflow';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
+import { useLostFocusLanding } from './useLostFocusLanding';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
@@ -1124,6 +1125,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
+  // A control that takes itself away when pressed (Not This One, Put Back, Use Originals, a finished Keep) leaves focus on the page, not on <body>.
+  useLostFocusLanding(tileCull.paneRef);
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
