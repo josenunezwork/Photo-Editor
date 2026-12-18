@@ -279,3 +279,17 @@ describe('Use Originals says what it did and keeps its Undo', () => {
     expect(document.querySelector('[data-catalogue-need-you-message]')?.textContent).toBe(said);
   });
 });
+
+describe('after Keep with photos that need you left', () => {
+  it('names them as the row does, keeps the kept count and keeps Details', async () => {
+    const keptIds = ids(10, 'k'), heldIds = ids(2, 'h');
+    project = projectOf([...keptIds, ...heldIds]);
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>([...keptIds.map(id => [id, 'kept'] as const), ...heldIds.map(id => [id, 'needs-check'] as const)]);
+    mocks.waiting = { label: '2 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
+    useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
+    expect(band()).not.toContain('need a check');
+    expect(document.querySelector('[data-project-detail] [data-catalogue-band-details]')).not.toBeNull();
+  });
+});

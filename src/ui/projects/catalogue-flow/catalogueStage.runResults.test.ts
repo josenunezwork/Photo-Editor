@@ -112,7 +112,8 @@ describe('catalogueStage: Details leads with the run’s own sections', () => {
 
   it.each(stageNames)('%s: only while a run’s results are on the page or were just kept', name => {
     const model = withSummary(name);
-    const expected = ['ready', 'keeping', 'settled', 'delivered'].includes(name);
+    // Checks left after a Keep: the run's results were just kept, so Details still says what the run did.
+    const expected = ['ready', 'keeping', 'checking', 'settled', 'delivered'].includes(name);
     expect(model.details.includes('this-run')).toBe(expected);
     expect(model.details.includes('not-looked-after')).toBe(expected);
     if (expected) expect(model.details.slice(0, 5)).toEqual(['this-run', 'remembered', 'spot-checks', 'not-looked-after', 'away']);
