@@ -205,6 +205,9 @@ describe('project record store', () => {
     const [before] = (await store.readRememberedFixes(PROJECT)).rows as RememberedFixV1[];
     const eventsBefore = (await store.readEvents(PROJECT)).rows.length;
     expect(await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'lapsed', by: 'run', cause: 'reshoot' })).toEqual({ ok: false, refusal: 'illegal-move' });
+    // The input type has no run activation; a caller that forces one through is still refused by the store.
+    const runActivation = { project: PROJECT, id: 'fix-1', to: 'active', by: 'run' } as unknown as Parameters<ProjectRecordDb['moveRememberedFix']>[0];
+    expect(await store.moveRememberedFix(runActivation)).toEqual({ ok: false, refusal: 'illegal-move' });
     expect((await store.readEvents(PROJECT)).rows).toHaveLength(eventsBefore);
     expect((await store.readRememberedFixes(PROJECT)).rows).toEqual([before]);
 
