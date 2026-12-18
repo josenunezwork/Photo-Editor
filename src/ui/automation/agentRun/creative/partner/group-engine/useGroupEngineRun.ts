@@ -183,13 +183,23 @@ function dispatchedTile(tile: AskSetTileView | undefined): boolean {
 /** Everything the assignment may have cost: settled, unmatched receipts and calls whose cost is not confirmed yet. */
 const spendTotal = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0) + spend.unconfirmedMicros;
 
+/** Settled spend shown on the set's spend line (`AskSetReviewSurface`): excludes unconfirmed holds shown under Reserved. */
+const spendSettled = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0);
+
 /**
- * What this group cost: the set's assignment total, less what that same assignment had already cost when the person
- * approved (a set's later runs reuse its assignment). A new assignment started from nothing, so all of it counts.
+ * What this group cost for the persisted `spent` row: the set's assignment total, less what that same assignment had
+ * already cost when the person approved (a set's later runs reuse its assignment). A new assignment started from
+ * nothing, so all of it counts.
  */
 function groupSpend(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
   if (!spend) return null;
   return Math.max(0, spendTotal(spend) - (base && base.assignmentId === spend.assignmentId ? spendTotal(base) : 0));
+}
+
+/** What the card shows as spent, using the same settled + unmatched basis as the set review's spend line directly below it. */
+function groupSpentShown(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
+  if (!spend) return null;
+  return Math.max(0, spendSettled(spend) - (base && base.assignmentId === spend.assignmentId ? spendSettled(base) : 0));
 }
 
 function sentSoFar(run: GroupRunState): ReadonlySet<string> {
@@ -466,10 +476,21 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     : approval ? approval.facts.members.map(member => memberView(tiles, cardProject, member.refId))
       : offeredMembers(plan, tiles, headKeyOf).map(member => memberView(tiles, cardProject, member.refId));
   const outcomes = [...run.outcomes.values()];
-  // Results that arrive after a stop are not run outcomes, but the person still sees them come back.
-  const lateBack = run.phase === 'stopped'
-    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back').length : 0;
-  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBack;
+  const isDispatched = (refId: string) => dispatched.has(refId)
+    || ((run.inFlight.includes(refId) || run.outcomes.has(refId)) && dispatchedTile(tileOf(tiles, cardProject, refId)));
+  // Results or errors that arrive after a stop are not run outcomes, but the person still sees them;
+  // partitioning run.order across cameBack, failed, stoppedWithEngine and notSent accounts for every photo once.
+  const lateBackIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back')
+    : []);
+  const lateFailedIds = new Set(run.phase === 'stopped'
+    ? run.inFlight.filter(refId => isDispatched(refId) && !lateBackIds.has(refId) && tileOf(tiles, cardProject, refId)?.status === 'error')
+    : []);
+  const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBackIds.size;
+  const failed = outcomes.filter(outcome => outcome === 'failed').length + lateFailedIds.size;
+  const stoppedWithEngine = approval && run.phase === 'stopped'
+    ? run.order.filter(refId => isDispatched(refId) && !run.outcomes.has(refId) && !lateBackIds.has(refId) && !lateFailedIds.has(refId)).length
+    : 0;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const spend = set.view.engineSpend;
   const limit = approval ? approval.facts.limitMicros : engineCost?.spendingLimitMicros ?? null;
@@ -485,10 +506,11 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
       shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
     cameBack,
-    failed: outcomes.filter(outcome => outcome === 'failed').length,
+    failed,
+    stoppedWithEngine,
     // Not dispatched by the set, whether never sent or refused: what the person still has unsent.
-    notSent: approval ? run.order.filter(refId => !dispatched.has(refId)).length : members.length,
-    spentMicros: groupSpend(spend, spendBase),
+    notSent: approval ? run.order.filter(refId => !isDispatched(refId)).length : members.length,
+    spentMicros: groupSpentShown(spend, spendBase),
     stop: run.stop,
   };
   // One object per change of what the line says, so publishing it does not churn the page on every Ask render.

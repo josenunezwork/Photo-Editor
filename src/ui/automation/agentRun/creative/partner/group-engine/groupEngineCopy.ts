@@ -22,6 +22,12 @@ function notSentSentence(count: number): string {
   return count > 0 ? ` ${countNoun(count, 'photo')} ${count === 1 ? 'was' : 'were'} not sent.` : '';
 }
 
+function stoppedWithEngineSentence(count: number): string {
+  return count > 0
+    ? ` ${countNoun(count, 'photo')} ${count === 1 ? 'was' : 'were'} stopped while with the image engine.`
+    : '';
+}
+
 const openToKeep = (count: number): string => `${count === 1 ? 'Open it' : 'Open each'} to keep it.`;
 
 export const GROUP_ENGINE_COPY = Object.freeze({
@@ -64,14 +70,14 @@ export const GROUP_ENGINE_COPY = Object.freeze({
   didNotComeBack: (count: number) => `${count.toString()} did not come back.`,
   spent: (money: string) => `${money} spent.`,
   openFirst: 'Open the First',
-  stopped: (cause: GroupStopCause, why: GroupApprovalVoid | undefined, notSent: number): string => {
+  stopped: (cause: GroupStopCause, why: GroupApprovalVoid | undefined, notSent: number, stoppedWithEngine = 0): string => {
     switch (cause) {
-      case 'two-failures': return `Stopped: two in a row did not come back.${notSentSentence(notSent)}`;
+      case 'two-failures': return `Stopped: two in a row did not come back.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'first-failed': return 'The first one did not come back. Nothing else was sent.';
-      case 'refused': return `The image engine did not take the photos.${notSentSentence(notSent)}`;
-      case 'approval-void': return `Stopped: ${why ? VOID_WHAT[why] : 'something'} changed after you said yes. Nothing more was sent.`;
+      case 'refused': return `The image engine did not take the photos.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
+      case 'approval-void': return `Stopped: ${why ? VOID_WHAT[why] : 'something'} changed after you said yes.${stoppedWithEngineSentence(stoppedWithEngine)}${stoppedWithEngine > 0 ? notSentSentence(notSent) : ' Nothing more was sent.'}`;
       case 'person':
-      case 'not-right': return `Stopped.${notSentSentence(notSent)}`;
+      case 'not-right': return `Stopped.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
     }
   },
   cameBack: (count: number) => `${count.toString()} came back. ${openToKeep(count)}`,

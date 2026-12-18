@@ -227,8 +227,10 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     case 'stopped':
       return card(<>
         <div className="numeric grid gap-0.5">
-          <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent)}</p>
+          <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent, view.stoppedWithEngine)}</p>
           {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack)}</p> : null}
+          {view.failed > 0 && view.stop?.cause !== 'first-failed' && !(view.stop?.cause === 'two-failures' && view.failed === 2)
+            ? <p>{COPY.didNotComeBack(view.failed)}</p> : null}
           {spent === null ? null : <p>{COPY.spent(spent)}</p>}
         </div>
         {openFirst}

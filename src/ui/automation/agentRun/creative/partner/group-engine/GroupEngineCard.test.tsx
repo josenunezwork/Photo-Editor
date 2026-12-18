@@ -35,6 +35,7 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
     first: list[0] ? { ...list[0], resultUrl: 'blob:first-result', shown: true } : null,
     cameBack: 0,
     failed: 0,
+    stoppedWithEngine: 0,
     notSent: list.length,
     spentMicros: null,
     stop: null,
@@ -496,6 +497,57 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     cleanup();
     mount(makeView({ phase: 'stopped', stop: { cause: 'first-failed' }, cameBack: 0, notSent: 11 }));
     expect(screen.getByRole('status').parentElement!.children).toHaveLength(1);
+  });
+
+  it('accounts for photos stopped while with the image engine separately from unsent and came back', () => {
+    mount(makeView({
+      phase: 'stopped',
+      stop: { cause: 'not-right' },
+      cameBack: 1,
+      stoppedWithEngine: 2,
+      notSent: 1,
+      spentMicros: 0,
+    }));
+    const statement = screen.getByRole('status').parentElement!;
+    expect([...statement.children].map(line => line.textContent)).toEqual([
+      'Stopped. 2 photos were stopped while with the image engine. 1 photo was not sent.',
+      '1 came back. Open it to keep it.',
+      '$0.00 spent.',
+    ]);
+    cleanup();
+    mount(makeView({
+      phase: 'stopped',
+      stop: { cause: 'person' },
+      cameBack: 0,
+      stoppedWithEngine: 1,
+      notSent: 0,
+    }));
+    expect(screen.getByRole('status').textContent).toBe('Stopped. 1 photo was stopped while with the image engine.');
+    cleanup();
+    mount(makeView({
+      phase: 'stopped',
+      stop: { cause: 'approval-void', why: 'recipients-changed' },
+      cameBack: 1,
+      stoppedWithEngine: 2,
+      notSent: 1,
+    }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'Stopped: who receives them changed after you said yes. 2 photos were stopped while with the image engine. 1 photo was not sent.',
+    );
+    cleanup();
+    mount(makeView({
+      phase: 'stopped',
+      stop: { cause: 'not-right' },
+      cameBack: 1,
+      failed: 1,
+      stoppedWithEngine: 2,
+      notSent: 1,
+    }));
+    expect([...screen.getByRole('status').parentElement!.children].map(line => line.textContent)).toEqual([
+      'Stopped. 2 photos were stopped while with the image engine. 1 photo was not sent.',
+      '1 came back. Open it to keep it.',
+      '1 did not come back.',
+    ]);
   });
 });
 

@@ -27,6 +27,8 @@ export interface GroupEngineCardView {
   readonly first: (GroupEngineMemberView & { readonly resultUrl: string | null; readonly shown: boolean }) | null;
   readonly cameBack: number;
   readonly failed: number;
+  /** Dispatched to the image engine and stopped before a result came back or failed. */
+  readonly stoppedWithEngine: number;
   readonly notSent: number;
   readonly spentMicros: number | null;
   readonly stop: GroupRunState['stop'];
