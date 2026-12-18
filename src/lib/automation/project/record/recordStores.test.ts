@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { H, PROJECT } from './recordTestRows';
+import { H, PROJECT } from './recordTestFixtures';
 import {
   decodePhotoFeaturePredicate, decodePhotoFeatures, decodePhotoLatest, decodeRecordMetaInstall, decodeRunBinding, fixSetDigestOf,
   photoMatchesPredicate, type PhotoFeaturesV1, type PhotoLatestV1, type RunBindingV1,

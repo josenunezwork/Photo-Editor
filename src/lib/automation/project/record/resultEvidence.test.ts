@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { assertDurableAutomationMetadataSafe, utf8AutomationBytes } from '@/lib/automation/project/jobs/types';
-import { H, testBasis, testEvidence, testVerifier } from './recordTestRows';
+import { H, testBasis, testEvidence, testVerifier } from './recordTestFixtures';
 import { TAUGHT_STEP_MIN_CLEAN_LOOKS, decodeResultEvidence, mayJoinSetKeep, type ResultEvidenceV1 } from './resultEvidence';
 
 const taught = (stepDigest: string | null = H('7')): ResultEvidenceV1 => testEvidence({ resultClass: 'computed-with-taught-step', actedSteps: [{ stepId: 'step-1', stepDigest }] });

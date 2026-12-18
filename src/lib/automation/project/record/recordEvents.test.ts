@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { EVENT_EXAMPLES, H } from './recordTestRows';
+import { EVENT_EXAMPLES, H } from './recordTestFixtures';
 import { decodeRecordEvent, lookCounts, sampleBound, unattendedTurnedOn, type LookCounterKeyV1, type RecordEventV1 } from './recordEvents';
 
 const example = <T extends RecordEventV1['type']>(type: T, overrides: Record<string, unknown> = {}): RecordEventV1 =>

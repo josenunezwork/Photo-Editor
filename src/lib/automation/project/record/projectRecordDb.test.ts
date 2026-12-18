@@ -8,7 +8,7 @@ import type { NewRecordEvent, RecordEventV1 } from './recordEvents';
 import { RECORD_INSTALL_ID } from './recordPrimitives';
 import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
 import { actionDigestOf, type RememberedFixV1 } from './rememberedFix';
-import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from './recordTestRows';
+import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from './recordTestFixtures';
 
 const OTHER = { projectId: 'project-2', projectCreatedAt: 1_700_000_000_000 } as const;
 const WRITE_METHODS = new Set(['add', 'put', 'delete', 'clear']);
