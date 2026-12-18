@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "745f2aa0669bbc452b8235cd0c7906bf13ab445e",
-  "editorRevision": "745f2aa0669bbc452b8235cd0c7906bf13ab445e",
+  "qualifiedBase": "fb4ea3287d210f9c48c817357fe4b74a168d221f",
+  "editorRevision": "fb4ea3287d210f9c48c817357fe4b74a168d221f",
   "files": [
     {
       "path": "index.html",
@@ -12366,8 +12366,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
-      "sha256": "8295e5cd27ff1da291ff15892993d9b673a1dd704cbd8ca3eb0bfc21805ee718",
-      "bytes": 16902
+      "sha256": "405b40d1a5454dfc81b1458603ce6fb00e9b2802d5d5c1826a3951a622c46137",
+      "bytes": 17448
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStageFold.tsx",
@@ -12816,8 +12816,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askProjectRestState.ts",
-      "sha256": "adc1932f903054dc331e27d534b4ca8bf80efd1df39c83674071c223fbb00430",
-      "bytes": 17442
+      "sha256": "15c143faafef46eb94493292a3c773a758405f38e3895b6ef56d71a36d06ab42",
+      "bytes": 18337
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askReferenceAttachmentState.ts",
@@ -12891,8 +12891,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "8a9ab5dc39cb47920f81f052bfeae59e7108b00a258710627454f8b55bb910ca",
-      "bytes": 9642
+      "sha256": "fad8d5db759c8a2f0799f86c54c0ef0bc9a3dc2deb852a32985dc8c5c74ee9d2",
+      "bytes": 10005
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
@@ -19111,8 +19111,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "6fc55244fe1e4591cfa4d8ef8291a0153335e82247abf4dbce18c97a7c579a8a",
-      "bytes": 282941
+      "sha256": "00dd71659ed796656683331bc5edcc5ac45d54774b1d172f4e260391ca209aba",
+      "bytes": 283949
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -19566,8 +19566,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueBand.tsx",
-      "sha256": "4ad85e248e7093ed417d30f1594030901c5e25d1e5c5de0f617abc2b0aa1d5e3",
-      "bytes": 38767
+      "sha256": "fa4f67f2bdfab26363950e7d7f7151509dd955907d5bb3f6949cc49580c1b5ce",
+      "bytes": 38046
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
@@ -19576,8 +19576,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "ef46c63feca62b50553ae8c0b634d6f2e4ed19ff7c54054187768807ac31af67",
-      "bytes": 46697
+      "sha256": "77005d02b58450d30968ae448a9ed22672c78e1a62cae37cc8bfcd2501d99d20",
+      "bytes": 47230
     },
     {
       "path": "src/ui/projects/catalogue-flow/LeftAloneLine.tsx",
@@ -19596,8 +19596,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
-      "sha256": "78519855a5ff98695ab8f5eadaa813b4589e1e382362cae8f0019ae999c62b53",
-      "bytes": 8566
+      "sha256": "ef73532ed60ec32cea41c2af70e96c2fe22ff8c420207b5fe3e11b8a08f7b4ac",
+      "bytes": 9227
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckKeys.ts",
@@ -19636,8 +19636,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "8389600c9adc090e846ad3f50887b6cf935f1005ba862e1c09f82c5e5db45737",
-      "bytes": 7322
+      "sha256": "a55cddcb1325820981ab54803657e5356cbb4e7a1510ac2e066f84377f4146d9",
+      "bytes": 7484
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -19651,8 +19651,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueStage.ts",
-      "sha256": "b2b1ef1185d43063478707b1977f07a30b5c709676c1ac37cf9529dcb26100ca",
-      "bytes": 29791
+      "sha256": "1d56d18283a47662f221c50ebd2b7dc9d13431ab6100b216670401588b4b2e64",
+      "bytes": 31285
+    },
+    {
+      "path": "src/ui/projects/catalogue-flow/exportHeldUnderPointer.ts",
+      "sha256": "24e4045f8801e63a8ec08e57c1505832169d86b29201420481982b8707e1ef55",
+      "bytes": 1818
     },
     {
       "path": "src/ui/projects/catalogue-flow/leftAloneCopy.ts",
@@ -19691,13 +19696,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/runDetailsCopy.ts",
-      "sha256": "5963f747a7b327b8f963a7adafc6abbc11a823d1b3f77d12262917b6fc76702c",
-      "bytes": 2849
+      "sha256": "105cbcffc781db57d64d80c9dbecd07dede2d5513c946a636e75636929f664b3",
+      "bytes": 2891
     },
     {
       "path": "src/ui/projects/catalogue-flow/runDetailsModel.ts",
-      "sha256": "b776fd4292e471d4d25b169b394f7313195742e41cefffc0f7ddfe6b53bf5f3d",
-      "bytes": 3399
+      "sha256": "918f31006fd26f8888a81c4d2d152affec7c0bdd0d26732b14324b2e6924d6a4",
+      "bytes": 3606
     },
     {
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
@@ -19733,6 +19738,11 @@
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
       "sha256": "bd2546a27fd7e408913736fa5927d91b5a58fe345f3ab1d0254d3114aaec7b44",
       "bytes": 916
+    },
+    {
+      "path": "src/ui/projects/catalogue-flow/useKeepSettle.ts",
+      "sha256": "5106390db1d46889593c4f1d4f3d6c5648fb36785ac0de427cef83d56b21b799",
+      "bytes": 2461
     },
     {
       "path": "src/ui/projects/catalogue-flow/useLookScope.ts",
@@ -20271,8 +20281,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "ace4760ebfac85b207b348053dbdab3f23c7132fd46a9105a617fb02da26d0d2",
-      "bytes": 155507
+      "sha256": "94ef5b182d4ad80fa70daa5702700710e378f8618da36ef77f866f3eea352d1c",
+      "bytes": 156105
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -21341,8 +21351,8 @@
     },
     {
       "path": "src/ui/projects/useLostFocusLanding.ts",
-      "sha256": "e6c0b332f912db85ca9017a83e3098227b773778f4ac02f51ee81a5441218c50",
-      "bytes": 4593
+      "sha256": "8d8cb08125e020db95620ffa5f6f33cf239b7b2c8bf5b4853f5d12543f259609",
+      "bytes": 5096
     },
     {
       "path": "src/ui/projects/useProjectArchiveWorkflow.ts",
