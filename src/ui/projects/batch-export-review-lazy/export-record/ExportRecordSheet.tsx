@@ -1,8 +1,10 @@
 import { useId, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, TriangleAlert } from 'lucide-react';
 
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { SearchInput } from '@/ui/primitives/SearchInput';
+import { RESERVE_LABEL, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 
 import { ExportNameList } from './ExportGapLines';
 import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
@@ -37,13 +39,11 @@ const ROW_LIMIT = 200;
 /** The list scrolls at about this many rows, which is when looking for one name by eye stops working. */
 const FIND_FROM_ROWS = 13;
 const NAME_ORDER = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-const FIELD_CLASS =
-  'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
 const META_CLASS = 'text-[11px] leading-4 text-muted';
-const CALLOUT_CLASS = 'rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
-const SHOW_CLASS =
-  'focus-ring rounded px-1 text-[11px] font-medium text-primary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-secondary';
+const CALLOUT_CLASS = 'flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
 const CELL_CLASS = 'px-2.5 py-1 align-top [overflow-wrap:anywhere]';
+
+const WARN_GLYPH = <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} />;
 
 /**
  * What the last export sent out, file by file, read from this device's record. It takes plain props and reads no
@@ -85,15 +85,14 @@ export function ExportRecordSheet({
       tone="tool"
     >
       <div className="grid gap-3 text-[12px] text-primary" data-export-record-sheet="true">
-        {outcome === 'stopped' ? <p className={CALLOUT_CLASS}>{COPY.stopped(written, asked)}</p> : null}
-        {outcome === 'unconfirmed' ? <p className={CALLOUT_CLASS}>{COPY.unconfirmed}</p> : null}
-        {unhashed > 0 ? <p className={CALLOUT_CLASS}>{COPY.unhashed(unhashed)}</p> : null}
+        {outcome === 'stopped' ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.stopped(written, asked)}</span></p> : null}
+        {outcome === 'unconfirmed' ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.unconfirmed}</span></p> : null}
+        {unhashed > 0 ? <p className={CALLOUT_CLASS}>{WARN_GLYPH}<span>{COPY.unhashed(unhashed)}</span></p> : null}
         {sorted.length >= FIND_FROM_ROWS ? (
-          <input aria-label={COPY.find} className={FIELD_CLASS} onChange={event => setQuery(event.target.value)}
-            placeholder={COPY.find} type="search" value={query} />
+          <SearchInput label={COPY.find} onChange={setQuery} onClear={() => setQuery('')} placeholder={COPY.find} value={query} />
         ) : null}
         {shown.length > 0 ? (
-          <div aria-label={COPY.listLabel} className="focus-ring max-h-[40vh] overflow-y-auto rounded bg-inset" role="region" tabIndex={0}>
+          <div aria-label={COPY.listLabel} className="focus-ring max-h-[40vh] overflow-y-auto rounded-floating bg-inset" role="region" tabIndex={0}>
             <table className="w-full table-fixed border-collapse text-left">
               <thead>
                 <tr>
@@ -118,12 +117,12 @@ export function ExportRecordSheet({
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
               <span className="text-primary" id={`${id}-not-in-it`}>{COPY.notInIt(notInIt.length)}</span>
               <button aria-controls={`${id}-not-in-it-names`} aria-describedby={`${id}-not-in-it`} aria-expanded={notInItShown}
-                className={SHOW_CLASS} onClick={() => setNotInItShown(shownNow => !shownNow)} type="button">
-                {notInItShown ? COPY.hide : COPY.show}
+                className={TEXT_LINK} onClick={() => setNotInItShown(shownNow => !shownNow)} type="button">
+                <span className={RESERVE_LABEL} data-reserve={COPY.show}>{notInItShown ? COPY.hide : COPY.show}</span>
               </button>
             </p>
             {notInItShown ? (
-              <div id={`${id}-not-in-it-names`}><ExportNameList label={COPY.notInIt(notInIt.length)} names={notInIt} /></div>
+              <div className="mo-reveal" id={`${id}-not-in-it-names`}><ExportNameList label={COPY.notInIt(notInIt.length)} names={notInIt} /></div>
             ) : null}
           </div>
         ) : null}

@@ -96,7 +96,7 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
-import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -1006,6 +1006,9 @@ export function ProjectBatchExportReviewDialog({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format], icon: FORMAT_ICONS[format],
   }));
 
+  // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
+  const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+    : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
   return (
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
@@ -1042,9 +1045,7 @@ export function ProjectBatchExportReviewDialog({
               onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
               type="button"
             >
-              {exportsUnfinished ? EXPORT_RECORD_COPY.exportAnyway
-                : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
-                : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count)}
+              <span className={RESERVE_LABEL} data-reserve={primaryLabel}>{exportsUnfinished ? EXPORT_RECORD_COPY.exportAnyway : primaryLabel}</span>
             </button>
           </div>
         </div>
