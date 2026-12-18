@@ -3716,7 +3716,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
           // Keep beside Look Through the Rest keeps the count its own label names.
-          onKeepReady: jobId => keepReadyFromBand(jobId, bandKeepCount(stageModel.primary)),
+          onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
           onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
           onStopKeep: () => stopCatalogueKeepAll(project.id),
           // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
