@@ -460,6 +460,8 @@ describe('ProjectDetail: the way back for a photo left alone after a run', () =>
     fireEvent.click(show);
     await waitFor(() => expect(shownTiles()).toBe(1));
     await waitFor(() => expect(line()?.textContent).toContain('Showing the 1 left alone.'));
+    // The line has no side padding of its own; its seat puts the text on the strip's text edge.
+    expect(line()!.closest('[data-project-left-alone-seat="under-strip"]')?.classList.contains('px-3')).toBe(true);
     const back = [...line()!.querySelectorAll('button')].find(button => button.textContent === 'Use the Look on This Too')!;
     expect([...line()!.querySelectorAll('button')].some(button => button.textContent === 'Show All')).toBe(true);
     fireEvent.click(back);

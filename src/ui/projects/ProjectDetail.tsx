@@ -3777,7 +3777,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
       {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
-        ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense>
+        // The line carries no side padding of its own: this seat puts its text on the strip's text edge.
+        ? <div className="px-3" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
