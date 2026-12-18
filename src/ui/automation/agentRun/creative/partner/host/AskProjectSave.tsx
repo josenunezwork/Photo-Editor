@@ -16,7 +16,6 @@ import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
-const PRIMARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded bg-action px-2.5 text-[11px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const SECONDARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
@@ -24,6 +23,7 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   const noticeOnCanvas = useContext(ProjectPhotoConflictCanvasContext);
   const canvasConflictTarget = useCanvasConflictTarget();
   const document = useEditorStore(state => state.document);
+  const hubOpen = useEditorStore(state => state.hubOpen);
   const editorDirty = useEditorStore(state => state.dirty);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
   const projects = useLibraryStore(state => state.projects);
@@ -58,7 +58,8 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     generation.current++; setNotice(null); setNextFailed(null);
     return () => { generation.current++; };
   }, [document, active]);
-  if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
+  // The project page is not the photo: its save line stays with the photo it saves.
+  if (!active || hubOpen || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
 
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
@@ -129,11 +130,13 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
-  return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
-    {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
+  // One quiet line: the sentence and its quiet buttons share a row, so a Keep moves Ask's header as little as it can.
+  return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-1.5 text-[11px] text-secondary">
+    {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={PRIMARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
+        <p className="mr-auto text-primary">{COPY.keptDirty(project.name)}</p>
+        <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
         {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
       </div> : null}
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
