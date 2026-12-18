@@ -97,7 +97,7 @@ interface AskProjectNextStepProps {
    * Takes the plan the person pressed, at most once per shown step. A consent plan must go through the image engine's
    * sharing choice and spend prompt before anything is sent; this component starts nothing itself.
    */
-  readonly onRepeat?: (plan: AskProjectRepeatPlan) => void;
+  readonly onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>;
   /** The image engine's estimate for one photo, for a consent plan's total. */
   readonly perPhotoCostMicros?: number | null;
 }
@@ -133,7 +133,13 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
     <div data-ask-project-next-step={step.jobId} className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] leading-4 text-secondary">
       {plan && onRepeat ? (
         <button type="button" className={OFFER_CLASS} aria-disabled={pressed || undefined} data-ask-project-repeat={plan.kind}
-          onClick={() => { if (pressed) return; setPressedOn(shown); onRepeat(plan); }}>
+          onClick={() => {
+            if (pressed) return;
+            setPressedOn(shown);
+            // A press that started nothing was answered in words; the offer comes back so it is not left dead.
+            const started = onRepeat(plan);
+            if (started instanceof Promise) void started.then(ok => { if (!ok) setPressedOn(current => (current === shown ? null : current)); });
+          }}>
           {COPY.repeat(plan.count, askProjectHoldPhrase(plan.reason), plan.needsConsent)}
         </button>
       ) : <p>{step.label}</p>}
@@ -151,7 +157,7 @@ export function AskProjectNextStep({ documentId, kept, undone, onLeave, sources,
  */
 export function askConversationNote({ savedNote, documentId, kept, undone, onLeave, keptRequest, onRepeat, perPhotoCostMicros }: {
   savedNote: ReactNode; documentId: string | null; kept: boolean; undone: boolean; onLeave: () => void;
-  keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void; perPhotoCostMicros?: number | null;
+  keptRequest?: AskProjectKeptRequest | null; onRepeat?: (plan: AskProjectRepeatPlan) => void | Promise<boolean>; perPhotoCostMicros?: number | null;
 }): ReactNode {
   const step = documentId && kept && !undone ? <AskProjectNextStep key={documentId} documentId={documentId} kept={kept} undone={undone}
     onLeave={onLeave} keptRequest={keptRequest} onRepeat={onRepeat} perPhotoCostMicros={perPhotoCostMicros} /> : null;

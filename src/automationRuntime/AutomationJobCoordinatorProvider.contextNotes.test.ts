@@ -16,6 +16,7 @@ function memoryStorage(seed: Record<string, string> = {}) {
     map,
     storage: {
       getItem: (k: string) => map.get(k) ?? null, setItem: vi.fn((k: string, v: string) => { map.set(k, v); }),
+      removeItem: vi.fn((k: string) => { map.delete(k); }),
       get length() { return map.size; }, key: (i: number) => [...map.keys()][i] ?? null,
     },
   };
@@ -83,19 +84,44 @@ describe('context notes store', () => {
     expect(jobs[0]!.notes[3]!.wouldApply).toBe('none');
   });
 
-  it('fix 2: a project at the job cap refuses a new job and never drops a stored one', () => {
+  it('a project at the job cap keeps the newest runs: a new job drops the least recently written one', () => {
     const { storage, map } = memoryStorage();
     for (let j = 0; j < MAX_CONTEXT_NOTE_JOBS; j++) expect(recordContextNote('p1', note(`job-${j}`, 0), 200 + j, () => storage)).toBe(true);
-    const before = new Map(map);
-    expect(recordContextNote('p1', note('job-new', 0), 300, () => storage)).toBe(false);
-    expect(map).toEqual(before);
-    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-4', 'job-3', 'job-2', 'job-1', 'job-0']);
-    // A job already kept still takes notes; another project is not counted against this one.
-    expect(recordContextNote('p1', note('job-0', 1), 301, () => storage)).toBe(true);
-    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId).sort()).toEqual(['job-0', 'job-1', 'job-2', 'job-3', 'job-4']);
-    expect(recordContextNote('p10', note('job-new', 0), 302, () => storage)).toBe(true);
+    // The 6th run is recorded, and the oldest run's notes make room for it.
+    expect(recordContextNote('p1', note('job-5', 0), 300, () => storage)).toBe(true);
+    expect(map.has(contextNotesKey('p1', 'job-0'))).toBe(false);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-5', 'job-4', 'job-3', 'job-2', 'job-1']);
+    // A job already kept takes notes without dropping anything, and moves up: the next new job drops job-2, not job-1.
+    expect(recordContextNote('p1', note('job-1', 1), 301, () => storage)).toBe(true);
     expect(readContextNotes('p1', () => storage).jobs).toHaveLength(MAX_CONTEXT_NOTE_JOBS);
-    expect(map.get(contextNotesKey('p1', 'job-0'))!.length).toBeLessThan(200_000);
+    expect(recordContextNote('p1', note('job-6', 0), 302, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-6', 'job-1', 'job-5', 'job-4', 'job-3']);
+    // Another project is neither counted against this one nor touched by it.
+    expect(recordContextNote('p10', note('job-new', 0), 303, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs).toHaveLength(MAX_CONTEXT_NOTE_JOBS);
+    expect(readContextNotes('p10', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-new']);
+    expect(map.get(contextNotesKey('p1', 'job-1'))!.length).toBeLessThan(200_000);
+  });
+
+  it('at the job cap a corrupt value is never the one dropped, and a refused write drops nothing', () => {
+    const corrupt = { [contextNotesKey('p1', 'job-bad')]: 'not json' };
+    const { storage, map } = memoryStorage({ ...corrupt });
+    for (let j = 0; j < MAX_CONTEXT_NOTE_JOBS - 1; j++) expect(recordContextNote('p1', note(`job-${j}`, 0), 200 + j, () => storage)).toBe(true);
+    expect(recordContextNote('p1', note('job-new', 0), 300, () => storage)).toBe(true);
+    expect(map.get(contextNotesKey('p1', 'job-bad'))).toBe('not json');
+    expect(map.has(contextNotesKey('p1', 'job-0'))).toBe(false);
+    const before = new Map(map);
+    storage.setItem.mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    expect(recordContextNote('p1', note('job-later', 0), 301, () => storage)).toBe(false);
+    expect(map).toEqual(before);
+    // A drop that fails after the note is saved still reports the note saved.
+    storage.removeItem.mockImplementationOnce(() => { throw new Error('denied'); });
+    expect(recordContextNote('p1', note('job-later', 0), 302, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toContain('job-later');
+    // Only corrupt values left to drop: the new job is refused and nothing is written or removed.
+    const only = memoryStorage(Object.fromEntries(Array.from({ length: MAX_CONTEXT_NOTE_JOBS }, (_, j) => [contextNotesKey('p1', `bad-${j}`), 'x'])));
+    expect(recordContextNote('p1', note('job-new', 0), 400, () => only.storage)).toBe(false);
+    expect(only.map.size).toBe(MAX_CONTEXT_NOTE_JOBS);
   });
 
   it('writes nothing when storage is full or the note is malformed, and leaves every other key as it was', () => {

@@ -1011,7 +1011,7 @@ export function useAskSetController(options: {
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
-  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null; readonly startedInProjectScope: boolean } | null>(null);
+  const bindingBeforeNewSetRef = useRef<{ readonly projectId: string | null; readonly startedInProjectScope: boolean; readonly besideDocId: string | null } | null>(null);
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
@@ -1116,6 +1116,12 @@ export function useAskSetController(options: {
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const sessionProjectIdRef = useRef<string | null>(null);
   const sessionStartedInProjectRef = useRef(false);
+  /**
+   * The photo a repeat was pressed beside, while the editor (hub closed) showed it. The editor showing a photo of no
+   * project or of another project retires the repeat set, even while Ask's stale project scope still names its project.
+   * Closing the photo or showing another photo of the same project keeps it, so a group run under way is not lost.
+   */
+  const repeatBesideDocRef = useRef<string | null>(null);
   const scopeRef = useRef<AskActiveScope>(scope);
   const transientLeaseDepthRef = useRef(0);
   const stableLinkedProjectIdRef = useRef<string | null>(null);
@@ -1197,6 +1203,10 @@ export function useAskSetController(options: {
       linkedProjectId = editor.document ? getProjectDocumentLink(editor.document.id)?.projectId ?? null : null;
       stableLinkedProjectIdRef.current = linkedProjectId;
     }
+    const besideDocId = repeatBesideDocRef.current;
+    const shownId = editor.document?.id ?? null;
+    if (!transient && besideDocId !== null && !editor.hubOpen && shownId !== null && shownId !== besideDocId
+      && getProjectDocumentLink(shownId)?.projectId !== sessionProjectIdRef.current) return null;
     return resolveLiveSetProjectId({
       hubOpen: transient ? true : editor.hubOpen,
       hasOpenPhoto: !transient && editor.document !== null,
@@ -1463,6 +1473,7 @@ export function useAskSetController(options: {
     followUpLogRef.current = emptySetFollowUpLog();
     sessionProjectIdRef.current = null;
     sessionStartedInProjectRef.current = false;
+    repeatBesideDocRef.current = null;
     chosenScopeRef.current = null;
     const editor = useEditorStore.getState();
     const nextScope = resolveAskScope({
@@ -1492,13 +1503,31 @@ export function useAskSetController(options: {
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
-    prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
     fixAbortRef.current?.abort();
     keptRecordsRef.current.clear();
     revokeAllUrls();
   }, [abortPrepRetries, revokeAllUrls]);
+  // The running preparation is aborted one microtask after unmount, and only if nothing mounted again. StrictMode's
+  // effect rehearsal and a hot reload clean up and set up again in the same commit. Aborting there killed the set the
+  // runtime had just started (its start effect runs once per request) without ending its new-set window: nothing
+  // showed, and every later press heard "The new set is being prepared".
+  // A step the preparation took in that microtask is undone with it (an image it made is revoked), and `liveRef`
+  // (false from the cleanup on) keeps a repeat that finishes after unmount from speaking or opening the hub.
+  const mountGenerationRef = useRef(0);
+  const liveRef = useRef(false);
+  const setLive = useCallback((live: boolean) => { liveRef.current = live; }, []);
+  const abortPrepIfUnmounted = useCallback((generation: number) => {
+    if (mountGenerationRef.current !== generation) return;
+    prepAbortRef.current?.abort();
+    revokeAllUrls();
+  }, [revokeAllUrls]);
+  useEffect(() => {
+    const generation = ++mountGenerationRef.current;
+    setLive(true);
+    return () => { setLive(false); queueMicrotask(() => abortPrepIfUnmounted(generation)); };
+  }, [abortPrepIfUnmounted, setLive]);
 
   const resolveLiveTileSource = useCallback(
     async (
@@ -2594,11 +2623,18 @@ export function useAskSetController(options: {
         bindingBeforeNewSetRef.current = {
           projectId: sessionProjectIdRef.current,
           startedInProjectScope: sessionStartedInProjectRef.current,
+          besideDocId: repeatBesideDocRef.current,
         };
       }
-      const startedInProjectScope = chosenScope !== 'tabs' && Boolean(projectScopeId || editorState.hubOpen || openDoc === null);
+      // A repeat is pressed under the project photo shown in the editor, so it never started in project scope, even
+      // when Ask still carries the project's scope (Ask opened on the project, then the photo opened from Review).
+      // Counting it as project scope made the scope watcher below retire it the moment it showed: nothing appeared.
+      const startedInProjectScope = chosenScope !== 'tabs'
+        && Boolean((projectScopeId && !(only && openDoc !== null)) || editorState.hubOpen || openDoc === null);
+      const besideDocId = only && openDoc !== null && !editorState.hubOpen && chosenScope !== 'tabs' ? openDoc.id : null;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       sessionStartedInProjectRef.current = startedInProjectScope;
+      repeatBesideDocRef.current = besideDocId;
       const rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
@@ -2658,6 +2694,7 @@ export function useAskSetController(options: {
       scopeRef.current = chosenScope;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       sessionStartedInProjectRef.current = startedInProjectScope;
+      repeatBesideDocRef.current = besideDocId;
       stableLinkedProjectIdRef.current = linkedProjectId;
       const engineOnly = isEngineOnlySetIntent(compiled);
       setScope(chosenScope);
@@ -4866,7 +4903,8 @@ export function useAskSetController(options: {
    * of its project. Nothing is kept until the person keeps. A device plan drafts on the device and returns to the
    * project. An engine plan only queues its photos for the engine and stays in Ask: nothing is sent until the person
    * accepts the set's own sharing choice and spend prompt (startEngine), which counts those photos and their total.
-   * Null when nothing started (busy, no such photos, or words the set cannot read).
+   * Null when nothing started (busy, no such photos, words the set cannot read, stopped before its photos showed);
+   * every null is said in words, and none leaves the new-set window open.
    */
   const repeatKeptFix = useCallback(
     async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
@@ -4874,7 +4912,11 @@ export function useAskSetController(options: {
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
       const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
-      if (!project || refIds.length === 0 || !read) return null;
+      if (!project || refIds.length === 0 || !read) {
+        // Said in words: the offer the person pressed would otherwise just go quiet.
+        (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);
+        return null;
+      }
       // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
       const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
@@ -4883,14 +4925,34 @@ export function useAskSetController(options: {
       // runPreparation can end before it replaces the set (Stop, a newer request), leaving the earlier set's tiles for
       // these same photos: only a set this call published (its teardown moved the revision) is counted.
       const revisionBefore = reviewRevisionRef.current;
-      await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
-      if (reviewRevisionRef.current === revisionBefore) return null;
+      const say = (text: string) => { (requestReply ?? captureReply())?.(text, false); };
+      try {
+        await runPreparation(compiled, 'selection', requestReply, { only: { projectId: plan.projectId, refIds } });
+      } catch {
+        // Nothing may stay pending after a press: an unexpected failure ends the window it opened and is said.
+        if (newSetPendingRef.current !== null) { prepAbortRef.current?.abort(); endNewSetWindow(); }
+        markPreparing(false);
+        say(COPY.replyRepeatNotStarted);
+        return null;
+      }
+      // Unmounted meanwhile: Ask is gone, so nothing is said and the hub is not opened.
+      if (!liveRef.current) return null;
+      if (reviewRevisionRef.current === revisionBefore) {
+        // Ended before its photos showed. A newer request owns the window and speaks for itself; otherwise this one
+        // was stopped (Stop, close, leaving the project), and a window an abort left open is ended here.
+        const superseded = prepAbortRef.current !== null && !prepAbortRef.current.signal.aborted;
+        if (!superseded) {
+          if (newSetPendingRef.current !== null) endNewSetWindow();
+          say(COPY.replyRepeatNotStarted);
+        }
+        return null;
+      }
       const drafted = tilesRef.current.filter(tile => tile.projectId === plan.projectId && tile.projectRefId !== null && refIds.includes(tile.projectRefId));
-      if (drafted.length === 0) return null;
+      if (drafted.length === 0) { say(COPY.replyRepeatNoPhotos); return null; }
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [refuseWhileBusy, runPreparation],
+    [captureReply, endNewSetWindow, markPreparing, refuseWhileBusy, runPreparation],
   );
 
   /**
@@ -4912,6 +4974,7 @@ export function useAskSetController(options: {
     if (pendingBinding) {
       sessionProjectIdRef.current = pendingBinding.projectId;
       sessionStartedInProjectRef.current = pendingBinding.startedInProjectScope;
+      repeatBesideDocRef.current = pendingBinding.besideDocId;
       const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId);
       if (pendingBinding.projectId !== null && (currentTargetProjectId() !== pendingBinding.projectId || !exists)) retire();
     }
@@ -5017,7 +5080,11 @@ export function useAskSetController(options: {
       stableLinkedProjectIdRef.current = observedDocId ? getProjectDocumentLink(observedDocId)?.projectId ?? null : null;
     }
     const boundProjectId = sessionProjectIdRef.current;
-    if (boundProjectId !== null) {
+    const besideDocId = repeatBesideDocRef.current;
+    if (boundProjectId !== null && !transient && besideDocId !== null && !observedHubOpen && observedDocId !== null
+      && observedDocId !== besideDocId && getProjectDocumentLink(observedDocId)?.projectId !== boundProjectId) {
+      retire();
+    } else if (boundProjectId !== null) {
       const targetId = resolveLiveSetProjectId({
         hubOpen: transient ? true : observedHubOpen,
         hasOpenPhoto: !transient && observedDocId !== null,
