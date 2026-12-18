@@ -1,0 +1,8 @@
+{
+  "name": "slow",
+  "about": "Send 1 (the single Ask fix) is fine; every later send waits 15 seconds before its plan.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine"],
+  "otherwise": { "kind": "slow", "ms": 15000 }
+}

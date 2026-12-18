@@ -1,0 +1,8 @@
+{
+  "name": "refusal",
+  "about": "Send 1 (the single Ask fix) is fine; send 2 (the group's first) is refused with its cost reported; later sends are fine.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine", "refuse"],
+  "otherwise": "fine"
+}

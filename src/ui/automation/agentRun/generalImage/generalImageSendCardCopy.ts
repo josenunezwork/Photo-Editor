@@ -82,6 +82,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send with photo',
+  /** Said above the recipients while the engine is the replay stand-in: its recipients are a fixture's names, not real ones. */
+  standIn: 'Stand-in engine: nothing leaves this computer and nothing is charged.',
   /** Words-only send: only the planner gets words alone; an image service that is on still receives the photo, so the label names the planner. */
   sendWithoutPhoto: 'Send only words to the planner',
   moreOptions: 'More options',

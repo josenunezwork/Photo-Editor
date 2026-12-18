@@ -1,0 +1,8 @@
+{
+  "name": "two-failures",
+  "about": "Sends 1 and 2 are fine; sends 3 and 4 (the group's second and third) fail with a worker error; later sends are fine.",
+  "turnCostMicros": 11000,
+  "imageCostMicros": 37000,
+  "sends": ["fine", "fine", "fail", "fail"],
+  "otherwise": "fine"
+}

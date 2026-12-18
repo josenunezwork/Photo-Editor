@@ -44,6 +44,8 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     sharePreviews ? ASK_SET_REVIEW_COPY.enginePreviewSharing : ASK_SET_REVIEW_COPY.engineNoPreviewSharing,
     ...(wholePhotos ? [ASK_SET_REVIEW_COPY.engineImageSharing] : []),
   ],
+  /** Said on the card while the engine is the replay stand-in, so a run against it is never read as real work or real spend. */
+  standIn: 'Stand-in engine: nothing is made or charged.',
   upTo: (money: string, count: number, ceiling?: GroupEngineCeilingKind) => count === 1
     ? ceiling === 'limit'
       ? `Up to ${money} for the whole run (your spending limit).`
