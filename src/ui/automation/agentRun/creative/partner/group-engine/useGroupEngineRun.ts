@@ -427,7 +427,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       sending.ended = true;
       if (mounted.current) setTick(value => value + 1);
     };
-    now.set.startEngine(approval.facts.consentKey).then(finish, finish);
+    // Only the checked batch's tiles go, even if another tile joined the queue since this render.
+    now.set.startEngine(approval.facts.consentKey, new Set(waiting.map(tile => tile.id))).then(finish, finish);
   }, [run, tiles, engineRunning, tick, dispatched]);
 
   // The end of a run: the set stops what is still out (unless it finished).

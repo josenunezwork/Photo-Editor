@@ -81,9 +81,16 @@ class MadeSet {
     this.emit();
   };
 
-  startEngine = (consentKey: string): Promise<void> => {
+  /** Runs at the start of the next startEngine call, before it picks its targets (a tile queued in between). */
+  beforeStart: (() => void) | null = null;
+
+  startEngine = (consentKey: string, onlyTileIds?: ReadonlySet<string>): Promise<void> => {
     this.log.push(`start:${consentKey}`);
-    const targets = this.tiles.filter(item => item.status === 'needs-engine' && !item.skipped && !item.engineTaskOpen);
+    const before = this.beforeStart;
+    this.beforeStart = null;
+    before?.();
+    const targets = this.tiles.filter(item => item.status === 'needs-engine' && !item.skipped && !item.engineTaskOpen
+      && (!onlyTileIds || onlyTileIds.has(item.id)));
     this.starts.push({ key: consentKey, sent: targets.map(item => item.projectRefId!) });
     if (this.engineRunning || consentKey !== KEY || targets.length === 0) return Promise.resolve();
     const refuse = this.refuse;
@@ -233,6 +240,19 @@ describe('useGroupEngineRun', () => {
     expect(made.starts[0]!.sent).toEqual([first]);
     expect(hook.result.current.locked).toBe(true);
     expect(hook.result.current.card?.phase).toBe('first-sending');
+  });
+
+  it('a tile queued between the driver\'s check and the send (a Retry click) is not sent under the approval', async () => {
+    const made = new MadeSet(refs(6));
+    const hook = mount(made, consentPlan(refs(6)));
+    // At the send, another member is un-skipped, as a Retry on its tile would.
+    made.beforeStart = () => {
+      const other = made.tiles.find(item => item.skipped && item.status === 'needs-engine');
+      if (other) made.tiles = made.tiles.map(item => item.id === other.id ? { ...item, skipped: false } : item);
+    };
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    expect(made.starts[0]!.sent).toHaveLength(1);
   });
 
   it.each(['ok', 'fail', 'question'] as const)('before release, a first that settles %s leaves startEngine called once', async how => {
