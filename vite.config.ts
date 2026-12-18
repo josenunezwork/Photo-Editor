@@ -643,6 +643,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The set controller imports these only when it sends a set to the engine or checks a set's areas.
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts' },
+  // The group engine's rule (approval, first pick, run order) runs only inside Ask's set; on its own it became an
+  // install-precached chunk that nothing precached reaches.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupApproval.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupFirstPick.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/project/groupEngine/groupRun.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
   // The image-engine group in Ask: its driver, card and their words load with the set.
   ...['GroupEngineCard.tsx', 'groupEngineCopy.ts', 'groupEngineFacts.ts', 'groupEngineSetPort.ts', 'useGroupEngineRun.ts']
