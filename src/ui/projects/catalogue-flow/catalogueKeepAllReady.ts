@@ -13,16 +13,24 @@ export interface CatalogueKeepAllResult {
   readonly kept: number;
 }
 
+/** What Keep All Ready returns: the band's two counts plus the drafts it refused. */
+export interface CatalogueKeepAllOutcome extends CatalogueKeepAllResult {
+  /** Refused as `stale-look`: made with a look since changed and saved, or by an earlier editor. They stay as drafts. */
+  readonly earlierLook: number;
+}
+
 /**
  * Keep All Ready from the project page. It is Review's own Keep All Ready with no Review open: the same ready rows
  * (finished run, not held on this device), the same bulk keep ports and the `ready-only` mode, so every result is
  * one History command on its photo and Review's Undo and Undo All see nothing different. Returns null when the run
- * is still live or its saved Holds cannot be read, which is when Review's button does nothing either.
+ * is still live or its saved Holds cannot be read, which is when Review's button does nothing either. `onlyOrdinals`
+ * narrows the ready rows to those it names; it never adds a row that is not ready or is held.
  */
 export async function keepAllReadyOnPage(actions: CanvasActions, project: LibraryProject, jobId: string, options: {
   readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
-} = {}): Promise<CatalogueKeepAllResult | null> {
+  readonly onlyOrdinals?: ReadonlySet<number>;
+} = {}): Promise<CatalogueKeepAllOutcome | null> {
   const job = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
   const scope = job?.plan.projectMethod;
   if (!job || !scope || projectMethodReviewIsLive(job)) return null;
@@ -32,17 +40,19 @@ export async function keepAllReadyOnPage(actions: CanvasActions, project: Librar
     finishedTargets: scope.targets, project, projectCreatedAt: scope.projectCreatedAt,
   }), project, scope);
   const ordinals = passingOrdinals(rows).filter(ordinal => {
+    if (options.onlyOrdinals && !options.onlyOrdinals.has(ordinal)) return false;
     const documentRefId = scope.targets[ordinal]?.documentRefId;
     return !documentRefId || saved.holds.get(ordinal) !== documentRefId;
   });
-  if (!ordinals.length) return { requested: 0, kept: 0 };
+  if (!ordinals.length) return { requested: 0, kept: 0, earlierLook: 0 };
   options.onProgress?.(0, ordinals.length);
   const onProgress = (done: number) => options.onProgress?.(done, ordinals.length);
   try {
     const outcomes = ordinals.length > 1
       ? await withBulkProjectMethodKeepPorts(actions, ports => keepProjectMethodResults(jobId, ordinals, ports, undefined, 'ready-only', options.signal, onProgress))
       : await keepProjectMethodResults(jobId, ordinals, projectMethodKeepPorts(actions), undefined, 'ready-only', options.signal, onProgress);
-    return { requested: ordinals.length, kept: outcomes.filter(outcome => outcome === 'kept' || outcome === 'already-kept').length };
+    return { requested: ordinals.length, kept: outcomes.filter(outcome => outcome === 'kept' || outcome === 'already-kept').length,
+      earlierLook: outcomes.filter(outcome => outcome === 'stale-look').length };
   } finally {
     await useAutomationJobsStore.getState().refresh().catch(() => undefined);
   }
