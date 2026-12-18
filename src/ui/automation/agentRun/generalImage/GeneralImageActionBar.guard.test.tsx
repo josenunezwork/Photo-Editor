@@ -64,11 +64,13 @@ describe('Esc on an engine draft whose discard cannot be brought back (review fi
   it('an Escape that only closed a tooltip never ends a draft with no Bring back; with Bring back it still discards', () => {
     const tooltip = document.createElement('div');
     tooltip.setAttribute('role', 'tooltip');
+    tooltip.id = 'discard-tip';
     const closeTooltip = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); tooltip.remove(); } };
     document.addEventListener('keydown', closeTooltip, true);
     try {
       const onDiscard = vi.fn();
       const { layer, rerender } = mount(props({ view: view('ready') }), { onDiscard, discardBringsBack: false });
+      layer.querySelector('#discard')!.setAttribute('aria-describedby', 'discard-tip');
       document.body.append(tooltip);
       fireEvent.keyDown(layer.querySelector('#discard')!, { key: 'Escape' });
       expect(onDiscard).not.toHaveBeenCalled();
@@ -77,6 +79,24 @@ describe('Esc on an engine draft whose discard cannot be brought back (review fi
       fireEvent.keyDown(layer.querySelector('#discard')!, { key: 'Escape' });
       expect(onDiscard).toHaveBeenCalledOnce();
     } finally { document.removeEventListener('keydown', closeTooltip, true); }
+  });
+
+  it('an Escape another layer spends while some other tooltip is open never discards, even with Bring back', () => {
+    const tooltip = document.createElement('div');
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.id = 'menu-tip';
+    const trigger = document.createElement('button');
+    trigger.setAttribute('aria-describedby', 'menu-tip');
+    // A menu outside the review closes on this Escape and marks it handled.
+    const closeMenu = (event: KeyboardEvent) => { if (event.key === 'Escape') event.preventDefault(); };
+    document.addEventListener('keydown', closeMenu, true);
+    try {
+      const onDiscard = vi.fn();
+      const { layer } = mount(props({ view: view('ready') }), { onDiscard, discardBringsBack: true });
+      document.body.append(trigger, tooltip);
+      fireEvent.keyDown(layer.querySelector('#discard')!, { key: 'Escape' });
+      expect(onDiscard).not.toHaveBeenCalled();
+    } finally { document.removeEventListener('keydown', closeMenu, true); }
   });
 
   it('decides the second Esc from the view alone', () => {
