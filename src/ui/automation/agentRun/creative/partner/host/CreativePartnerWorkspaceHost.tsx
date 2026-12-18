@@ -2678,7 +2678,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         setEngineKeepState(null);
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
-        const keptWords = (lookName || keptRequests.join(', ')).trim();
+        // Every request the Keep settled (a steer after the first changes what was kept); the brief's first words only
+        // when the Keep recorded none.
+        const keptWords = (keptRequests.join(', ') || lookName).trim();
         setKeptRepeat(keptWords ? { documentId: keptDocument.id, request: { words: keptWords, madeBy: 'device', markedArea: requiresMarkedArea } } : null);
       } else {
         setKeptRepeat(null);

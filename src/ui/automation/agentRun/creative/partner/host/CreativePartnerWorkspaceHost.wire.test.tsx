@@ -313,6 +313,18 @@ describe('a kept fix reaches the repeat offer under a kept project photo', () =>
     expect(step.props.keptRequest).toEqual({ words: expect.stringMatching(/\S/u), madeBy: 'device', markedArea: expect.any(Boolean) });
     expect(step.props.onRepeat).toBeTypeOf('function');
   });
+
+  it('the repeat carries every request the Keep settled, not only the first', async () => {
+    const turn = await draftedTurn();
+    act(() => { effects.props!.onInput({ type: 'steer', text: 'a bit warmer', context: turn.checked.inputContext! }); });
+    act(() => { effects.props!.onReply?.('Warmer still.', true); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('a bit warmer'));
+    await act(async () => { await effects.props!.onKeep(turn.checked.publicationReview!); });
+    await waitFor(() => expect((effects.props!.keptUndo as { available: boolean } | null | undefined)?.available).toBe(true));
+    const note = effects.props!.slots?.conversationNote as React.ReactElement<{ children: React.ReactNode[] }>;
+    const step = note.props.children[1] as React.ReactElement<{ keptRequest?: { words: string } }>;
+    expect(step.props.keptRequest?.words).toBe('warmer, a bit warmer');
+  });
 });
 
 describe('a discarded draft can come back', () => {
