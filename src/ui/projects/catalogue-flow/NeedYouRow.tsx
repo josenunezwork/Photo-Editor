@@ -38,7 +38,7 @@ export interface NeedYouRowProps<T extends NeedYouPhotoRef = LibraryDocumentRef>
   readonly onFixSetAsideWithAsk?: (firstPhoto: T) => void;
   /** Drawn as "Leave Out" on the set-aside line only when given. */
   readonly onLeaveOutSetAside?: (refs: readonly T[]) => void;
-  /** A seat for other surfaces: extra buttons after a reason's own, and a block under its line. */
+  /** A seat for other surfaces: extra buttons before a reason's own (before Fix with Ask), and a block under its line. */
   readonly renderGroupExtras?: (group: NeedYouGroup<T>) => { readonly actions?: ReactNode; readonly below?: ReactNode } | null;
 }
 
@@ -155,13 +155,14 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
   const lines = needYouUsesLines(groups);
   const { shown, more } = needYouShownGroups(groups, all);
   const toggle = (key: string) => setOpen(current => (current === key ? null : key));
+  // Another surface's buttons for this reason come first: they settle the reason outright, Fix with Ask opens work.
   const reasonActions = (group: NeedYouGroup<T>, extra: ReactNode) => <>
+    {extra}
     <Act kind="fix-with-ask" label={COPY.fixWithAsk} className={ASK} busy={applying} onClick={() => onFixWithAsk(group.refs[0]!, group.reason)}>
       <AskMark size={14} tone="current" className="text-ask" />
     </Act>
     <Act kind="use-originals" label={COPY.originals(group.refs.length)} className={SECONDARY_LIFTED} busy={applying} onClick={() => onUseOriginals(group.refs)} />
     <Act kind="leave-out" label={COPY.leaveOut(group.refs.length)} className={GHOST} busy={applying} onClick={() => onLeaveOut(group.refs)} />
-    {extra}
   </>;
 
   return (

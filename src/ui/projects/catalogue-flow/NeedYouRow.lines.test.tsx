@@ -177,9 +177,9 @@ describe('NeedYouRow lines', () => {
     expect(lineOf('would-enlarge').contains(screen.getByTestId('extra-below'))).toBe(false);
     expect(screen.getAllByTestId('extra-action')).toHaveLength(1);
     expect(screen.getAllByTestId('extra-below')).toHaveLength(1);
-    // The reason's own buttons still come first.
+    // Another surface's buttons come before the reason's own, so a choice that settles the reason sits first.
     expect(within(lineOf('would-enlarge')).getAllByRole('button').map(button => button.textContent).slice(0, 4))
-      .toEqual(['Fix with Ask', 'Use Originals (3)', 'Leave Out (3)', 'Extra']);
+      .toEqual(['Extra', 'Fix with Ask', 'Use Originals (3)', 'Leave Out (3)']);
   });
 
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {
