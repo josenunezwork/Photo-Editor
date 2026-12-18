@@ -8,11 +8,11 @@ import type { ProjectAdjustmentOutcome } from '@/lib/automation/project/context/
 import { sourceWitnessKeyFromTarget } from './photoIdentity';
 import type { ProjectRecordDb } from './projectRecordDb';
 import type { RecordEventV1 } from './recordEvents';
-import type { ProjectKeyV1 } from './recordPrimitives';
+import { isRecordHash, type ProjectKeyV1 } from './recordPrimitives';
 import type { BasisCodeV1, BasisLookV1 } from './resultBasis';
 import type { ResultEvidenceV1 } from './resultEvidence';
 import {
-  lookEvidenceFrom, lookResultId, type LookBasisFactsV1, type LookCheckLike, type LookReceiptLike,
+  lookEvidenceFrom, lookResultId, resolveLookParameters, type LookBasisFactsV1, type LookCheckLike, type LookReceiptLike,
 } from './lookEvidenceAdapter';
 
 /** One run item, in the shape of `AutomationJobItem`. */
@@ -64,6 +64,37 @@ export interface FullSizeResultInput {
   readonly parameters?: Readonly<Record<string, unknown>> | null;
   /** The review choice the full-size result was made with, when it differs from the draft's. */
   readonly override?: ProjectAdjustmentOutcome | null;
+}
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Reads the run facts from a look job's stored scope (`ProjectMethodScope`). The scope was checked when the run was
+ * submitted, so this reads only the fields it needs and gives null for anything else. `implementationDigest` is the
+ * build's `LOCAL_METHOD_IMPLEMENTATION_DIGEST`, passed in because this folder does not import it.
+ */
+export function lookRunFactsFromScope(scope: {
+  readonly versionJson: string; readonly proofJson: string; readonly targets: readonly LookRunTargetLike[];
+}, implementationDigest: string): LookRunFactsV1 | null {
+  try {
+    const version: unknown = JSON.parse(scope.versionJson);
+    const proof: unknown = JSON.parse(scope.proofJson);
+    if (!isObject(version) || !isObject(proof) || !isObject(version.definition) || !isObject(version.definition.artifact)) return null;
+    const { methodId, contentDigest, definition } = version;
+    const checks = (definition.artifact as Readonly<Record<string, unknown>>).checks;
+    const declared = definition.parameters;
+    if (typeof methodId !== 'string' || !isRecordHash(contentDigest) || !Array.isArray(checks) || !Array.isArray(declared)
+      || !isRecordHash(proof.invocationDigest) || !isRecordHash(proof.catalogDigest) || !isRecordHash(implementationDigest)
+      || (proof.parameters !== undefined && !isObject(proof.parameters))) return null;
+    return {
+      checks: checks.filter((c): c is LookCheckLike => isObject(c) && typeof c.metric === 'string'),
+      parameters: resolveLookParameters(declared.filter(isObject).filter((p): p is { name: string; default: unknown } => typeof p.name === 'string'),
+        proof.parameters as Readonly<Record<string, unknown>> | undefined),
+      look: { lookMethodId: methodId, lookContentDigest: contentDigest, invocationDigest: proof.invocationDigest },
+      code: { implementationDigest, catalogDigest: proof.catalogDigest },
+      targets: scope.targets,
+    };
+  } catch { return null; }
 }
 
 /** Catch-up works through a run in slices this size and yields between them, so a long run never holds the page. */

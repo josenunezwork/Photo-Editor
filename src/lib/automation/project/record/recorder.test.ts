@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { createProjectRecordDb, type ProjectRecordDb } from './projectRecordDb';
-import { catchUpLookRun, recordFullSizeResult, type LookRunFactsV1, type LookRunItemLike, type LookRunSource } from './recorder';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { catchUpLookRun, lookRunFactsFromScope, recordFullSizeResult, type LookRunFactsV1, type LookRunItemLike, type LookRunSource } from './recorder';
 import { H, PROJECT } from './recordTestFixtures';
 import { readinessOf } from './verifierResult';
 
@@ -156,5 +157,21 @@ describe('look run recorder', () => {
     ]);
     run.replacementEpochOf = refId => (refId === 'gone' ? null : 0);
     expect(await catchUpLookRun(db, run, PROJECT, 'job-1')).toEqual({ wrote: 0, skipped: 1, failed: 0 });
+  });
+
+  it('reads the run facts from a real look job\'s stored scope, and nothing from a broken one', async () => {
+    const s = await methodJobTestSetup();
+    const job = (await s.database.loadItemWithJob('method-job', 0)).job!;
+    const scope = job.plan.projectMethod!;
+    const version = JSON.parse(scope.versionJson) as { methodId: string; contentDigest: string; definition: { artifact: { checks: unknown[] } } };
+    const facts = lookRunFactsFromScope(scope, H('9'));
+    expect(facts).not.toBeNull();
+    expect(facts!.look).toMatchObject({ lookMethodId: version.methodId, lookContentDigest: version.contentDigest });
+    expect(facts!.checks).toHaveLength(version.definition.artifact.checks.length);
+    expect(facts!.checks.length).toBeGreaterThan(0);
+    expect(facts!.targets).toBe(scope.targets);
+    expect(lookRunFactsFromScope({ ...scope, proofJson: '{}' }, H('9'))).toBeNull();
+    expect(lookRunFactsFromScope({ ...scope, versionJson: 'nope' }, H('9'))).toBeNull();
+    expect(lookRunFactsFromScope(scope, 'not-a-digest')).toBeNull();
   });
 });
