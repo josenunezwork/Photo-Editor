@@ -24,6 +24,7 @@ import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpoin
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
+import { windowTitle } from '@/lib/shell/windowTitle';
 import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
@@ -474,6 +475,7 @@ import {
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. First-use surface boundaries             — Local selection loading and retry guards defer optional model work until requested.
@@ -2939,10 +2941,11 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
   }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
+  const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   useEffect(() => {
     const titleName = labeledDocumentTabs(documentTabs).find(tab => tab.id === activeDocumentTabId)?.title ?? document?.name ?? 'GIMPshop Web';
-    window.document.title = document ? `${titleName}${dirty ? '*' : ''} — GIMPshop Web` : 'GIMPshop Web';
-  }, [activeDocumentTabId, dirty, document, documentTabs]);
+    window.document.title = windowTitle({ hubOpen, hubProjectName, photoTitle: document ? titleName : null, dirty });
+  }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -10680,7 +10683,7 @@ export function CanvasView() {
       ) : null}
       {busyLabel ? (
         <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
-          <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+          <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
           {/* Only work that cooperates with Cancel exposes the control. */}
           {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
@@ -10720,7 +10723,7 @@ export function CanvasView() {
           className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
         >
           {enginePanel.tone === 'wait' ? (
-            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+            <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           ) : null}
           <p className={EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring whitespace-pre-line'} tabIndex={0}>{engineError.body}</p>
           <button

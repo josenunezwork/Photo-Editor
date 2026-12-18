@@ -14,7 +14,8 @@ describe('Content-Aware Scale cancellation accessibility contract', () => {
     expect(canvasView).toContain('aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel || cancellableBusyWork.label === wandSelectionBusyLabel ? \'Escape\' : undefined}');
     expect(canvasView).toContain('aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}');
     expect(canvasView).toContain('focus-ring pointer-events-auto h-8 rounded');
-    expect(canvasView).toContain('motion-reduce:animate-none');
+    // The busy mark is decorative (aria-hidden) and stills itself under reduced motion on its own.
+    expect(canvasView).toContain('<span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>');
     expect(contentAwareScaleCancelLabel).toBe('Cancel Content-Aware Scale');
     // The Content-Aware Scale arm and the generic arm are the same sentence for
     // the same work, so the specialised constant cannot drift from the rule.

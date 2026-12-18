@@ -59,6 +59,28 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     expect(discoverLocalFonts).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the neutral work mark and sheen rows while loading, and neither afterwards', async () => {
+    const pending = deferred();
+    discoverLocalFonts.mockReturnValue(pending.promise);
+    openAndPressLoad();
+
+    const doc = globalThis.document;
+    expect(doc.querySelector('[data-font-discovery-mark] [data-busy-mark]')).not.toBeNull();
+    expect(doc.querySelector('[data-energy-mark]')).toBeNull();
+    expect(doc.querySelector('.animate-spin')).toBeNull();
+    const rows = doc.querySelectorAll('[data-font-list-skeleton] [data-font-skeleton-row]');
+    expect(rows).toHaveLength(3);
+    rows.forEach((row) => { expect(row.querySelector('[data-skeleton-sheen]')).not.toBeNull(); });
+    expect(doc.querySelector('[data-font-list-skeleton]')?.getAttribute('aria-hidden')).toBe('true');
+
+    await act(async () => {
+      pending.resolve({ status: 'denied', faces: [], message: 'Permission was not granted.' });
+      await pending.promise;
+    });
+    expect(doc.querySelector('[data-font-list-skeleton]')).toBeNull();
+    expect(doc.querySelector('[data-font-discovery-mark]')).toBeNull();
+  });
+
   it('moves focus to Retry when permission is denied', async () => {
     const pending = deferred();
     discoverLocalFonts.mockReturnValue(pending.promise);

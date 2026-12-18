@@ -207,6 +207,51 @@ describe('Ask review keys', () => {
     expect(onInput).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('Esc closes an open More Options from its summary and from inside it (set review %s)', setReviewOpen => {
+    const onInput = vi.fn();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onInput, setReviewOpen })} />);
+    const options = document.querySelector<HTMLDetailsElement>('[data-ask-advanced="true"]')!;
+    const summary = options.querySelector('summary')!;
+    for (const from of [() => summary, () => within(options).getByRole('radio', { name: ASK_COPY.context })]) {
+      options.open = true; fireEvent(options, new Event('toggle'));
+      const target = from(); target.focus();
+      expect(fireEvent.keyDown(target, { key: 'Escape' })).toBe(false);
+      expect(options.open).toBe(false);
+      expect(document.activeElement).toBe(summary);
+    }
+    expect(onInput).not.toHaveBeenCalled();
+  });
+
+  it('a view picked in More Options closes it onto that view; an arrow step leaves it open', () => {
+    const onBodyChange = vi.fn();
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onBodyChange })} />);
+    const options = document.querySelector<HTMLDetailsElement>('[data-ask-advanced="true"]')!;
+    options.open = true; fireEvent(options, new Event('toggle'));
+    const conversation = within(options).getByRole('radio', { name: ASK_COPY.conversation });
+    conversation.focus();
+    fireEvent.keyDown(conversation, { key: 'ArrowRight' });
+    expect(onBodyChange).toHaveBeenLastCalledWith('context');
+    expect(options.open).toBe(true);
+    fireEvent.pointerDown(within(options).getByRole('radio', { name: ASK_COPY.activity }));
+    fireEvent.click(within(options).getByRole('radio', { name: ASK_COPY.activity }));
+    expect(onBodyChange).toHaveBeenLastCalledWith('activity');
+    expect(options.open).toBe(false);
+    expect(document.activeElement).toBe(options.querySelector('summary'));
+  });
+
+  it('a settled Stop in More Options keeps its stop shape but not the danger tone, and rows lead with a drawing', () => {
+    render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
+    const popover = document.querySelector<HTMLElement>('[data-ask-options-popover="true"]')!;
+    const stop = within(popover).getByRole('button', { name: ASK_COPY.stop });
+    expect(stop.getAttribute('data-ask-option-tone')).toBe('stop');
+    expect(stop.className).not.toContain('text-danger');
+    expect(stop.querySelector('[data-ask-option-glyph="stop"]')).not.toBeNull();
+    expect(within(popover).getByRole('button', { name: ASK_COPY.latestRequest }).querySelector('[data-ask-option-glyph="latest-request"]')).not.toBeNull();
+    const summary = document.querySelector('[data-ask-advanced="true"] > summary')!;
+    expect(summary.querySelector('[data-ask-option-glyph="more-options"]')).not.toBeNull();
+    expect(summary.querySelector('.lucide')).toBeNull();
+  });
+
   it('H shows Before while held and its release ends it; Keep waits meanwhile', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const onKeep = vi.fn();

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { Loader2, RefreshCw, X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 
 import { interactiveRunCheckpointJournalNeedsReview } from '@/ui/automation/jobs/interactiveRunCheckpointReview';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from '@/ui/automation/jobs/interactiveRunCheckpointReviewCopy';
@@ -18,6 +18,7 @@ import {
   interactiveRunCheckpointRevisionText,
   interactiveRunCheckpointSettlementLabel,
 } from './interactiveRunCheckpointLabels';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/useInteractiveRunCheckpointReview';
 
 interface InteractiveRunCheckpointReviewProps {
@@ -82,7 +83,7 @@ export function InteractiveRunCheckpointReview({
           {stale && !deletion ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
           <div className="flex flex-wrap gap-2">
             <button className={CONTROL_CLASS} disabled={busy} onClick={onRefresh} type="button">
-              {review?.loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
+              {review?.loading ? <BusyMark size={16} /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
             </button>
 
           </div>

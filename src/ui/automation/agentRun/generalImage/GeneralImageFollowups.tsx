@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import type { GeneralImageFollowupState, GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CHIP_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
+import { GeneralImageStepRail, generalImageStepRailHidden } from './GeneralImageStepRail';
 
 /**
  * The engine's word on whether a further image-service pass can run for this request. Until the follow-up snapshot
@@ -37,18 +39,10 @@ export function GeneralImageFollowups({
       : `${causeLine} ${isGeneralImageFollowupRouteCause(cause) ? CAUSE_COPY.stillHere : COPY.unsupportedNext}`;
   const notice = keptUndone && state.notice === COPY.kept ? null : state.notice === COPY.unsupported ? failedNotice : state.notice;
   const strengthAvailable = state.strengthAvailable ?? !framed;
-  // On a lone first step the strip and Undo only lead back to the original, so they wait; they return
-  // once there is a second step or the person has stepped back (for example by typing "undo that"),
-  // which keeps Step 1 one click away.
-  const loneStepShown = state.count < 2 && state.selected === state.count;
+  const loneStepShown = generalImageStepRailHidden(state.count, state.selected);
   const chips = [contextual, ...(strengthAvailable ? [COPY.less] : []), COPY.retry, ...(loneStepShown ? [] : [COPY.undo])];
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
-    {loneStepShown ? null : <div role="group" aria-label={COPY.steps} className="flex items-center gap-1 overflow-x-auto pb-1">
-      {Array.from({ length: state.count + 1 }, (_, index) => <span key={index} className="flex shrink-0 items-center gap-1">
-        {index > 0 ? <span aria-hidden="true" className="text-secondary">{COPY.stepArrow}</span> : null}
-        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 ${state.selected === index ? 'border-action-border bg-accent-surface' : ''}`} aria-pressed={state.selected === index} disabled={state.busy} onClick={() => session.select(index)}>{index === 0 ? COPY.original : COPY.step(index)}</button>
-      </span>)}
-    </div>}
+    <GeneralImageStepRail count={state.count} selected={state.selected} busy={state.busy} onSelect={index => session.select(index)} />
     {strengthAvailable ? <div className="grid gap-1 text-[12px] text-primary">
       <div className="flex items-center justify-between gap-2"><span>{COPY.strength}</span>
         <span aria-hidden="true" data-general-image-strength-value="true" className="numeric text-[11px] tabular-nums text-secondary">{`${String(strengthDraft.value ?? Math.round(state.strength * 100))}%`}</span></div>
@@ -57,14 +51,55 @@ export function GeneralImageFollowups({
     </div> : null}
     {routeOffered ? <>
       <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
-      <div className="grid grid-cols-2 gap-1">
-        {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy} onClick={() => void session.send(text)}>{text}</button>)}
+      <div data-general-image-followup-chips="true" className="flex flex-wrap gap-1.5">
+        {chips.map(text => <button key={text} type="button" className={`${ASK_CHIP_CLASS} group gap-1.5${text === COPY.retry || text === COPY.undo ? ' pl-2.5' : ''}`} disabled={state.busy} onClick={() => void session.send(text)}>
+          {text === COPY.retry ? <AgainArcGlyph /> : text === COPY.undo ? <ReturnArrowGlyph /> : null}{text}</button>)}
       </div>
       <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}
         {imageSpentMicros === null ? null : <span data-general-image-spent="true">{imageSpentMicros > 0 ? ` · ${generalImageMoney(imageSpentMicros)} charged so far` : ' · nothing charged yet'}</span>}</p>
     </> : null}
-    {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}
+    <FollowupNotice text={notice} />
   </section>;
+}
+
+/** 12 px glyph stroke on the 16-unit grid: 1.25 screen px. */
+const GLYPH_12_STROKE = 1.25 * 16 / 12;
+
+/** "Try again": the shared again arc with the corner spark as its head; the spark turns on hover or focus of the chip. */
+function AgainArcGlyph() {
+  return <svg data-ask-glyph="again" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={GLYPH_12_STROKE}
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="shrink-0">
+    <path d="M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41" />
+    <path d="M12 1.5Q12.39 3.61 14.5 4Q12.39 4.39 12 6.5Q11.61 4.39 9.5 4Q11.61 3.61 12 1.5Z" fill="currentColor" strokeWidth={0.75}
+      className="origin-center transition-transform duration-[240ms] ease-[var(--ease-out)] [transform-box:fill-box] motion-reduce:transition-none motion-safe:group-hover:rotate-45 motion-safe:group-focus-visible:rotate-45" />
+  </svg>;
+}
+
+/** "Undo that": the shared return arrow. */
+function ReturnArrowGlyph() {
+  return <svg data-ask-glyph="return" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={GLYPH_12_STROKE}
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="shrink-0">
+    <path d="M4.2 6.2H9.6a3.4 3.4 0 0 1 0 6.8H6.4" />
+    <path d="M6.6 3.8L4.2 6.2L6.6 8.6" />
+  </svg>;
+}
+
+/**
+ * The follow-up's status line. It fades up over 120 ms when its words change, as an Ask reply row does; a line already
+ * on screen when the panel mounts is simply there, and nothing moves under reduced motion.
+ */
+function FollowupNotice({ text }: Readonly<{ text: string | null }>) {
+  const still = useStillMotion();
+  const line = useRef<HTMLParagraphElement>(null);
+  const shown = useRef(text);
+  useLayoutEffect(() => {
+    if (text === shown.current) return;
+    shown.current = text;
+    const node = line.current;
+    if (!node || still || typeof node.animate !== 'function') return;
+    node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.exit, easing: MOTION_EASE.out });
+  }, [text, still]);
+  return text ? <p ref={line} role="status" className="text-[12px] leading-5 text-primary">{text}</p> : null;
 }
 
 /**
@@ -126,6 +161,7 @@ function useStillMotion(): boolean {
  * The Ask dose track for a follow-up's strength (0 to 100): a fine neutral line with a notch at 100 % ("as made"),
  * an Ask fill from 0 to the thumb, and the Ask spark as the thumb. One role="slider";
  * it changes on every step or drag move and releases (sends) on key release or pointer up, as the kit slider did.
+ * Not restyled yet; the look to match is `AskDoseTrack` in creative/partner/AskStrength.tsx.
  */
 function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
   label: string; value: number; disabled: boolean; onChange: (value: number) => void; onCommit: () => void;
@@ -174,7 +210,7 @@ function StrengthDose({ label, value, disabled, onChange, onCommit }: Readonly<{
         style={{ width: `${String(clamped)}%`, background: 'var(--ask-action)' }} /> : null}
       <span data-general-image-dose-detent="true" className="absolute right-0 top-1/2 h-2.5 w-[1.5px] -translate-y-1/2 rounded-full bg-current opacity-70" />
       <svg data-general-image-dose-thumb="true" data-dose-scale={scale} width="16" height="16" viewBox="0 0 16 16" overflow="visible" className="absolute top-1/2"
-        style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : 'transform 160ms cubic-bezier(0.2, 0, 0, 1)' }}>
+        style={{ left: `${String(clamped)}%`, marginLeft: -8, marginTop: -8, transform: `scale(${String(scale)})`, transition: still || held ? 'none' : `transform ${String(MOTION_MS.swap)}ms ${MOTION_EASE.out}` }}>
         <path d={SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
       </svg>
     </div>

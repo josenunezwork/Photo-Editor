@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 66,
+  "epoch": 67,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -609,17 +609,17 @@
     },
     {
       "file": "src/lib/image/decode.worker.ts",
-      "row": "faeb00f1f6498d94f37b9424518f58f884f9e81bd9974a62d853c2e888de0253",
+      "row": "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55",
       "accepted": "b41e6c08189bde86b40c893b55c9a5ec2ddb00c67e3b230054ba97c5bc5c4d55"
     },
     {
       "file": "src/lib/image/decodeImageSurface.ts",
-      "row": "6696e474b5e3b656c1294a649c698fca79ba64c11946a460b4485d883b8b78cc",
+      "row": "56426ae13b22cda6e325948b5dd1a952d0f8fbc3fcfb4f69f905d8eb159d1013",
       "accepted": "56426ae13b22cda6e325948b5dd1a952d0f8fbc3fcfb4f69f905d8eb159d1013"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
-      "row": "049c7209a6bfc63dde55c0147fb33a873e2973af63bc13c692f1b271e0e0073c",
+      "row": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597",
       "accepted": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597"
     },
     {
@@ -644,7 +644,7 @@
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
-      "row": "63bff3fdb084c2ace33ec28b19a6bad86a7ca373df7b5ce5824fca4f4330750b",
+      "row": "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847",
       "accepted": "d67b4e6e6e0a5a2bb44e533db861e842aa49f0404321349e6861e12e9ac8e847"
     },
     {
@@ -759,7 +759,7 @@
     },
     {
       "file": "src/lib/image/rawImageDecode.ts",
-      "row": "26a29f4bd4346414eb713c3334377333046261087ce77d127ad82da4759e2933",
+      "row": "d6d3fdfdc3362308b0c5a9850598a1ad3841f5a0437a7d15db5f4f7f6db8ff81",
       "accepted": "d6d3fdfdc3362308b0c5a9850598a1ad3841f5a0437a7d15db5f4f7f6db8ff81"
     },
     {
@@ -830,7 +830,7 @@
     {
       "file": "src/lib/marketplace/busySceneCutout.ts",
       "row": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26",
-      "accepted": "1e186370b7a7935a60ff5a45e54c6449c00421b82d2867a543e0b60140ad1c26"
+      "accepted": "72bcbce8edce23aca8d9a78ca5a57314707847dbf29fb6c00f595e90ae511662"
     },
     {
       "file": "src/lib/marketplace/subject.ts",
@@ -839,8 +839,8 @@
     },
     {
       "file": "src/lib/marketplace/qualification.ts",
-      "row": "f89e56600582e7814eb16f1d9fccadef6d38a7643701a4b3e1f62edc130f5a57",
-      "accepted": "f89e56600582e7814eb16f1d9fccadef6d38a7643701a4b3e1f62edc130f5a57"
+      "row": "628de1749485dd33b65382461ea4ed638712bb95a997e63c2763574b502c5429",
+      "accepted": "628de1749485dd33b65382461ea4ed638712bb95a997e63c2763574b502c5429"
     },
     {
       "file": "src/lib/marketplace/cutoutDetails.ts",
@@ -1171,6 +1171,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/marketplace/pointObjectParts.ts",
+      "accepted": "dbd7089e34131b92fda458649f057d857c2b63a184b44d97be4d9ca937a1a1ed"
     }
   ]
 }

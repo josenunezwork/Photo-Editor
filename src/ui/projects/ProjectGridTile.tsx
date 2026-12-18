@@ -7,6 +7,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { Checkbox } from '@/ui/primitives';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
+import { MOTION_EASE } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
@@ -15,6 +16,7 @@ import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
+import { ProjectHoldGlyph } from './projectHoldGlyphs';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
@@ -88,13 +90,15 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept or fixed. */
+/** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
 export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
   'needs-check': 'text-warn',
   ready: 'text-accent',
   kept: 'text-muted',
   // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
   fixed: 'text-secondary',
+  // A draft the person held in Review waits on them, not on Keep, so it must not read as ready.
+  held: 'text-secondary',
 };
 
 const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -104,7 +108,8 @@ const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx
 
 /**
  * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
- * dashed ring, a kept photo a filled dot inside its ring, a held photo a solid warn dot, a fixed photo a ring with a tick.
+ * dashed ring, a kept photo a filled dot inside its ring, a photo that needs a check a solid warn dot, a fixed photo a ring
+ * with a tick, a draft the person held in Review a ring with a pause mark.
  */
 export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className={'shrink-0 ' + LOOK_STATE_GLYPH_CLASS[state]}
@@ -113,6 +118,7 @@ export function ProjectLookGlyph({ state }: { state: Exclude<ProjectPhotoResolve
     {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
     {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
     {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M5.2 8.2L7.2 10.2L10.8 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
+    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></> : null}
   </svg>;
 }
 
@@ -127,7 +133,6 @@ function ProjectRunWaitingGlyph() {
 const FINISH_MS = 1400;
 const FLASH_MS = 320;
 const DRAW_MS = 220;
-const SETTLE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 /** A check that draws itself once (stroke-dashoffset, 220ms) inside a success ring; still under reduced motion. */
 function ProjectRunDoneGlyph() {
@@ -135,7 +140,7 @@ function ProjectRunDoneGlyph() {
   useLayoutEffect(() => {
     const node = stroke.current;
     if (!node || stillRequested() || typeof node.animate !== 'function') return;
-    node.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: SETTLE_EASE, fill: 'backwards' });
+    node.animate([{ strokeDashoffset: 100 }, { strokeDashoffset: 0 }], { duration: DRAW_MS, easing: MOTION_EASE.settle, fill: 'backwards' });
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
@@ -173,7 +178,7 @@ function ProjectTileFinishFlash({ square, thumbnailHeight }: { square: boolean; 
     node.animate([
       { boxShadow: '0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent)', opacity: 1 },
       { boxShadow: '0 0 0 6px color-mix(in srgb, var(--success) 0%, transparent)', opacity: 0 },
-    ], { duration: FLASH_MS, easing: SETTLE_EASE, fill: 'both' });
+    ], { duration: FLASH_MS, easing: MOTION_EASE.settle, fill: 'both' });
   }, []);
   return <span ref={ring} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 rounded-lg" data-project-run-flash=""
     style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined, opacity: 0 }} />;
@@ -198,14 +203,19 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
 
 /**
  * A state as a dot and a word on the caption, so nothing sits over the photo. A held photo whose reason is known says
- * the reason instead (the yellow dot already means "needs a check"), cut to one line, with the full sentence on hover.
+ * the reason instead, cut to one line, with the full sentence on hover, and draws that reason in place of the dot (the
+ * yellow already means "needs a check").
  */
 export function ProjectGridLookState({ state, reason, finished = false }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean }) {
   const word = PROJECT_GRID_COPY.lookStates[state];
   const held = state === 'needs-check' && reason ? reason : null;
+  // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
+  const [sawDot] = useState(!held);
   return <span className={'inline-flex items-center gap-1 text-secondary ' + (held ? 'min-w-0 max-w-full' : 'shrink-0')} data-project-look-state={state}
     title={held?.full}>
-    {finished ? <ProjectRunDoneGlyph /> : <ProjectLookGlyph state={state} />}
+    {finished ? <ProjectRunDoneGlyph /> : held
+      ? <ProjectHoldGlyph family={held.family} className={LOOK_STATE_GLYPH_CLASS['needs-check']} enter={sawDot} />
+      : <ProjectLookGlyph state={state} />}
     {held ? <><span className="sr-only">{PROJECT_GRID_COPY.heldPrefix(word)}</span>
       <span className="min-w-0 truncate" data-project-look-reason="">{held.short}</span></> : word}
   </span>;
@@ -306,7 +316,7 @@ function ProjectGridTileView({
   const runState = useProjectRunTileState(projectId, ref.id);
   const finished = useRunFinished(runState, lookState);
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
-  const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
   // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
   const sawRun = useRef(false);

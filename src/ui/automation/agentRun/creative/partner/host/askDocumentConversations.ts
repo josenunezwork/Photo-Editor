@@ -21,6 +21,8 @@ export interface AskKeptUndoReceipt {
   /** Null when the Keep cannot come back as a draft exactly, for example because an earlier Keep sits beneath it. */
   readonly restorable: CreativeAssignmentRestorableKeepV1 | null;
   readonly requests: readonly string[];
+  /** The `askTurnKey` of each thread turn this Keep settled; without it no turn is marked Kept by this Keep. */
+  readonly turns?: readonly string[];
 }
 
 export type AskDocumentKeptUndoMemory = GeneralImageKeptUndoMemory<AskKeptUndoReceipt>;
@@ -48,8 +50,27 @@ export function isAskKeepCommand(command: Command | null): boolean {
 /** Each Keep's Undo receipt by its command, so an Undo from Cmd+Z or the History panel restores as Ask's own Undo does. */
 const askKeepReceipts = new WeakMap<Command, AskKeptUndoReceipt>();
 
+/**
+ * Bumped each time a receipt is remembered. A Keep publishes its History command before its receipt is written, so a
+ * reader keyed only on the History stacks would miss the receipt until History next changed (a kept turn read
+ * `said` until a later Keep); readers subscribe here too.
+ */
+let askKeepReceiptVersion = 0;
+const askKeepReceiptListeners = new Set<() => void>();
+
 export function rememberAskKeepReceipt(command: Command, receipt: AskKeptUndoReceipt): void {
   askKeepReceipts.set(command, receipt);
+  askKeepReceiptVersion++;
+  for (const listener of [...askKeepReceiptListeners]) listener();
+}
+
+export function subscribeAskKeepReceipts(listener: () => void): () => void {
+  askKeepReceiptListeners.add(listener);
+  return () => { askKeepReceiptListeners.delete(listener); };
+}
+
+export function askKeepReceiptsVersion(): number {
+  return askKeepReceiptVersion;
 }
 
 export function askKeepReceipt(command: Command | null): AskKeptUndoReceipt | undefined {

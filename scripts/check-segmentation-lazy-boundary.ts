@@ -97,6 +97,8 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
   'src/lib/selection/areaMaskFeather.ts',
   'src/lib/selection/contactShadowRoi.ts',
+  // busySceneCutout joins the parts of a pointed object here; pinned beside it in vite.config.ts.
+  'src/lib/marketplace/pointObjectParts.ts',
 ] as const;
 
 const SAM_SELECTION_SOURCES = [

@@ -1,5 +1,6 @@
-import { CircleCheck, CircleMinus, Clock, LoaderCircle, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CircleMinus, Clock, TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
@@ -13,9 +14,8 @@ import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel
 import { EXPORT_REMAINING_REVISION_COPY as REVISION_COPY, exportRemainingRevisionChange, exportRemainingRevisionSummary } from './exportRemainingRevisionCopy';
 
 type ManifestStatusTone = 'done' | 'busy' | 'warn' | 'waiting' | 'skipped';
-const STATUS_ICON: Record<ManifestStatusTone, { Icon: LucideIcon; className: string }> = {
+const STATUS_ICON: Record<Exclude<ManifestStatusTone, 'busy'>, { Icon: LucideIcon; className: string }> = {
   done: { Icon: CircleCheck, className: 'text-success' },
-  busy: { Icon: LoaderCircle, className: 'animate-spin text-accent motion-reduce:animate-none' },
   warn: { Icon: TriangleAlert, className: 'text-warn' },
   waiting: { Icon: Clock, className: 'text-muted' },
   skipped: { Icon: CircleMinus, className: 'text-muted' },
@@ -23,9 +23,9 @@ const STATUS_ICON: Record<ManifestStatusTone, { Icon: LucideIcon; className: str
 
 /** The per-file status reads at a glance; the icon carries the same words as the line beside it. */
 function ManifestStatus({ tone, label, prefix }: { tone: ManifestStatusTone; label: string; prefix: string }) {
-  const { Icon, className } = STATUS_ICON[tone];
+  const icon = tone === 'busy' ? null : STATUS_ICON[tone];
   return <p className="flex items-center gap-1 text-secondary" data-export-file-status={tone}>
-    <span className="inline-flex shrink-0" title={label}><Icon aria-hidden="true" className={'h-3.5 w-3.5 ' + className} /></span>
+    <span className="inline-flex shrink-0" title={label}>{icon ? <icon.Icon aria-hidden="true" className={'h-3.5 w-3.5 ' + icon.className} /> : <BusyMark />}</span>
     <span>{prefix + label}</span>
   </p>;
 }

@@ -1,18 +1,15 @@
 {
-  "base": "6a24ff876fb1c1ee939fe0a8fd4149409e17557ea3ce9f089ffa9845ce64fe24",
-  "accepted": "38ed70dcc9854b6bbe7158bc43d8d5559af8d7fd799f2fc578a00feaa073cc0b",
+  "base": "4011d7420dfaf32e073a0cf9bddaea4dac3b54292a1399f619a4fd46758f0afd",
+  "accepted": "636f21e1a67dcda3d2377bb0d2de98958618af2f17912a9112538da1e1a657cb",
   "declarations": [
     {
-      "lane": "pf-raw16",
+      "lane": "markparts",
       "files": [
-        "src/lib/image/decode.worker.ts",
-        "src/lib/image/decodeImageSurface.ts",
-        "src/lib/image/decodeWorkerClient.ts",
-        "src/lib/image/pngDecoder.ts",
-        "src/lib/image/rawImageDecode.ts"
+        "src/lib/marketplace/busySceneCutout.ts",
+        "src/lib/marketplace/pointObjectParts.ts"
       ],
       "kind": "equivalent",
-      "reason": "Opt-in deep-source path (default off): decode_raw and decode_raw_with_demosaic, decodeRawImage, decodePngPixels, canDecodePngWithoutColorConversion, decodeTiff, and default decodeImageSurface (deepSource unset/false) stay bit-exact; only opt-in deepSource/decodeRawImageLinear16F/decodePngPixels16/decodeTiffDeep expose 16-bit and linear half-float paths."
+      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): after the existing point outline, joinObjectParts (new, pointObjectParts.ts) may add neighbouring parts of the clicked object; pointObjectParts.ts is reachable only from that branch. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []

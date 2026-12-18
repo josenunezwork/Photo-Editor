@@ -48,7 +48,11 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
   saving: 'Saving the look…',
   waiting: 'Waiting',
+  /** A refused sample: the name keeps one line (ellipsis on the name), the reason gets its own line in full. */
   trialFailed: (name: string, reason: string) => `${name}: ${reason}`,
+  /** Stuck because Remove could not confirm a logo on some samples: the way out is to keep logos as they are. */
+  keepLogos: 'Keep Logos As They Are',
+  keepLogosWhy: 'Some samples have no logo that could be confirmed, so the logo setting stopped them.',
   /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
   stuck: 'Three samples did not pass with this look. Change… lets you choose other samples or settings.',
   /** `found` is how many photos had a product the look could find (fewer than three). */
@@ -79,6 +83,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   originalSizeChip: 'Original Size',
   squareChip: (edge: number) => `Square ${edge}`,
   portraitChip: (width: number, height: number) => `Portrait ${width} × ${height}`,
+  portraitChipShort: 'Portrait',
   softShadow: 'Soft Shadow',
   undoChange: 'Undo Change',
   /** Between a click and its try starting; the previous samples stay on screen, dimmed. */
@@ -89,6 +94,8 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** The quiet field under the panel's buttons: type a change, Enter tries it on the same samples. */
   wordsLabel: 'Tell it what to change',
   wordsPlaceholder: 'Tell it what to change…',
+  /** The round button at the field's right: the same as pressing Enter. */
+  wordsSend: 'Try This Change',
   wordsSuggestionsLabel: 'Things you can change',
   nothingToUndo: 'Nothing to undo yet.',
   changeNotTried: 'The change could not be tried on the samples. Undo Change goes back.',

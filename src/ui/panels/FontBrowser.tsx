@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronDown, HardDrive, LoaderCircle, Search } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, Search } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -16,7 +16,9 @@ import {
 } from '@/lib/shell/fontCatalog';
 import { DialogEmptyState, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SearchInput } from '@/ui/primitives';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 
 interface FontBrowserProps {
   disabled?: boolean;
@@ -249,7 +251,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
           <div className="mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2">
             {discovery.status === 'loading' ? (
-              <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+              <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
             ) : (
               <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             )}
@@ -310,6 +312,16 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                 icon={Search}
                 message="No matching fonts. Try a family, style, or group such as serif or local."
               />
+            ) : null}
+
+            {discovery.status === 'loading' ? (
+              <div aria-hidden="true" className="space-y-0.5 pt-1" data-font-list-skeleton="true">
+                {[0, 1, 2].map((index) => (
+                  <div className="relative h-8 overflow-hidden rounded bg-control-fill" data-font-skeleton-row={index} key={index}>
+                    <SkeletonSheen index={index} />
+                  </div>
+                ))}
+              </div>
             ) : null}
 
             {groups.map((group) => {

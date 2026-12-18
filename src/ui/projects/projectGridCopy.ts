@@ -1,3 +1,5 @@
+import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
+
 export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], square: 'Square crop',
@@ -7,6 +9,7 @@ export const PROJECT_GRID_COPY = {
     ready: 'Ready',
     kept: 'Kept',
     fixed: 'Fixed',
+    held: 'Held',
   },
   runStates: { waiting: 'Waiting', working: 'Working' },
   /** The caption of a held photo whose reason the grid can't name in a few words. */
@@ -50,32 +53,38 @@ export const PROJECT_GRID_COPY = {
   keyboard: 'Arrows select · Shift-click range · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
 };
 
-/** A held photo's reason: a few words for the card's caption line and the full sentence for its tooltip. */
-export interface ProjectGridHoldReason { readonly short: string; readonly full: string }
+/**
+ * A held photo's reason: a few words for the card's caption line, the full sentence for its tooltip, and the drawing
+ * it shares with the reasons that look alike on the photo.
+ */
+export interface ProjectGridHoldReason { readonly short: string; readonly full: string; readonly family: ProjectHoldGlyphFamily }
 
-const HOLD = (short: string, full: string): ProjectGridHoldReason => ({ short, full });
+const HOLD = (short: string, full: string, family: ProjectHoldGlyphFamily): ProjectGridHoldReason => ({ short, full, family });
 const HOLD_REASONS = {
-  enlarge: HOLD('Too small', 'Too small for the result size; it would be stretched.'),
-  edge: HOLD('Touches the edge', 'The product touches the edge of the photo.'),
-  several: HOLD('Several products', 'More than one product in the photo.'),
-  person: HOLD('Person or animal', 'The photo may show a person or animal.'),
-  textOver: HOLD('Text over product', 'Text over the product.'),
-  textBeside: HOLD('Text beside product', 'Text or marks beside the product.'),
-  logo: HOLD('Logo', 'The logo needs a check.'),
-  blends: HOLD('Blends in', 'The product blends into the background.'),
-  busy: HOLD('Busy background', 'The background is too busy to separate the product.'),
-  unclear: HOLD('Product unclear', 'The product’s outline wasn’t clear.'),
-  noProduct: HOLD('No product found', 'No single product was found.'),
-  shadow: HOLD('Hard shadow', 'The shadow doesn’t match the Look’s shadow setting.'),
-  background: HOLD('Old background left over', 'Some of the old background still shows.'),
-  tone: HOLD('Detail could clip', 'Light or dark detail could be lost.'),
-  framing: HOLD('Framing', 'The product’s framing needs a check.'),
-  size: HOLD('Wrong size', 'The result came out at the wrong size.'),
-  body: HOLD('Product changed', 'The result changed the product itself.'),
-  step: HOLD('Held by a step', 'A step of the Look held this photo.'),
-  edited: HOLD('Edited since the run', 'The photo changed after the run.'),
-  unreadable: HOLD('Couldn’t prepare', 'A result couldn’t be prepared for this photo.'),
+  enlarge: HOLD('Too small', 'Too small for the result size; it would be stretched.', 'size'),
+  edge: HOLD('Touches the edge', 'The product touches the edge of the photo.', 'edge'),
+  several: HOLD('Several products', 'More than one product in the photo.', 'several'),
+  person: HOLD('Person or animal', 'The photo may show a person or animal.', 'person'),
+  textOver: HOLD('Text over product', 'Text over the product.', 'text'),
+  textBeside: HOLD('Text beside product', 'Text or marks beside the product.', 'text'),
+  logo: HOLD('Logo', 'The logo needs a check.', 'logo'),
+  blends: HOLD('Blends in', 'The product blends into the background.', 'outline'),
+  busy: HOLD('Busy background', 'The background is too busy to separate the product.', 'outline'),
+  unclear: HOLD('Product unclear', 'The product’s outline wasn’t clear.', 'outline'),
+  noProduct: HOLD('No product found', 'No single product was found.', 'outline'),
+  shadow: HOLD('Hard shadow', 'The shadow doesn’t match the Look’s shadow setting.', 'light'),
+  background: HOLD('Old background left over', 'Some of the old background still shows.', 'light'),
+  tone: HOLD('Detail could clip', 'Light or dark detail could be lost.', 'light'),
+  framing: HOLD('Framing', 'The product’s framing needs a check.', 'edge'),
+  size: HOLD('Wrong size', 'The result came out at the wrong size.', 'size'),
+  body: HOLD('Product changed', 'The result changed the product itself.', 'changed'),
+  step: HOLD('Held by a step', 'A step of the Look held this photo.', 'changed'),
+  edited: HOLD('Edited since the run', 'The photo changed after the run.', 'changed'),
+  unreadable: HOLD('Couldn’t prepare', 'A result couldn’t be prepared for this photo.', 'changed'),
 } as const;
+
+/** Every reason a card can name, for surfaces and tests that list them. */
+export const PROJECT_GRID_HOLD_REASONS: readonly ProjectGridHoldReason[] = Object.values(HOLD_REASONS);
 
 const HOLD_TOKENS: ReadonlyMap<string, ProjectGridHoldReason> = new Map<string, ProjectGridHoldReason>([
   ['source-enlargement-required', HOLD_REASONS.enlarge],
@@ -121,5 +130,5 @@ export function projectGridHoldReason(failures: readonly string[], skipReason: s
     const metric = HOLD_METRICS.get(failure.split(':')[0]!);
     if (metric) return metric;
   }
-  return HOLD(PROJECT_GRID_COPY.openToCheck, PROJECT_GRID_COPY.openToCheckTooltip);
+  return HOLD(PROJECT_GRID_COPY.openToCheck, PROJECT_GRID_COPY.openToCheckTooltip, 'changed');
 }

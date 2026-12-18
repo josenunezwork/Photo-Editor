@@ -4,7 +4,8 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Brush as AskBrushIcon, ChevronDown, Copy, GripVertical, Image, Italic, MousePointerClick, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
@@ -234,7 +235,7 @@ export function ToolOptionsBar() {
   // nothing until Ask lets go. The canvas's Esc and this button end it the same way.
   if (askAreaHint.askAreaToolMode !== 'idle') {
     const askMode = askAreaHint.askAreaToolMode;
-    const AskModeIcon = askMode === 'point' ? MousePointerClick : AskBrushIcon;
+    const AskModeIcon = askMode === 'point' ? PointGlyph : BrushGlyph;
     return (
       <section
         aria-label={toolOptionsBarCopy.askModeRegion(askMode)}
@@ -249,8 +250,8 @@ export function ToolOptionsBar() {
           className="flex min-w-0 shrink-0 items-center gap-2"
           role="status"
         >
-          <AskModeIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-          <span className="truncate text-[12px] font-medium text-accent">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
+          <AskModeIcon size={16} armed className="text-ask" />
+          <span className="truncate text-[12px] font-medium text-ask">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
         </div>
         <Separator orientation="vertical" />
         <span className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</span>

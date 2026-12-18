@@ -4,6 +4,7 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { allPixelsOpaque, contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
 import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
+import { joinObjectParts } from './pointObjectParts';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Public Types                                — Hints, refusal reasons and the busy-scene result union callers branch on.
@@ -1576,6 +1577,8 @@ export function segmentBusySceneSubject(
       }
     }
     if (bestMask) bestMask = withoutAttachedSurface(bestMask, bestScore, pointCandidates, grad, w, h);
+    // The outline grows from the clicked colour; parts of the same object in other colours join here.
+    if (bestMask) bestMask = joinObjectParts(bestMask, grid);
     if (bestMask) {
       let count = 0;
       let ring = 0;

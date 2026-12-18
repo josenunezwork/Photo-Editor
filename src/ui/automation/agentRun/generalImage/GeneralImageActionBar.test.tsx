@@ -122,7 +122,8 @@ describe('GeneralImageActionBar', () => {
     const onWithdrawDirection = vi.fn();
     const onDirectionChange = vi.fn();
     render(<GeneralImageActionBar {...props({ direction: 'Keep the sky blue', onDirectionChange, onWithdrawDirection, view: view('planning', { pendingDirection: { text: 'Keep the sky blue', queuedAt: 1 } }) })} />);
-    expect(screen.getByText(ACTION_COPY.directionQueued)).toBeTruthy();
+    expect(screen.getByText('Keep the sky blue', { selector: '[title]' })).toBeTruthy();
+    expect(screen.getByText(ACTION_COPY.queuedWithFirstDraft)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.withdraw }));
     expect(onWithdrawDirection).toHaveBeenCalledOnce();
     expect(onDirectionChange).not.toHaveBeenCalled();
@@ -340,15 +341,13 @@ describe('GeneralImageActionBar', () => {
     expect(onKeep).toHaveBeenCalledWith('human');
   });
 
-  it('bounds the queued-direction strip while preserving the full direction in its scrollable text', () => {
+  it('bounds the queued-direction row to two lines while keeping the full direction in its title', () => {
     const longDirection = 'refine '.repeat(600);
     const { container } = render(<GeneralImageActionBar {...props({ view: view('planning', { pendingDirection: { text: longDirection, queuedAt: 1 } }) })} />);
-    const stripText = container.querySelector('span.max-h-11');
-    expect(stripText?.textContent).toContain(longDirection);
-    expect(stripText?.className).toContain('overflow-auto');
-    expect(stripText?.parentElement?.className).toContain('border-l-2');
-    expect(stripText?.parentElement?.className).toContain('border-action-border');
-    expect(stripText?.parentElement?.className).not.toContain('rounded');
+    const rowText = container.querySelector('[data-general-image-queued-direction] [title]');
+    expect(rowText?.getAttribute('title')).toBe(longDirection);
+    expect(rowText?.className).toContain('line-clamp-2');
+    expect(container.querySelector('[data-general-image-queued-direction]')?.className).toContain('bg-panel-raised');
     expect(container.querySelector('[data-general-image-action-bar="true"]')).toBeTruthy();
   });
 

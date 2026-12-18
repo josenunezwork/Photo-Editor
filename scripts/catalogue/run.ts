@@ -1,7 +1,6 @@
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { basename, extname, join, relative } from 'node:path';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import {
   type EditFeasibilityClass,
@@ -15,7 +14,6 @@ import {
 import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
-import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
@@ -42,6 +40,7 @@ import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, p
 import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
 import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
 import { inProcessQualifier, startQualifyWorker, type OutputQualifier } from './releaseQualifyWorkerPool';
+import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type ReleaseEncoder } from './releaseEncodePool';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Revisions and Limits                            — Render, separation and mark revisions that invalidate saved candidates, plus the source size cap.
@@ -467,6 +466,7 @@ async function processRow(
   sourceMarkFindings: readonly PrepareMarkFinding[],
   cleanedSourceSha256: string | null,
   qualifier: OutputQualifier = inProcessQualifier,
+  encoder: ReleaseEncoder = inThreadEncoder,
 ): Promise<void> {
   const itemFeasibility = parseFeasibilityMetadata(item.image);
   const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
@@ -635,7 +635,7 @@ async function processRow(
           } else if (row.presentationSpec.mark && markFile && !markBlocked) {
             marked = await applyMark();
           }
-          const encoded = await timed('format', async () => encodeOutput(
+          const encoded = await timed('format', () => encoder.encodeOutput(
             marked?.result.image.data ?? renderedSize.rgba,
             renderedSize.width,
             renderedSize.height,
@@ -702,7 +702,7 @@ async function processRow(
           let encodedMarkBefore: (BatchArtifact & { region: Rect }) | undefined;
           if (spillReference) {
             const { region, unmarked } = spillReference;
-            const bytes = encodeRgba8Png({ width: region.width, height: region.height, data: unmarked });
+            const bytes = await encoder.encodePng({ width: region.width, height: region.height, data: unmarked });
             const before = join(work, `branding-no-logo-${renderedSize.name}.png`);
             await batchWrite(root, before, bytes);
             encodedMarkBefore = { region, path: relative(root, before), sha256: hash(bytes) };
@@ -714,7 +714,7 @@ async function processRow(
             || row.exceptions.some(entry => entry.blocking && exceptionSize(entry) === renderedSize.name))) {
             const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
               marked.evidence.mark.inspectionBox);
-            const bytes = encodeRgba8Png(detail);
+            const bytes = await encoder.encodePng(detail);
             await batchWrite(root, join(row.evidenceDirectory, brandingDetailFile(renderedSize.name)), bytes);
             beforeDetailSha256 = hash(bytes);
           }
@@ -1052,6 +1052,7 @@ export async function runCatalogue(
   const release = await batchLock(root);
   const sessions: CatalogueEditorSession[] = [];
   const qualifiers: OutputQualifier[] = [];
+  let encodePool = null as ReleaseEncoder | null;
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
@@ -1091,6 +1092,11 @@ export async function runCatalogue(
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
+      // Parallel slots also encode their candidates and evidence off this thread, which serves every slot.
+      if (concurrency > 1) {
+        encodePool = startReleaseEncodePool(releaseEncodePoolSize(concurrency, parallelism),
+          { onFallback: reason => log(`Release encode: ${reason}; encoding in-process.`) });
+      }
       log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; available bytes ${availableBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
     }
 
@@ -1321,7 +1327,7 @@ export async function runCatalogue(
     type Completion = { item: PlannedImage; row: ImageRow; sourceSha256: string | null; reused: boolean; unchanged: boolean };
     const previousRows = new Map(rows);
     const processItem = async (item: PlannedImage, editorSession: CatalogueEditorSession | null,
-      qualifier: OutputQualifier = inProcessQualifier): Promise<Completion> => {
+      qualifier: OutputQualifier = inProcessQualifier, encoder: ReleaseEncoder = inThreadEncoder): Promise<Completion> => {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
@@ -1366,7 +1372,7 @@ export async function runCatalogue(
         // The row keeps the original file digest; only the rendered source is the cleaned copy.
         const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
         await processRow(item, row, rendered, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint,
-          markFindings, cleaned.cleanedSha256, qualifier);
+          markFindings, cleaned.cleanedSha256, qualifier, encoder);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -1419,7 +1425,8 @@ export async function runCatalogue(
       await superviseBatch(queues, concurrency, async queue => {
         for (const { item, index } of queue.items) {
           if (failed) break;
-          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null, qualifiers[queue.worker]) }); }
+          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null, qualifiers[queue.worker],
+            encodePool ?? inThreadEncoder) }); }
           catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
         }
       });
@@ -1519,6 +1526,7 @@ export async function runCatalogue(
     const closed = await Promise.allSettled([
       ...sessions.map((session, index) => cleanupStage(`editor session ${index + 1} close`, () => session.close(), log)),
       ...qualifiers.map((qualifier, index) => cleanupStage(`qualify worker ${index + 1} close`, () => qualifier.close(), log)),
+      ...(encodePool ? [cleanupStage('release encode pool close', () => encodePool!.close(), log)] : []),
       cleanupStage('mark guard close', () => markGuard.close(), log)]);
     const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
     try { await cleanupStage('batch lock release', release, log); } catch (error) { cleanupErrors.push(error); }

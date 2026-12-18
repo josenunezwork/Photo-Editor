@@ -31,6 +31,7 @@ import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { MOTION_EASE } from '@/ui/primitives/motion';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
 
 /**
@@ -151,7 +152,7 @@ export function launchRequestSendGlyph(glyph: SVGSVGElement | null): boolean {
     { transform: 'translateY(-8px)', opacity: 0, offset: 0.6 },
     { transform: 'translateY(4px)', opacity: 0, offset: 0.61 },
     { transform: 'translateY(0)', opacity: 1 },
-  ], { duration: REQUEST_LAUNCH_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+  ], { duration: REQUEST_LAUNCH_MS, easing: MOTION_EASE.out });
   return true;
 }
 

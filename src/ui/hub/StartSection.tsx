@@ -14,6 +14,7 @@ import {
 } from '@/lib/shell/emptyCanvas';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 
 import { Tooltip } from '@/ui/primitives';
 
@@ -101,6 +102,8 @@ export interface StartSectionProps {
 
 const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const ROW_ICON = 'h-4 w-4 shrink-0 text-secondary';
+/** Buttons that open the editor start loading its chrome on hover, focus or press, as HubPhotoEntry's do. */
+const WARM_EDITOR_ENTRY = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
 /** Photo entry and local samples, with specialist starting tools in a remembered disclosure. */
 export function StartSection({
@@ -136,7 +139,7 @@ export function StartSection({
 
         <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
         <HubSamplePhotos />
-        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
+        <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button" {...WARM_EDITOR_ENTRY}>
           <Images aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
         </button>
 
@@ -153,7 +156,7 @@ export function StartSection({
         <div className={moreOpen ? 'mt-1' : 'hidden'} id="empty-start-more-options">
           <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
             <Tooltip content={folderMeta.tooltip} side="top">
-              <button aria-label={folderMeta.ariaLabel} className={ROW_BUTTON} onClick={onImportFolder} type="button">
+              <button aria-label={folderMeta.ariaLabel} className={ROW_BUTTON} onClick={onImportFolder} type="button" {...WARM_EDITOR_ENTRY}>
                 <FolderInput aria-hidden="true" className={ROW_ICON} />
                 <span className="leading-tight">{folderMeta.actionLabel}</span>
               </button>
@@ -163,6 +166,7 @@ export function StartSection({
               className={ROW_BUTTON}
               onClick={() => onCreateNewDocument(quickCanvasRequest)}
               type="button"
+              {...WARM_EDITOR_ENTRY}
             >
               <FilePlus2 aria-hidden="true" className={ROW_ICON} />
               <span className="leading-tight">{START_SECTION_COPY.quickCanvas}</span>
@@ -192,6 +196,7 @@ export function StartSection({
                         className="focus-ring h-full min-h-[76px] w-full rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
                         onClick={() => onOpenSampleTour(item)}
                         type="button"
+                        {...WARM_EDITOR_ENTRY}
                       >
                         <span className="mb-1.5 flex items-center justify-between gap-2">
                           <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
@@ -236,6 +241,7 @@ export function StartSection({
                       className="focus-ring rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
                       onClick={() => onCreateNewDocument({ width: preset.width, height: preset.height, dpi, fill: 'transparent' })}
                       type="button"
+                      {...WARM_EDITOR_ENTRY}
                     >
                       <span className="block text-[12px] font-medium text-primary">{label}</span>
                       <span className="numeric mt-0.5 block text-[11px] text-muted">{summary}</span>

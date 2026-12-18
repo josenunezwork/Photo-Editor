@@ -22,7 +22,6 @@ import {
   Download,
   FileOutput,
   ListChecks,
-  Loader2,
   Pause,
   Pin,
   Play,
@@ -68,6 +67,7 @@ import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
@@ -1403,7 +1403,7 @@ function JobRow({
               type="button"
             >
               {pending === 'start-now' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Play className="h-3.5 w-3.5" />
               )}
@@ -1441,7 +1441,7 @@ function JobRow({
               type="button"
             >
               {controlPending === 'acknowledge' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <ShieldCheck className="h-3.5 w-3.5" />
               )}
@@ -1467,7 +1467,7 @@ function JobRow({
                 type="button"
               >
                 {pending === 'copy-report' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <BusyMark />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
@@ -1508,7 +1508,7 @@ function JobRow({
               type="button"
             >
               {pending === 'target-results' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
@@ -1537,7 +1537,7 @@ function JobRow({
             }}
             type="button"
           >
-            {controlPending === 'check' ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            {controlPending === 'check' ? <BusyMark />
               : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
             {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
           </button>
@@ -1617,7 +1617,7 @@ function JobRow({
               type="button"
             >
               {pending === 'copy-model-activity' ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <BusyMark />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
@@ -2954,10 +2954,7 @@ export function AutomationJobsDialog({
 
             {loading ? (
               <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-secondary">
-                <Loader2
-                  aria-hidden="true"
-                  className="h-5 w-5 animate-spin text-accent"
-                />
+                <BusyMark size={24} />
                 <p>Loading activity…</p>
               </div>
             ) : null}
