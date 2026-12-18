@@ -37,9 +37,21 @@ export function setAsideIds(input: {
   return ids;
 }
 
+const recordedListeners = new Set<() => void>();
+
+/** Called once each set-aside or put-back row has been written (or given up on), so a reader of the record reads again. */
+export function subscribeSetAsideRecorded(listener: () => void): () => void {
+  recordedListeners.add(listener);
+  return () => { recordedListeners.delete(listener); };
+}
+
 /** Fire and forget: the record port promises never to throw, and a rejection is swallowed in case one does. */
 function recordInBackground(ports: SetAsidePorts, event: NewRecordEvent): void {
-  void Promise.resolve().then(() => ports.record(event)).catch(() => false);
+  void Promise.resolve().then(() => ports.record(event)).catch(() => false).then(() => {
+    for (const listener of [...recordedListeners]) {
+      try { listener(); } catch { /* a reader's failure is the reader's */ }
+    }
+  });
 }
 
 /**
