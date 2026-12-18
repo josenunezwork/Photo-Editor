@@ -314,3 +314,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0305 | [One approval per group sends project photos to the image engine, first one before the rest](0305-one-approval-per-group-sends-project-photos-to-the-image.md) |
 | 0306 | [The project record says which photos went to the image engine, and what it cost](0306-the-project-record-says-which-photos-went-to-the-image.md) |
 | 0307 | [Each export is written to the project's record: which files went out, by name](0307-each-export-is-written-to-the-project-s-record-which-files.md) |
+| 0308 | [The Ask set controller may be split, so the set's scope rule has one owner](0308-the-ask-set-controller-may-be-split-so-the-set-s-scope-rule.md) |

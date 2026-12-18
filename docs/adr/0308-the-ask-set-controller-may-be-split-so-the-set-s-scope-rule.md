@@ -1,4 +1,4 @@
-# ADR draft — The Ask set controller may be split, so the set's scope rule has one owner
+# ADR 0308 — The Ask set controller may be split, so the set's scope rule has one owner
 
 Status: draft (lane mb-found-f2c, 2026-12-18). Amends [ADR 0068](0068-deliberate-largeness.md) for one file,
 `src/ui/automation/agentRun/creative/partner/useAskSetController.ts`. Decided by the lane under the owner's

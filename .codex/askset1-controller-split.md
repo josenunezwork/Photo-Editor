@@ -1,7 +1,7 @@
 # ASKSET1 — split the Ask set controller so the set's scope rule has one owner
 
 READ FIRST: `AGENTS.md`, [ADR 0068](../docs/adr/0068-deliberate-largeness.md) §4, the draft ADR for this split
-(`docs/adr/draft-mb-found-f2c.md` until the integrator numbers it), and `docs/agents/moving-files.md`.
+(`docs/adr/0308-the-ask-set-controller-may-be-split-so-the-set-s-scope-rule.md` until the integrator numbers it), and `docs/agents/moving-files.md`.
 
 The file is `src/ui/automation/agentRun/creative/partner/useAskSetController.ts` ("the controller"). Line numbers
 drift with every step: find ranges by the section banners (`// ── N.`) and callback names below, never by number.
