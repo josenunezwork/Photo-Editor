@@ -62,8 +62,11 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** Stuck because Remove could not confirm a logo on some samples: the way out is to keep logos as they are. */
   keepLogos: 'Keep Logos As They Are',
   keepLogosWhy: 'Some samples have no logo that could be confirmed, so the logo setting stopped them.',
-  /** Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered. */
-  stuck: 'Three samples did not pass with this look. Looks… at the top lets you choose other samples or settings.',
+  /**
+   * Shown when the automatic tries could not get three passing samples; the look is not hidden, only not offered.
+   * `failed` is how many of the samples on show did not pass (0 when none is on show).
+   */
+  stuck: (failed: number) => `${failed > 0 ? countNoun(failed, 'sample') : 'The samples'} did not pass with this look. Looks… at the top lets you choose other samples or settings.`,
   /** `found` is how many photos had a product the look could find (fewer than three). */
   tooFew: (found: number) => `Found a product in ${found === 0 ? 'no photos' : `only ${countNoun(found, 'photo')}`}. Use Looks… at the top to pick samples.`,
   failed: 'The suggested look could not be prepared. Use Looks… to make one by hand.',

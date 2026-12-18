@@ -16,6 +16,7 @@ export const RUN_DETAILS_COPY = {
   drafts: (count: number) => countNoun(count, 'draft'),
   measured: (count: number) => `${count.toString()} measured at full size`,
   needYou: RESULT_GRID_COPY.needYou,
+  setAside: CATALOGUE_BAND_COPY.setAside,
   kept: (count: number) => `${count.toString()} kept`,
   decided: (count: number) => `${count.toString()} decided by you`,
   leftAlone: CATALOGUE_BAND_COPY.leftAlone,

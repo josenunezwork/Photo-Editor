@@ -30,6 +30,7 @@ import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/a
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   waiting: null as ProjectWaiting | null,
+  secondary: null as ProjectWaiting | null,
   states: new Map<string, ProjectPhotoResolvedLookState>(),
   /** Ordinals the full-size pass has passed; null when the pass does not measure the run. */
   passed: null as ReadonlySet<number> | null,
@@ -59,7 +60,7 @@ vi.mock('./catalogue-flow/catalogueKeepAllReady', () => ({
 }));
 vi.mock('./useProjectWaiting', async (original) => ({
   ...(await original<typeof import('./useProjectWaiting')>()),
-  useProjectWaiting: () => ({ waiting: mocks.waiting, secondaryWaiting: null, dismissNewPhotos: () => undefined }),
+  useProjectWaiting: () => ({ waiting: mocks.waiting, secondaryWaiting: mocks.secondary, dismissNewPhotos: () => undefined }),
 }));
 vi.mock('./useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('./useProjectPhotoLookStates')>()),
@@ -170,6 +171,7 @@ const bandButton = (name: RegExp) => [...(bandEl()?.querySelectorAll('button') ?
 beforeEach(() => {
   mocks.showToast.mockClear();
   mocks.waiting = null;
+  mocks.secondary = null;
   mocks.states = new Map();
   mocks.passed = null;
   mocks.keepCalls = [];
@@ -245,6 +247,65 @@ describe('the band and Ask name one Export count', () => {
     expect(ask.steps.find(step => step.kind === 'export')).toMatchObject({ count: 6, label: 'Export 6' });
     expect(ask.sentence).toContain('5 photos');
   });
+  it('says in words what Export 6 sends beside "5 photos kept": the line, the button\'s name and Ask (re-look medium 5)', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported as the original'));
+    const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 original');
+    const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
+    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 original.');
+  });
+  it('a left-alone photo fixed by hand is not called an original: the line, the button\'s name and Ask say "without the look"', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    const { recordFix } = await import('./projectMethodFixes');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    const fixed = project.documents.find(ref => ref.id === 'a0')!;
+    expect(recordFix(project, { jobId: 'job-1', ordinal: 5, kind: 'by-hand',
+      recordedHead: { tileDocumentId: 'tile-before', revisionAtAdd: 1, versionCount: 0 } }, fixed)).toBe(true);
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported without the look'));
+    const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
+    expect(exportButton.getAttribute('aria-label')).not.toContain('original');
+    const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
+    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 without the look.');
+  });
+  it('Export Changed never calls a changed photo an original', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const { recordProjectExportReceipt } = await import('@/lib/library/projectExportActivity');
+    const { captureDeliveryHeads, recordProjectDeliveryHeads } = await import('@/lib/library/projectDeliveryLedger');
+    // An earlier export delivered all six at older heads, so every photo has changed since.
+    const receiptId = 'receipt-changed';
+    expect(recordProjectExportReceipt({ id: receiptId, projectId: project.id, projectCreatedAt: project.createdAt, at: 5, delivery: 'folder',
+      total: 6, requested: 6, failed: 0, unrequested: 0, outcome: 'completed' })).toBe(true);
+    const older = project.documents.map(ref => ({ ...ref, source: { ...ref.source, tileDocumentId: `older-${ref.id}` } }) as LibraryDocumentRef);
+    expect(recordProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt, receiptId, at: 5,
+      heads: captureDeliveryHeads(older), delivered: older.map(ref => ref.id) })).toBe(true);
+    await mount(project);
+    const exportButton = await waitFor(() => {
+      const found = bandEl()?.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export-changed"][data-catalogue-band-quick-export]');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(exportButton.textContent).toBe('Export 6 Changed');
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
+    expect(exportButton.getAttribute('aria-label')).not.toContain('original');
+  });
 });
 
 describe('the band claims nothing changed only while nothing was kept', () => {
@@ -291,5 +352,85 @@ describe('after Keep with photos that need you left', () => {
     await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
     expect(band()).not.toContain('need a check');
     expect(document.querySelector('[data-project-detail] [data-catalogue-band-details]')).not.toBeNull();
+  });
+});
+
+describe('the band keeps the kept count while photos need you (re-look medium 3)', () => {
+  const checks = (count: number, jobId = 'job-1'): ProjectWaiting => ({ label: `${count.toString()} need a check`,
+    destination: { kind: 'review', jobId, section: 'checks' } });
+  it('checks left after a Keep, with the checks follow-up the page also holds: kept count, not the checks twice', async () => {
+    const keptIds = ids(10, 'k'), heldIds = ids(2, 'h');
+    project = projectOf([...keptIds, ...heldIds]);
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>([...keptIds.map(id => [id, 'kept'] as const), ...heldIds.map(id => [id, 'needs-check'] as const)]);
+    mocks.waiting = checks(2);
+    mocks.secondary = checks(2, 'job-0');
+    useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
+    expect(band()).not.toContain('need a check');
+  });
+  it('a finished run with nothing ready left: the need-you count and the kept count', async () => {
+    await mountBoard(0, 7, new Set(), 34);
+    mocks.secondary = { label: '7 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
+    act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 8 }] }); });
+    await waitFor(() => expect(band()).toContain('7 need you · 34 photos kept, not exported yet'));
+    expect(band()).not.toContain('need a check');
+  });
+});
+
+describe('no half-settled line after a Keep (re-look medium 4)', () => {
+  it('holds the Keep\'s line in the band and Ask until the kept photos read kept, then says where the project stands', async () => {
+    await mountBoard(3, 0, new Set([0, 1, 2]));
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    mocks.keepResult = { requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 };
+    fireEvent.click(bandButton(/^Keep 3$/)!);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    await waitFor(() => expect(catalogueKeepAllProgress(project.id)).toBeNull());
+    // The Keep has ended but the photo states still read ready: neither surface offers Keep 3 again or says "3 ready".
+    expect(band()).not.toContain('3 ready');
+    expect(bandButton(/^Keep 3$/)).toBeUndefined();
+    expect(band()).toContain('Keeping');
+    expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).bandStage.stage).toBe('keeping');
+    act(() => {
+      mocks.states = new Map([...mocks.states].map(([id]) => [id, 'kept'] as const));
+      mocks.waiting = null;
+      useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
+    });
+    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    expect(askProjectRestState({ band: askProjectStanding(project.id)!.band! }).sentence).toBe('3 photos have this look');
+  });
+
+  it('keyboard focus through Keep, the settled line and Export: the seat stays focusable while Stop is held', async () => {
+    await mountBoard(3, 0, new Set([0, 1, 2]));
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    mocks.keepResult = { requested: 3, kept: 3, earlierLook: 0, editorUpdated: 0 };
+    const seat = bandButton(/^Keep 3$/)!;
+    seat.focus();
+    // Enter on a focused button is a click on it.
+    fireEvent.click(seat);
+    await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
+    await waitFor(() => expect(catalogueKeepAllProgress(project.id)).toBeNull());
+    // The page hands focus to the band when the Keep ends.
+    await waitFor(() => expect(document.activeElement).toBe(bandEl()));
+    // Settling: the seat says Stop, refused but not natively disabled, so Tab still reaches it and keeps it.
+    const settling = bandEl()!.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="stop-keep"]')!;
+    expect(settling).toBe(seat);
+    expect(settling.disabled).toBe(false);
+    expect(settling.getAttribute('aria-disabled')).toBe('true');
+    settling.focus();
+    expect(document.activeElement).toBe(settling);
+    fireEvent.click(settling);
+    expect(band()).toContain('Keeping');
+    act(() => {
+      mocks.states = new Map([...mocks.states].map(([id]) => [id, 'kept'] as const));
+      mocks.waiting = null;
+      useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
+    });
+    await waitFor(() => expect(band()).toContain('3 photos kept, not exported yet'));
+    // Export arrives in the same seat, and focus is still on it.
+    const exportSeat = bandEl()!.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export"]')!;
+    expect(exportSeat).toBe(seat);
+    expect(document.activeElement).toBe(exportSeat);
+    expect(exportSeat.disabled).toBe(false);
   });
 });

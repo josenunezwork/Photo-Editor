@@ -124,9 +124,12 @@ export const ASK_PROJECT_REST_COPY = {
     return `${held} ${held === 1 ? 'needs' : 'need'} you`;
   },
   kept: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} this look`,
+  keptWithSetAside: (count: number, setAside: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} this look · ${setAside.toString()} set aside`,
   keepReady: (count: number) => `Keep ${count}`,
   showHeld: (count: number) => count === 1 ? 'Show the photo' : `Show the ${count}`,
   exportCount: (count: number) => `Export ${count}`,
+  /** Beside the kept line when Export also sends photos without the look: `split` is the band's own words for it. */
+  exportSplit: (count: number, split: string) => `Export ${count.toString()} is ${split}.`,
   exportChanged: (count: number) => `Export ${count} changed`,
   applyLookToNew: (count: number) => `Use the look on ${count} new`,
   changeLook: 'Change the look…',

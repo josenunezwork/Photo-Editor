@@ -132,6 +132,44 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).not.toBe(band);
   });
 
+  it('leaves a closing dialog to return focus itself, and lands on the next tile once it has gone without one', async () => {
+    const { get, band } = page();
+    // A photo removed from a dialog opened from its own tile: the tile is gone and the dialog is closing (Radix keeps
+    // it mounted, marked closed, through its exit).
+    get('[data-not-this-one]').focus();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('data-state', 'open');
+    dialog.innerHTML = '<button>Remove</button>';
+    document.body.append(dialog);
+    dialog.querySelector('button')!.focus();
+    dialog.setAttribute('data-state', 'closed');
+    get('[data-tile="c"]').remove();
+    // The grid's roving tab stop moves to the removed photo's neighbour.
+    get('[data-project-photo-target="d"]').tabIndex = 0;
+    dialog.querySelector('button')!.remove();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).not.toBe(band);
+    // It leaves and returns focus nowhere: the landing looks again and takes the neighbour, not the band.
+    dialog.remove();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="d"]'));
+    expect(document.activeElement).not.toBe(band);
+  });
+
+  it('an open popover on the page does not hold a lost focus on nothing', async () => {
+    const { get, band } = page();
+    const popover = document.createElement('div');
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('data-state', 'open');
+    document.body.append(popover);
+    get('[data-put-back]').focus();
+    get('[data-line]').remove();
+    await settle();
+    expect(document.activeElement).toBe(band);
+  });
+
   it('moves nothing while focus is somewhere else, or when the page merely redraws', async () => {
     const { root, outside, get } = page();
     get('[data-put-back]').focus();

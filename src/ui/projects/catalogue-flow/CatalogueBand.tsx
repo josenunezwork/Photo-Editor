@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
 import { MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -35,6 +35,7 @@ import {
   catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
   type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
 } from './catalogueStage';
+import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -391,37 +392,14 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
   </Tooltip>;
 }
 
-/** The band's buttons that a Keep is pressed on; the export that follows a Keep arrives in their seat. */
-const KEEP_SEATS: ReadonlySet<string> = new Set(['keep-ready', 'look-through', 'stop-keep']);
-
-/**
- * When a Keep ends, Export takes the seat Keep was in. If the pointer is still on the band's buttons then, a second
- * click meant for Keep would start an export: Export refuses clicks until the pointer has left the buttons once. A
- * Keep seat seen since the pointer came in arms the hold, so the stages the band passes through on the way (a need-you
- * line, no band) do not lose it. A keyboard or a pointer elsewhere sees no hold. Layout effect, so no click lands
- * between the swap and the hold.
- */
-function useExportHeldUnderPointer(kind: string | undefined) {
-  const inside = useRef(false);
-  const armed = useRef(false);
-  const [held, setHeld] = useState(false);
-  useLayoutEffect(() => {
-    if (kind !== undefined && KEEP_SEATS.has(kind)) { armed.current = true; return; }
-    if (kind !== 'export' && kind !== 'export-changed') return;
-    setHeld(armed.current && inside.current);
-    armed.current = false;
-  }, [kind]);
-  return {
-    held,
-    enter: () => { inside.current = true; },
-    leave: () => { inside.current = false; armed.current = false; setHeld(false); },
-  };
-}
-
 /** The band's one-click export: how many photos one click exports and the remembered settings it uses. */
 export interface CatalogueQuickExport {
   readonly count: number;
   readonly summary: string;
+  /** Of `count`, the photos with no kept look: the button's hint and name say the split. */
+  readonly withoutLook?: number;
+  /** Every photo of `withoutLook` is unedited and the Export is a plain one, so the split may call them originals. */
+  readonly asOriginals?: boolean;
 }
 
 /**
@@ -469,9 +447,11 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'look-through' ? primary.keep.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
+  // A settling Keep's Stop is refused but stays focusable: Export arrives in the seat a keyboard Keep left focus on.
+  const refused = (exportKind && exportHeld.held) || (primary?.kind === 'stop-keep' && primary.settling === true);
   const disabled = primary?.kind === 'stop' ? primary.disabled && !runView
-    : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
-    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
+    : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' ? primary.disabled
+    : primary?.kind === 'stop-keep' ? primary.disabled && !primary.settling : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
   const primaryDisabled = primaryDisabledReason !== null;
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
@@ -488,8 +468,12 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason} open={primaryDisabledReason === null ? false : undefined} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quick.summary), primaryDisabledReason)}
+  // An Export that sends photos without the look beside the kept ones says so in its hint and name ("5 kept and 1
+  // original", or "without the look" when one has edits of its own or the Export is Export Changed).
+  const quickSplit = quick && quick.withoutLook && quick.withoutLook > 0 && quick.withoutLook < quick.count
+    ? COPY.exportSplit(quick.count - quick.withoutLook, quick.withoutLook, quick.asOriginals === true) : null;
+  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
@@ -503,9 +487,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
     title={primary.kind === 'stop-import' ? primary.title : undefined}
-    aria-disabled={exportKind && exportHeld.held ? 'true' : undefined}
+    aria-disabled={refused ? 'true' : undefined}
     onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
-      if (exportKind && exportHeld.held) { event.preventDefault(); return; }
+      if (refused) { event.preventDefault(); return; }
       switch (primary.kind) {
         case 'waiting': handlers.onOpenWaiting(primary.waiting.destination, event.currentTarget); return;
         case 'stop-import': handlers.onStopImport(); return;

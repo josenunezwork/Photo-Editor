@@ -40,7 +40,12 @@ export type CataloguePrimary =
    * `view` is the run's waiting item, for a page that has no stop wired yet.
    */
   | { readonly kind: 'stop'; readonly label: string; readonly disabled: boolean; readonly jobId: string; readonly view: ProjectWaiting }
-  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
+  /**
+   * `settling`: the Keep has ended and the line waits for its sources (`useKeepSettle`). Stop is held then, but the band
+   * refuses it with `aria-disabled` instead of native `disabled`, so the focus a keyboard Keep left on the seat stays
+   * there until Export arrives in it.
+   */
+  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean; readonly settling?: true }
   | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
   | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
@@ -135,10 +140,22 @@ export interface CatalogueStageInputs {
     readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
   readonly leftAlone?: number;
+  /** How many of `leftAlone` the band's Export sends; when it is all of them the line says so. */
+  readonly leftAloneInExport?: number;
+  /** One of those has edits of its own, so the line says "without the look" rather than "as the original". */
+  readonly leftAloneEdited?: true;
+  /** Photos the band's Export sends without a kept look; Ask says the split beside its Export. */
+  readonly exportWithoutLook?: number;
+  /** One of `exportWithoutLook` has edits of its own, so Ask's split says "without the look" rather than "original". */
+  readonly exportWithoutLookEdited?: true;
   /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
   readonly runSummary?: true;
-  /** A Keep All Ready started from the band, while it runs. */
-  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
+  /**
+   * A Keep All Ready started from the band, while it runs. `settling`: it has ended and the page is waiting for its
+   * sources to agree (`useKeepSettle`), so there is nothing left to stop.
+   */
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null;
+    readonly settling?: boolean } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
   readonly proposal?: 'showing' | 'dismissed' | null;
   /** Results the person set aside in the run on the grid. They are not in `needYou` and not in `run.ready`. */
@@ -221,7 +238,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     primary?: CataloguePrimary, note?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => {
     // No photo left alone goes out without the band saying so: the sentence leads the second line of every export.
     const noLook = leftAlone > 0 && (primary?.kind === 'export' || primary?.kind === 'export-changed')
-      ? COPY.leftAlone(leftAlone) : undefined;
+      ? inputs.leftAloneInExport === leftAlone ? COPY.leftAloneExported(leftAlone, inputs.leftAloneEdited !== true) : COPY.leftAlone(leftAlone) : undefined;
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,
@@ -241,9 +258,9 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
   }
   if (inputs.keeping) {
-    const { done, total, stopping, pace } = inputs.keeping;
+    const { done, total, stopping, pace, settling = false } = inputs.keeping;
     return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total, pace ?? null), 'active',
-      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping || settling, ...(settling ? { settling: true as const } : {}) }), work: { progress: done / Math.max(1, total) } };
   }
   if (waiting) {
     const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
@@ -268,9 +285,13 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const { run } = inputs;
     const pageCounts = results && run !== null && run !== undefined && run.measured !== undefined;
     const ready = pageCounts ? run.ready : results ? waiting.readyCount ?? 0 : 0;
-    if (pageCounts && ready === 0 && run.held === 0 && (inputs.needYou ?? 0) === 0) {
-      // Nothing of the run is left to keep or decide on the grid: the band reads as the project stands without it.
-      return catalogueStage({ ...inputs, waiting: null, run: null });
+    const setAsideCount = inputs.setAside ?? 0;
+    if (pageCounts && ready === 0 && run.held <= setAsideCount && (inputs.needYou ?? 0) === 0) {
+      // Nothing of the run is left to keep or decide on the grid: the band reads as the project stands without it
+      // (kept, with its export), and says the results set aside, which the grid still pins, instead of "0 need you".
+      const standing = catalogueStage({ ...inputs, waiting: null, run: null });
+      return setAsideCount > 0
+        ? { ...standing, secondary: [standing.secondary, COPY.setAside(setAsideCount)].filter(Boolean).join(' · ') } : standing;
     }
     // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
     const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
@@ -301,13 +322,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const exported = exportRun && !exportRun.problem;
     // Checks left after a Keep, pinned on the grid: the line names them as the row's heading does, and keeps the kept count.
     const pinnedChecks = waitingStage(waiting) === 'checking' && (inputs.needYou ?? 0) > 0 ? inputs.needYou! : 0;
-    return exported
-      ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
-      : pinnedChecks > 0
-        ? result('checking', RESULT_GRID_COPY.needYou(pinnedChecks), waitingTone(waiting), primary,
-          secondaryWaiting?.label ?? left ?? importNote ?? (withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)), checks)
-        : result(waitingStage(waiting), pageCounts && ready === 0 ? RESULT_GRID_COPY.needYou(inputs.needYou ?? run.held) : waiting.label, waitingTone(waiting), primary,
-          secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    if (exported) return result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label);
+    if (pinnedChecks > 0 || (pageCounts && ready === 0)) {
+      // The headline is the grid's own need-you count, which already holds every photo a checks follow-up would name,
+      // so that follow-up would only repeat it ("2 need you · 2 need a check"). The line says what else is true: the
+      // results set aside and the photos kept, which a person with checks left must still see.
+      const setAside = inputs.setAside ?? 0;
+      const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
+        withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)].filter(Boolean).join(' · ');
+      return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
+        waitingTone(waiting), primary, note || undefined);
+    }
+    return result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
+      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },

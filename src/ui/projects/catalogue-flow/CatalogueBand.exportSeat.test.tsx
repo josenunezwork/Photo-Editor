@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import { EXPORT_HELD_SETTLE_MS } from './exportHeldUnderPointer';
 
 // The browser look's H3: when Keep ends, Export lands in Keep's seat under a still pointer, so a second click meant
 // for Keep would start an export. The band's own stages, in the order a Keep passes through them.
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const ready: ProjectWaiting = { label: '5 ready to keep', readyCount: 5, destination: { kind: 'review', jobId: 'run', section: 'ready' } };
 const base: CatalogueStageInputs = {
@@ -49,6 +50,16 @@ describe('CatalogueBand: Export that arrives in Keep\'s seat', () => {
     fireEvent.click(primary());
     expect(spy.onQuickExport).not.toHaveBeenCalled();
     fireEvent.pointerLeave(seats());
+    expect(primary().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(primary());
+    expect(spy.onQuickExport).toHaveBeenCalledTimes(1);
+  });
+  it('goes live after a short settle under a still pointer', () => {
+    vi.useFakeTimers();
+    const spy = handlers();
+    bandThroughKeep(spy, true);
+    expect(primary().getAttribute('aria-disabled')).toBe('true');
+    act(() => { vi.advanceTimersByTime(EXPORT_HELD_SETTLE_MS); });
     expect(primary().getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(primary());
     expect(spy.onQuickExport).toHaveBeenCalledTimes(1);

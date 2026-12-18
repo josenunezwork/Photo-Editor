@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
 import { useAskProjectStanding } from '@/ui/projects/askProjectStanding';
+import { useExportHeldUnderPointer } from '@/ui/projects/catalogue-flow/exportHeldUnderPointer';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -214,8 +215,11 @@ export function AskSetStartingPoints({
   const hidden = rest.showThumbnailStrip ? photos.length - strip.length : 0;
   const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
   const lookRowSteps = rest.lookRow && !pinned ? rest.steps.filter(step => step.kind !== 'apply-look') : rest.steps;
-  const stepButtons = lookRowSteps.map(step => {
-    const disabled = isStepDisabled(step) || (step.kind === 'apply-look' && rest.lookRow?.ready === false);
+  // Export arrives in Keep N's seat when a Keep ends: held under the pointer that pressed Keep, as the band's is.
+  const exportHeld = useExportHeldUnderPointer(lookRowSteps[0]?.kind);
+  const stepButtons = lookRowSteps.map((step, index) => {
+    const disabled = isStepDisabled(step) || (step.kind === 'apply-look' && rest.lookRow?.ready === false)
+      || (index === 0 && exportHeld.held && (step.kind === 'export' || step.kind === 'export-changed'));
     return <button key={step.kind} type="button"
       data-ask-project-rest-step={step.kind}
       aria-disabled={disabled || undefined}
@@ -247,6 +251,7 @@ export function AskSetStartingPoints({
     return <div data-ask-set-start="pinned" data-ask-project-rest-stage={rest.group} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
       <p data-ask-project-rest-status="true" className="min-w-0 flex-1 basis-40 text-[12px] leading-4 text-primary">{rest.sentence}</p>
       {stepButtons.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
+        onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
         className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
     </div>;
   }
@@ -299,6 +304,7 @@ export function AskSetStartingPoints({
     </div> : null}
 
     {lookRowSteps.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
+      onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
   </div>;
 }
