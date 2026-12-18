@@ -37,11 +37,15 @@ describe('quitSheet', () => {
     expect(quitSheet({ reason: 'work', kind: 'quit' })).toEqual({
       type: 'warning',
       message: 'Photos are still being worked on',
-      detail: 'If you quit now, the run pauses and waits for you. What the run has made so far stays on this device.',
+      detail: 'If you quit now, the work stops where it is. What has been made so far stays on this device.',
       buttons: ['Quit Anyway', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
     });
+  });
+
+  it('promises no pause or resume, since the hold may be an export, which is cut', () => {
+    expect(quitSheet({ reason: 'work', kind: 'quit' }).detail).not.toMatch(/pause|wait|resume|run/iu);
   });
 
   it('keeps the unsaved-changes sheet when no work is on, and for a close or reload', () => {
