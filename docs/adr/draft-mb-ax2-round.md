@@ -95,6 +95,18 @@ N held for …"); the Next row's own "Same on other photos…" stays the kept lo
 on one of its photos back as "<photo name>: <change> · Kept", and the save line after that Keep is one quiet row in the
 thread, never above Ask's header and never on the project page. Ask Set is no longer the answer to every project request.
 
+**Final fix pass (look3 and the final review).** Right-click on the photo marks the object under it wherever Ask's photo
+overlay is mounted; with no overlay the layer picker opens as before. Keep again (Redo) is the editor's own Redo of
+the undone Keep: it stays offered on the undone step row while that Keep is on top of Redo, past the next request, and
+"Undone." carries it as a quiet word. Once a newer Keep is undone, the step row's Undo takes the Ask Keep now on top of
+History (the step Edit > Undo would take); the just-kept line's Undo is unchanged. A step that Less or More refined is
+folded into the refine's row, so the record names the amount kept and shows one Undo. The header reads "Ask" alone in
+every state, projects and sets included; the photo's name and the set's line stay for assistive technology. The
+project write-back names the change as the step row does. The project save line sits in the thread's note. While a
+set paints on the project grid, a photo draft keeps as with no set; only the set's own review in the panel holds
+Keep; "the same on the other photos" still answers that the set has its drafts. The repeat offer repeats every request
+the Keep settled. With Ask open, the photo's keyboard focus ring after Esc is a one-pixel accent hairline.
+
 **First download.** Ask's surfaces that are not needed to paint the panel (the versions strip, refine row, kept pill,
 crop draft, reference pill, mark menu, before preview and engine door) load right after Ask paints, each behind its own
 lazy seat with a chunk-policy entry; the agent-run chunk is back under its per-chunk ceiling.
@@ -133,7 +145,9 @@ lazy seat with a chunk-policy entry; the agent-run chunk is back under its per-c
   owning Ask's body; the always-on project engine indicator; the look proposal's own field and "Change…" → Looks; the
   check strip; the running stage's "View"; fixed project starter tiles; "project thread only with no photo open" and
   the always-on save line; the in-panel Set Draft Review; three-tab More Options; the header naming the scope; a
-geometry Keep leaving the view where it was after the aspect changed; "Only here" on image-engine results.
+geometry Keep leaving the view where it was after the aspect changed; "Only here" on image-engine results; a set's
+visible count line in the header; Keep refused on a photo while any set is live (now only while its panel review is
+open).
 
 ## Consequences
 
@@ -141,6 +155,8 @@ geometry Keep leaving the view where it was after the aspect changed; "Only here
   starter's words, since there are no starter tiles to click.
 - Follow-ups left by the round: the Send card still mounts the old fix row; the door opened from More Options does not
   close itself once the engine connects; the repeat offer's label does not show the price (the set's spend prompt one
-  press later does); opening a step row and Discard's cross-fade overlap neighbours for a moment, and the draft bar
-  nudges the photo and leaves a focus ring on the canvas (need a real-browser look); cut-out edges on the built-in
-  samples; the project page at 1280×720 with Ask open; Ask on a bar under the photo is its own later round.
+  press later does); the step-row glide clip, the pill taking the bar's seat on Discard and the quieter focus ring are
+  not yet seen in a real browser; the draft bar can still nudge the photo when it stacks to two rows, and the zoom bar
+  can show under the arriving bar for a frame; a kept crop still shows the editor's own "Crop applied" toast; the
+  project write-back is still an Ask line, not a step row; cut-out edges on the built-in samples; the project page at
+  1280×720 with Ask open; Ask on a bar under the photo is its own later round.
