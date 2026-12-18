@@ -93,6 +93,15 @@ it('works out the size from the pinned length, in decimal MB', () => {
   expect(objectModelMegabytes(80_600_000)).toBe(81);
 });
 
+it('names the model URL only through the segmentation root, so the page chunk that asks never carries it', () => {
+  // Only segmentation-lazy may name the model it downloads (bundle guard); the page reads the size from a URL-free module.
+  for (const file of ['src/ui/projects/away/objectModelAsk.ts', 'src/ui/projects/away/ObjectModelAskLine.tsx', 'src/lib/segmentation/salientObjectModelFacts.ts']) {
+    const source = readFileSync(file, 'utf8');
+    expect(source, file).not.toMatch(/^import [^;]*from '@\/lib\/segmentation\/salientObjectModel';/mu);
+    expect(source, file).not.toContain('huggingface.co');
+  }
+});
+
 it('tells a look that never asks for the model from one that can', async () => {
   const recipe = (helpers: readonly { op: string }[], checks: readonly { scope: string }[]) =>
     ({ schema: 'general-image-method-v6', artifact: { kind: 'recipe', helpers, checks } }) as unknown as GeneralImageMethodDefinition;

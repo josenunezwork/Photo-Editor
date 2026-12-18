@@ -1,4 +1,4 @@
-import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BAND_LINE, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -20,7 +20,7 @@ export function objectModelAskView(ask: Pick<ObjectModelAskModel, 'state' | 'off
       return { text: waiting && waiting > 0 ? COPY.waiting(waiting, ask.megabytes) : COPY.ask(ask.megabytes), action: COPY.download };
     case 'downloading':
       // Today's download line, as the suggested look shows it; before the first byte it reads 0%.
-      return { text: CATALOGUE_LOOK_PROPOSAL_COPY.downloadingModel(ask.progress ?? { loaded: 0, total: SALIENT_OBJECT_MODEL.byteLength }), action: null };
+      return { text: CATALOGUE_LOOK_PROPOSAL_COPY.downloadingModel(ask.progress ?? { loaded: 0, total: SALIENT_OBJECT_MODEL_BYTES }), action: null };
     case 'failed':
       return { text: ask.offline ? COPY.offline : COPY.failed, action: COPY.tryAgain };
     default:

@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
-import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 
 const ALLOWED_KEY = 'gimpshop.objectModelAllowed.v1';
@@ -22,7 +22,7 @@ const ALLOWED_KEY = 'gimpshop.objectModelAllowed.v1';
 export const OBJECT_MODEL_NO_PROGRESS_MS = 30_000;
 
 /** The model's size in decimal MB, from its pinned byte length (176 for 176,223,448 bytes). */
-export function objectModelMegabytes(byteLength: number = SALIENT_OBJECT_MODEL.byteLength): number {
+export function objectModelMegabytes(byteLength: number = SALIENT_OBJECT_MODEL_BYTES): number {
   return Math.round(byteLength / 1_000_000);
 }
 
@@ -30,7 +30,11 @@ export function objectModelMegabytes(byteLength: number = SALIENT_OBJECT_MODEL.b
 export async function objectModelOnDevice(): Promise<boolean> {
   try {
     if (typeof caches === 'undefined') return false;
-    const { LOCAL_MODEL_CACHE } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime');
+    // Both sit in the segmentation root, the only place that names the model's URL.
+    const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
+      import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
+      import('@/lib/segmentation/salientObjectModel'),
+    ]);
     return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
   } catch {
     return false;

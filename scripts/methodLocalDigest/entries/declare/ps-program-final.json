@@ -1,0 +1,10 @@
+{
+  "lane": "ps-program-final",
+  "files": [
+    "src/lib/automation/project/jobs/database.ts",
+    "src/lib/segmentation/salientObjectModel.ts",
+    "src/lib/segmentation/salientObjectModelFacts.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "database.ts: two comments now name ADR 0294 instead of a draft file name; no code changed. salientObjectModel.ts: the model's byte length (176,223,448) now comes from salientObjectModelFacts.ts, a new file that imports nothing and exports only that number, so the project page can show the size without the model's URL; SALIENT_OBJECT_MODEL keeps the same id, file name, URL, byte length, sha256, licence and size, and the preprocessing and decoding are untouched. No saved Look can produce different output or holds."
+}
