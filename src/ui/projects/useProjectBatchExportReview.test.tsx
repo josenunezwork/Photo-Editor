@@ -10,6 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batch-export-review-lazy/batchExportReviewCopy';
+import { EXPORT_RECORD_COPY as GAP } from './batch-export-review-lazy/export-record/exportRecordCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
@@ -96,8 +97,8 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   await waitFor(() => expect(listItems).toHaveBeenCalledExactlyOnceWith(job.id));
   await act(async () => resolveLedger({ items, corruptCount: 0 }));
   expect(scope.textContent).toContain(COPY.scopeOption(scopes['edited-kept'], 2));
-  expect(screen.queryByText(COPY.unchangedPhotos(1))).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.exportOnlyKept(1) })).toBeNull();
+  // The hand-edited photo has no kept look beside one that has: the sheet names it and leaves the choice to the person.
+  expect(screen.getByText(GAP.unfinished(1))).toBeTruthy();
   await user.click(scope);
   await user.click(await screen.findByRole('option', { name: COPY.scopeOption(scopes.kept, 1) }));
   expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();

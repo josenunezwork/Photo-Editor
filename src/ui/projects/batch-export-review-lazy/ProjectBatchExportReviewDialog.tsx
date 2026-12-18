@@ -80,7 +80,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type Dial
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
-import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
+import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import type { BatchExportAuditContext } from './batchExportAudit';
@@ -93,6 +93,9 @@ import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSeveralPresets } from './ExportSeveralPresets';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import { exportGap, type ExportGap } from './export-record/exportGap';
+import { ExportGapLines } from './export-record/ExportGapLines';
+import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -520,6 +523,9 @@ export function ProjectBatchExportReviewDialog({
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
+  // Photos the person left out of this export, with the scope they were left out of: the set counts only while that
+  // scope is the active one, so choosing another scope can never carry it along and quietly drop photos there.
+  const [leftOutChoice, setLeftOutChoice] = useState<{ readonly scopeId: BatchExportScopeId | undefined; readonly ids: ReadonlySet<string> } | null>(null);
   const reviewPending = useMemo(() => hasLookReview || [...lookStates.values()].some(state =>
     state === 'needs-check' || state === 'ready'), [hasLookReview, lookStates]);
   const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
@@ -527,7 +533,6 @@ export function ProjectBatchExportReviewDialog({
   const noFinishedPhotos = finishedPhotos?.length === 0 && reviewPending;
   const defaultScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
   const scopeId = keptOnly ? 'kept' : chosenScopeId ?? defaultScopeId;
-  const scopeTrigger = useRef<HTMLButtonElement>(null);
   const keptScope = useMemo<BatchExportScopeOption>(() => {
     const shown = scopeOptions?.find(option => option.id === 'shown');
     const all = scopeOptions?.find(option => option.id === 'all');
@@ -540,7 +545,7 @@ export function ProjectBatchExportReviewDialog({
 
   const folderPending = useRef(false);
   const mounted = useRef(false);
-  const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined } | null>(null);
+  const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined; gap: ExportGap } | null>(null);
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
@@ -569,8 +574,13 @@ export function ProjectBatchExportReviewDialog({
     return (namingUniverse ?? documents).filter(photo => fixedPhotoIds.has(photo.id) && !included.has(photo.id)
       && lookStates.get(photo.id) !== 'kept');
   }, [documents, fixedPhotoIds, keptRoute, lookStates, lookStatus, namingUniverse, scopeDocuments]);
-  const activeDocuments = useMemo(() => includeFixed && fixedExtras.length ? [...scopeDocuments, ...fixedExtras] : scopeDocuments,
-    [fixedExtras, includeFixed, scopeDocuments]);
+  const leftOutIds = leftOutChoice && leftOutChoice.scopeId === activeScope?.id ? leftOutChoice.ids : null;
+  // The one list every later step reads (names, sizes, the audit's selected ids, the confirmed review), so photos left
+  // out are gone from all of them at once and file numbering has no holes.
+  const activeDocuments = useMemo(() => {
+    const chosen = includeFixed && fixedExtras.length ? [...scopeDocuments, ...fixedExtras] : scopeDocuments;
+    return leftOutIds?.size ? chosen.filter(photo => !leftOutIds.has(photo.id)) : chosen;
+  }, [fixedExtras, includeFixed, leftOutIds, scopeDocuments]);
   const activeLabel = !keptOnly && activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
   const choseBroaderScope = chosenScopeId === activeScope?.id
@@ -594,7 +604,6 @@ export function ProjectBatchExportReviewDialog({
     ? fallbackWhere : whereChoice ?? fallbackWhere;
   const appearance = useMemo(() => {
     let kept = 0;
-    let edited = 0;
     let needsCheck = 0;
     let withoutOriginal = 0;
     let distinctOriginal = false;
@@ -603,14 +612,13 @@ export function ProjectBatchExportReviewDialog({
       if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
-      else if (earlierVersionCount(photo) > 0) edited += 1;
       // A photo the person fixed by hand is settled: the status band does not count it either.
       if (state === 'needs-check' && !fixedPhotoIds?.has(photo.id)) needsCheck += 1;
       const original = projectExportOriginalSource(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
-    return { kept, edited, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
+    return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
   }, [activeDocuments, fixedPhotoIds, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
@@ -631,38 +639,49 @@ export function ProjectBatchExportReviewDialog({
   const outputSummary = useMemo(() => draft.longEdgePreset === 'full' ? null
     : summarizeBatchExportOutput(activeDocuments, draft, { originalsUnknown: !usesSavedAppearance }),
   [activeDocuments, draft, usesSavedAppearance]);
-  const unchanged = count - appearance.kept - appearance.edited;
-  const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && unchanged > 0
-    && usesSavedAppearance;
-  const offerKeptOnly = warnUnchanged
-    && (activeScope?.id === 'all' || activeScope?.id === 'shown'
-      || activeScope?.id === 'except-rejects')
-    && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
-  const leftOut = useMemo(() => {
-    let needsCheck = 0;
-    let ready = 0;
-    let fixed = 0;
-    if (keptRoute && lookStatus === 'ready') {
-      const included = new Set(activeDocuments.map(photo => photo.id));
-      for (const photo of namingUniverse ?? documents) {
-        if (included.has(photo.id)) continue;
-        const state = lookStates.get(photo.id);
-        if (fixedPhotoIds?.has(photo.id) && state !== 'kept') fixed += 1;
-        else if (state === 'needs-check') needsCheck += 1;
-        else if (state === 'ready') ready += 1;
-      }
+  // What this export leaves behind and what it would send out unfinished, by look state alone. The project is the
+  // naming universe; a photo in the export that it does not list is added so its name can be shown.
+  const gap = useMemo<ExportGap>(() => {
+    const project = namingUniverse ?? scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
+    const listed = new Set(project.map(photo => photo.id));
+    const strays = activeDocuments.filter(photo => !listed.has(photo.id));
+    // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
+    const settled = fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds;
+    return exportGap({
+      universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settled,
+      lookStatusReady: lookStatus === 'ready',
+    });
+  }, [activeDocuments, documents, fixKinds, fixedPhotoIds, lookStates, lookStatus, namingUniverse, scopeOptions]);
+  // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
+  // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
+  // narrowed list), and linked originals go out without any look.
+  const drawnGap = useMemo<ExportGap>(() => lookStatus !== 'ready' ? { notInExport: [], unfinishedInExport: [] }
+    : usesSavedAppearance && !lookOnlyMode ? gap : { notInExport: gap.notInExport, unfinishedInExport: [] },
+  [gap, lookOnlyMode, lookStatus, usesSavedAppearance]);
+  // Like the scope, what the sheet says about the export stays as it was at the click a folder pick will submit.
+  const shownGap = folderPick?.gap ?? drawnGap;
+  const exportsUnfinished = shownGap.unfinishedInExport.length > 0;
+  const leaveOut = (ids: readonly string[]) => {
+    if (folderPending.current) return;
+    const gone = new Set(ids);
+    const rest = activeDocuments.filter(photo => !gone.has(photo.id));
+    // The Kept scope is the same export under its own name only when it holds exactly the photos that stay, in order.
+    const keptScopeIsRest = (activeScope?.id === 'all' || activeScope?.id === 'shown' || activeScope?.id === 'except-rejects')
+      && keptScope.documents.length > 0 && keptScope.documents.length === rest.length
+      && keptScope.documents.every((photo, index) => photo.id === rest[index]!.id);
+    if (keptScopeIsRest) {
+      setLeftOutChoice(null);
+      setScopeId('kept');
+    } else {
+      setLeftOutChoice({ scopeId: activeScope?.id, ids: new Set([...(leftOutIds ?? []), ...ids]) });
     }
-    return { needsCheck, ready, fixed, total: needsCheck + ready + fixed };
-  }, [activeDocuments, documents, fixedPhotoIds, keptRoute, lookStates, lookStatus, namingUniverse]);
-  const keptLeftOut = keptRoute && leftOut.total > 0 && !checkingLookStatus;
+  };
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
-      : warnUnchanged ? COPY.unchangedPhotos(unchanged)
-        : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready, leftOut.fixed)
-          : appearance.kept + appearance.needsCheck > 0 ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
+      : appearance.kept + appearance.needsCheck > 0 ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
-  const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged || keptLeftOut;
+  const showScopeNotice = checkingLookStatus || (noFinishedPhotos && count === 0);
 
   useEffect(() => {
     mounted.current = true;
@@ -677,9 +696,16 @@ export function ProjectBatchExportReviewDialog({
     }
   }, [initialSettings, open, resume, resumedSeveral]);
 
+  // Any change of scope, chosen or suggested, forgets the photos left out of the scope before it.
+  const activeScopeId = activeScope?.id;
+  useEffect(() => {
+    setLeftOutChoice(current => current && current.scopeId !== activeScopeId ? null : current);
+  }, [activeScopeId]);
+
   useEffect(() => {
     if (!open) {
       setScopeId(null);
+      setLeftOutChoice(null);
       setIncludeFixed(true);
       setWhereChoice(null);
       setSeveralIds([]);
@@ -900,7 +926,7 @@ export function ProjectBatchExportReviewDialog({
     const auditContext = captureAuditContext();
     folderPending.current = true;
     // Keep the scope and count shown during the picker aligned with the click that will submit them.
-    setFolderPick({ scope: activeScope });
+    setFolderPick({ scope: activeScope, gap: drawnGap });
     setFolderError(null);
     try {
       const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
@@ -1016,7 +1042,8 @@ export function ProjectBatchExportReviewDialog({
               onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
               type="button"
             >
-              {severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+              {exportsUnfinished ? EXPORT_RECORD_COPY.exportAnyway
+                : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
                 : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count)}
             </button>
           </div>
@@ -1064,9 +1091,8 @@ export function ProjectBatchExportReviewDialog({
             <Select
               className={SELECT_CLASS}
               label={COPY.scopeLabel}
-              onChange={(value) => setScopeId(value as BatchExportScopeId)}
+              onChange={(value) => { setLeftOutChoice(null); setScopeId(value as BatchExportScopeId); }}
               options={scopeSelectOptions}
-              triggerRef={scopeTrigger}
               value={activeScope.id}
             />
           </div>
@@ -1080,15 +1106,8 @@ export function ProjectBatchExportReviewDialog({
             data-batch-export-appearance="true">
             {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
           </p>
-          {offerKeptOnly ? (
-            <button className={SECONDARY} onClick={() => {
-              setScopeId('kept');
-              scopeTrigger.current?.focus();
-            }} type="button">
-              {COPY.exportOnlyKept(keptScope.documents.length)}
-            </button>
-          ) : null}
         </div>
+        <ExportGapLines gap={shownGap} onLeaveOut={leaveOut} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}
