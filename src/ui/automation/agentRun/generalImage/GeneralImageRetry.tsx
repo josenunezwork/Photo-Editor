@@ -26,7 +26,9 @@ export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason 
   onTryAgain?: () => void;
   className?: string;
 }>) {
-  return <AskRefineRow view={{ kind: 'engine', hasMark: false, doubt, notDoneParts, reasons: ENGINE_REASONS, maySpend: Boolean(imageHoldNotice) }}
+  // No engine correction can be scoped to a mark yet, so "Only here" is left out rather than drawn as a chip that can
+  // only ever say "Click what should change".
+  return <AskRefineRow view={{ kind: 'engine', scopable: false, doubt, notDoneParts, reasons: ENGINE_REASONS, maySpend: Boolean(imageHoldNotice) }}
     draftKey={draftKey} busy={busy} blockedReason={blockedReason}
     paidHoldNotice={imageHoldNotice ? <GeneralImagePaidHoldDisclosure entry="canvas-correction" summary={imageHoldNotice} /> : null}
     onSend={onCorrection} onScope={() => undefined} onTryAgain={onTryAgain ?? (() => onCorrection(COPY.tryAgainWords))}

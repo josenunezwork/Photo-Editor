@@ -74,7 +74,7 @@ describe('an engine result uses the device bar', () => {
     const chips = [...bar().querySelectorAll<HTMLElement>('[data-ask-refine-chip]')];
     expect(chips[0]!.getAttribute('data-ask-refine-kind')).toBe('repair');
     expect(chips[0]!.textContent).toContain('Fix: Rough edge on the left');
-    expect(chips.map(chip => chip.getAttribute('data-ask-refine-kind')).slice(-4)).toEqual(['less', 'more', 'only-here', 'try-again']);
+    expect(chips.map(chip => chip.getAttribute('data-ask-refine-kind')).slice(-3)).toEqual(['less', 'more', 'try-again']);
     fireEvent.click(chips[0]!);
     expect(onRepair).toHaveBeenCalledTimes(1);
   });

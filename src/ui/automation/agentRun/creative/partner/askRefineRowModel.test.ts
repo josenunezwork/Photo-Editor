@@ -136,4 +136,9 @@ describe('askRefineRow', () => {
     });
     expect(withMark.find(chip => chip.kind === 'only-here')).toMatchObject({ ready: true, paid: true });
   });
+
+  it('leaves Only here out when the caller cannot re-scope the result', () => {
+    const chips = askRefineRow({ kind: 'engine', scopable: false, hasMark: true });
+    expect(chips.map(chip => chip.kind)).toEqual(['less', 'more', 'try-again']);
+  });
 });
