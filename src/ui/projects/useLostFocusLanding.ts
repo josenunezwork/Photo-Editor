@@ -47,25 +47,37 @@ export function useLostFocusLanding(pane: RefObject<HTMLElement>): void {
       target.focus({ preventScroll: true });
       return document.activeElement === target;
     };
-    const check = () => {
+    /** Focus sits on `<body>` because its last holder on this page left, not because the background was clicked. */
+    const lost = () => {
       const active = document.activeElement;
-      if (active && active !== document.body) return;
-      if (!last || last.isConnected) return;
+      if (active && active !== document.body) return false;
+      if (!last || last.isConnected) return false;
       // A closed dialog's own controls are gone too; only one whose opener on this page has also gone needs a landing.
-      if (!lastOnPage && (!pageLast || pageLast.isConnected)) return;
-      const now = Date.now();
-      lostAt ??= now;
-      if (now - lostAt > LOST_FOCUS_WAIT_MS) { last = null; lostAt = null; return; }
-      land();
+      return lastOnPage || (pageLast !== null && !pageLast.isConnected);
     };
 
     let timer: number | null = null;
-    const schedule = () => {
-      timer ??= window.setTimeout(() => { timer = null; check(); }, LOST_FOCUS_SETTLE_MS);
+    const arm = (delay: number) => {
+      timer ??= window.setTimeout(() => { timer = null; check(); }, delay);
+    };
+    const check = () => {
+      if (!lost()) return;
+      const now = Date.now();
+      lostAt ??= now;
+      const since = now - lostAt;
+      if (since > LOST_FOCUS_WAIT_MS) { last = null; lostAt = null; return; }
+      // The first turn counts from the loss itself: a look armed by an earlier change must not land before the page's
+      // own hand-off (a closing dialog returns focus a frame after it goes) has had its moment.
+      if (since < LOST_FOCUS_SETTLE_MS) { arm(LOST_FOCUS_SETTLE_MS - since); return; }
+      land();
+    };
+    const onChange = () => {
+      if (lost()) lostAt ??= Date.now();
+      arm(LOST_FOCUS_SETTLE_MS);
     };
 
     document.addEventListener('focusin', onFocusIn);
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver(onChange);
     observer.observe(root, { childList: true, subtree: true });
     // Dialogs and popovers are portalled to the body: their leaving is seen there.
     observer.observe(document.body, { childList: true });
