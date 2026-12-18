@@ -129,16 +129,20 @@ function photoInEditor(facts: AskScopeFacts): boolean {
   return facts.shown.kind === 'photo' && !facts.hubOpen;
 }
 
+function projectPageShown(facts: AskScopeFacts): boolean {
+  return facts.hubOpen && facts.hubPageProjectId !== null;
+}
+
 /**
  * The project a new set binds to, or null for the tabs. The offer names its own project. A photo in the editor names
- * its project, or none (the tabs): Ask's seated scope never outranks the photo on screen, or a set about the photo the
- * person is looking at would bind a project they left.
+ * its project, or none (the tabs), and the hub's project page names its project: Ask's seated scope never outranks
+ * what is on screen, or a set about what the person is looking at would bind a project they left.
  */
 function boundProjectFor(facts: AskScopeFacts, request: AskSetRequest): string | null {
   if (request.scope === 'tabs') return null;
   const projectId = request.offerProjectId
-    ?? (photoInEditor(facts)
-      ? shownProjectId(facts)
+    ?? (photoInEditor(facts) ? shownProjectId(facts)
+      : projectPageShown(facts) ? facts.hubPageProjectId
       : facts.seatedProjectId ?? shownProjectId(facts) ?? facts.hubRememberedProjectId);
   return projectId !== null && facts.liveProjectIds.has(projectId) ? projectId : null;
 }
@@ -237,6 +241,11 @@ export function judgeAskSet(
   if (photoInEditor(facts) && facts.shown.kind === 'photo') {
     if (binding.origin === 'hub') return { action: 'close', reason: 'photo-opened-over-hub-set' };
     return judgeShownPhoto(binding.projectId, facts.shown);
+  }
+  // The hub's project page decides, whatever photo sits behind the hub and whatever Ask's seat says.
+  if (projectPageShown(facts)) {
+    return facts.hubPageProjectId === binding.projectId
+      ? { action: 'keep', reason: 'project-page' } : { action: 'close', reason: 'other-project-page' };
   }
   return bothOldWatchers(binding, facts, reader);
 }

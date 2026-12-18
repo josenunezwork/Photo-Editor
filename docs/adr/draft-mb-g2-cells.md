@@ -27,6 +27,9 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
 - W1: with Ask still carrying one project and a photo of another project (or of none) open, "all of these" now means
   that photo's project (or the open tabs) and the set stays; before, it bound the old project and vanished before it
   showed. A request for the open tabs made while Ask is seated on a project now stays open; before, it closed at once.
+- W2: when the hub moves to another project's page, a set on the first project closes, even with one of its photos
+  open behind the hub; before, it stayed live but hidden, and Ask's header still named it. A set asked for on a
+  project's page belongs to that page's project, even if Ask still carried another one.
 
 ## What still may not happen
 

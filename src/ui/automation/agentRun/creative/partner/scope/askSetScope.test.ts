@@ -227,7 +227,7 @@ function* worlds(): Generator<World> {
 /** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
 type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
 /** Regions the module decides by the place rule. Each row fix adds its region. */
-const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside']);
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page']);
 
 function regionOf(w: World, binding: AskSetBinding): Region {
   if (binding.kind === 'tabs') return 'tabs';
@@ -261,7 +261,7 @@ function placeRule(w: World, binding: AskSetBinding): 'keep' | 'close' {
 
 /** Where a new set's binding is decided: a photo in the editor, the hub's project page, or neither. */
 type BindRegion = 'photo' | 'page' | 'nowhere';
-const BIND_MOVED: ReadonlySet<BindRegion> = new Set<BindRegion>(['photo', 'nowhere']);
+const BIND_MOVED: ReadonlySet<BindRegion> = new Set<BindRegion>(['photo', 'page', 'nowhere']);
 const bindRegionOf = (w: World): BindRegion => (!w.hubOpen && w.shown !== null ? 'photo' : w.hubOpen && w.hubPage !== null ? 'page' : 'nowhere');
 
 /**
@@ -516,8 +516,14 @@ const ROWS: readonly Row[] = [
   { id: 'row11-hub', world: ROW11, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },
   { id: 'row11-beside', world: ROW11, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },
 
-  { id: 'row12-hub', world: ROW12, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'known-wrong', intended: 'close' },
-  { id: 'row12-beside', world: ROW12, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'known-wrong', intended: 'close' },
+  // Another project's page in the hub closes the set, whatever photo sits behind the hub or Ask's seat says.
+  { id: 'row12-hub', world: ROW12, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok',
+    fixed: { by: 'W2', before: { action: 'keep', reason: 'nothing-shown' } } },
+  { id: 'row12-beside', world: ROW12, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok',
+    fixed: { by: 'W2', before: { action: 'keep', reason: 'nothing-shown' } } },
+  { id: 'row12-hub-stale-seat', world: { ...ROW11, seated: P }, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok',
+    fixed: { by: 'W2', before: { action: 'keep', reason: 'nothing-shown' } } },
+  { id: 'row12-typed-stale-seat', world: { ...ROW11, seated: P }, start: { request: typed, binding: hubOn(Q) }, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
 
   { id: 'row13-hub', world: at({ hubOpen: true, hubPage: P, remembered: P, pLive: false }), live: HUB_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
   { id: 'row13-beside', world: at({ shown: 'd1', pLive: false }), live: BESIDE_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },

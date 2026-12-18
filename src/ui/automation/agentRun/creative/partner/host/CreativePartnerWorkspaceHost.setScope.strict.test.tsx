@@ -332,6 +332,27 @@ describe('cells fixed by the place rule', () => {
     expect(effects.sets.at(-1)!.projectId).toBe(link?.projectId ?? null);
     expect(effects.clients).toBe(sentBefore);
   });
+
+  it('W2 row 12: a hub set on P closes when the hub moves to Q\'s page with a P photo behind it (before: it stayed live, hidden, with Ask\'s header still naming it)', { timeout: 30_000 }, async () => {
+    askApp.openPhoto('Jar 1', P_PHOTO);
+    askApp.openAsk();
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    await askApp.send(SET_WORDS);
+    await expectSetReviewStays();
+    const setLabel = ASK_SET_HEADER_COPY.project(P.name, REFS.length);
+    expect(screen.getAllByText(setLabel).length).toBeGreaterThan(0);
+    const sentBefore = effects.clients;
+    askApp.showProjectPage(Q.id);
+    expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
+    await waitFor(() => expect(askSetReview()).toBeNull());
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    // The set is gone, not hidden: Ask's header no longer names it, and the controller holds no set.
+    expect(screen.queryAllByText(setLabel)).toEqual([]);
+    expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null });
+    expect(effects.clients).toBe(sentBefore);
+  });
 });
 
 /**
@@ -350,25 +371,6 @@ describe('known-wrong cells, as the host behaves today', () => {
     await expectSetReviewStays();
     askApp.closePhoto();
     await waitFor(() => expect(askSetReview()).toBeNull());
-  });
-
-  it('known-wrong row 12: a hub set on P stays live when the hub moves to Q\'s page with a P photo behind it (intended: it closes)', { timeout: 30_000 }, async () => {
-    askApp.openPhoto('Jar 1', P_PHOTO);
-    askApp.openAsk();
-    askApp.showProjectPage(P.id);
-    askApp.openHubAsk(P.id);
-    renderAskHost();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    const setLabel = ASK_SET_HEADER_COPY.project(P.name, REFS.length);
-    expect(screen.getAllByText(setLabel).length).toBeGreaterThan(0);
-    askApp.showProjectPage(Q.id);
-    expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
-    // The review hides (the hub is open and Ask has no project), but the P set is still live: Ask's header still
-    // names it, and words would still go to it.
-    await waitFor(() => expect(askSetReview()).toBeNull());
-    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    expect(screen.getAllByText(setLabel).length).toBeGreaterThan(0);
   });
 });
 
