@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
 
@@ -44,20 +45,16 @@ export function ForgetDialog({ choice, drafts, kept, exportedNames, progress, on
       title={FORGET_COPY.title(choice)}
       tone="danger"
       footer={
+        // House order: the quiet third action far left, Cancel, then the one filled action right-most.
         <div aria-busy={working} className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          {working ? (
-            <p aria-live="polite" className="mr-auto text-[12px] leading-4 text-secondary" role="status">
-              {FORGET_COPY.working(progress.done, progress.total)}
-            </p>
-          ) : null}
-          <button aria-disabled={working} className={CONFIRM_DANGER_BUTTON_CLASS} onClick={unlessWorking(onPutBack)} type="button">
-            {FORGET_COPY.putBack(total)}
-          </button>
-          <button aria-disabled={working} className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={unlessWorking(onForgetOnly)} type="button">
+          <button aria-disabled={working} className={`${CONFIRM_CANCEL_BUTTON_CLASS} mr-auto`} onClick={unlessWorking(onForgetOnly)} type="button">
             {FORGET_COPY.forgetOnly}
           </button>
           <button aria-disabled={working} className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={unlessWorking(onCancel)} ref={cancelRef} type="button">
             {FORGET_COPY.cancel}
+          </button>
+          <button aria-disabled={working} className={CONFIRM_DANGER_BUTTON_CLASS} onClick={unlessWorking(onPutBack)} type="button">
+            {FORGET_COPY.putBack(total)}
           </button>
         </div>
       }
@@ -66,6 +63,13 @@ export function ForgetDialog({ choice, drafts, kept, exportedNames, progress, on
         <ul className="space-y-1 text-[12px] leading-5 text-secondary">
           {lines.map(line => <li key={line}>{line}</li>)}
         </ul>
+      ) : null}
+      {/* The last line of the body, not a seat in the footer: the buttons keep their places while photos go back. */}
+      {working ? (
+        <p aria-live="polite" className="mt-2 flex items-center gap-1.5 text-[12px] leading-4 text-secondary tabular-nums" role="status">
+          <BusyMark progress={progress.total ? progress.done / progress.total : null} size={12} />
+          {FORGET_COPY.working(progress.done, progress.total)}
+        </p>
       ) : null}
     </Dialog>
   );
