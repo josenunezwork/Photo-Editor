@@ -34,9 +34,12 @@ export function GroupEngineBoardLine({ projectId, jobId, onOpenAsk, lastSend }: 
   if (live === null && !lastSend) return null;
   const openAsk = onOpenAsk ?? openAgentWorkspace;
   const openFirst = live?.phase === 'done' ? live.onOpenFirst : undefined;
-  return <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px] leading-4" data-group-engine-board={live?.phase ?? 'last-send'}>
+  // The mark breathes only in the two phases where photos are with the image engine; waiting on the person, done,
+  // stopped and the record of an earlier send keep the still mark.
+  const working = live?.phase === 'first-sending' || live?.phase === 'rest-sending';
+  return <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px] leading-4" data-group-engine-board={live?.phase ?? 'last-send'}>
     <p role="status" className="numeric inline-flex min-w-0 items-center gap-1.5 text-secondary">
-      <AskMark size={14} />
+      {working ? <AskMark size={14} live={{ working: true }} /> : <AskMark size={14} />}
       <span className="min-w-0">{live ? liveSentence(live) : lastSend ? COPY.lastSend(lastSend.count, groupEngineSendDate(lastSend.at), lastSend.spentMicros) : null}</span>
     </p>
     {live === null ? null : openFirst

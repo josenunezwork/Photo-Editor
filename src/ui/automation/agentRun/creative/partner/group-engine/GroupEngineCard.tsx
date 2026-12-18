@@ -1,7 +1,9 @@
-import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import type { GroupEngineCardView, GroupEngineMemberView } from '@/lib/automation/project/groupEngine';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { GROUP_ENGINE_COPY as COPY } from './groupEngineCopy';
 
 export interface GroupEngineCardProps {
@@ -21,7 +23,50 @@ export interface GroupEngineCardProps {
 const THUMBNAILS = 6;
 const CARD = 'grid shrink-0 gap-1.5 border-b border-border bg-panel-raised px-3 py-2 text-[12px] leading-4 text-primary';
 const ROW = 'flex flex-wrap items-center gap-2';
-const THUMB = 'h-10 w-10 shrink-0 rounded bg-input';
+const THUMB = 'mo-reveal h-10 w-10 shrink-0 rounded bg-input';
+/** The sentence of a wait, behind the mark that turns while the image engine works. */
+const WAIT = 'flex items-center gap-2';
+/**
+ * One phase's whole content, rising in once when the phase begins. It is in the page and pressable from its first
+ * frame. `--mo-i` is pinned to 0 here because the property inherits: a stagger set anywhere above the card would
+ * otherwise hold this block, and with it the approval's sentences and buttons, unseen for a moment. Do not stagger
+ * a sentence or a button inside it either.
+ */
+const PHASE = 'grid gap-1.5 mo-reveal';
+const NO_STAGGER = { '--mo-i': 0 } as CSSProperties;
+const stagger = (index: number) => ({ '--mo-i': index }) as CSSProperties;
+/** Holds a label's button at the width of `data-reserve`, so Show Names and Hide Names do not move what is beside them. */
+const RESERVE = 'inline-grid after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]';
+/**
+ * Marks the one control of a phase that takes focus when the focused button leaves the card. Only a stop or Open the
+ * First may carry it, never a button that approves or sends: a key press meant for the button that just left would
+ * land on whatever holds focus next.
+ */
+const HOLD = { 'data-group-engine-hold': 'true' } as const;
+
+/**
+ * Keeps the keyboard's place in the card. A pressed button that leaves (Try It gives way to Stop) takes focus with
+ * it and the browser reports no blur, so `inside` still says the card had focus and `hand` gives it to the `HOLD`
+ * control. Enter repeats while it is held down, and a repeat would press the control that just took focus (hold
+ * Enter on Try It and the run would stop), so the card drops repeated Enter presses; a fresh press always counts.
+ */
+function useHeldFocus() {
+  const card = useRef<HTMLDivElement>(null);
+  const inside = useRef(false);
+  const hand = useCallback(() => {
+    const root = card.current;
+    if (!inside.current || root === null || root.contains(document.activeElement)) return;
+    inside.current = false;
+    root.querySelector<HTMLElement>('button[data-group-engine-hold]')?.focus();
+  }, []);
+  const props = {
+    ref: card,
+    onFocus: () => { inside.current = true; },
+    onBlur: (event: FocusEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget)) inside.current = false; },
+    onKeyDownCapture: (event: KeyboardEvent<HTMLDivElement>) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); },
+  };
+  return { props, hand };
+}
 
 /**
  * What the offer may show. `approve` is the only one with a button that agrees to a send, and it needs every fact
@@ -50,13 +95,13 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
   return <>
     <div className={ROW}>
       {members.slice(0, THUMBNAILS).map((member, index) => member.thumbUrl
-        ? <img key={`${member.refId}-${index.toString()}`} src={member.thumbUrl} alt={member.name} title={member.name} decoding="async" className={`${THUMB} object-cover`} />
-        : <span key={`${member.refId}-${index.toString()}`} role="img" aria-label={member.name} title={member.name} className={`${THUMB} border border-border`} />)}
+        ? <img key={`${member.refId}-${index.toString()}`} src={member.thumbUrl} alt={member.name} title={member.name} decoding="async" className={`${THUMB} object-cover`} style={stagger(index)} />
+        : <span key={`${member.refId}-${index.toString()}`} role="img" aria-label={member.name} title={member.name} className={`${THUMB} border border-border`} style={stagger(index)} />)}
       {hidden > 0 ? <span className="numeric text-secondary">{COPY.more(hidden)}</span> : null}
       <button type="button" className={`${ASK_CONTROL_CLASS} ml-auto`} aria-expanded={open} aria-controls={open ? listId : undefined}
-        onClick={() => setOpen(value => !value)}>{open ? COPY.hideNames : COPY.showNames}</button>
+        onClick={() => setOpen(value => !value)}><span className={RESERVE} data-reserve={COPY.showNames}>{open ? COPY.hideNames : COPY.showNames}</span></button>
     </div>
-    {open ? <ul id={listId} data-group-engine-names="true" className="max-h-32 overflow-y-auto overscroll-contain break-words text-[12px] leading-4 text-secondary">
+    {open ? <ul id={listId} data-group-engine-names="true" className="mo-reveal max-h-32 overflow-y-auto overscroll-contain break-words text-[12px] leading-4 text-secondary">
       {members.map((member, index) => <li key={`${member.refId}-${index.toString()}`}>{member.name}</li>)}
     </ul> : null}
   </>;
@@ -65,11 +110,14 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
 /**
  * The first result and the choice about the rest. "Send the Other N" is drawn only once the picture has loaded and
  * the driver has taken that report (`first.shown`); a picture that is missing or fails to load says so, and the card
- * then offers only to show it again or to stop.
+ * then offers only to show it again or to stop. The picture's box is there before its pixels are, so the card does
+ * not jump when they load.
  */
-function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirst }: {
+function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onButtonLeft }: {
   readonly view: GroupEngineCardView;
   readonly nameId: string;
+  /** Try Showing It Again leaves once pressed; the card then keeps the keyboard's place. */
+  readonly onButtonLeft: () => void;
 } & Pick<GroupEngineCardProps, 'onRelease' | 'onFirstShown' | 'onStop' | 'onOpenFirst'>): ReactElement {
   const first = view.first;
   const url = first?.resultUrl ?? null;
@@ -79,9 +127,11 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
   const shown = url !== null && !failed && first?.shown === true;
   const name = first?.name ?? null;
   const sentence = url === null ? COPY.firstNotReady(name) : failed ? COPY.firstNotShown(name) : shown ? COPY.firstShown(name) : COPY.firstLoading(name);
+  // Only on `failed`: when Send the Other N leaves because the picture changed, focus is not moved to a stop.
+  useEffect(onButtonLeft, [onButtonLeft, failed]);
   return <>
     {url !== null && !failed
-      ? <img key={`${url}-${attempt.toString()}`} src={url} alt={first?.name ?? ''} decoding="async" className="w-60 max-w-full rounded bg-input"
+      ? <img key={`${url}-${attempt.toString()}`} src={url} alt={first?.name ?? ''} decoding="async" className="mo-reveal aspect-square w-60 max-w-full rounded bg-input object-contain"
         onLoad={() => { onFirstShown(url); }} onError={() => { setFailedUrl(url); }} />
       : null}
     <div className={`${ROW} justify-between`}>
@@ -92,7 +142,7 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
     <div className={ROW}>
       {shown && view.notSent > 0 ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onRelease}>{COPY.release(view.notSent)}</button> : null}
       {failed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setFailedUrl(null); setAttempt(value => value + 1); }}>{COPY.showAgain}</button> : null}
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopHere}</button>
+      <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopHere}</button>
     </div>
   </>;
 }
@@ -101,15 +151,23 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
  * The approval for sending a group of photos to the image engine, and what happened after. Props in, callbacks out:
  * it sends nothing and decides nothing. The button that sends the rest exists only in `first-shown`, and there only
  * once the first result's picture has loaded, so nothing on the card can release them before the person saw it.
+ * A mark turns only while the image engine is working (`first-sending`, `rest-sending`), and it fills only by results
+ * that came back; a finished or stopped card shows none.
  */
 export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
   const spent = view.spentMicros === null ? null : generalImageMoney(view.spentMicros);
-  const card = (children: ReactNode) => <div role="group" aria-labelledby={nameId} data-group-engine-card={view.phase} className={CARD}>{children}</div>;
+  const focus = useHeldFocus();
+  const handFocus = focus.hand;
+  useEffect(handFocus, [handFocus, view.phase]);
+  // The card stays one element; only the phase's content is keyed, so each phase arrives once and the card does not.
+  const card = (children: ReactNode) => <div role="group" aria-labelledby={nameId} data-group-engine-card={view.phase} className={CARD} {...focus.props}>
+    <div key={view.phase} data-group-engine-phase={view.phase} className={PHASE} style={NO_STAGGER}>{children}</div>
+  </div>;
   const openFirst = view.cameBack > 0
-    ? <div className={ROW}><button type="button" className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>
+    ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>
     : null;
 
   switch (view.phase) {
@@ -124,7 +182,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
         {block === 'approve' ? <>
           <p>{COPY.goesTo(view.recipients ?? '')}</p>
           {COPY.sharing(view.sharePreviews, view.wholePhotos).map(sentence => <p key={sentence}>{sentence}</p>)}
-          <p>{COPY.upTo(generalImageMoney(view.mostMicros ?? 0), count)}</p>
+          <p className="numeric">{COPY.upTo(generalImageMoney(view.mostMicros ?? 0), count)}</p>
           {count > 1 ? <p>{COPY.firstBeforeRest}</p> : null}
         </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>
@@ -136,19 +194,26 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
     }
     case 'first-sending':
       return card(<>
-        <p id={nameId} role="status">{COPY.workingOnFirst(view.first?.name ?? null)}</p>
-        <div className={ROW}><button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button></div>
+        <div className={WAIT}>
+          <EnergyMark view={energyView('working')} />
+          <p id={nameId} role="status" className="min-w-0">{COPY.workingOnFirst(view.first?.name ?? null)}</p>
+        </div>
+        <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button></div>
       </>);
     case 'first-shown':
-      return card(<FirstResult view={view} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} />);
+      return card(<FirstResult view={view} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} onButtonLeft={handFocus} />);
     case 'rest-sending':
       return card(<>
-        <p id={nameId} role="status">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>
-        <div className={ROW}><button type="button" className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button></div>
+        <div className={WAIT}>
+          {/* The ring fills by results that came back, the only progress the card can vouch for. */}
+          <EnergyMark view={energyView('working', view.cameBack / count)} />
+          <p id={nameId} role="status" className="numeric min-w-0">{[COPY.backSoFar(view.cameBack, count), ...(spent === null ? [] : [COPY.spentSoFar(spent)])].join(' ')}</p>
+        </div>
+        <div className={ROW}><button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button></div>
       </>);
     case 'done':
       return card(<>
-        <p id={nameId} role="status">{[
+        <p id={nameId} role="status" className="numeric">{[
           COPY.made(view.cameBack),
           ...(view.failed > 0 ? [COPY.didNotComeBack(view.failed)] : []),
           ...(spent === null ? [] : [COPY.spent(spent)]),
@@ -157,9 +222,11 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
       </>);
     case 'stopped':
       return card(<>
-        <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent)}</p>
-        {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack)}</p> : null}
-        {spent === null ? null : <p>{COPY.spent(spent)}</p>}
+        <div className="numeric grid gap-0.5">
+          <p id={nameId} role="status">{COPY.stopped(view.stop?.cause ?? 'person', view.stop?.why, view.notSent)}</p>
+          {view.cameBack > 0 ? <p>{COPY.cameBack(view.cameBack)}</p> : null}
+          {spent === null ? null : <p>{COPY.spent(spent)}</p>}
+        </div>
         {openFirst}
       </>);
   }

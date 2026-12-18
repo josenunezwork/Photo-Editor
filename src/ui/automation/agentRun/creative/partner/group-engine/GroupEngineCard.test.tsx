@@ -170,6 +170,21 @@ describe('GroupEngineCard: the offer', () => {
   });
 });
 
+describe('GroupEngineCard: the words are fixed', () => {
+  // Pinned from the card before any mark or motion was added: this card is the approval to send photos and spend
+  // money, so finish work around it must leave every word where it was.
+  it.each<[string, Partial<GroupEngineCardView>, string]>([
+    ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
+    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40.Try ItNot Now'],
+    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review in Image Engine…Not Now'],
+    ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
+    ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],
+  ])('the offer card reads the same, byte for byte: %s', (_, overrides, text) => {
+    mount(makeView(overrides));
+    expect(screen.getByRole('group').textContent).toBe(text);
+  });
+});
+
 describe('GroupEngineCard: the first one, then the rest', () => {
   it('says which photo is being worked on, and Stop is the person’s stop', () => {
     const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11 }));
@@ -339,6 +354,235 @@ describe('GroupEngineCard: stopped', () => {
   });
 });
 
+describe('GroupEngineCard: marks and motion around the words', () => {
+  const first = members(12)[0]!;
+  const PHASES: readonly [GroupRunPhase, Partial<GroupEngineCardView>][] = [
+    ['offered', {}],
+    ['first-sending', { notSent: 11 }],
+    ['first-shown', { cameBack: 1, notSent: 11 }],
+    ['rest-sending', { cameBack: 3, notSent: 0, spentMicros: 210_000 }],
+    ['done', { cameBack: 12, notSent: 0, spentMicros: 840_000 }],
+    ['stopped', { cameBack: 3, notSent: 9, spentMicros: 210_000, stop: { cause: 'not-right' } }],
+  ];
+  const cardElement = () => document.querySelector<HTMLElement>('[data-group-engine-card]')!;
+  const phaseElement = () => document.querySelector<HTMLElement>('[data-group-engine-phase]')!;
+  const marks = () => document.querySelectorAll('[data-energy-mark]');
+
+  it.each(PHASES)('a mark turns only while the image engine works: %s', (phase, overrides) => {
+    mount(makeView({ phase, ...overrides }));
+    const working = phase === 'first-sending' || phase === 'rest-sending';
+    expect(marks()).toHaveLength(working ? 1 : 0);
+    if (!working) return;
+    const mark = marks()[0]!;
+    expect(mark.getAttribute('data-energy-mark')).toBe('working');
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    // The mark sits beside the sentence, not in it: the status keeps its own words and the card's name.
+    const status = screen.getByRole('status');
+    expect(status.contains(mark)).toBe(false);
+    expect(status.parentElement).toBe(mark.parentElement);
+    expect(cardElement().getAttribute('aria-labelledby')).toBe(status.id);
+  });
+
+  it('the ring fills only by results that came back', () => {
+    mount(makeView({ phase: 'first-sending', notSent: 11 }));
+    expect(marks()[0]!.hasAttribute('data-energy-progress')).toBe(false);
+    cleanup();
+    mount(makeView({ phase: 'rest-sending', cameBack: 0, notSent: 0 }));
+    expect(marks()[0]!.hasAttribute('data-energy-progress')).toBe(false);
+    cleanup();
+    mount(makeView({ phase: 'rest-sending', cameBack: 3, notSent: 0 }));
+    expect(marks()[0]!.getAttribute('data-energy-progress')).toBe('known');
+    expect(document.querySelector<HTMLElement>('[data-energy-mark]')!.style.getPropertyValue('--energy-arc')).toBe('0.25');
+  });
+
+  it('each phase arrives once as a whole block; the card itself stays', () => {
+    const { handlers, rerender } = mount(makeView());
+    const card = cardElement();
+    let block = phaseElement();
+    expect(card.children).toHaveLength(1);
+    expect(block.className.split(' ')).toContain('mo-reveal');
+    for (const [phase, overrides] of PHASES.slice(1)) {
+      rerender(<GroupEngineCard view={makeView({ phase, ...overrides })} {...handlers} />);
+      expect(cardElement()).toBe(card);
+      expect(phaseElement()).not.toBe(block);
+      block = phaseElement();
+      expect(block.getAttribute('data-group-engine-phase')).toBe(phase);
+      expect(block.className.split(' ')).toContain('mo-reveal');
+      expect(block.style.getPropertyValue('--mo-i')).toBe('0');
+    }
+  });
+
+  it('nothing arrives twice inside a phase: the first picture is not drawn again when it is counted as shown', () => {
+    const view = (shown: boolean) => makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:first-result', shown } });
+    const { handlers, rerender } = mount(view(false));
+    const block = phaseElement();
+    const picture = screen.getByRole('img', { name: 'Dark mug' });
+    fireEvent.load(picture);
+    rerender(<GroupEngineCard view={view(true)} {...handlers} />);
+    expect(phaseElement()).toBe(block);
+    expect(screen.getByRole('img', { name: 'Dark mug' })).toBe(picture);
+    expect(handlers.onFirstShown).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Partial<GroupEngineCardView>]>([
+    ['twelve photos', {}],
+    ['one photo', { members: members(1) }],
+  ])('no sentence or button of the approval waits its turn: %s', (_, overrides) => {
+    mount(makeView(overrides));
+    expect(phaseElement().style.getPropertyValue('--mo-i')).toBe('0');
+    const parts = [...cardElement().querySelectorAll<HTMLElement>('h3, p, button, button *')];
+    expect(parts.filter(part => part.tagName === 'P').length).toBeGreaterThanOrEqual(4);
+    for (const part of parts) {
+      expect(part.className.split(' ')).not.toContain('mo-reveal');
+      expect(part.style.getPropertyValue('--mo-i')).toBe('');
+      expect(part.hasAttribute('disabled')).toBe(false);
+      expect(part.hasAttribute('aria-disabled')).toBe(false);
+    }
+  });
+
+  it('thumbnails arrive one after another, and a photo with no thumbnail keeps its bordered square', () => {
+    mount(makeView());
+    const thumbnails = screen.getAllByRole('img');
+    expect(thumbnails).toHaveLength(6);
+    thumbnails.forEach((thumbnail, index) => {
+      expect(thumbnail.className.split(' ')).toContain('mo-reveal');
+      expect(thumbnail.style.getPropertyValue('--mo-i')).toBe(index.toString());
+    });
+    expect(thumbnails[1]!.tagName).toBe('SPAN');
+    expect(thumbnails[1]!.className.split(' ')).toEqual(expect.arrayContaining(['border', 'border-border', 'h-10', 'w-10']));
+  });
+
+  it('the first picture has its box before its pixels', () => {
+    mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:first-result', shown: false } }));
+    expect(screen.getByRole('img', { name: 'Dark mug' }).className.split(' '))
+      .toEqual(expect.arrayContaining(['mo-reveal', 'aspect-square', 'w-60', 'max-w-full', 'object-contain', 'bg-input']));
+  });
+
+  it('counts hold still: tabular figures on every sentence that counts', () => {
+    mount(makeView());
+    expect(screen.getByText('Up to $1.40 for all 12.').className.split(' ')).toContain('numeric');
+    for (const [phase, overrides] of PHASES.slice(3)) {
+      cleanup();
+      mount(makeView({ phase, ...overrides }));
+      expect(screen.getByRole('status').closest('.numeric')).not.toBeNull();
+    }
+  });
+
+  it('Show Names and Hide Names keep one width, and the names arrive', () => {
+    mount(makeView());
+    const label = () => screen.getByRole('button', { name: /Names$/ }).firstElementChild as HTMLElement;
+    expect(label().getAttribute('data-reserve')).toBe('Show Names');
+    expect(label().className.split(' ')).toEqual(expect.arrayContaining(['inline-grid', 'after:invisible', 'after:h-0', 'after:overflow-hidden', 'after:content-[attr(data-reserve)]']));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Names' }));
+    expect(label().textContent).toBe('Hide Names');
+    expect(label().getAttribute('data-reserve')).toBe('Show Names');
+    expect(screen.getByRole('list').className.split(' ')).toContain('mo-reveal');
+  });
+
+  it('a stopped run reads as one statement of up to three lines', () => {
+    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }));
+    const statement = screen.getByRole('status').parentElement!;
+    expect(statement.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-0.5']));
+    expect([...statement.children].map(line => line.textContent)).toEqual(['Stopped. 9 photos were not sent.', '3 came back. Open each to keep it.', '$0.21 spent.']);
+    expect(within(statement).queryByRole('button')).toBeNull();
+    cleanup();
+    mount(makeView({ phase: 'stopped', stop: { cause: 'first-failed' }, cameBack: 0, notSent: 11 }));
+    expect(screen.getByRole('status').parentElement!.children).toHaveLength(1);
+  });
+});
+
+describe('GroupEngineCard: the keyboard keeps its place', () => {
+  const first = members(12)[0]!;
+  const sending = makeView({ phase: 'first-sending', notSent: 11 });
+  const back = (shown: boolean) => makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:first-result', shown } });
+  const focused = () => document.activeElement?.textContent;
+
+  it('hands focus from the pressed button to the stop that took its place, through every phase', () => {
+    const { handlers, rerender } = mount(makeView());
+    const show = (view: GroupEngineCardView) => { rerender(<GroupEngineCard view={view} {...handlers} />); };
+    screen.getByRole('button', { name: 'Try It on 12' }).focus();
+    show(sending);
+    expect(focused()).toBe('Stop');
+    show(back(false));
+    expect(focused()).toBe('Stop Here');
+    // Send the Other 11 arriving does not take focus: nothing the card does puts a send under the person's finger.
+    show(back(true));
+    expect(screen.getByRole('button', { name: 'Send the Other 11' })).toBeTruthy();
+    expect(focused()).toBe('Stop Here');
+    screen.getByRole('button', { name: 'Send the Other 11' }).focus();
+    show(makeView({ phase: 'rest-sending', cameBack: 1, notSent: 0 }));
+    expect(focused()).toBe('Stop the Rest');
+    show(makeView({ phase: 'done', cameBack: 12, notSent: 0 }));
+    expect(focused()).toBe('Open the First');
+    expect(handlers.onStop).not.toHaveBeenCalled();
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+    expect(handlers.onOpenFirst).not.toHaveBeenCalled();
+  });
+
+  it('takes no focus the person did not have in the card', () => {
+    const { handlers, rerender } = mount(makeView());
+    rerender(<GroupEngineCard view={sending} {...handlers} />);
+    expect(document.activeElement).toBe(document.body);
+    // Focus that the person moved out of the card stays where they put it.
+    const outside = document.body.appendChild(document.createElement('button'));
+    screen.getByRole('button', { name: 'Stop' }).focus();
+    outside.focus();
+    rerender(<GroupEngineCard view={back(false)} {...handlers} />);
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
+  it('keeps the place when Try Showing It Again leaves, and when a stopped run has nothing to open leaves focus alone', () => {
+    const { handlers, rerender } = mount(back(false));
+    fireEvent.error(screen.getByRole('img', { name: 'Dark mug' }));
+    const again = screen.getByRole('button', { name: 'Try Showing It Again' });
+    again.focus();
+    fireEvent.click(again);
+    expect(screen.queryByRole('button', { name: 'Try Showing It Again' })).toBeNull();
+    expect(focused()).toBe('Stop Here');
+    rerender(<GroupEngineCard view={makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 0, notSent: 11 })} {...handlers} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('when Send the Other N leaves because the picture changed, focus is not moved onto a stop', () => {
+    const { handlers, rerender } = mount(back(true));
+    screen.getByRole('button', { name: 'Send the Other 11' }).focus();
+    rerender(<GroupEngineCard view={makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:second-result', shown: false } })} {...handlers} />);
+    expect(screen.queryByRole('button', { name: /^Send the Other/ })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each<[string, GroupEngineCardView]>([
+    ['offered', makeView()],
+    ['offered, connect first', makeView({ recipients: null })],
+    ['first-sending', sending],
+    ['first-shown, loading', back(false)],
+    ['first-shown', back(true)],
+    ['rest-sending', makeView({ phase: 'rest-sending', cameBack: 3, notSent: 0 })],
+    ['done', makeView({ phase: 'done', cameBack: 12, notSent: 0 })],
+    ['stopped', makeView({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 2, notSent: 10 })],
+  ])('only a stop or Open the First can be handed focus, never a button that approves or sends: %s', (_, view) => {
+    mount(view);
+    const holds = [...document.querySelectorAll('[data-group-engine-hold]')].map(button => button.textContent);
+    expect(holds.length).toBeLessThanOrEqual(1);
+    for (const label of holds) expect(['Stop', 'Stop Here', 'Stop the Rest', 'Open the First']).toContain(label);
+    for (const button of screen.getAllByRole('button')) {
+      if (/^(Try It|Send the Other)/.test(button.textContent)) expect(button.hasAttribute('data-group-engine-hold')).toBe(false);
+    }
+  });
+
+  it('a held Enter is one press: its repeats do not reach the button that just took focus', () => {
+    mount(sending);
+    const stop = screen.getByRole('button', { name: 'Stop' });
+    // fireEvent answers false when the event's default (pressing the button) was prevented.
+    expect(fireEvent.keyDown(stop, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(stop, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(stop, { key: ' ', repeat: true })).toBe(true);
+    expect(fireEvent.keyDown(stop, { key: 'Tab', repeat: true })).toBe(true);
+  });
+});
+
 describe('GroupEngineCard: props in, callbacks out', () => {
   it('imports no controller, store or engine runtime', () => {
     const source = readFileSync('src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx', 'utf8');
@@ -348,6 +592,8 @@ describe('GroupEngineCard: props in, callbacks out', () => {
       '@/lib/automation/project/groupEngine',
       '@/ui/automation/agentRun/creative/partner/askCopy',
       '@/ui/automation/agentRun/generalImage/generalImageMoney',
+      '@/ui/primitives/energy',
+      '@/ui/primitives/energyEdge',
       'react',
     ]);
     expect(source).toMatch(/import type \{[^}]+\} from '@\/lib\/automation\/project\/groupEngine'/);
