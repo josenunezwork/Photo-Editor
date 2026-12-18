@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "be8f5e290729cb1c4d93aa15700ff97795e6022f",
-  "editorRevision": "be8f5e290729cb1c4d93aa15700ff97795e6022f",
+  "qualifiedBase": "15cf338be1c1e4de290513c16aa6b21f7e73f0ba",
+  "editorRevision": "15cf338be1c1e4de290513c16aa6b21f7e73f0ba",
   "files": [
     {
       "path": "index.html",
@@ -19366,8 +19366,8 @@
     },
     {
       "path": "src/ui/projects/away/quitMarker.ts",
-      "sha256": "1e5ecb37d4b64fd86094ae3ac0082e4752f669629376d9c2c52ed1edac678ce0",
-      "bytes": 3300
+      "sha256": "43fb02109fedae9b4abb522739e1ba3f5bddba74ad5d77c07b7e4ae451e15978",
+      "bytes": 3383
     },
     {
       "path": "src/ui/projects/away/reshot.ts",
