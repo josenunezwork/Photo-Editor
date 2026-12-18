@@ -311,30 +311,34 @@ describe('the repeat offer under an engine fix kept in the real Ask host under S
 });
 
 /**
- * Today's outcome in the cells the scope design marks wrong. Each test pins what the host does now and is tagged
- * `known-wrong`: the lane that fixes the cell flips its assertion to the intended outcome named beside it.
+ * Cells the place rule fixed. Each test names the fix, and what the person saw before it.
  */
-describe('known-wrong cells, as the host behaves today', () => {
+describe('cells fixed by the place rule', () => {
   it.each([
-    ['row 5: a photo of no project', undefined],
-    ['row 6: a Q photo', Q_PHOTO],
-  ] as const)('known-wrong %s with Ask still carrying P\'s scope: a typed set binds P and is retired before it shows (intended: it follows the photo on screen)', { timeout: 30_000 }, async (_, link) => {
+    ['row 5: a photo of no project', undefined, 'Elsewhere', '1 photo'],
+    ['row 6: a Q photo', Q_PHOTO, 'Bottle 1', '1 photo · Bottles'],
+  ] as const)('W1 %s with Ask still carrying P\'s scope: a typed set follows the photo on screen and stays (before: it bound P and was retired before it showed)', { timeout: 30_000 }, async (_, link, tile, label) => {
     askApp.showProjectPage(P.id);
     askApp.openAsk();
     renderAskHost();
     askApp.openPhoto('Elsewhere', link);
     expect(scope().projectScopeId).toBe(P.id);
+    const sentBefore = effects.clients;
     await askApp.send(SET_WORDS);
-    // The set bound P as started in project scope while a photo is shown, so the scope watcher retired it during
-    // its first read: the read finished, nothing opened, and no review was drawn.
-    await waitFor(() => expect(effects.thumbnailReads.length).toBeGreaterThan(0), { timeout: 10_000 });
-    await act(async () => { await Promise.all(effects.thumbnailReads); });
-    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    expect(effects.sets.length).toBeGreaterThan(0);
-    expect(effects.sets.some(set => set.open || set.started)).toBe(false);
-    expect(askSetReview()).toBeNull();
+    await expectSetReviewStays();
+    expect(askSetReview()!.textContent).toContain(tile);
+    expect(askSetReview()!.textContent).toContain(label);
+    expect(askSetReview()!.textContent).not.toContain('Jar');
+    expect(effects.sets.at(-1)!.projectId).toBe(link?.projectId ?? null);
+    expect(effects.clients).toBe(sentBefore);
   });
+});
 
+/**
+ * Today's outcome in the cells the scope design marks wrong. Each test pins what the host does now and is tagged
+ * `known-wrong`: the lane that fixes the cell flips its assertion to the intended outcome named beside it.
+ */
+describe('known-wrong cells, as the host behaves today', () => {
   it('known-wrong row 10: a set beside a P photo reached while the hub remembers Q closes when the photo tab closes (intended: it stays)', { timeout: 30_000 }, async () => {
     askApp.openPhoto('Earlier photo');
     askApp.openAsk();

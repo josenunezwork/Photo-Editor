@@ -1,0 +1,34 @@
+# ADR draft — An Ask set belongs to the project on screen, and closes only when the person is in another project
+
+Status: draft (lane mb-g2-cells, 2026-12-18). Decided by the owner, who approved replacing the set scope rule Ask
+shipped with the place rule below, and approved that how a set was started stops mattering. Builds on
+[ADR 0308](0308-the-ask-set-controller-may-be-split-so-the-set-s-scope-rule.md), which gave the rule one owner,
+`src/ui/automation/agentRun/creative/partner/scope/askSetScope.ts`. The integrator numbers it.
+
+## Context
+
+Ask works on several photos at once as a set. Which project a set belongs to, and when a live set closes, used to be
+decided by two watchers that disagreed, plus Ask's remembered project scope, which could outrank the photo on screen.
+The person saw sets bind a project they had left, vanish as they appeared, or stay live on another project's page.
+
+## Decision
+
+1. A set belongs to one project, or to the open tabs. A new set's project comes from what is on screen: the offer's
+   own project, else the hub's project page, else the project of the photo in the editor. A photo of no project
+   makes a set request about the open tabs. Ask's remembered scope never outranks what is on screen.
+2. A set stays while the person is in its project, or while Ask's own work holds the editor. It closes only for
+   another project's page or photo, a photo of no project, or a deleted project.
+3. A set is never closed by the facts it was opened under.
+4. Closing only stops work. It sends nothing, spends nothing, keeps nothing and undoes nothing. Nothing about what is
+   sent to the image engine, the approval before a group run, Stop, spend limits, Keep or Undo changes.
+
+## What changed for the person, one fix at a time
+
+- W1: with Ask still carrying one project and a photo of another project (or of none) open, "all of these" now means
+  that photo's project (or the open tabs) and the set stays; before, it bound the old project and vanished before it
+  showed. A request for the open tabs made while Ask is seated on a project now stays open; before, it closed at once.
+
+## What still may not happen
+
+- A set may not stay live on another project's photo while its engine sends go on to its own project's photos unseen.
+- Closing a set may not send, spend, keep or undo anything.

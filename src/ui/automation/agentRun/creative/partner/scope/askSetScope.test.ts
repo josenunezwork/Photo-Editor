@@ -219,8 +219,70 @@ function* worlds(): Generator<World> {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The place rule, written out from its sentences rather than from the module. Regions the module has moved to it are
+// checked against it on every combination of facts; the rest are still checked against the oracle.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
+type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
+/** Regions the module decides by the place rule. Each row fix adds its region. */
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside']);
+
+function regionOf(w: World, binding: AskSetBinding): Region {
+  if (binding.kind === 'tabs') return 'tabs';
+  if (!(w.pLive || binding.projectId !== P)) return 'gone';
+  if (w.ownLease || w.storeHold || w.viewBusy) return 'hold';
+  if (!w.hubOpen && w.shown !== null) return binding.origin === 'hub' ? 'photo-hub' : 'photo-beside';
+  if (w.hubOpen && w.hubPage !== null) return 'page';
+  return w.hubOpen ? 'hub-no-page' : 'nothing-shown';
+}
+
+/**
+ * A set belongs to one project, or to the open tabs. It stays while the person is in its project: the hub shows that
+ * project's page, the editor shows any photo of it, or nothing is shown. It closes for another project's page or
+ * photo, a photo of no project, or a deleted project. While Ask's own work holds the editor only a deleted project, or
+ * a photo of another project shown in the editor, closes it. A tabs set closes when Ask is seated on another project.
+ */
+function placeRule(w: World, binding: AskSetBinding): 'keep' | 'close' {
+  if (binding.kind === 'tabs') return w.seated === null || w.seated === binding.seatedProjectId ? 'keep' : 'close';
+  if (!(w.pLive || binding.projectId !== P)) return 'close';
+  const shownProject = w.shown === null ? null : PHOTO_PROJECT[w.shown];
+  if (w.ownLease || w.storeHold) {
+    return !w.hubOpen && shownProject !== null && shownProject !== binding.projectId ? 'close' : 'keep';
+  }
+  if (!w.hubOpen && w.shown !== null) {
+    if (binding.origin === 'hub' && !MOVED.has('photo-hub')) return 'close';
+    return shownProject === binding.projectId ? 'keep' : 'close';
+  }
+  if (w.hubOpen && w.hubPage !== null) return w.hubPage === binding.projectId ? 'keep' : 'close';
+  return 'keep';
+}
+
+/** Where a new set's binding is decided: a photo in the editor, the hub's project page, or neither. */
+type BindRegion = 'photo' | 'page' | 'nowhere';
+const BIND_MOVED: ReadonlySet<BindRegion> = new Set<BindRegion>(['photo', 'nowhere']);
+const bindRegionOf = (w: World): BindRegion => (!w.hubOpen && w.shown !== null ? 'photo' : w.hubOpen && w.hubPage !== null ? 'page' : 'nowhere');
+
+/**
+ * The binding from what is on screen: the offer's project, else the photo in the editor's project (a photo of no
+ * project means the tabs), else the hub's project page, else Ask's seat, a photo behind the hub, or the hub's
+ * remembered project. A set started beside a photo records it.
+ */
+function placeBinding(w: World, request: AskSetRequest): AskSetBinding {
+  const live = (id: string | null) => (id !== null && (id !== P || w.pLive) ? id : null);
+  const shownProject = w.shown === null ? null : PHOTO_PROJECT[w.shown];
+  const region = bindRegionOf(w);
+  const projectId = request.scope === 'tabs' ? null : live(request.offerProjectId
+    ?? (region === 'photo' ? shownProject
+      : region === 'page' && BIND_MOVED.has('page') ? w.hubPage : w.seated ?? shownProject ?? w.remembered));
+  if (projectId === null) return { kind: 'tabs', seatedProjectId: w.seated };
+  const beside = region === 'photo';
+  return { kind: 'project', projectId, origin: beside ? 'beside-photo' : 'hub', besideDocumentId: beside ? w.shown : null, via: request.via };
+}
+
 const LIVE_BINDINGS: readonly AskSetBinding[] = [
-  { kind: 'tabs' },
+  { kind: 'tabs', seatedProjectId: null },
   { kind: 'project', projectId: P, origin: 'hub', besideDocumentId: null, via: 'typed' },
   { kind: 'project', projectId: P, origin: 'beside-photo', besideDocumentId: 'd1', via: 'offer' },
 ];
@@ -241,20 +303,22 @@ describe('as-shipped rules agree with the shipped watchers on every combination 
     let cells = 0;
     const disagreements: string[] = [];
     for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
+      if (MOVED.has(regionOf(w, binding))) continue;
       cells += 1;
       const oracle = oracleWorldOf(w, binding);
       const expected = oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle);
       const verdict = judgeAskSet(binding, factsOf(w), 'as-shipped');
       if ((verdict.action === 'close') !== expected) disagreements.push(`${binding.kind}/${binding.kind === 'project' ? binding.origin : ''} ${describeWorld(w)}`);
     }
-    expect(cells).toBeGreaterThan(6000);
+    expect(cells).toBeGreaterThan(0);
     expect(disagreements.slice(0, 5)).toEqual([]);
   });
 
   it('binds a new set exactly as runPreparation does', () => {
     const disagreements: string[] = [];
     for (const w of worlds()) for (const request of REQUESTS) {
-      const shipped = oracleBind(oracleWorldOf(w, { kind: 'tabs' }), request);
+      if (BIND_MOVED.has(bindRegionOf(w))) continue;
+      const shipped = oracleBind(oracleWorldOf(w, { kind: 'tabs', seatedProjectId: null }), request);
       const binding = bindAskSet(factsOf(w), request, 'as-shipped');
       const got = binding.kind === 'tabs'
         ? { scope: 'tabs', sessionProjectId: null, sessionStartedInProject: false, repeatBesideDocId: null }
@@ -265,30 +329,41 @@ describe('as-shipped rules agree with the shipped watchers on every combination 
   });
 });
 
+describe('the place rule, in every region already moved to it', () => {
+  const TABS_SEATED: AskSetBinding = { kind: 'tabs', seatedProjectId: P };
+  it('judges every live set by where the person is', () => {
+    const disagreements: string[] = [];
+    for (const w of worlds()) for (const binding of [...LIVE_BINDINGS, TABS_SEATED]) {
+      if (!MOVED.has(regionOf(w, binding))) continue;
+      for (const reader of ['live', 'unshown'] as const) {
+        const verdict = judgeAskSet(binding, factsOf(w), 'as-shipped', reader);
+        if (verdict.action !== placeRule(w, binding)) disagreements.push(`${reader} ${JSON.stringify(binding)} ${describeWorld(w)} ${verdict.reason}`);
+      }
+    }
+    expect(disagreements.slice(0, 5)).toEqual([]);
+  });
+
+  it('binds from what is on screen', () => {
+    const disagreements: string[] = [];
+    for (const w of worlds()) for (const request of REQUESTS) {
+      if (!BIND_MOVED.has(bindRegionOf(w))) continue;
+      const binding = bindAskSet(factsOf(w), request);
+      if (JSON.stringify(binding) !== JSON.stringify(placeBinding(w, request))) disagreements.push(`${JSON.stringify(request)} ${describeWorld(w)}`);
+    }
+    expect(disagreements.slice(0, 5)).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Properties.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Where binding a set and judging it in the same state closes it at once, under the as-shipped rules:
- * - a project request typed beside a photo that is not of Ask's seated project (the stale seat binds, the photo shown
- *   then closes it as a hub set);
- * - a tabs set while Ask is seated on a project (its own watcher closes it on the next render);
- * - an offer under a photo of its project while Ask is seated on another project (the seat outranks the photo; the
- *   host hides the photo under any seat, so by reading no offer renders there);
- * - and, under a hold, the watchers reading a frozen or a different set of facts than the binding did.
+ * Where binding a set and judging it in the same state may still close it at once: under a hold, where the old
+ * watchers read a frozen or a different set of facts than the binding did.
  */
-function expectedSelfClose(w: World, request: AskSetRequest): string | null {
-  const transient = w.ownLease || w.storeHold;
-  const binding = bindAskSet(factsOf(w), request);
-  if (binding.kind === 'tabs') return w.seated !== null ? 'tabs-under-a-seat' : null;
-  if (!transient && !w.viewBusy && w.shown !== null && !w.hubOpen && request.offerProjectId === undefined
-    && w.seated !== null && PHOTO_PROJECT[w.shown] !== w.seated) return 'stale-seat-beside-other-photo';
-  if (!transient && !w.viewBusy && request.offerProjectId !== undefined && w.seated !== null && w.seated !== request.offerProjectId) {
-    return 'offer-under-a-foreign-seat';
-  }
-  if (transient || w.viewBusy) return 'bound-outside-the-hold';
-  return null;
+function expectedSelfClose(w: World): string | null {
+  return (w.ownLease || w.storeHold || w.viewBusy) && !MOVED.has('hold') ? 'bound-outside-the-hold' : null;
 }
 
 /** The offer renders only under a kept photo of its project, shown in the editor; typed requests come from anywhere. */
@@ -305,7 +380,7 @@ describe('binding and judging in the same state', () => {
       if (!requestReachable(w, request)) continue;
       const facts = factsOf(w);
       const verdict = judgeAskSet(bindAskSet(facts, request), facts);
-      const family = expectedSelfClose(w, request);
+      const family = expectedSelfClose(w);
       if (verdict.action === 'close') {
         if (family === null) unexpected.push(`${JSON.stringify(request)} ${describeWorld(w)} ${verdict.reason}`);
         else families.set(family, (families.get(family) ?? 0) + 1);
@@ -314,8 +389,7 @@ describe('binding and judging in the same state', () => {
       }
     }
     expect(unexpected.slice(0, 5)).toEqual([]);
-    // Rows 5 and 6 of the state table, and three families the design's table does not list.
-    expect([...families.keys()].sort()).toEqual(['bound-outside-the-hold', 'offer-under-a-foreign-seat', 'stale-seat-beside-other-photo', 'tabs-under-a-seat']);
+    expect([...families.keys()].sort()).toEqual(MOVED.has('hold') ? [] : ['bound-outside-the-hold']);
   });
 
   it('never closes a new set bound outside a hold in any other state', () => {
@@ -369,6 +443,8 @@ interface Row {
   readonly status: Status;
   /** Known-wrong and undefined rows: the action the design's target rules intend. */
   readonly intended?: 'keep' | 'close';
+  /** A row the place rule changed: the fix that changed it, and what the set did before. */
+  readonly fixed?: { readonly by: 'W1' | 'W2' | 'W3' | 'W6' | 'W7' | 'W8'; readonly before: Expect };
 }
 
 const typed: AskSetRequest = { via: 'typed', scope: 'project' };
@@ -404,15 +480,18 @@ const ROWS: readonly Row[] = [
   { id: 'row3-hub', world: ROW3, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
   { id: 'row3-beside', world: at({ shown: 'd2', seated: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
 
-  { id: 'row4-typed', world: ROW4, start: { request: typed, binding: { kind: 'tabs' } }, expect: { action: 'keep', reason: 'tabs' }, status: 'untested' },
+  { id: 'row4-typed', world: ROW4, start: { request: typed, binding: { kind: 'tabs', seatedProjectId: null } }, expect: { action: 'keep', reason: 'tabs' }, status: 'untested' },
   { id: 'row4-hub', world: ROW4, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
   { id: 'row4-beside', world: ROW4, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
 
-  { id: 'row5-typed', world: ROW5, start: { request: typed, binding: hubOn(P) }, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'known-wrong', intended: 'keep' },
+  // A photo of no project on screen: the request is about the open tabs, and Ask's stale seat does not close it.
+  { id: 'row5-typed', world: ROW5, start: { request: typed, binding: { kind: 'tabs', seatedProjectId: P } }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
+    fixed: { by: 'W1', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
   { id: 'row5-hub', world: ROW5, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
   { id: 'row5-beside', world: ROW5, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
 
-  { id: 'row6-typed', world: ROW6, start: { request: typed, binding: hubOn(P) }, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'known-wrong', intended: 'keep' },
+  { id: 'row6-typed', world: ROW6, start: { request: typed, binding: besideOn('q1', Q, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok',
+    fixed: { by: 'W1', before: { action: 'close', reason: 'photo-opened-over-hub-set' } } },
   { id: 'row6-hub', world: ROW6, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
   { id: 'row6-beside', world: ROW6, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
 
@@ -426,7 +505,7 @@ const ROWS: readonly Row[] = [
   { id: 'row8-beside', world: ROW8, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
 
   { id: 'row9-typed', world: ROW9, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined' },
-  { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs' }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
+  { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs', seatedProjectId: null }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
 
   { id: 'row10-hub-remembered-p', world: at({ remembered: P }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
   { id: 'row10-hub-nothing', world: BASE, live: HUB_SET, expect: { action: 'close', reason: 'nothing-names-project' }, status: 'undefined', intended: 'keep' },
@@ -454,7 +533,9 @@ const ROWS: readonly Row[] = [
   { id: 'row15-beside-own-lease-q-photo', world: at({ shown: 'q1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'undefined', intended: 'keep' },
 
   // Not in the design's table: a tabs request ("all open photos") while Ask is seated on a project.
-  { id: 'extra-tabs-under-a-seat', world: ROW3, start: { request: { via: 'typed', scope: 'tabs' }, binding: { kind: 'tabs' } }, expect: { action: 'close', reason: 'seated-on-project' }, status: 'known-wrong', intended: 'keep' },
+  { id: 'extra-tabs-under-a-seat', world: ROW3, start: { request: { via: 'typed', scope: 'tabs' }, binding: { kind: 'tabs', seatedProjectId: P } }, expect: { action: 'keep', reason: 'tabs' }, status: 'ok',
+    fixed: { by: 'W1', before: { action: 'close', reason: 'seated-on-project' } } },
+  { id: 'extra-tabs-reseated', world: { ...ROW3, seated: Q }, live: { kind: 'tabs', seatedProjectId: P }, expect: { action: 'close', reason: 'seated-on-project' }, status: 'ok' },
 ];
 
 /** Cells of the design's table the pure rule does not decide: the host, the remount or the group run decides them. */
@@ -478,9 +559,16 @@ describe('the state table, under the as-shipped rules', () => {
       binding = row.live!;
     }
     expect(judgeAskSet(binding, facts)).toEqual(row.expect);
-    // The oracle says the same for the row.
-    const oracle = oracleWorldOf(row.world, binding);
-    expect(oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle)).toBe(row.expect.action === 'close');
+    if (MOVED.has(regionOf(row.world, binding))) {
+      // The place rule says the same for the row; a fixed row changed what the set did.
+      expect(placeRule(row.world, binding)).toBe(row.expect.action);
+      if (row.fixed) expect(row.fixed.before).not.toEqual(row.expect);
+    } else {
+      // The oracle says the same for the row.
+      const oracle = oracleWorldOf(row.world, binding);
+      expect(oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle)).toBe(row.expect.action === 'close');
+      expect(row.fixed).toBeUndefined();
+    }
     if (row.status === 'known-wrong') expect(row.intended).not.toBe(row.expect.action);
   });
 
@@ -516,6 +604,13 @@ describe('as-shipped readers', () => {
     const disagreements: string[] = [];
     for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
       if (binding.kind !== 'project') continue;
+      if (MOVED.has(regionOf(w, binding))) {
+        // The place rule asks one question of every reader; only Keep's own check skips whether the project exists.
+        if (regionOf(w, binding) !== 'gone') {
+          expect(judgeAskSet(binding, factsOf(w), 'as-shipped', 'action')).toEqual(judgeAskSet(binding, factsOf(w)));
+        }
+        continue;
+      }
       cells += 1;
       const oracle = oracleWorldOf(w, binding);
       const unshown = judgeAskSet(binding, factsOf(w), 'as-shipped', 'unshown').action === 'close';
@@ -523,15 +618,15 @@ describe('as-shipped readers', () => {
       if (unshown !== oracleControllerRetires(oracle)) disagreements.push(`unshown ${binding.origin} ${describeWorld(w)}`);
       if (action !== oracleControllerRetires({ ...oracle, liveProjectIds: new Set([P, Q]) })) disagreements.push(`action ${binding.origin} ${describeWorld(w)}`);
     }
-    expect(cells).toBeGreaterThan(4000);
+    expect(cells).toBeGreaterThan(0);
     expect(disagreements.slice(0, 5)).toEqual([]);
   });
 
   it('a tabs set is judged alike by every reader', () => {
     for (const w of worlds()) {
-      const live = judgeAskSet({ kind: 'tabs' }, factsOf(w));
-      expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'unshown')).toEqual(live);
-      expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'action')).toEqual(live);
+      const live = judgeAskSet({ kind: 'tabs', seatedProjectId: P }, factsOf(w));
+      expect(judgeAskSet({ kind: 'tabs', seatedProjectId: P }, factsOf(w), 'as-shipped', 'unshown')).toEqual(live);
+      expect(judgeAskSet({ kind: 'tabs', seatedProjectId: P }, factsOf(w), 'as-shipped', 'action')).toEqual(live);
     }
   });
 });

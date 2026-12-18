@@ -5,11 +5,12 @@
  * set binds to (`bindAskSet`), and whether a live set stays (`judgeAskSet`). `askActiveScope` is what Ask says it is
  * about while no set is live.
  *
- * Only the `as-shipped` rules exist. They decide exactly what the code decided with two watchers before they became
- * one (`useAskSetScope`): the controller's scope effect and the runtime's `targetMatches`. A live set closes when
- * either of them would have retired it. The test file keeps both watchers, copied as an oracle, and requires agreement on
- * every combination of facts; it also lists the cells where today's answer is known to be wrong. Changing a cell
- * means adding a rule set beside `as-shipped`, never editing `as-shipped` in place.
+ * The rule is moving, one region of facts at a time, from what the code decided with two watchers (the controller's
+ * scope effect and the runtime's `targetMatches`; a set closed when either would retire it) to the place rule: a set
+ * belongs to one project, or to the open tabs; it binds from what is on screen and closes only when the person is
+ * plainly in another project. `judgeAskSet` dispatches on the region; a region not yet moved still runs the two old
+ * watchers (`controllerCloses`, `runtimeCloses`). The test file holds the old watchers as an oracle for the regions
+ * not yet moved and the place rule, written out separately, for the ones that are.
  *
  * `askScopeFacts` gathers the facts from the stores; `useAskSetScope` holds the set's one binding and its one watcher.
  * This module must import nothing: the Ask host will read it, so it may not pull the set chunk onto Ask's opening path.
@@ -53,7 +54,11 @@ export type AskPlace =
 export type AskSetOrigin = 'hub' | 'beside-photo';
 export type AskSetVia = 'typed' | 'offer' | 'scope-change';
 export type AskSetBinding =
-  | { readonly kind: 'tabs' }
+  | {
+    readonly kind: 'tabs';
+    /** The project Ask was seated on when the set started. Only a seat on another project closes a tabs set. */
+    readonly seatedProjectId: string | null;
+  }
   | {
     readonly kind: 'project';
     readonly projectId: string;
@@ -124,12 +129,16 @@ function photoInEditor(facts: AskScopeFacts): boolean {
   return facts.shown.kind === 'photo' && !facts.hubOpen;
 }
 
-/** The project a new set binds to, or null for the tabs. */
+/**
+ * The project a new set binds to, or null for the tabs. The offer names its own project. A photo in the editor names
+ * its project, or none (the tabs): Ask's seated scope never outranks the photo on screen, or a set about the photo the
+ * person is looking at would bind a project they left.
+ */
 function boundProjectFor(facts: AskScopeFacts, request: AskSetRequest): string | null {
   if (request.scope === 'tabs') return null;
   const projectId = request.offerProjectId
     ?? (photoInEditor(facts)
-      ? facts.seatedProjectId ?? shownProjectId(facts)
+      ? shownProjectId(facts)
       : facts.seatedProjectId ?? shownProjectId(facts) ?? facts.hubRememberedProjectId);
   return projectId !== null && facts.liveProjectIds.has(projectId) ? projectId : null;
 }
@@ -137,7 +146,7 @@ function boundProjectFor(facts: AskScopeFacts, request: AskSetRequest): string |
 export function bindAskSet(facts: AskScopeFacts, request: AskSetRequest, rules: AskScopeRules = 'as-shipped'): AskSetBinding {
   void rules;
   const projectId = boundProjectFor(facts, request);
-  if (projectId === null) return { kind: 'tabs' };
+  if (projectId === null) return { kind: 'tabs', seatedProjectId: facts.seatedProjectId };
   // An offer is always beside the photo it sits under; a typed request is beside a photo of the project it binds.
   // Such a set is never a hub set, even under a stale seat: counted as one, the photo on screen closed it as it showed.
   const beside = photoInEditor(facts) && (request.offerProjectId !== undefined || shownProjectId(facts) === projectId);
@@ -153,6 +162,18 @@ export function bindAskSet(facts: AskScopeFacts, request: AskSetRequest, rules: 
 }
 
 const KEEP_TABS: AskSetVerdict = { action: 'keep', reason: 'tabs' };
+
+/** A tabs set stays until Ask is seated on a project other than the one it was seated on when the set started. */
+function judgeTabs(binding: Extract<AskSetBinding, { kind: 'tabs' }>, facts: AskScopeFacts): AskSetVerdict {
+  return facts.seatedProjectId === null || facts.seatedProjectId === binding.seatedProjectId
+    ? KEEP_TABS : { action: 'close', reason: 'seated-on-project' };
+}
+
+/** The place rule for a photo in the editor: a photo of the set's project keeps it; any other photo closes it. */
+function judgeShownPhoto(projectId: string, photo: Extract<AskShownPhoto, { kind: 'photo' }>): AskSetVerdict {
+  if (photo.projectId === projectId) return { action: 'keep', reason: 'photo-of-project' };
+  return { action: 'close', reason: photo.projectId === null ? 'photo-of-no-project' : 'photo-of-other-project' };
+}
 
 /** The reason a target resolved from these sources is not the set's project. */
 function mismatchReason(seated: string | null, photoProject: string | null, photoShown: boolean, remembered: string | null): AskSetCloseReason {
@@ -199,15 +220,23 @@ function keepReason(binding: Extract<AskSetBinding, { kind: 'project' }>, facts:
   return facts.shown.kind === 'photo' ? 'photo-of-project' : 'nothing-shown';
 }
 
+/** The two old watchers together, for a region of facts the place rule does not decide yet. */
+function bothOldWatchers(binding: Extract<AskSetBinding, { kind: 'project' }>, facts: AskScopeFacts, reader: AskSetReader): AskSetVerdict {
+  const reason = controllerCloses(binding, facts) ?? (reader === 'live' ? runtimeCloses(binding, facts) : null);
+  return reason === null ? { action: 'keep', reason: keepReason(binding, facts) } : { action: 'close', reason };
+}
+
 /** Whether a live set stays where the facts put the person now. */
 export function judgeAskSet(
   binding: AskSetBinding, facts: AskScopeFacts, rules: AskScopeRules = 'as-shipped', reader: AskSetReader = 'live',
 ): AskSetVerdict {
   void rules;
-  if (binding.kind === 'tabs') {
-    return facts.seatedProjectId === null ? KEEP_TABS : { action: 'close', reason: 'seated-on-project' };
-  }
+  if (binding.kind === 'tabs') return judgeTabs(binding, facts);
   if (reader !== 'action' && !facts.liveProjectIds.has(binding.projectId)) return { action: 'close', reason: 'project-gone' };
-  const reason = controllerCloses(binding, facts) ?? (reader === 'live' ? runtimeCloses(binding, facts) : null);
-  return reason === null ? { action: 'keep', reason: keepReason(binding, facts) } : { action: 'close', reason };
+  if (facts.transient || (facts.runtimeTransient ?? false)) return bothOldWatchers(binding, facts, reader);
+  if (photoInEditor(facts) && facts.shown.kind === 'photo') {
+    if (binding.origin === 'hub') return { action: 'close', reason: 'photo-opened-over-hub-set' };
+    return judgeShownPhoto(binding.projectId, facts.shown);
+  }
+  return bothOldWatchers(binding, facts, reader);
 }
