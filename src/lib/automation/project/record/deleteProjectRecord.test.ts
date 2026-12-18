@@ -160,4 +160,35 @@ describe('record removal with the project lifecycle', () => {
     await store.permanentlyDeleteProject(created.id, trashed?.deletedAt);
     expect(total(await count(automationJobsDatabase, key))).toBe(0);
   });
+
+  it('queues the removal when the record code cannot load at the permanent delete, and the next removal drains it', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    vi.resetModules();
+    vi.doMock('@/lib/automation/project/record/deleteProjectRecord', () => { throw new Error('The chunk did not load.'); });
+    try {
+      const { useLibraryStore } = await import('@/state/libraryStore');
+      const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+      useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
+      const store = useLibraryStore.getState();
+      const created = await store.createProject('Record');
+      const key = { projectId: created.id, projectCreatedAt: created.createdAt };
+      await automationJobsDatabase.list();
+      await seed(automationJobsDatabase, rowsOf(key, 'x'));
+      await store.deleteProject(created.id);
+      const trashed = useLibraryStore.getState().projects.find(p => p.id === created.id);
+      await store.permanentlyDeleteProject(created.id, trashed?.deletedAt);
+      expect(readPendingRecordRemovals(storage)).toEqual([key]);
+      expect(total(await count(automationJobsDatabase, key))).toBe(7);
+
+      // The next permanent delete that can load the code removes its own project and drains the list.
+      expect(await removeProjectRecordOrQueue(automationJobsDatabase, B, { keyRange: IDBKeyRange, storage })).toBe('removed');
+      expect(readPendingRecordRemovals(storage)).toEqual([]);
+      expect(total(await count(automationJobsDatabase, key))).toBe(0);
+    } finally {
+      vi.doUnmock('@/lib/automation/project/record/deleteProjectRecord');
+    }
+  });
 });

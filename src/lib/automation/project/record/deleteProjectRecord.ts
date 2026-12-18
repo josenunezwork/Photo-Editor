@@ -63,13 +63,17 @@ export function queueRecordRemoval(project: ProjectKeyV1, store: Storage | null 
   if (!list.some(p => same(p, project))) writePending([...list, { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt }], store);
 }
 
-/** Removes the record of a project deleted for good: one attempt, one retry, then the pending list. Never throws. */
+/**
+ * Removes the record of a project deleted for good: one attempt, one retry, then the pending list. A removal that
+ * works also retries the pending list. Never throws.
+ */
 export async function removeProjectRecordOrQueue(port: ProjectRecordDbPort, project: ProjectKeyV1, options: {
   readonly keyRange?: KeyRange; readonly storage?: Storage | null;
 } = {}): Promise<'removed' | 'queued'> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await deleteProjectRecord(port, project, options.keyRange);
+      await drainPendingRecordRemovals(port, options);
       return 'removed';
     } catch { /* Retried once, then queued. */ }
   }

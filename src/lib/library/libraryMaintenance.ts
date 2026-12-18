@@ -293,7 +293,14 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     try {
       const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');
       await removeProjectRecordOrQueue(automationJobsDatabase, { projectId: project.id, projectCreatedAt: project.createdAt });
-    } catch { /* The record module did not load; the rows hold no pictures and stay until a later removal. */ }
+    } catch {
+      // The record code did not load: queue the removal under the key `deleteProjectRecord.ts` drains, without importing it.
+      try {
+        const pendingKey = 'gimpshop.recordRemovalPending.v1';
+        const pending: unknown = JSON.parse(globalThis.localStorage.getItem(pendingKey) ?? '[]');
+        globalThis.localStorage.setItem(pendingKey, JSON.stringify([...(Array.isArray(pending) ? pending : []), { projectId: project.id, projectCreatedAt: project.createdAt }]));
+      } catch { /* Storage refused too: the rows hold no pictures and stay until a later removal. */ }
+    }
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
       clearAskPhotoConversation(key);
