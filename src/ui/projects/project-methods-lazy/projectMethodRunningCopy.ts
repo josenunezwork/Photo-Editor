@@ -1,16 +1,10 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-
-const timeLeft = (seconds: number) => seconds < 60 ? `about ${Math.max(1, Math.round(seconds))} s left`
-  : `about ${Math.round(seconds / 60)} min left`;
+import { RUN_PACE_COPY } from '@/ui/projects/catalogue-flow/runPaceCopy';
 
 export const PROJECT_METHOD_RUNNING_COPY = {
   progressLabel: 'Photos prepared or checked',
   progressCount: (completed: number, total: number) => `${completed} of ${total}`,
-  pace: (perMinute: number, secondsLeft: number) => `About ${countNoun(perMinute, 'photo')} a minute · ${timeLeft(secondsLeft)}`,
-  estimating: 'Working out the time left…',
-  starting: 'Starting… the first photo takes longest while the on-device models load.',
-  almostDone: 'Almost done.',
-  stillOnNext: 'Still on the next photo…',
+  ...RUN_PACE_COPY,
   ready: (count: number) => `Ready (${count})`,
   needsCheck: (count: number) => `Need a check (${count})`,
   settled: (count: number) => `Kept or set aside (${count})`,

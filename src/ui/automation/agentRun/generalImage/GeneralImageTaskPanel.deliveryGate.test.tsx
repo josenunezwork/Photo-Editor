@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_COPY, GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from '@/lib/automation/generalImage/deliveryGateCopy';
@@ -14,6 +14,10 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const controllers: ReturnType<typeof createGeneralImageTaskController>[] = [];
 afterEach(() => {

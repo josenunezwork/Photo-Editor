@@ -3,7 +3,6 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
-import { ASK_MORE_BUTTON_SELECTOR, ASK_MORE_MOODS_TILES_SELECTOR, ASK_RECOMMENDED_TILES_SELECTOR } from './askStarterSelectors';
 import { requireReply } from './observation';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 export const REQUESTS = [...ASK_STARTERS, ...ASK_MORE_MOODS].map(s => ({ id: s.id, label: s.label, text: s.text, starter: true }))
@@ -69,7 +68,6 @@ export async function canReusePhoto(page: Page): Promise<boolean> {
     const composer = document.querySelector('[data-ask-composer="true"]') as HTMLTextAreaElement | null;
     return readAskResponse(document) === null
       && document.querySelector('[data-ask-draft-bar="true"]') === null
-      && document.querySelector('[data-ask-starters]') !== null
       && composer !== null && composer.value === '';
   });
 }
@@ -98,27 +96,9 @@ export async function capturePhoto(page: Page) {
 }
 export async function requestLook(page: Page, request: typeof REQUESTS[number]) {
   const composer = page.locator('[data-ask-composer="true"]');
-  if (request.starter) {
-    // Only some leading starters and the extra moods sit behind the More button; expand it when this starter's tile is not in the recommended grid.
-    const more = page.locator(ASK_MORE_BUTTON_SELECTOR);
-    const onRecommended = page.locator(ASK_RECOMMENDED_TILES_SELECTOR).getByRole('button', { name: request.label, exact: true });
-    if (await more.count() > 0 && await onRecommended.count() === 0 && await more.getAttribute('aria-expanded') === 'false') {
-      await more.click({ timeout: 15000 });
-    }
-  }
-  if (request.starter) {
-    // The extension is nested inside the recommended grid, so look in the extension first.
-    const inExtension = await page.locator(ASK_MORE_MOODS_TILES_SELECTOR).getByRole('button', { name: request.label, exact: true }).count() > 0;
-    const group = inExtension ? ASK_MORE_MOODS_TILES_SELECTOR : ASK_RECOMMENDED_TILES_SELECTOR;
-    await page.waitForFunction(
-      sel => document.querySelectorAll(`${sel} [data-ask-starter-thumb="empty"], ${sel} [data-ask-starter-thumb="placeholder"]`).length === 0,
-      group,
-      { timeout: 15000 },
-    );
-  }
-  const starterButton = page.locator('[data-ask-starters]').getByRole('button', { name: request.label, exact: true });
-  const clickStarter = request.starter && await starterButton.count() > 0;
-  if (!clickStarter) await composer.fill(request.text);
+  // Ask has no starter tiles any more (the job list is its one suggestion surface): every request, a starter's
+  // included, is its own words typed into the box and sent with Enter.
+  await composer.fill(request.text);
   await page.evaluate(async () => {
     const { readAskResponse } = await (0, eval)('import("/scripts/photoJudge/observation.ts")') as typeof import('./observation');
     type Observation = { started: number | null; draftAt: number | null; observer: MutationObserver };
@@ -136,8 +116,7 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
     observation.observer.observe(document.body, { childList: true, subtree: true }); target.__photoJudge = observation;
   });
   const started = performance.now();
-  if (clickStarter) await starterButton.click({ timeout: 15000 });
-  else await composer.press('Enter');
+  await composer.press('Enter');
   // A promise is truthy to waitForFunction; the asynchronous module load stays before input.
   const response = await page.waitForFunction(() =>
     (window as Window & { __photoJudgeReadReply?: () => string | null }).__photoJudgeReadReply?.() ?? null,

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { ENGINE_CONNECTION_COPY as ENGINE, ENGINE_CONNECTION_STATES } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as ENGINE } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ENGINE_DOOR_COPY as DOOR } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { sampleTestProof, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -18,6 +19,7 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHand
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
+import { PROJECT_METHOD_NO_ENGINE_COPY as NO_ENGINE, projectMethodCountLine } from './projectMethodNoEngineCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
@@ -142,19 +144,32 @@ it('sends nothing on opening or reviewing and sends exactly the displayed copies
   expect(screen.getByText(COPY.engineSpend({ calls: 1, actualMicros: 1234, unsettledMicros: 0 }))).toBeTruthy();
 });
 
-it('opens setup for an unreachable engine without offering a send or connecting', async () => {
+it('names the image engine once, with one button and the on-device choice, for an unreachable engine, and starts nothing', async () => {
   connection = { phase: 'absent', worker: candidateFixtureStatus };
-  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(await screen.findAllByText(ENGINE.absent)).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_STATES.absent.label })).toBeNull();
+  const onUseOnDevice = vi.fn();
+  const onOpenEngineDoor = vi.fn();
+  function Card() {
+    const engine = useProjectMethodAuthoringConnection();
+    return <ProjectMethodEngineCard engine={engine} lastRun={null} onAuthored={vi.fn()} onBusy={vi.fn()} onOpenEngineDoor={onOpenEngineDoor} onRunChange={vi.fn()}
+      onUseOnDevice={onUseOnDevice} project={project} readSource={vi.fn()} request={request} samples={ids} />;
+  }
+  render(<Card />);
+  expect(await screen.findByText(NO_ENGINE.need)).toBeTruthy();
+  expect(screen.queryByText(ENGINE.absent)).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: ENGINE.showSetup }));
-  expect(screen.getByText(ENGINE.command)).toBeTruthy();
-  expect(screen.queryByText(ENGINE.imageServiceSetup)).toBeNull();
-  expect(screen.getByRole('button', { name: ENGINE.checkAgain })).toBeTruthy();
   expect(mocks.connect).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: NO_ENGINE.turnOn }));
+  expect(onOpenEngineDoor).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: NO_ENGINE.onDevice }));
+  expect(onUseOnDevice).toHaveBeenCalledOnce();
+  expect(mocks.author).not.toHaveBeenCalled();
+});
+
+it('adds the engine to a count line only while the engine is the one working', () => {
+  expect(projectMethodCountLine('3 of 8', true)).toBe('3 of 8 · engine working');
+  expect(projectMethodCountLine('3 of 8', false)).toBe('3 of 8');
 });
 
 it('shows checking until method readiness settles, then takes the user to on-device settings', async () => {
@@ -223,7 +238,7 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   // Try on Samples is portaled to the dialog footer, after the engine status.
-  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  expect(trySamples.compareDocumentPosition(await screen.findByText(NO_ENGINE.need)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   keySliderTo(screen.getByRole('slider', { name: COPY.margin }), 11.5);
@@ -362,9 +377,10 @@ it('offers reconnection from the recovered receipt and retains the possible char
   connection = { phase: 'found', worker: candidateFixtureStatus };
   render(<Receipt run={{ runId: crypto.randomUUID(), calls: 1, spend: null }} />);
   expect(screen.getByText(COPY.engineInterruptedCharge(1, 500_000))).toBeTruthy();
-  expect(await screen.findAllByText(ENGINE.found)).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: ENGINE.connect }));
-  await screen.findByText(ENGINE.found);
+  // The card's engine line is the one engine door (EngineDoor): its sentence and its one button.
+  expect(await screen.findAllByText(DOOR.sentence.found)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: DOOR.action.connect }));
+  await screen.findByText(DOOR.sentence.found);
   expect(mocks.connect).toHaveBeenCalledOnce();
   expect(mocks.author).not.toHaveBeenCalled();
 });
@@ -403,7 +419,7 @@ it('retains the sent-call charge when a receipt is missing but calls were tracke
 it('shows the shared checking state while discovery is in flight', async () => {
   connection = { ...connection, phase: 'checking' };
   render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
-  expect(await screen.findByText(ENGINE.checking)).toBeTruthy();
+  expect(await screen.findByText(DOOR.sentence.checking)).toBeTruthy();
   expect(screen.queryByRole('button', { name: ENGINE.showSetup })).toBeNull();
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
 });

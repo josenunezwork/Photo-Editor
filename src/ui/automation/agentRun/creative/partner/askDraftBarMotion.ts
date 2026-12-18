@@ -111,3 +111,44 @@ export function playAskDraftStatusSwap(el: HTMLElement | null): Animation | null
   if (!el || motionStill() || typeof el.animate !== 'function') return null;
   return el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
 }
+
+/** The bar's size as it was judged, and the pill's own size at rest. */
+export type AskDraftBarSettleBox = Readonly<{ width: number; height: number }>;
+export type AskDraftBarSettle = Readonly<{ frames: Keyframe[]; duration: number; easing: string }>;
+
+/**
+ * The settle from bar to pill: one shell that shrinks from the bar's box to the pill's. The pill is anchored to the
+ * seat's end, where Keep and Discard stood, so the shrink closes on the button that was pressed. Under reduced
+ * motion (`still`) the answer is the final state alone, with no time to play.
+ */
+export function askDraftBarSettle(from: AskDraftBarSettleBox, to: AskDraftBarSettleBox, still: boolean): AskDraftBarSettle {
+  const rest: Keyframe = { width: `${to.width}px`, height: `${to.height}px` };
+  if (still || from.width <= to.width || to.width <= 0) return { frames: [rest], duration: 0, easing: MOTION_EASE.settle };
+  return {
+    frames: [{ width: `${from.width}px`, height: `${Math.max(from.height, to.height)}px` }, rest],
+    duration: MOTION_MS.arrive,
+    easing: MOTION_EASE.settle,
+  };
+}
+
+/**
+ * Plays the settle on the pill, with its words arriving as the shell closes on them. Nothing is left on the pill
+ * afterwards: its resting size is its own. Null (and the pill simply at rest) under reduced motion, without Web
+ * Animations, or when the bar was no wider than the pill.
+ */
+export function playAskDraftBarSettle(pill: HTMLElement | null, from: AskDraftBarSettleBox): Animation | null {
+  if (!pill || typeof pill.animate !== 'function') return null;
+  const at = pill.getBoundingClientRect();
+  const settle = askDraftBarSettle(from, { width: at.width, height: at.height }, motionStill());
+  if (settle.duration <= 0) return null;
+  const overflow = pill.style.overflow;
+  pill.style.overflow = 'hidden';
+  const restore = () => { pill.style.overflow = overflow; };
+  const animation = pill.animate(settle.frames, { duration: settle.duration, easing: settle.easing });
+  animation.addEventListener('finish', restore);
+  animation.addEventListener('cancel', restore);
+  for (const child of pill.children) {
+    if (child instanceof HTMLElement) child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, delay: MOTION_MS.exit, easing: MOTION_EASE.out, fill: 'backwards' });
+  }
+  return animation;
+}

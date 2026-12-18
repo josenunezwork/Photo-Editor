@@ -1,30 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { AskRefineRow, type AskRefineDoubt, type AskRefineNotDoneChip } from '@/ui/automation/agentRun/creative/partner/AskRefineRow';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 
-// aria-disabled, not disabled, while busy: a natively disabled button drops focus to the page. The handlers ignore the click.
-const ARIA_OFF = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+/** The corrections an engine result offers beside Less / More: the old menu's other three are what those already say. */
+const ENGINE_REASONS = Object.freeze(['edges', 'colour'] as const);
 
-export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason = null, onCorrection }: Readonly<{ busy: boolean; imageHoldNotice?: string | null; blockedReason?: string | null; onCorrection: (text: string) => void }>) {
-  const first = useRef<HTMLButtonElement>(null);
-  const [text, setText] = useState('');
-  const [composing, setComposing] = useState(false);
-  const disabled = busy || blockedReason !== null;
-  useEffect(() => { first.current?.focus(); }, []);
-  return <form role="group" aria-label={COPY.reasons} className="grid gap-2" onSubmit={event => {
-    event.preventDefault();
-    if (!disabled && !composing && text.trim()) onCorrection(text.trim());
-  }}>
-    <p className="text-[11px] leading-4 text-secondary">{COPY.reasonsMeaning}</p>
-    <GeneralImagePaidHoldDisclosure entry="canvas-correction" summary={imageHoldNotice} />
-    {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
-    <div className="flex flex-wrap gap-1">
-      {GENERAL_IMAGE_TRY_AGAIN_REASONS.map((reason, index) => <button ref={index === 0 ? first : undefined} type="button" key={reason.id}
-        className={`${ASK_CONTROL_CLASS} rounded-full ${ARIA_OFF}`} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onCorrection(reason.text); }}>{reason.label}</button>)}
-    </div>
-    <input aria-label={COPY.correction} value={text} readOnly={busy} maxLength={4000} className="focus-ring min-h-11 min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary"
-      onChange={event => setText(event.target.value)} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
-    <button type="submit" className={`${ASK_CONTROL_CLASS} ${ARIA_OFF}`} disabled={!text.trim()} aria-disabled={disabled || composing || undefined}>{COPY.sendCorrection}</button>
-  </form>;
+/**
+ * "Nearly right" on an engine result: the device's refine row (doubt first, then not-done parts, Edges, Colour, Less,
+ * More, Only here, Try again). Every chip that sends goes through `onCorrection`, the same steer the old five-reason
+ * menu used, so a correction that may spend carries the paid tag and this same canvas-correction hold line above the
+ * row. Keep the hold line here: the paid-disclosure registry names this file for canvas corrections.
+ */
+export function GeneralImageRetry({ busy, imageHoldNotice = null, blockedReason = null, onCorrection, doubt = null, onRepair, notDoneParts = null, draftKey = null, onTryAgain, className }: Readonly<{
+  busy: boolean;
+  imageHoldNotice?: string | null;
+  blockedReason?: string | null;
+  onCorrection: (text: string) => void;
+  /** The engine's own doubt about this result, offered first; its fix runs `onRepair`. */
+  doubt?: AskRefineDoubt | null;
+  onRepair?: () => void;
+  /** What the result did not do, each offered as "Try: …". */
+  notDoneParts?: readonly AskRefineNotDoneChip[] | null;
+  draftKey?: string | null;
+  /** One more try at the same request; without it Try again sends `tryAgainWords` as a correction. */
+  onTryAgain?: () => void;
+  className?: string;
+}>) {
+  // No engine correction can be scoped to a mark yet, so "Only here" is left out rather than drawn as a chip that can
+  // only ever say "Click what should change".
+  return <AskRefineRow view={{ kind: 'engine', scopable: false, doubt, notDoneParts, reasons: ENGINE_REASONS, maySpend: Boolean(imageHoldNotice) }}
+    draftKey={draftKey} busy={busy} blockedReason={blockedReason}
+    paidHoldNotice={imageHoldNotice ? <GeneralImagePaidHoldDisclosure entry="canvas-correction" summary={imageHoldNotice} /> : null}
+    onSend={onCorrection} onScope={() => undefined} onTryAgain={onTryAgain ?? (() => onCorrection(COPY.tryAgainWords))}
+    {...(onRepair ? { onRepair } : {})} {...(className ? { className } : {})} />;
 }

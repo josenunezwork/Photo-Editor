@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,6 +12,10 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
@@ -94,11 +98,9 @@ const hover = async (element: HTMLElement) => {
   await act(() => new Promise(resolve => setTimeout(resolve, 400)));
 };
 
-// A pointer user sees Discard's Esc hint: in an open tooltip, or beside the button (never only in sr-only text).
-function discardHintVisible(button: HTMLElement) {
-  if (document.querySelector('[role="tooltip"]')?.textContent === askKeyTitle(CANVAS_COPY.discard, 'Esc')) return true;
-  // The key is shown beside the button (in its wrapper), never inside it, so the button's text stays its label.
-  return [...(button.parentElement ?? button).querySelectorAll('kbd')].some(key => key.textContent === 'Esc' && !key.closest('.sr-only'));
+// A pointer user sees Discard's Esc hint in its tooltip (never only in sr-only text).
+function discardHintVisible(_button: HTMLElement) {
+  return document.querySelector('[role="tooltip"]')?.textContent === askKeyTitle(CANVAS_COPY.discard, 'Esc');
 }
 
 const discarded = () => {
@@ -140,9 +142,9 @@ describe('u-undoview2 fix round 1: the first Esc on the on-photo Discard never d
     resize(false);
     resize(true);
     expect(screen.queryByRole('tooltip')).toBeNull();
-    const compare = within(layer).getByRole('button', { name: CANVAS_COPY.compare });
-    act(() => compare.focus());
-    fireEvent.keyDown(compare, { key: 'Escape' });
+    const divider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => divider.focus());
+    fireEvent.keyDown(divider, { key: 'Escape' });
     discarded();
   });
 
@@ -157,5 +159,23 @@ describe('u-undoview2 fix round 1: the first Esc on the on-photo Discard never d
     act(() => discard.focus());
     fireEvent.keyDown(discard, { key: 'Escape' });
     discarded();
+  });
+});
+
+describe('review finding 1: one Esc never ends a paid draft that cannot be brought back', () => {
+  it('a paid draft still improving on the photo asks for a second Esc before the run stops; a settled one discards at once with Bring back', async () => {
+    const { task, layer } = await mountReady();
+    act(() => task.setView({ ...ready, phase: 'experimenting', imageCostMicros: 40_000 }));
+    const divider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => divider.focus());
+    fireEvent.keyDown(divider, { key: 'Escape' });
+    expect(task.controller.stop).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-general-image-discard-confirm]')?.textContent).toBe(COPY.pressEscAgainToDiscard);
+    act(() => task.setView({ ...ready, imageCostMicros: 40_000 }));
+    const settled = within(workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${draft.id}"]`)!).getByRole('slider', { name: CANVAS_COPY.slider });
+    act(() => settled.focus());
+    fireEvent.keyDown(settled, { key: 'Escape' });
+    discarded();
+    expect(task.controller.stop).not.toHaveBeenCalled();
   });
 });

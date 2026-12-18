@@ -16,7 +16,7 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import type { LibraryProject } from '@/lib/library/types';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetProgress } from './askSetProgress';
 import { useAskSetController } from './useAskSetController';
 

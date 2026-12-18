@@ -1,8 +1,8 @@
-import { X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
+import { Lightbulb, X } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { askAreaToolChord, askComposerFocusKey, askKeyTitle } from '@/lib/shell/askKeys';
+import { askAreaToolChord, askHoverOutlinesChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
@@ -13,17 +13,24 @@ import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
-import { AskComposerRest } from './AskComposerRest';
-import { ASK_COMPOSER_REST_COPY } from './askComposerRestCopy';
-import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
-import { AskQuickVerbMenu, useAskQuickVerbs } from './AskQuickVerbMenu';
-import { toggleAskAreaToolMode } from './area/askAreaState';
-import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
+import { ASK_COMPOSER_COPY } from './askComposerCopy';
+import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
+import { toggleAskAreaLiveHoverOutlines, toggleAskAreaToolMode } from './area/askAreaState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
-import { AskReferencePill, AskReferenceRefusal } from './AskReferencePill';
+import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
 import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+
+// A picture shown to Ask draws its pill (or the line refusing it) only after a drop or paste; agent-ask-surfaces,
+// fetched when the box mounts so it is there before the first picture lands.
+const AskReferencePill = retryableSurface(async () => ({ default: (await import('./AskReferencePill')).AskReferencePill }), 'Picture', 'inline');
+const AskReferenceRefusal = retryableSurface(async () => ({ default: (await import('./AskReferencePill')).AskReferenceRefusal }), 'Picture', 'inline');
+export function preloadAskReferenceSurfaces(): Promise<void> {
+  return Promise.all([AskReferencePill.preload(), AskReferenceRefusal.preload(), preloadAskMarkMenu()]).then(() => undefined);
+}
 
 export interface AskComposerProps {
   readonly text: string;
@@ -54,26 +61,33 @@ export interface AskComposerProps {
    * The photo a reference image is attached for. Left out, it is the open document; null offers no attachment.
    */
   readonly documentId?: string | null;
+  /** Opens the job list; with it the tool row starts with an Ideas button. */
+  readonly onIdeas?: () => void;
+  /** Whether the job list above the box is open, so Esc closes it before it clears the words. */
+  readonly listOpen?: boolean;
+  /** Down Arrow in the empty box (`down`, enter the list) and Esc while `listOpen` (`escape`, close it). */
+  readonly onListKey?: (key: 'down' | 'escape') => void;
+  /**
+   * The draft's own Keep, the same call as its Keep button. With it and `draftArrivedAt`, Enter in the empty box keeps
+   * the draft (`askComposerEnterKeeps` holds every case where it must not).
+   */
+  readonly onKeepDraft?: () => void;
+  /** Takes back a Keep that Enter just made, for Cmd/Ctrl+Z in the still-empty box right after it. */
+  readonly onUndoKeep?: () => void;
+  /** When the keepable draft arrived (`Date.now()` clock), or `null`/left out with no draft Enter may keep. */
+  readonly draftArrivedAt?: number | null;
+  /** Keep is busy confirming the draft (`keep.checking`). */
+  readonly keepChecking?: boolean;
+  /** Before is shown or held. */
+  readonly beforeShown?: boolean;
+  /** Told whether a plain Enter in this box would keep now, so the Keep button can show its ↵ cap. */
+  readonly onEnterKeepsChange?: (keeps: boolean) => void;
+  /** While a turn runs, the send button is its Stop (same seat); null or left out, it sends. */
+  readonly onStop?: (() => void) | null;
+  /** Where Send would take the words; an attached image's pill says whether it would leave the device. */
+  readonly sendRoute?: AskReferenceRoute;
 }
 
-/** The first image file the person handed over; text, links and other files are never read. */
-function firstImageFile(transfer: Pick<DataTransfer, 'files' | 'items'> | null | undefined): File | null {
-  for (const file of Array.from(transfer?.files ?? [])) if (file.type.startsWith('image/')) return file;
-  for (const item of Array.from(transfer?.items ?? [])) {
-    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
-    const file = item.getAsFile();
-    if (file) return file;
-  }
-  return null;
-}
-
-/**
- * Whether a drag carries an image file. While dragging, browsers expose each item's kind and type but not the file,
- * so this reads only those; a drag of text, a link or another kind of file lights nothing.
- */
-function dragCarriesImage(transfer: Pick<DataTransfer, 'items'> | null | undefined): boolean {
-  return Array.from(transfer?.items ?? []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
-}
 
 /** A photo opened from nothing takes the caret only this soon after it arrives, so a late focus never surprises. */
 export const ASK_OPEN_FOCUS_MS = 2000;
@@ -123,13 +137,12 @@ export { launchAskSendGlyph };
 /** A held send expires so a late recovery never sends words the person has moved on from. */
 export const ASK_HELD_SEND_MS = 5000;
 
-/** The '/' and recall key chips stay mounted and fade over the exit token; with words in the box both are gone. */
-const CHIP_FADE = 'pointer-events-none absolute right-2.5 top-2.5 transition-[opacity,visibility] duration-[var(--mo-exit)] ease-pro';
-const CHIP_GONE: CSSProperties = { opacity: 0, visibility: 'hidden' };
-
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
+  onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
+  onStop = null, sendRoute }: AskComposerProps) {
+  useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
@@ -143,9 +156,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
-  const quickVerbs = useAskQuickVerbs(text, areaQuestion !== null, fieldRef, onChange);
   const attached = useStagedAskReference(attachDocumentId);
   const attachedUnused = useAskReferenceUnused(attachDocumentId);
+  const attachedUse = useAskReferenceUse(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
   // A file that could not be read as an image is named in one line instead of being dropped without a word.
   const [unreadable, setUnreadable] = useState<string | null>(null);
@@ -218,7 +231,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const data = event.clipboardData;
     // Copying from a spreadsheet or a document also puts a picture of it on the clipboard; words win there.
     if (Array.from(data?.types ?? []).includes('text/plain') && (data?.getData('text/plain') ?? '').length > 0) return;
-    const file = firstImageFile(data);
+    const file = droppedImageFile(data);
     if (!file) return;
     event.preventDefault();
     attachImage(file);
@@ -247,15 +260,21 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (attachDocumentId === null) return;
     event.preventDefault();
     event.stopPropagation();
-    attachImage(firstImageFile(event.dataTransfer));
+    attachImage(droppedImageFile(event.dataTransfer));
   };
   /**
-   * Point and Brush by chord, exactly as a press of their buttons: only while this composer shows them and they are
-   * enabled (a photo is open, nothing is being found, no input-method composition).
+   * Brush by chord, exactly as a press of its button: only while this composer shows it and it is enabled (a photo is
+   * open, nothing is being found, no input-method composition). Point is no longer a mode: its chord shows or hides the
+   * outline under the pointer, while the area tools are shown (a photo is open).
    */
   const toggleAreaToolByChord = (event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode' | 'target'>): boolean => {
     const tool = askAreaToolChord(event);
     if (!tool || composing.current || compositionActive) return false;
+    if (askHoverOutlinesChord(event)) {
+      if (!formRef.current?.querySelector('[data-ask-area-tools], [data-ask-area-tool]')) return false;
+      toggleAskAreaLiveHoverOutlines();
+      return true;
+    }
     const button = formRef.current?.querySelector<HTMLButtonElement>(`[data-ask-area-tool="${tool}"]`);
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
     toggleAskAreaToolMode(tool);
@@ -263,7 +282,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   };
   const toggleAreaToolRef = useRef(toggleAreaToolByChord);
   toggleAreaToolRef.current = toggleAreaToolByChord;
-  // `/` reaches the field from anywhere that takes no typing; the chords also work anywhere inside the Ask panel.
+  // A key typed outside the box lands in it; the handler reads the newest words through these.
+  const typedOutside = useRef({ text, onChange });
+  typedOutside.current = { text, onChange };
+  // The caret goes after a character typed from outside once React has written it into the box.
+  const caretToEnd = useRef(false);
+  // `/` reaches the field from anywhere that takes no typing, and any printable key on the photo or the panel starts the
+  // request with that character; the chords also work anywhere inside the Ask panel.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -275,8 +300,19 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         event.preventDefault();
         return;
       }
-      if (useEditorStore.getState().hubOpen || !askComposerFocusKey(event, field)) return;
+      if (useEditorStore.getState().hubOpen) return;
+      const focus = askComposerFocusKey(event, field, { surfaces: [panel, document.getElementById('canvas-workspace')], draftShowing: canvasDraftPresent() });
+      if (!focus) return;
       event.preventDefault();
+      if (focus.character !== null) {
+        // The editor's single-key tool shortcuts listen on the window, after this; the letter is the request's now.
+        event.stopPropagation();
+        const { text: words, onChange: write } = typedOutside.current;
+        if (words.length < CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters) {
+          caretToEnd.current = true;
+          write(words + focus.character);
+        }
+      }
       field.focus({ preventScroll: true });
     };
     document.addEventListener('keydown', onKeyDown);
@@ -313,9 +349,33 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // `recalled` is read inside key handlers; this mirror only draws the recalled request's place in the box.
   const [recalledAt, setRecalledAt] = useState<number | null>(null);
   useLayoutEffect(() => { recalled.current = null; setRecalledAt(null); }, [requestCount, latestRequest, requestSessionId]);
-  const restExample = useRef<string | null>(null);
-  const restMounted = text.length === 0 && !compositionActive;
   const [sent, setSent] = useState(false);
+  // Set by a Keep that Enter made here; Cmd/Ctrl+Z in the box while it stays empty takes that Keep back.
+  const keptByEnter = useRef(false);
+  useEffect(() => { if (draftArrivedAt !== null || text.length > 0) keptByEnter.current = false; }, [draftArrivedAt, text]);
+  const [focused, setFocused] = useState(false);
+  // Whether Enter would keep now. The arrival guard ends on a timer, so the ↵ cap appears without another render.
+  const [guardTick, setGuardTick] = useState(0);
+  const enterState = { text, draftArrivedAt: onKeepDraft ? draftArrivedAt : null, checking: keepChecking, before: beforeShown };
+  const enterKeepsNow = focused && !compositionActive && askComposerEnterWouldKeep({ ...enterState, now: Date.now() });
+  useEffect(() => {
+    if (draftArrivedAt === null) return;
+    const wait = draftArrivedAt + ASK_ENTER_KEEP_GUARD_MS - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setGuardTick(tick => tick + 1), wait);
+    return () => clearTimeout(timer);
+  }, [draftArrivedAt]);
+  const reportEnterKeeps = useRef(onEnterKeepsChange);
+  reportEnterKeeps.current = onEnterKeepsChange;
+  const reportedEnterKeeps = useRef(false);
+  useEffect(() => {
+    if (reportedEnterKeeps.current === enterKeepsNow) return;
+    reportedEnterKeeps.current = enterKeepsNow;
+    reportEnterKeeps.current?.(enterKeepsNow);
+  }, [enterKeepsNow, guardTick]);
+  const draftShown = useCanvasDraftPresent() || draftArrivedAt !== null;
+  const placeholder = areaQuestion ?? (!draftShown ? ASK_COMPOSER_COPY.placeholder
+    : onKeepDraft && draftArrivedAt !== null && !keepChecking && !beforeShown ? ASK_COMPOSER_COPY.placeholderKeepable : ASK_COMPOSER_COPY.placeholderDraft);
   const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
     fieldRef.current = node;
     if (typeof inputRef === 'function') inputRef(node);
@@ -326,6 +386,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (!field) return;
     field.style.height = 'auto';
     field.style.height = `${Math.min(field.scrollHeight, 134)}px`;
+    if (caretToEnd.current) {
+      caretToEnd.current = false;
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
@@ -384,6 +448,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
+  const labelledClass = 'focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] leading-4 text-secondary mo-press hover:bg-hover hover:text-primary aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11';
   const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary mo-press hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
@@ -405,20 +470,19 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="inline-flex animate-fade-in items-center gap-1 rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary"><AskGlyph name="referenceAdd" size={14} />{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
-    <AskQuickVerbMenu state={quickVerbs} />
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
-    {readPending || attached ? <AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
+    {readPending || attached ? <Suspense fallback={null}><AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
-      unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }} /> : null}
-    {unreadable !== null ? <AskReferenceRefusal line={unreadable} /> : null}
+      unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
+      route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
+    {unreadable !== null ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${restMounted ? 'placeholder:text-transparent' : ''} ${recalledAt !== null && text.length > 0 ? 'pr-14' : text.length === 0 ? 'pr-9' : 'pr-3'}`}
+      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${recalledAt !== null && text.length > 0 ? 'pr-14' : 'pr-3'}`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
-      placeholder={areaQuestion ?? askComposerLabel(continuation)}
-      aria-controls={quickVerbs.rows ? quickVerbs.listId : undefined}
-      aria-activedescendant={quickVerbs.rows ? quickVerbs.optionId(quickVerbs.active) : undefined}
+      placeholder={placeholder}
+      onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); keptByEnter.current = false; }}
       onChange={(event) => { recalled.current = null; setRecalledAt(null); onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; if (heldSend.current?.afterRead) heldSend.current = null; onCompositionChange(true); }}
       onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
@@ -427,9 +491,23 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           event.stopPropagation();
           return;
         }
-        // The `/` list takes its own keys while open; it writes words into the box and never sends.
-        if (quickVerbs.rows) { if (quickVerbs.onKeyDown(event)) return; }
+        const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+        // Esc takes one step per press: close the list, clear the words, and only then leave the box (Ask's own keys).
+        if (event.key === 'Escape' && plain) {
+          if (listOpen && onListKey) { event.preventDefault(); event.stopPropagation(); onListKey('escape'); return; }
+          if (text.length > 0) { event.preventDefault(); event.stopPropagation(); recalled.current = null; setRecalledAt(null); onChange(''); return; }
+          return;
+        }
         if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return;
+        // Undo right after Enter kept, with the box still empty, takes that Keep back (it is one History step).
+        if (keptByEnter.current && onUndoKeep && text.length === 0 && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
+          && event.key.toLowerCase() === 'z') {
+          event.preventDefault();
+          event.stopPropagation();
+          keptByEnter.current = false;
+          onUndoKeep();
+          return;
+        }
         // Point and Brush toggle while typing; the words and the caret stay where they are.
         const toggledAreaTool = toggleAreaToolByChord(event.nativeEvent);
         if (toggledAreaTool) event.preventDefault();
@@ -437,11 +515,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         else if (askEmptyBoxHistory(event, event.currentTarget)) return;
         event.stopPropagation();
         if (toggledAreaTool) return;
-        // Right Arrow in the empty box takes the example showing; it only writes the words, it never sends them.
-        if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
-          && event.key === 'ArrowRight' && text.length === 0 && restExample.current !== null) {
+        // Enter in the empty box keeps the draft; every case it must not is in `askComposerEnterKeeps`, and those fall
+        // through to the send below, which does nothing with an empty box.
+        if (onKeepDraft && askComposerEnterKeeps({ key: event.key, shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey,
+          altKey: event.altKey, repeat: event.repeat, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode, target: event.target },
+        { ...enterState, now: Date.now() }) === 'keep') {
           event.preventDefault();
-          onChange(restExample.current);
+          keptByEnter.current = true;
+          onKeepDraft();
           return;
         }
         if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
@@ -461,34 +542,31 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           recalled.current = index < requestCount ? { index, text: words } : null;
           setRecalledAt(index < requestCount ? index : null);
           onChange(words);
+        } else if (plain && event.key === 'ArrowDown' && text.length === 0 && onListKey) {
+          event.preventDefault();
+          onListKey('down');
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           submit();
         }
       }} />
-    {/* While the field is empty and not focused, a key chip says '/' reaches it from anywhere. */}
-    <kbd data-ask-composer-slash-hint="true" aria-hidden="true" style={text.length === 0 ? undefined : CHIP_GONE}
-      className={`${CHIP_FADE} inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:invisible peer-focus:opacity-0`}>/</kbd>
-    {/* Focused and empty with earlier requests, the same spot shows the key that recalls them. */}
-    {requestCount > 0 ? <kbd data-ask-composer-recall-hint="true" aria-hidden="true" title={ASK_COMPOSER_REST_COPY.recall} style={text.length === 0 ? undefined : CHIP_GONE}
-      className={`${CHIP_FADE} invisible inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted opacity-0 peer-focus:visible peer-focus:opacity-100`}>
-      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 8V2M2.5 4.5 5 2l2.5 2.5" /></svg>
-    </kbd> : null}
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}
     {recalledAt !== null && text.length > 0 ? <span data-ask-composer-recall-position="true" aria-hidden="true"
-      className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_REST_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
-    {restMounted ? <AskComposerRest continuation={continuation} area={areaQuestion !== null} asked={requestHistory} fieldRef={fieldRef}
-      restartKey={`${openDocumentId ?? ''}:${requestSessionId}:${requestCount}`} onExample={example => { restExample.current = example; }} /> : null}
+      className="numeric pointer-events-none absolute right-2.5 top-2.5 text-[11px] leading-[18px] text-muted">{ASK_COMPOSER_COPY.recallPosition(recalledAt + 1, requestCount)}</span> : null}
     </div>
     <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
-      {areaTools ?? null}
+      {/* Left to right: Ideas, Add image, then the area tools; every tool says its name. */}
+      {onIdeas ? <AskTip content={ASK_COMPOSER_COPY.ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
+        aria-expanded={listOpen} aria-disabled={compositionActive || undefined}
+        onClick={() => { if (!composing.current && !compositionActive) onIdeas(); }}><Lightbulb size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /><span>{ASK_COMPOSER_COPY.ideas}</span></button></AskTip> : null}
       {attachDocumentId !== null ? <>
         <input ref={fileInputRef} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" className="sr-only"
           onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
-        <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.attach}
-          className={ghostClass}
-          disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><AskGlyph name={attached ? 'referenceUsed' : 'referenceAdd'} size={14} /></button></AskTip>
+        <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true"
+          className={labelledClass} aria-disabled={compositionActive || undefined}
+          onClick={() => { if (!composing.current && !compositionActive) fileInputRef.current?.click(); }}><AskGlyph name={attached ? 'referenceUsed' : 'referenceAdd'} size={14} /><span>{ASK_COMPOSER_COPY.addImage}</span></button></AskTip>
       </> : null}
+      {areaTools ?? null}
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
       {/* Only there with unsent words; once the box empties it stays for its fade out, out of reach, then leaves. */}
@@ -496,7 +574,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
         onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
       <AskSendButton label={submitLabel} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
-        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} />
+        tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} />
     </div>
     </div>
     {/* The route line slides in: the row opens from nothing when the line arrives. The wrapper cancels the form's gap and

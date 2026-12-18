@@ -116,6 +116,23 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
+/** This device's recent timings for the same model and the same kind of request, newest last. */
+function matchingDurations(worker: EstimateWorker | null, route: EngineEstimateRoute): number[] {
+  const kind = sampleKind(route);
+  return (worker ? samples.filter(sample => sample.identity === identity(worker) && (sample.kind === undefined || sample.kind === kind)) : [])
+    .map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW);
+}
+
+/**
+ * How long this kind of request usually takes, in milliseconds: the median of this device's own timings, else the
+ * route's prior, else null (nothing is known, so a clock shows elapsed time alone). No grace is added here; the
+ * pill's phrase below adds its own before it calls a request overdue.
+ */
+export function generalImageUsualMs(worker: EstimateWorker | null, route: EngineEstimateRoute): number | null {
+  const matching = matchingDurations(worker, route);
+  return matching.length ? median(matching) : ROUTE_PRIOR_MS[route];
+}
+
 /**
  * The expected-time phrase for the on-photo pill. This device's own timings for the same model and the same kind of
  * request (removal or other edit) win; before there are any, the route's usual time is named as usual. Once the
@@ -123,9 +140,7 @@ function median(values: readonly number[]): number {
  * of promising a time already gone, and says it is still improving only once a draft is being made or checked.
  */
 export function generalImageEstimate(worker: EstimateWorker | null, route: EngineEstimateRoute, elapsedMs: number, step: GeneralImagePhotoWorkStep | null = null): string {
-  const kind = sampleKind(route);
-  const matching = (worker ? samples.filter(sample => sample.identity === identity(worker) && (sample.kind === undefined || sample.kind === kind)) : [])
-    .map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW);
+  const matching = matchingDurations(worker, route);
   const expectedMs = matching.length ? median(matching) * 1.25 : ROUTE_PRIOR_MS[route];
   if (expectedMs !== null && Number.isFinite(elapsedMs) && elapsedMs > expectedMs) {
     return step === 'painting' || step === 'checking' ? ESTIMATE_COPY.overdueImproving : ESTIMATE_COPY.overdue;

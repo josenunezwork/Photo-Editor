@@ -24,7 +24,8 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({

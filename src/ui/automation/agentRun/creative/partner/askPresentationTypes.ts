@@ -8,6 +8,7 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1, CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { AskReferenceRoute } from './askReferenceAttachmentState';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -33,7 +34,22 @@ export interface AskMessage {
   readonly replyDrafted?: boolean;
   readonly discarded?: boolean;
   readonly unkept?: boolean;
+  /** How the person asked: typed words, or a chip, starter, look tile or offer they picked. Absent reads as typed. */
+  readonly via?: 'typed' | 'picked';
+  /** A picked turn's chip label, drawn in place of its words. */
+  readonly label?: string;
+  /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
+  readonly replaced?: boolean;
 }
+
+/**
+ * How an input from Ask came about, for the host's record of it. Absent: the person typed it. `then`: the follow-up
+ * steer of an offer the person picked; it rides on that picked turn and records no row of its own.
+ */
+export type AskInputMeta = Readonly<{ via: 'picked'; label: string; then?: boolean }>;
+
+/** A request waiting on the person to point at the photo: a prompt on the turn, never Ask's reply to it. */
+export type AskWaiting = Readonly<{ sentence: string; onCancel: () => void }>;
 
 export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
 export type AskRequestDraftResult = Readonly<{ code: 'staged' }> | Readonly<{ code: 'refused'; reason: AskRequestDraftRefusal }>;
@@ -158,6 +174,11 @@ export interface AskExperienceProps {
   readonly draft: AskDraft;
   readonly onDraftChange: (draft: AskDraft) => void;
   readonly onInput: (input: CreativeAssignmentInputV1) => CreativeAssignmentDispatchResultV1 | void;
+  /**
+   * Called synchronously just before each submit or steer `onInput` with how it came about: a pick's mark, or null for
+   * typed words. The host records the mark on the message it adds for that input (a `then` step adds none).
+   */
+  readonly onInputMeta?: (meta: AskInputMeta | null) => void;
   /** Explicit human gesture only. The host revalidates and owns publication. */
   readonly onKeep: (review: CreativeAssignmentPublicationReviewV1) => void | Promise<void>;
   readonly presentation: AskPresentation;
@@ -180,6 +201,10 @@ export interface AskExperienceProps {
    * its request box. It starts nothing; a first engine request still needs the person's own Start (ADR 0097).
    */
   readonly onOpenEngine?: (text: string) => void;
+  /** The one place to turn the engine on, check it and fix it. Opening it starts, connects and sends nothing. */
+  readonly onOpenEngineDoor?: () => void;
+  /** Starts a new conversation about this photo; kept edits stay. */
+  readonly onStartFresh?: () => void;
   /** A small on-device picture of the open photo, shown before a first request. */
   readonly photoPreviewUrl?: string | null;
   /** Opens the bundled sample so a first-time visitor can try a request without a photo of their own. */
@@ -195,8 +220,16 @@ export interface AskExperienceProps {
    * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.
    */
   readonly acknowledged?: Readonly<{ id: string; text: string; line: string; onStop: () => void }> | null;
-  /** General Image owns the visible conversation body while its lazy task host is open. */
+  /**
+   * The image engine's task is open. It is the turn in progress of the same thread: the steps above it and the box
+   * below it stay, and the engine's panel (the `workspaceSwitch` slot) is drawn as the Now turn's last row.
+   */
   readonly taskWorkspaceActive?: boolean;
+  /**
+   * While the engine's run is live, the box's words go to its queue (the follow-up it applies at its next safe point)
+   * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
+   */
+  readonly onEngineFollowUp?: (text: string) => boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
@@ -213,7 +246,15 @@ export interface AskExperienceProps {
   readonly photo?: AskPhotoPorts;
   /** MAGIC1 A1: Undo of the one History command the last Keep added, while it is the newest. */
   readonly onApplyToOtherPhotos?: () => void;
-  readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean }> | null;
+  /**
+   * More Options' one Apply to Other Photos row while a kept look exists, wherever the person is (the Next row after Keep
+   * uses `onApplyToOtherPhotos`, which holds only on the photo just kept).
+   */
+  readonly onApplyLookFromOptions?: () => void;
+  readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean;
+    /** Redo of the same History step while it waits in Redo; absent, no step row offers Redo. */ onRedo?: (() => void) | null;
+    /** The step rows' Undo: `onUndo`, or the editor's Undo of an earlier Ask Keep once it is on top of History. */
+    onStepUndo?: () => void; stepUndoAvailable?: boolean }> | null;
 }
 
 /** Everything a host passes to `AskExperience`: the base presentation props plus its engine, project and set ones. */
@@ -237,6 +278,15 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * the optional engine clause; every other request's copy is unchanged.
    */
   engineAutoOpenPaused?: boolean;
+  /**
+   * The image engine's turn in progress: its live line (the host renders `AskEngineTaskLiveLine`, which reads the task)
+   * takes the reply's seat, and `onStop` turns the composer's send button into Stop for the whole turn.
+   */
+  engineTurn?: Readonly<{ live: ReactNode; onStop: (() => void) | null }> | null;
+  /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
+  discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
+  /** Where Send would take the box's words (the host's route line), so an attached image says whether it leaves. */
+  sendRoute?: AskReferenceRoute;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;

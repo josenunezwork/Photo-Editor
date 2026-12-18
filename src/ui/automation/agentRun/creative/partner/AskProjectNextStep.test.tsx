@@ -53,7 +53,11 @@ describe('readAskProjectNextStep', () => {
       // A Review decision on ordinal 1 and a fix on ordinal 3 of this run; a fix in the older run does not count.
       decisions: () => [{ jobId: 'run', ordinal: 1 }], fixes: () => [{ jobId: 'run', ordinal: 3 }, { jobId: 'old', ordinal: 4 }],
     }));
-    expect(result).toEqual({ projectId: PROJECT.id, step: { label: '2 more photos in this run are held for size.', jobId: 'run', remaining: 2, reason: SIZE } });
+    expect(result).toEqual({
+      projectId: PROJECT.id, refId: 'r2', step: { label: '2 more photos in this run are held for size.', jobId: 'run', remaining: 2, reason: SIZE },
+      // Every other unsettled photo of the run, with its reason; the repeat plan picks the same-reason ones.
+      held: [{ refId: 'r0', reason: SIZE }, { refId: 'r4', reason: SIZE }, { refId: 'r5', reason: 'not-separated' }],
+    });
   });
 
   it('reads notes as main stores them, through the default stores', async () => {
@@ -71,34 +75,63 @@ describe('readAskProjectNextStep', () => {
 });
 
 describe('AskProjectNextStep', () => {
-  it('shows the line and goes back to that run\'s Review, then closes Ask', async () => {
+  it('shows the line and goes back to the project grid, not to Review, then closes Ask', async () => {
     const onLeave = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()} />);
     expect(await screen.findByText('4 more photos in this run are held for size.')).toBeTruthy();
     // The same return arrow as the arrival row's Back, so the two read as one control; the words carry the name.
-    const back = screen.getByRole('button', { name: 'Back to Review' });
+    const back = screen.getByRole('button', { name: 'Back to project' });
     expect(back.querySelector('svg[data-ask-glyph="return"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('button', { name: /Try the same/u })).toBeNull();
     await userEvent.click(back);
-    // The hub is on the project page, and the Review request is waiting for it: ProjectDetail takes it on mount
-    // (`takeProjectMethodReview`) or through its listener when it is already mounted.
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useLibraryStore.getState().hubProjectId).toBe(PROJECT.id);
-    expect(takeProjectMethodReview(PROJECT.id)).toBe('run');
+    // The run's results are on the project's grid; no Review request waits for ProjectDetail.
+    expect(takeProjectMethodReview(PROJECT.id)).toBeNull();
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 
-  it('says it was the last one when every other photo is settled', async () => {
+  it('offers the kept on-device fix on the other photos held for the same reason, once', async () => {
+    const onRepeat = vi.fn();
+    const onLeave = vi.fn();
+    render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={onLeave} sources={sources()}
+      keptRequest={{ words: 'make it bigger', madeBy: 'device' }} onRepeat={onRepeat} />);
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 4 held for size' });
+    // The offer replaces the count line; the quiet way back stays.
+    expect(screen.queryByText('4 more photos in this run are held for size.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to project' })).toBeTruthy();
+    await userEvent.dblClick(offer);
+    expect(onRepeat).toHaveBeenCalledTimes(1);
+    expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'set', needsConsent: false, words: 'make it bigger', refIds: ['r0', 'r1', 'r3', 'r4'], count: 4 });
+    expect(offer.getAttribute('aria-disabled')).toBe('true');
+    // Ask stays open: the drafts are the host's to make, and nothing is kept.
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('names the image engine on the button when the plan needs consent, and hands over the consent plan', async () => {
+    const onRepeat = vi.fn();
     render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined}
-      sources={sources({ fixes: () => [0, 1, 3, 4].map(ordinal => ({ jobId: 'run', ordinal })) })} />);
+      sources={sources({ fixes: () => [{ jobId: 'run', ordinal: 0 }] })} perPhotoCostMicros={50_000}
+      keptRequest={{ words: 'marble background', madeBy: 'engine' }} onRepeat={onRepeat} />);
+    const offer = await screen.findByRole('button', { name: 'Try the same on the other 3 held for size with the image engine' });
+    await userEvent.click(offer);
+    expect(onRepeat).toHaveBeenCalledTimes(1);
+    expect(onRepeat.mock.calls[0]![0]).toMatchObject({ kind: 'needs-consent', needsConsent: true, count: 3, total: 150_000, refIds: ['r1', 'r3', 'r4'] });
+  });
+
+  it('says it was the last one, with no offer, when every other photo is settled', async () => {
+    render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} keptRequest={{ words: 'bigger', madeBy: 'device' }}
+      onRepeat={vi.fn()} sources={sources({ fixes: () => [0, 1, 3, 4].map(ordinal => ({ jobId: 'run', ordinal })) })} />);
     expect(await screen.findByText('That was the last photo held for size in this run.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Try the same/u })).toBeNull();
   });
 
   it('hides after Undo, and shows nothing on a photo outside a project or when a read fails', async () => {
     const read = sources();
     const { rerender } = render(<AskProjectNextStep documentId="doc" kept undone={false} onLeave={() => undefined} sources={read} />);
-    await screen.findByRole('button', { name: 'Back to Review' });
+    await screen.findByRole('button', { name: 'Back to project' });
     rerender(<AskProjectNextStep documentId="doc" kept undone onLeave={() => undefined} sources={read} />);
-    expect(screen.queryByRole('button', { name: 'Back to Review' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to project' })).toBeNull();
     cleanup();
 
     link.mockReturnValue(undefined);
@@ -153,6 +186,18 @@ describe('askConversationNote (the host slot)', () => {
     vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
     render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined })}</>);
     expect(await screen.findByText('2 more photos in this run are held for size.')).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it('passes the kept request and onRepeat through to the offer', async () => {
+    for (let ordinal = 0; ordinal < 3; ordinal++) recordContextNote(PROJECT.id, note('run', ordinal, SIZE), 10);
+    const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
+    vi.spyOn(automationJobsDatabase, 'list').mockResolvedValue({ jobs: [job('run', 5, REFS)] } as never);
+    const onRepeat = vi.fn();
+    render(<>{askConversationNote({ savedNote: saved, documentId: 'doc', kept: true, undone: false, onLeave: () => undefined,
+      keptRequest: { words: 'bigger', madeBy: 'device' }, onRepeat })}</>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Try the same on the other 2 held for size' }));
+    expect(onRepeat).toHaveBeenCalledWith(expect.objectContaining({ refIds: ['r0', 'r1'], count: 2 }));
     vi.restoreAllMocks();
   });
 });

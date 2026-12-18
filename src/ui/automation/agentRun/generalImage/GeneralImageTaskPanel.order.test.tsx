@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -13,6 +13,10 @@ import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageF
 import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT as CHECK_LIMIT } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);

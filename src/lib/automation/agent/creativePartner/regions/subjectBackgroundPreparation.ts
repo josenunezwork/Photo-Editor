@@ -53,6 +53,61 @@ export interface WorkingSubjectCutout {
   readonly backgroundFeatureless: boolean;
 }
 
+/** One likely subject on the photo, as its box in working-matte pixels, for Ask to light when it asks for a click. */
+export interface SubjectCandidateV1 { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/**
+ * Ask's answer to a subject or background request before any mask is bound. `draft`: go ahead with the subject the matte
+ * found, rough edge or not; a click on the photo afterwards corrects it. `ask-on-photo`: no subject was found, or two
+ * are equally likely, so Ask lights the candidates and waits for one click. `refused`: this photo cannot be separated
+ * at all (too large, layered, empty), which no click fixes. `wait`: the matte is still being prepared.
+ */
+export type SubjectBackgroundPickV1 =
+  | Readonly<{ kind: 'draft' }>
+  | Readonly<{ kind: 'ask-on-photo'; reason: 'no-subject' | 'two-subjects'; candidates: readonly SubjectCandidateV1[] }>
+  | Readonly<{ kind: 'refused' }>
+  | Readonly<{ kind: 'wait' }>;
+
+export function pickSubjectBackgroundTargetV1(input: Readonly<{
+  status: SubjectBackgroundStatus;
+  refusalReason: SubjectCutoutRefusalReason | null;
+  ambiguousSubject: boolean;
+  candidates?: readonly SubjectCandidateV1[];
+}>): SubjectBackgroundPickV1 {
+  const candidates = Object.freeze([...(input.candidates ?? [])]);
+  if (input.status === 'idle' || input.status === 'preparing') return { kind: 'wait' };
+  if (input.refusalReason === 'more-than-one-product' || input.status === 'ready' && input.ambiguousSubject) {
+    return { kind: 'ask-on-photo', reason: 'two-subjects', candidates };
+  }
+  if (input.status === 'ready') return { kind: 'draft' };
+  if (input.status === 'no-subject') return { kind: 'ask-on-photo', reason: 'no-subject', candidates };
+  return { kind: 'refused' };
+}
+
+/** The boxes of the largest separate pieces of a matte (at most `limit`), largest first: what Ask lights when it asks. */
+export function subjectCandidateBoxesV1(alpha: Uint8Array, width: number, height: number, limit = 3): readonly SubjectCandidateV1[] {
+  if (width < 1 || height < 1 || alpha.length !== width * height) return [];
+  const seen = new Uint8Array(alpha.length);
+  const stack: number[] = [];
+  const pieces: (SubjectCandidateV1 & { area: number })[] = [];
+  for (let start = 0; start < alpha.length; start += 1) {
+    if (seen[start] || alpha[start]! < 128) continue;
+    let minX = width, minY = height, maxX = -1, maxY = -1, area = 0;
+    seen[start] = 1; stack.push(start);
+    while (stack.length > 0) {
+      const at = stack.pop()!, x = at % width, y = (at - x) / width;
+      area += 1;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      for (const next of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, y > 0 ? at - width : -1, y < height - 1 ? at + width : -1]) {
+        if (next >= 0 && !seen[next] && alpha[next]! >= 128) { seen[next] = 1; stack.push(next); }
+      }
+    }
+    pieces.push({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1, area });
+  }
+  return Object.freeze(pieces.sort((a, b) => b.area - a.area).slice(0, limit)
+    .map(({ x, y, width: w, height: h }) => Object.freeze({ x, y, width: w, height: h })));
+}
+
 type ReplacementMatteDetails = Readonly<{ tightened: Uint8Array; shadow: Uint8Array | null; floorShadow: FloorShadowParams | null; most: Uint8Array | null }>;
 /** By the working matte, which belongs to one version of one photo: trying a second colour then costs no second search. */
 const replacementDetails = new WeakMap<Uint8Array, ReplacementMatteDetails>();
@@ -242,7 +297,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     const dimensionsValid = Number.isSafeInteger(current.width) && Number.isSafeInteger(current.height) && current.width > 0 && current.height > 0
       && Number.isSafeInteger(current.width * current.height);
     if (!dimensionsValid || (large && !hasCapturePreview)) { status = 'too-large'; return; }
-    if (current.sourceTier === 'S4' || (current.sourceTier === 'S1' && !hasCapturePreview)) { status = 'unsupported'; return; }
+    // A layered photo (S4, as after one kept Ask edit) is read as its composite like any other; the compiler admits its
+    // subject and background areas through the capability ticket, so refusing here only told people to flatten.
+    if (current.sourceTier === 'S1' && !hasCapturePreview) { status = 'unsupported'; return; }
 
     const scope = current.cacheScope ?? instanceScope;
     const cached = current.versionKey !== undefined ? readVersionCache(scope, current.versionKey) : null;
@@ -485,9 +542,25 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     needsConnection(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'unavailable' && offlineStart; },
     hasFace(): boolean { if (!matches(source, ports.read())) invalidate(); return faceGrid !== null; },
     isSubjectLowConfidence(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && lowConfidence; },
+    /**
+     * What a subject or background request does with this matte: draft with the subject found, or ask on the photo.
+     * A rough edge alone drafts (the draft shows it and one click corrects it); only no subject or two likely ones ask.
+     */
+    pick(): SubjectBackgroundPickV1 {
+      if (!matches(source, ports.read())) invalidate();
+      return pickSubjectBackgroundTargetV1({
+        status, refusalReason, ambiguousSubject: ambiguousReplacementSubject,
+        candidates: status === 'ready' && ambiguousReplacementSubject && working ? subjectCandidateBoxesV1(working.alpha, working.width, working.height) : [],
+      });
+    },
+    /**
+     * True when a matte was found but Ask must ask which subject before drafting (two likely subjects). No subject at
+     * all reads as a status, with its own failure line, so a caller can say why rather than wait for a click.
+     */
+    subjectNeedsPick(): boolean { return preparation.pick().kind === 'ask-on-photo' && status === 'ready'; },
     replacementNeedsSubjectConfirmation(): boolean {
       if (!matches(source, ports.read())) invalidate();
-      return status === 'ready' && (lowConfidence || ambiguousReplacementSubject);
+      return status === 'ready' && ambiguousReplacementSubject;
     },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     isSourceAlphaCutout(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && working?.sourceAlphaCutout === true; },

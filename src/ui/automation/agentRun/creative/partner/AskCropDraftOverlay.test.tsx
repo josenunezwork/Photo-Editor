@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -8,9 +8,14 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_COPY, ASK_CROP_FOLLOW_UPS } from './askCopy';
+import { ASK_COPY } from './askCopy';
 import { ASK_CROP_DRAFT_COPY } from './askCropDraftCopy';
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 let workspace: HTMLDivElement;
 
@@ -153,21 +158,19 @@ describe('AskCropDraftOverlay and straighten draft controls', () => {
     fireEvent.keyDown(frame, { key: 'ArrowUp', shiftKey: true });
     expect(onRepositionCrop).toHaveBeenLastCalledWith({ x: 0, y: 180 });
 
-    // Crop follow-ups offer A bit tighter, Wider, Make it landscape; Discard takes the draft back, so no Undo that.
-    const followUps = document.querySelector('[data-ask-follow-ups="true"]')!;
-    expect(within(followUps as HTMLElement).getAllByRole('button').map(b => b.textContent)).toEqual(
-      ASK_CROP_FOLLOW_UPS.filter(c => c.id !== 'undo').map(c => c.label),
-    );
-    fireEvent.click(within(followUps as HTMLElement).getByRole('button', { name: 'A bit tighter' }));
-    expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: 'A bit tighter' }));
+    // An unjudged crop draft has no next-words chips under it (EXPERIENCE decision 4): the frame and the bar steer it.
+    expect(document.querySelector('[data-ask-follow-ups="true"] button')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'A bit tighter' })).toBeNull();
 
-    // Holding Before hides the crop overlay so the uncropped photo is visible cleanly.
+    // Showing Before hides the crop overlay so the uncropped photo is visible cleanly; the next click on Before ends it.
     const bar = workspace.querySelector<HTMLElement>('[data-ask-draft-bar="true"]')!;
-    const hold = within(bar).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
-    await waitFor(() => expect(hold.disabled).toBe(false));
+    const hold = within(bar).getByRole('button', { name: ASK_COPY.before }) as HTMLButtonElement;
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBeNull());
     fireEvent.pointerDown(hold, { button: 0, pointerId: 2 });
     expect(workspace.querySelector('[data-ask-crop-overlay="true"]')).toBeNull();
     fireEvent.pointerUp(hold, { button: 0, pointerId: 2 });
+    fireEvent.pointerDown(hold, { button: 0, pointerId: 3 });
+    fireEvent.pointerUp(hold, { button: 0, pointerId: 3 });
     expect(workspace.querySelector('[data-ask-crop-overlay="true"]')).not.toBeNull();
   });
 

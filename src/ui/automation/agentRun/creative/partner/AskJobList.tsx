@@ -1,0 +1,148 @@
+import { ChevronRight } from 'lucide-react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { AskLooksStrip, type AskLooksStripHandle } from './AskLooksStrip';
+import { askJobList, askJobLooks, type AskJobRow } from './askJobRows';
+import { ASK_JOB_LIST_COPY, ASK_JOB_SET_STRIP_PHOTOS } from './askJobListCopy';
+import type { AskStarterThumbnailsView } from './askPresentationTypes';
+
+/** The composer drives the list through this: Down Arrow in the box calls `focusFirst`. */
+export type AskJobListHandle = Readonly<{ focusFirst: () => boolean }>;
+
+const ROW = 'button[data-ask-job-row]';
+
+function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
+  thumbnails: Pick<AskStarterThumbnailsView, 'plainUrl' | 'looks'> | null; setPhotos: readonly string[] | null }>) {
+  const plainUrl = thumbnails?.plainUrl ?? null;
+  const lookUrl = row.thumb ? thumbnails?.looks[row.thumb] ?? null : null;
+  if (setPhotos) {
+    return <span aria-hidden="true" data-ask-job-thumb="set" className="flex h-11 shrink-0 gap-px overflow-hidden rounded bg-panel-raised">
+      {setPhotos.slice(0, ASK_JOB_SET_STRIP_PHOTOS).map((url, index) => <img key={`${index}-${url}`} src={url} alt="" decoding="async" draggable={false} className="h-11 w-5 object-cover" />)}
+    </span>;
+  }
+  if (row.hero) {
+    // The photo as it is on the left, this job on the right: one picture cut down the middle, so the row explains itself.
+    return <span aria-hidden="true" data-ask-job-thumb="split" data-ask-job-split={lookUrl ? 'ready' : 'pending'}
+      className={`relative block h-24 w-36 shrink-0 overflow-hidden rounded ${plainUrl || lookUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+      {plainUrl ? <img src={plainUrl} alt="" decoding="async" draggable={false} data-ask-job-before="true" className="absolute inset-0 size-full object-cover" /> : null}
+      {lookUrl ? <img src={lookUrl} alt="" decoding="async" draggable={false} data-ask-job-after="true" className="absolute inset-0 size-full object-cover [clip-path:inset(0_0_0_50%)]" /> : null}
+      {lookUrl ? <span className="absolute inset-y-0 left-1/2 w-px bg-panel" /> : null}
+    </span>;
+  }
+  const url = lookUrl ?? plainUrl;
+  return <span aria-hidden="true" data-ask-job-thumb={lookUrl ? 'look' : 'plain'} className={`block size-11 shrink-0 overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
+    {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : null}
+  </span>;
+}
+
+/**
+ * The one list that answers "what can I ask?": at most six jobs, each drawn on the person's own photo, the first a
+ * before/after of it. The same list filters as words are typed; when nothing fits it is gone and Enter sends the words.
+ * It never sends anything itself: `onPick` hands the chosen row to the host, which reads `row.action`.
+ */
+export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, onLooksOpenChange, handleRef, area = false, engine, jobs = 'photo',
+  measuredEnhance = null, recent, thumbnails = null, setPhotos }: Readonly<{
+  text: string;
+  open: boolean;
+  onPick: (job: AskJobRow) => void;
+  /** A row that can show its draft on the photo is hovered or focused; `null` when that ends. */
+  onPreview?: (job: AskJobRow | null) => void;
+  onClose: () => void;
+  /** Up Arrow on the first row: the composer takes focus back. */
+  onExitUp?: () => void;
+  /** The filmstrip opened or closed, so the host renders the other looks only when they can be seen. */
+  onLooksOpenChange?: (open: boolean) => void;
+  handleRef?: Ref<AskJobListHandle>;
+  area?: boolean;
+  engine: 'on' | 'off';
+  jobs?: 'photo' | 'set';
+  measuredEnhance?: CreativeAssignmentGraphV1 | null;
+  recent?: Iterable<string>;
+  thumbnails?: Pick<AskStarterThumbnailsView, 'plainUrl' | 'looks'> | null;
+  /** `jobs="set"`: the set's first photos, drawn as each row's thumbnail strip. */
+  setPhotos?: readonly string[];
+}>) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const stripRef = useRef<AskLooksStripHandle | null>(null);
+  const stripId = useId();
+  const [looksWanted, setLooksWanted] = useState(false);
+  const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks }) : null;
+  const looksRow = rows?.find(row => row.action === 'open-looks') ?? null;
+  const looksOpen = looksWanted && looksRow !== null;
+  const focusStrip = useRef(false);
+  useEffect(() => {
+    onLooksOpenChange?.(looksOpen);
+    if (looksOpen && focusStrip.current) stripRef.current?.focusFirst();
+    focusStrip.current = false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reports the change of state, not a new callback identity
+  }, [looksOpen]);
+  // A list that closed forgets the open filmstrip, so it reopens as the six rows.
+  useEffect(() => { if (!open) setLooksWanted(false); }, [open]);
+
+  const rowButtons = () => [...listRef.current?.querySelectorAll<HTMLButtonElement>(ROW) ?? []];
+  useImperativeHandle(handleRef, () => ({
+    focusFirst: () => {
+      const first = rowButtons()[0];
+      first?.focus({ preventScroll: true });
+      return first !== undefined;
+    },
+  }));
+  if (!rows) return null;
+
+  const pick = (row: AskJobRow, fromKeyboard: boolean) => {
+    onPreview?.(null);
+    if (row.action === 'open-looks') {
+      focusStrip.current = fromKeyboard && !looksOpen;
+      setLooksWanted(!looksOpen);
+      return;
+    }
+    onPick(row);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = rowButtons();
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onPreview?.(null); onClose(); return; }
+    if (at < 0) return;
+    if (event.key === 'ArrowDown') { event.preventDefault(); buttons[Math.min(buttons.length - 1, at + 1)]?.focus({ preventScroll: true }); return; }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (at === 0) onExitUp?.(); else buttons[at - 1]?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === 'Home') { event.preventDefault(); buttons[0]?.focus({ preventScroll: true }); return; }
+    if (event.key === 'End') { event.preventDefault(); buttons.at(-1)?.focus({ preventScroll: true }); return; }
+    const row = rows[at];
+    // Enter is handled here (and its click suppressed) so one press picks exactly once.
+    if (event.key === 'Enter' && row) { event.preventDefault(); pick(row, true); }
+  };
+  const strip = jobs === 'set' ? setPhotos ?? [] : null;
+  return <div ref={listRef} role="group" aria-label={ASK_JOB_LIST_COPY.listLabel} data-ask-job-list={jobs} onKeyDown={onKeyDown} className="grid gap-0.5">
+    {rows.map(row => {
+      const isLooks = row.action === 'open-looks';
+      return <div key={row.id} className="grid gap-1">
+        <button type="button" data-ask-job-row={row.id} data-ask-job-action={row.action} data-ask-job-hero={row.hero ? 'true' : undefined}
+          aria-expanded={isLooks ? looksOpen : undefined} aria-controls={isLooks && looksOpen ? stripId : undefined}
+          title={row.paid && row.action !== 'open-setup' ? ASK_JOB_LIST_COPY.usesPaid : undefined}
+          className={`focus-ring ask-focus-ring group flex w-full min-w-0 items-center gap-2 rounded px-1 text-left transition-colors duration-150 hover:bg-hover ${row.hero ? 'h-[104px]' : 'h-[52px]'}`}
+          onFocus={() => { if (row.previews) onPreview?.(row); }}
+          onBlur={() => onPreview?.(null)}
+          onPointerEnter={event => { if (event.pointerType !== 'touch' && row.previews) onPreview?.(row); }}
+          onPointerLeave={() => onPreview?.(null)}
+          onClick={() => pick(row, false)}>
+          <JobThumbnail row={row} thumbnails={thumbnails} setPhotos={strip} />
+          <span className={`min-w-0 flex-1 truncate text-primary ${row.hero ? 'text-[15px] font-medium leading-5' : 'text-[13px] leading-5'}`}>{row.name}</span>
+          {row.tag ? row.action === 'open-setup'
+            ? <span data-ask-job-tag="engine" className="shrink-0 text-[11px] leading-4 text-secondary">{row.tag}</span>
+            : <span data-ask-job-tag="paid" data-ask-starter-paid="true" className="shrink-0 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">{row.tag}</span> : null}
+          {isLooks ? <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth
+            className={`shrink-0 text-secondary transition-transform duration-150 ease-pro motion-reduce:transition-none ${looksOpen ? 'rotate-90' : ''}`} /> : null}
+        </button>
+        {isLooks && looksOpen ? <div id={stripId}>
+          <AskLooksStrip handleRef={stripRef} looks={askJobLooks({ area, engine, measuredEnhance, looks: thumbnails?.looks })} thumbnails={thumbnails}
+            onPick={onPick} onPreview={onPreview}
+            onClose={() => { setLooksWanted(false); listRef.current?.querySelector<HTMLButtonElement>(`${ROW}[data-ask-job-action="open-looks"]`)?.focus({ preventScroll: true }); }} />
+        </div> : null}
+      </div>;
+    })}
+  </div>;
+}

@@ -834,6 +834,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(keepRes.historyCommand).toBe(useEditorStore.getState().history.undoStack.at(-1));
     expect(useEditorStore.getState().history.undoStack.at(-1)!.label).toBe('Ask: Cropped to 16:9');
     expect(h.commitDocumentGeometry).toHaveBeenCalledTimes(1);
+    // A kept crop refits the view, so the photo is not left in the canvas's corner at the old zoom.
+    expect(h.commitDocumentGeometry.mock.calls[0]![2]).toBe(true);
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyBefore + 1);
     expect(useEditorStore.getState().document!.height).toBeLessThan(300);
 

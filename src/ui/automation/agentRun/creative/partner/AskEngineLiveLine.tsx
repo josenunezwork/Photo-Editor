@@ -1,0 +1,153 @@
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
+import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+
+import { askEnergyForPanelStage } from './askEnergy';
+import { ASK_LIVE_LINE_COPY as COPY, ASK_LIVE_PHASES, askLiveLine, type AskLivePhase } from './askLiveLineCopy';
+
+/**
+ * The opened body is the image task's own rail, which lives in agent-image-task; a running task has already loaded
+ * that chunk, so this resolves at once, and Ask's chunk never statically imports the image task.
+ */
+const GeneralImageProgress = lazy(() => import('@/ui/automation/agentRun/generalImage/GeneralImageProgress').then(module => ({ default: module.GeneralImageProgress })));
+
+const wallClock = () => Date.now();
+
+/** Re-renders once a second while `ticking`; with no timer at all otherwise. */
+function useLiveClock(now: () => number, ticking: boolean): number {
+  const [current, setCurrent] = useState(() => now());
+  useEffect(() => {
+    if (!ticking) return undefined;
+    setCurrent(now());
+    const timer = window.setInterval(() => setCurrent(now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [now, ticking]);
+  return current;
+}
+
+type DotStatus = 'done' | 'live' | 'todo';
+
+/** One of the four step dots. The dot that becomes the running step grows into place once; nothing loops. */
+function StepDot({ status, paused }: Readonly<{ status: DotStatus; paused: boolean }>) {
+  const dot = useRef<HTMLSpanElement>(null);
+  const before = useRef(status);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = status;
+    const element = dot.current;
+    if (was === status || status !== 'live' || !element || motionStill() || typeof element.animate !== 'function') return undefined;
+    const run = element.animate([{ transform: 'scale(0.5)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
+    return () => { run.cancel(); };
+  }, [status]);
+  const look = status === 'live' ? (paused ? 'bg-[var(--text-secondary)]' : 'bg-ask') : status === 'done' ? 'bg-[var(--text-secondary)]' : 'border border-control bg-transparent';
+  return <span ref={dot} data-ask-live-dot={status} className={`block h-1.5 w-1.5 rounded-full transition-colors duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${look}`} />;
+}
+
+export interface AskEngineLiveLineProps {
+  /** The step the engine is in. `done` is the moment after Checking, while the result is being saved. */
+  readonly phase: AskLivePhase | 'done';
+  /** What it is doing in the person's terms ("Drafting the new background"); the step's own words when absent. */
+  readonly doing?: string | null;
+  /** When the turn started, on the same clock as `now`; null hides the time. */
+  readonly startedAt: number | null;
+  /** How long this kind of request usually takes (`generalImageUsualMs`); null shows the elapsed time alone. */
+  readonly usualMs: number | null;
+  readonly now?: () => number;
+  /** A paused turn: the mark goes still and grey, the words say Paused, and no time is promised. */
+  readonly paused?: boolean;
+  /** An on-device preview is standing in on the photo until the engine's result arrives. */
+  readonly standIn?: boolean;
+  readonly defaultOpen?: boolean;
+  /** The opened body: the step rail, the parts list and Pause. Not mounted until the row is opened. */
+  readonly children?: ReactNode;
+}
+
+/**
+ * The one row an engine turn shows while it works: Ask's mark, what it is doing, and a clock that knows the usual
+ * time. Four dots under it stand for Reading, Planning, Drafting and Checking, and open the full rail in place.
+ *
+ * There is no Stop here: for the whole turn Stop is the composer's send button (`AskSendButton`'s `onStop`).
+ * The clock is hidden from screen readers so they are not told each second; the words are not a live region, so
+ * the panel's own status line stays the one voice that announces.
+ */
+export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now = wallClock, paused = false, standIn = false, defaultOpen = false, children }: AskEngineLiveLineProps) {
+  const bodyId = useId();
+  const [open, setOpen] = useState(defaultOpen);
+  const current = useLiveClock(now, startedAt !== null && !paused);
+  const step: AskLivePhase = phase === 'done' ? 'checking' : phase;
+  const line = askLiveLine({ phase: step, doing: paused ? COPY.paused : phase === 'done' ? doing ?? COPY.finishing : doing,
+    elapsedMs: startedAt === null ? 0 : Math.max(0, current - startedAt), usualMs: paused || phase === 'done' ? null : usualMs });
+  const stepIndex = ASK_LIVE_PHASES.indexOf(step);
+  const dotStatus = (index: number): DotStatus => phase === 'done' || index < stepIndex ? 'done' : index === stepIndex ? 'live' : 'todo';
+  const toggle = () => setOpen(value => !value);
+
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!open || !element || motionStill() || typeof element.animate !== 'function') return undefined;
+    const run = element.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.out });
+    return () => { run.cancel(); };
+  }, [open]);
+
+  const canOpen = children !== undefined && children !== null && children !== false;
+  const dots = <span aria-hidden="true" className="flex items-center gap-1.5">
+    {ASK_LIVE_PHASES.map((name, index) => <StepDot key={name} status={dotStatus(index)} paused={paused} />)}
+  </span>;
+  const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
+  return <div data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
+    {/* A pointer may open the row from the words too; the dots are the one keyboard and screen-reader control. */}
+    <p data-ask-live-words="true" title={line.text} onClick={canOpen ? toggle : undefined}
+      className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-primary ${canOpen ? 'cursor-pointer' : ''}`}>
+      <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
+      <span data-ask-live-sentence="true" className="min-w-0 truncate">{line.words}</span>
+      {startedAt === null ? null : <span data-ask-live-time="true" aria-hidden="true" className="numeric shrink-0 whitespace-nowrap tabular-nums text-secondary">·&nbsp;{line.time}</span>}
+    </p>
+    {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
+    <div className="flex min-w-0 items-center pl-5">
+      {canOpen ? <button type="button" data-ask-live-dots="true" aria-expanded={open} aria-controls={bodyId} aria-label={`${stepWords}. ${open ? COPY.hideSteps : COPY.showSteps}`} title={open ? COPY.hideSteps : COPY.showSteps} onClick={toggle}
+        className="focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center rounded px-1.5 py-1 mo-press hover:bg-hover [@media(pointer:coarse)]:min-h-11">{dots}</button>
+        : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
+    </div>
+    {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[12px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
+    {standIn ? <p data-ask-live-stand-in="true" className="pl-5 text-[11px] leading-4 text-secondary">{COPY.standIn}</p> : null}
+    {open && canOpen ? <div ref={body} id={bodyId} role="group" aria-label={COPY.steps} data-ask-live-body="true" className="mt-1 grid min-w-0 gap-2 pl-5">{children}</div> : null}
+  </div>;
+}
+
+export interface AskEngineTaskLiveLineProps {
+  readonly view: GeneralImageTaskView;
+  readonly worker: GeneralImageWorkerStatus | null;
+  /** Whether this request may use the paid image service; it picks which usual time applies before this device has its own. */
+  readonly imageServiceAllowed?: boolean;
+  readonly doing?: string | null;
+  readonly standIn?: boolean;
+  readonly now?: () => number;
+  readonly onHold?: () => void;
+  readonly onCancelHold?: () => void;
+  /** The parts list, shown under the rail in the opened body. */
+  readonly parts?: ReactNode;
+  readonly defaultOpen?: boolean;
+}
+
+/**
+ * The live line for a running engine task, read from the same view the rail reads: its step, when it started and
+ * how long this kind of request usually takes. The opened body is today's rail (without its Stop) with Pause under
+ * it, then the parts list. Draws nothing once the task is no longer working.
+ */
+export function AskEngineTaskLiveLine({ view, worker, imageServiceAllowed = false, doing = null, standIn = false, now = wallClock, onHold, onCancelHold, parts = null, defaultOpen = false }: AskEngineTaskLiveLineProps) {
+  const stage = generalImageLiveStage(view);
+  if (stage === null) return null;
+  const step = generalImageRailStep(view);
+  const phase: AskLivePhase | 'done' = stage === 'saving' ? 'done' : step ?? 'reading';
+  return <AskEngineLiveLine phase={phase} doing={doing} startedAt={view.startedAt} usualMs={generalImageUsualMs(worker, engineEstimateRoute(view.goal, imageServiceAllowed))}
+    now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}>
+    <Suspense fallback={null}>
+      <GeneralImageProgress variant="body" view={view} worker={worker} now={now} onHold={onHold} onCancelHold={onCancelHold} />
+    </Suspense>
+    {parts}
+  </AskEngineLiveLine>;
+}

@@ -24,7 +24,6 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   /** Rendered with the command set as code between the two parts. */
   engineStart: Object.freeze({ before: 'Start it with ', command: 'npm run engine', after: '. The link it prints opens Ask connected.' }),
   engineRestart: Object.freeze({ before: 'If it’s stopped, run ', full: 'After stopping it, run ', after: ' in Terminal, then reconnect.' }),
-  enterAddress: 'Enter Address',
   advancedAddress: 'Advanced',
   changeRequest: 'Change Request',
   requestQuote: (request: string) => `“${request.trim()}”`,
@@ -219,7 +218,7 @@ export function generalImageEngineSetupCopy(host: PlatformHost = getPlatformHost
     before: GENERAL_IMAGE_SETUP_COPY.engineStart.before,
     command: GENERAL_IMAGE_SETUP_COPY.engineStart.command,
     after: GENERAL_IMAGE_SETUP_COPY.engineStart.after,
-    addressDisclosure: GENERAL_IMAGE_SETUP_COPY.enterAddress,
+    addressDisclosure: GENERAL_IMAGE_SETUP_COPY.pairing,
   };
 }
 

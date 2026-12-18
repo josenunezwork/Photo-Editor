@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { ASK_AREA_TOOL_CHORDS, ASK_SHORTCUT_HINTS, askAreaToolChord, askComposerFocusKey, askKeyAction, askKeyEndsBefore, type AskKeyEvent } from './askKeys';
+import { ASK_AREA_TOOL_CHORDS, ASK_ENTER_KEEP_GUARD_MS, ASK_HOVER_OUTLINES_ACTION, ASK_SHORTCUT_HINTS, askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askHoverOutlinesChord, askKeyAction, askKeyEndsBefore, type AskComposerEnterState, type AskKeyEvent } from './askKeys';
 import { SHORTCUTS } from './shortcutLabels';
 import { KEYBOARD_SHORTCUT_SECTIONS } from './keymap';
 
@@ -100,34 +100,118 @@ describe('askAreaToolChord', () => {
 });
 
 describe('askComposerFocusKey', () => {
+  const SLASH = { action: 'focus-composer', character: null };
+
   it("takes '/' only from a target that takes no typing, without modifiers", () => {
     document.body.innerHTML = '<button id="b">Canvas</button><input id="i"><textarea id="t"></textarea><div id="e" contenteditable="true"></div><input id="c" type="checkbox"><textarea id="f" data-ask-composer="true"></textarea>';
     const field = document.getElementById('f');
     const at = (id: string, init: Partial<AskKeyEvent> = {}) => askComposerFocusKey(event('/', document.getElementById(id), init), field);
-    expect(at('b')).toBe(true);
-    expect(at('c')).toBe(true);
-    expect(askComposerFocusKey(event('/', document.body), field)).toBe(true);
-    for (const id of ['i', 't', 'e', 'f']) expect(at(id), id).toBe(false);
-    for (const init of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) expect(at('b', init), JSON.stringify(init)).toBe(false);
-    expect(askComposerFocusKey(event('?', document.getElementById('b')), field)).toBe(false);
+    expect(at('b')).toEqual(SLASH);
+    expect(at('c')).toEqual(SLASH);
+    expect(askComposerFocusKey(event('/', document.body), field)).toEqual(SLASH);
+    for (const id of ['i', 't', 'e', 'f']) expect(at(id), id).toBeNull();
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) expect(at('b', init), JSON.stringify(init)).toBeNull();
   });
 
   it('yields to an open dialog, menu or list box, but not to a sheet that holds the composer', () => {
     document.body.innerHTML = '<button id="b">Canvas</button><div role="dialog" id="sheet"><textarea id="f"></textarea></div>';
     const field = document.getElementById('f'), button = document.getElementById('b');
-    expect(askComposerFocusKey(event('/', button), field)).toBe(true);
+    expect(askComposerFocusKey(event('/', button), field)).toEqual(SLASH);
     for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) {
       const overlay = document.createElement('div');
       overlay.setAttribute('role', role);
       document.body.appendChild(overlay);
-      expect(askComposerFocusKey(event('/', button), field), role).toBe(false);
+      expect(askComposerFocusKey(event('/', button), field), role).toBeNull();
+      expect(askComposerFocusKey(event('a', button), field, { surfaces: [document.body] }), `${role} a`).toBeNull();
       overlay.hidden = true;
-      expect(askComposerFocusKey(event('/', button), field), `${role} hidden`).toBe(true);
+      expect(askComposerFocusKey(event('/', button), field), `${role} hidden`).toEqual(SLASH);
       overlay.remove();
     }
   });
 
+  it('starts the request with a printable key pressed on the photo or the panel', () => {
+    document.body.innerHTML = '<div id="canvas-workspace" tabindex="0"><canvas id="photo"></canvas></div><section id="panel"><button id="chip">Chip</button><textarea id="f" data-ask-composer="true"></textarea></section><div id="layers"><button id="layer">Layer</button></div>';
+    const field = document.getElementById('f');
+    const surfaces = [document.getElementById('canvas-workspace'), document.getElementById('panel')];
+    const at = (key: string, id: string | null, init: Partial<AskKeyEvent> = {}, draftShowing = false) =>
+      askComposerFocusKey(event(key, id === null ? document.body : document.getElementById(id), init), field, { surfaces, draftShowing });
+    expect(at('a', 'canvas-workspace')).toEqual({ action: 'focus-composer', character: 'a' });
+    expect(at('W', 'photo')).toEqual({ action: 'focus-composer', character: 'W' });
+    expect(at('é', 'chip')).toEqual({ action: 'focus-composer', character: 'é' });
+    expect(at('3', null)).toEqual({ action: 'focus-composer', character: '3' });
+    // Elsewhere in the editor letters keep their own meaning.
+    expect(at('a', 'layer')).toBeNull();
+    // Named keys and Space (which pans) are not characters.
+    for (const key of [' ', 'Enter', 'ArrowUp', 'Escape', 'Shift', 'Dead', 'F2']) expect(at(key, 'canvas-workspace'), key).toBeNull();
+  });
+
+  it('leaves a typed character alone in a text field, with Cmd/Ctrl/Alt, during composition and inside a menu', () => {
+    document.body.innerHTML = '<div id="canvas-workspace"><input id="name"></div><section id="panel"><div role="menu"><button id="item">Item</button></div><textarea id="f" data-ask-composer="true"></textarea></section>';
+    const field = document.getElementById('f');
+    const surfaces = [document.getElementById('canvas-workspace'), document.getElementById('panel')];
+    const at = (id: string, init: Partial<AskKeyEvent> = {}) => askComposerFocusKey(event('a', document.getElementById(id), init), field, { surfaces });
+    expect(at('name')).toBeNull();
+    expect(at('f')).toBeNull();
+    expect(at('item')).toBeNull();
+    document.querySelector('[role="menu"]')!.remove();
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) expect(at('canvas-workspace', init), JSON.stringify(init)).toBeNull();
+    expect(at('canvas-workspace')).toEqual({ action: 'focus-composer', character: 'a' });
+  });
+
+  it('keeps K, H, [ and ] as review keys while a draft is showing', () => {
+    document.body.innerHTML = '<div id="canvas-workspace" tabindex="0"></div><textarea id="f" data-ask-composer="true"></textarea>';
+    const field = document.getElementById('f'), photo = document.getElementById('canvas-workspace');
+    for (const key of ['k', 'K', 'h', 'H', '[', ']']) {
+      expect(askComposerFocusKey(event(key, photo), field, { surfaces: [photo], draftShowing: true }), key).toBeNull();
+      expect(askComposerFocusKey(event(key, photo), field, { surfaces: [photo], draftShowing: false }), `${key} no draft`).toEqual({ action: 'focus-composer', character: key });
+    }
+    expect(askComposerFocusKey(event('a', photo), field, { surfaces: [photo], draftShowing: true })).toEqual({ action: 'focus-composer', character: 'a' });
+  });
+
   it('lists the composer keys with the rest of Ask', () => {
-    expect(ASK_SHORTCUT_HINTS.map(hint => hint.shortcut)).toEqual(expect.arrayContaining(['/', ASK_AREA_TOOL_CHORDS.point, ASK_AREA_TOOL_CHORDS.brush]));
+    expect(ASK_SHORTCUT_HINTS.map(hint => hint.shortcut)).toEqual(expect.arrayContaining(['/', 'Enter', ASK_AREA_TOOL_CHORDS.point, ASK_AREA_TOOL_CHORDS.brush]));
+  });
+});
+
+describe('askHoverOutlinesChord', () => {
+  it('turns the Point chord into the hover-outline toggle and nothing else', () => {
+    const chord = (key: string, init: Partial<AskKeyEvent & { shiftKey: boolean; code: string }> = {}) =>
+      askHoverOutlinesChord({ key, target: null, metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, ...init });
+    expect(chord('O', { metaKey: true })).toBe(ASK_HOVER_OUTLINES_ACTION);
+    expect(chord('ø', { ctrlKey: true, code: 'KeyO' })).toBe('toggle-hover-outlines');
+    expect(chord('B', { metaKey: true })).toBeNull();
+    expect(chord('O')).toBeNull();
+    expect(chord('O', { metaKey: true, isComposing: true })).toBeNull();
+  });
+});
+
+describe('askComposerEnterKeeps', () => {
+  const NOW = 10_000;
+  const keepable: AskComposerEnterState = { text: '', draftArrivedAt: NOW - ASK_ENTER_KEEP_GUARD_MS - 1, checking: false, before: false, now: NOW };
+  const enter = (init: Partial<AskKeyEvent & { shiftKey: boolean; repeat: boolean }> = {}, state: Partial<AskComposerEnterState> = {}) =>
+    askComposerEnterKeeps({ key: 'Enter', target: null, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init }, { ...keepable, ...state });
+
+  it('keeps on a plain Enter in the empty composer with a keepable draft', () => {
+    expect(enter()).toBe('keep');
+    expect(enter({}, { draftArrivedAt: NOW - ASK_ENTER_KEEP_GUARD_MS })).toBe('keep');
+    expect(askComposerEnterWouldKeep(keepable)).toBe(true);
+  });
+
+  it('maps to nothing with words, composing, a repeat, Keep checking, Before shown, or inside the arrival guard', () => {
+    expect(enter({}, { text: 'warmer' }), 'words').toBeNull();
+    expect(enter({}, { text: ' ' }), 'a space is words').toBeNull();
+    expect(enter({ isComposing: true }), 'composing').toBeNull();
+    expect(enter({ keyCode: 229 }), 'composing keyCode').toBeNull();
+    expect(enter({ repeat: true }), 'repeat').toBeNull();
+    expect(enter({}, { checking: true }), 'checking').toBeNull();
+    expect(enter({}, { before: true }), 'before').toBeNull();
+    expect(enter({}, { draftArrivedAt: NOW - ASK_ENTER_KEEP_GUARD_MS + 1 }), 'guard').toBeNull();
+    expect(enter({}, { draftArrivedAt: NOW }), 'just arrived').toBeNull();
+    expect(enter({}, { draftArrivedAt: null }), 'no draft').toBeNull();
+  });
+
+  it('leaves modified Enter and other keys to the send', () => {
+    for (const init of [{ shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }]) expect(enter(init), JSON.stringify(init)).toBeNull();
+    expect(askComposerEnterKeeps({ key: 'k', target: null, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false }, keepable)).toBeNull();
   });
 });

@@ -133,6 +133,7 @@ it('a look the person already changed keeps the reason and offers no change', as
   const view = panel();
   await widen(view, 1000, 600, 0.29);
   // Background change through the chips: the margin is still the widened one.
+  act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-catalogue-look-adjust]')!); });
   act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-catalogue-look-chip-group="background"] [data-state="off"]')!); });
   const grey = { ...look(1000, 0.29), background: '#f2f2f2' };
   set({ version: version(grey) });
@@ -154,5 +155,5 @@ it('with no sizing fix there is no reason line and no actions', async () => {
   expect(document.querySelector('[data-catalogue-look-proposal-smaller-size]')).toBeNull();
   // The status line under the look holds only what it held before this change.
   const line = document.querySelector('[role="status"]')!.parentElement!;
-  expect([...line.children].map(child => child.tagName)).toEqual(['P', 'P']);
+  expect([...line.children].map(child => child.tagName)).toEqual(['P']);
 });

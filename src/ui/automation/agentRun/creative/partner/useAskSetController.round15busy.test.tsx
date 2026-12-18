@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 15 (orchestrator, agy Carbon review 2 finding 3): every public action of the controller is classified, and
@@ -74,6 +74,9 @@ const SET_CHANGING = {
   sendTileToEngine: c => c.sendTileToEngine('photo-2'),
   fixTileAtPoint: c => c.fixTileAtPoint('photo-2', { x: 1, y: 1 }),
   changeScope: c => c.changeScope('project'),
+  // A repeat of a kept fix drafts on other photos, so it waits for the Keep like every other set change.
+  repeatKeptFix: c => c.repeatKeptFix({ kind: 'set', needsConsent: false, projectId: 'project', jobId: 'job', reason: 'empty-subject',
+    words: 'make them warmer', refIds: ['photo-2'], count: 1 }),
 } satisfies Partial<Record<keyof Controller, (c: Controller) => unknown>>;
 /** The lifecycle: a new set, Stop, close and retire end whatever runs, by design; they are never refused. */
 const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;

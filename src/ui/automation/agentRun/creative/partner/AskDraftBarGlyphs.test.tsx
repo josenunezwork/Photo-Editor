@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ASK_DRAFT_BAR_PATHS, AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskDraftLiveDot, AskKeepReadySheen } from './AskDraftBarGlyphs';
+import { ASK_DRAFT_BAR_PATHS, AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskKeepReadySheen } from './AskDraftBarGlyphs';
 import { AskTurnGlyph } from './AskTurnGlyph';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -144,12 +144,4 @@ describe('the Keep ready sheen', () => {
       delete (SVGElement.prototype as { animate?: unknown }).animate;
     }
   });
-});
-
-it('marks an unkept draft with a 6 px dot in the Ask hue', () => {
-  const { container } = render(<AskDraftLiveDot />);
-  const dot = container.querySelector<HTMLElement>('[data-ask-draft-live-dot]')!;
-  expect(dot.getAttribute('aria-hidden')).toBe('true');
-  expect(dot.className).toContain('h-1.5'); expect(dot.className).toContain('w-1.5');
-  expect(dot.style.background).toBe('var(--ask)');
 });

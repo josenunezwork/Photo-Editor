@@ -62,34 +62,33 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   vignetteWholePhoto: 'A vignette works on the whole photo. Choose Use Whole Photo, then ask again.',
   geometryWholePhoto: 'Cropping and straightening change the whole photo. Your draft is still ready.',
   backgroundAtFullStrength: 'The background replacement is at full strength.',
-  noLastChange: 'Say what to change first, for example “Make it warmer” or “More contrast”.',
-  nothingToUndo: 'There is no draft change to undo yet; try “Make it warmer” or “Brighter”.',
+  noLastChange: 'Nothing changed yet. Try “warmer” or “more contrast”.',
+  nothingToUndo: 'Nothing to undo yet. Try “warmer” or “brighter”.',
   /** Said only when Ask cannot undo the Keep itself: something else has landed in History since. */
-  alreadyKept: 'That change is already kept. You can undo it in History.',
+  alreadyKept: 'Already kept. Undo it in History.',
   /** Ask's Undo of a Keep stopped because a pending stroke or slider change was saved to History on top of it. */
-  pendingEditSaved: (redoChanged: boolean) => `Your last brush or slider change was saved to History first, so the Keep is still there${
-    redoChanged ? ' and the steps Redo offered before are gone' : ''}. You can undo either in History.`,
+  pendingEditSaved: (redoChanged: boolean) => `Your last change was saved first, so the Keep stays${redoChanged ? '; Redo steps are gone' : ''}. Undo it in History.`,
   /** Ask undoes the Keep (one History step) and puts the kept edit back on the photo as a draft. */
-  keptUndone: 'Undone, so nothing is kept. Your edit is back as a draft to keep refining, then Keep or Discard.',
+  keptUndone: 'Undone. Your edit is back as a draft.',
   /** Ask undoes a Keep (one History step) and immediately drafts a follow-up request in its place. */
   keptUndoneAndDrafted: (draftDescription: string) => `Undid the kept edit and drafted ${draftDescription.trim().replace(/[.!?]+$/u, '')}.`,
   /** Ask took an earlier visit's Keep off the photo exactly, as one History step. */
-  earlierKeepRemoved: (words: string | null) => `Took off what you kept last time${words ? ` (“${words}”)` : ''}. Undo puts it back.`,
+  earlierKeepRemoved: (_words: string | null) => 'Took off what you kept last time. Undo puts it back.',
   whichQuality: (direction: 'more' | 'less', qualities: readonly string[]) =>
     `${direction === 'more' ? 'More' : 'Less'} of which: ${joinWords(qualities, 'or')}?`,
   lookElsewhere: (label: string) => `Choose ${label} in Looks; Ask can’t draft that look on the photo yet.`,
-  notUnderstood: `I can’t make that change here yet; try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
+  notUnderstood: `Not possible here yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('whole-photo')}.`,
   /** The same refusal inside a marked area names what works in an area, from the list the area chips can share. */
-  notUnderstoodInArea: `I can’t make that change in this area yet; here I can do ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
-  nearestMoveResize: 'I can’t move or resize part of the photo yet. Mark it and say “Put it on its own layer”, then drag it with the Move tool.',
-  nearestCrop: 'Ask adjusts light and colour here; use Crop or Rotate in the toolbar to reframe.',
-  nearestRetouch: 'Ask can’t erase or retouch objects here; use Heal or Clone in the toolbar, or connect the image engine.',
-  nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
-  nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
-  nearestCompositeEngine: 'Matching elements to a scene, adding shadows or blending cut-out edges needs the image engine.',
-  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background”, or use Point or Brush.',
-  noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
-  inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
+  notUnderstoodInArea: `Not possible in this area yet. Try ${quoteCreativeAssignmentWorkingExamplesV1('area')}.`,
+  nearestMoveResize: 'Can’t move part of the photo yet. Mark it, ask for its own layer, then drag it.',
+  nearestCrop: 'To reframe, use Crop or Rotate in the toolbar.',
+  nearestRetouch: 'Use Heal or Clone in the toolbar, or turn on the image engine.',
+  nearestTextFrame: 'For captions or borders, use the Text tool or Canvas Size.',
+  nearestResize: 'To resize, use Image Size or Export.',
+  nearestCompositeEngine: 'That needs the image engine.',
+  noSkyFound: 'No sky found in this photo. Try “only the background”.',
+  noFaceFound: 'No clear face found. Drag over the face, then ask again.',
+  inspectedNone: 'Nothing changed yet. Try “warmer” or “more contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (changes: string, target: DraftScopeRegionTargetV1 | null = null) => `Undid ${changes}${target ? ` on ${TARGET_LABEL[target]}` : ''}.`,
   look: (label: string) => `Applied the ${label} look.`,
@@ -99,8 +98,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   balancedLight: 'The light already looks balanced.',
   balancedColour: 'The colours already look balanced.',
   balancedAreaColour: 'The colours in this area already look balanced.',
-  pointForColourCast: 'I didn’t find one colour cast across the whole photo. Point to the area you want to correct.',
-  noAreaColourCorrection: 'I couldn’t find a colour correction for this area. Try pointing at a neutral surface under that light.',
+  pointForColourCast: 'No single colour cast found. Click the area to correct.',
+  noAreaColourCorrection: 'No colour fix found here. Click a neutral surface in that light.',
   correctedAreaColour: (details: string) => `Corrected colour in the marked area (${details}).`,
   alreadyBright: 'Already bright enough.',
   alreadyDark: 'Already dark enough.',
@@ -109,8 +108,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyAspect: 'This photo is already that aspect ratio.',
   alreadyFullFrame: 'The full photo is already in view.',
   alreadyLevel: 'This photo already looks level.',
-  alreadyKeptLook: 'What you kept last time is still on this photo. Say what to change from there, for example “a bit warmer than last time”.',
-  noStraightenLine: 'I couldn’t find a clear horizon or vertical line to straighten automatically; use Straighten to align a line by hand.',
+  alreadyKeptLook: 'That look is already on this photo. Try “a bit warmer”.',
+  noStraightenLine: 'No clear line found. Use Straighten to align one by hand.',
   // A ratio only reads as one when a person would say it: a crop to a marked area can come out at 282:341.
   croppedAspect: (aw: number, ah: number) => aw <= 32 && ah <= 32 ? `Cropped to ${aw}:${ah}` : 'Cropped',
   croppedToArea: 'Cropped to the marked area',
@@ -134,10 +133,10 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   corrected: (details: string) => `Balanced the light and colour: ${details}`,
   correctedLight: (details: string) => `Balanced the light: ${details}`,
   correctedColour: (details: string) => `Balanced the colour: ${details}`,
-  smallCastCorrection: (cast: ColourCast, details: string) => `I couldn’t measure a strong ${cast === 'neutral' ? 'colour' : cast} cast; here’s a small correction: ${details}`,
+  smallCastCorrection: (cast: ColourCast, details: string) => `No strong ${cast === 'neutral' ? 'colour' : cast} cast; small correction: ${details}`,
   wholePhotoCorrection: 'Based on the whole photo',
   splitToneQuality: 'split toning',
-  absentColor: (range: string) => `I couldn’t find much ${range} in this photo.`,
+  absentColor: (range: string) => `Not much ${range} in this photo.`,
   colorRange: (range: string, change: string, amount: string, regional = false, target?: DraftScopeRegionTargetV1) =>
     `Adjusted all ${range} ${target ? `on ${TARGET_LABEL[target]}` : regional ? 'in this area' : 'in the photo'}: ${change}, ${amount}`,
   splitTone: (reverse: boolean, amount: string) => `${reverse ? 'Cool highlights and warm shadows' : 'Warm highlights and cool shadows'}, ${amount}`,
@@ -147,19 +146,19 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
   backToKept: 'Back to what you kept.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
-  skipped: (wordings: readonly string[]) => `These parts weren’t applied here: ${joinWords(wordings, 'or')}.`,
+  skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part' : 'Some parts'} weren’t applied here.`,
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
-  skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'This part needs' : 'These parts need'} the image engine: ${joinWords(wordings, 'and')}.`,
+  skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part needs' : 'Some parts need'} the image engine.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
-  needsArea: 'Mark the area on the photo first, then say what to change there.',
-  confirmSubject: 'Click the subject to keep · Esc cancels',
+  needsArea: 'Click the area on the photo first.',
+  confirmSubject: 'Click the product you want to keep.',
   /** A correction names the subject (“keep the lockers, not the woman”); Ask asks for exactly that click. */
-  confirmNamedSubject: (subject: string) => `Click ${subject} to keep · Esc cancels`,
-  protectLettering: 'Brush over the lettering you want to protect, then send your request again.',
-  markPartToRecolor: 'Point at or brush over the part you want recoloured, then send your request again.',
+  confirmNamedSubject: (subject: string) => `Click ${subject} to keep.`,
+  protectLettering: 'Brush over the lettering to protect, then ask again.',
+  markPartToRecolor: 'Click or brush the part to recolour, then ask again.',
   dragOverPart: (part: string) => `Drag over ${part}`,
   /** MAGIC1 L2 item 2: the words pulled two ways, or named a number outside what Ask can set. */
-  unclear: 'I wasn’t sure what to change; try “Warmer”, “A bit less” or “More contrast”.',
+  unclear: 'Not sure what to change. Try “warmer” or “more contrast”.',
   /** MAGIC1 L2 item 4: the request would move a value already at the edge of what Ask may set. */
   atLimit: (qualities: readonly string[]) => `That’s as far as Ask can take ${joinWords(qualities, 'and')} here.`,
   alreadyThere: 'The draft already looks like that.',
@@ -168,7 +167,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** A forward request whose draft came out gentler than the one before it: say so, never name the opposite look. */
   recipeEased: (label: string) => `${label}, eased back from the stronger earlier draft`,
   appliedPartialBudget: (applied: string, leftOut: readonly string[]) =>
-    `Applied ${lower(applied)}; left out ${joinWords(leftOut.map(wording => `“${wording}”`), 'and')}.`,
+    `Applied ${lower(applied)}. ${leftOut.length === 1 ? 'One part was' : 'Some parts were'} left out.`,
   keptEarlierDraft: (draftText: string) =>
     `Kept the earlier draft (${lower(draftText)}); nothing from this request was applied.`,
   nothingNewApplied: 'Nothing from this request was applied.',
@@ -287,12 +286,12 @@ function undoneChanges(changes: readonly CreativeAssignmentFieldChangeV1[]): str
   return unique.length > 0 ? `the ${joinWords(unique, 'and')}` : 'the last draft change';
 }
 const signed = (value: number, digits: number): string => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace(/\.0+$/u, '')}`;
-/** Rough amount in the slider's own terms: per-cent of its range, EV, or pixels. */
+/** Rough amount in the slider's own terms: per-cent of its range, words for exposure (never EV), or pixels. */
 function amount(change: CreativeAssignmentFieldChangeV1): string {
   if (change.kind === 'straighten') return formatStraightenDegreesV1(change.to);
   if (change.kind === 'color-range' && change.field.includes('Hue')) return `${signed(change.to * 180 / 1000, 1)}°`;
   if ((change.kind === 'vignette' || change.kind === 'film-grain' || change.kind === 'sepia' || change.kind === 'glow' || change.kind === 'shadows-highlights' || change.kind === 'denoise')) return `${Math.round(Math.abs(change.to) / 10)} %`;
-  if (change.field === 'exposureMilliEv') return `${signed(change.to / 1000, 2).replace(/(\.\d)0$/u, '$1')} EV`;
+  if (change.field === 'exposureMilliEv') return Math.abs(change.to) < 400 ? 'a little' : Math.abs(change.to) < 1000 ? 'a fair amount' : 'a lot';
   if (change.kind === 'gaussian-blur') return `${(change.to / 1000).toFixed(1).replace(/\.0$/u, '')} px`;
   if (change.kind === 'pixelate') return `${change.to} px blocks`;
   return `${signed(Math.round(change.to / 10), 0)} %`;

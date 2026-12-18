@@ -181,27 +181,17 @@ const declineReview = async (f: Awaited<ReturnType<typeof setup>>) => {
   await waitFor(() => expect(f.client.getView().execution).toBe('stopped'));
 };
 
-it('after Stop, Ask sends none of its own alternatives', async () => {
+it('answers an engine-only request with offers and sends none of its own words', async () => {
   const f = await setup();
   const texts = () => f.interpret.mock.calls.map(([request]) => (request as { text: string }).text);
-  f.interpret.mockImplementation(async (request, signal) => (request as { text: string }).text === 'Make the background white'
-    ? new Promise(resolve => { signal.addEventListener('abort', () => resolve({ code: 'refused', reason: 'cancelled' })); })
-    : interpretCreativeAssignmentLocallyV1(request));
   await f.ask('Replace the background with a beach at sunset');
-  await waitFor(() => expect(texts()).toEqual(['Replace the background with a beach at sunset', 'Make the background white']));
-  await act(async () => { f.client.dispatch({ type: 'stop' }); });
-  await waitFor(() => expect(f.client.getView().execution).toBe('stopped'));
+  await waitFor(() => expect(document.querySelector('[data-ask-engine-needed]')).not.toBeNull());
   await settle();
-  expect(texts()).toHaveLength(2);
-  expect(f.client.getView().execution).toBe('stopped');
-  // Continue finishes the request it stopped; it does not start Ask's alternatives again.
-  f.interpret.mockResolvedValue({ code: 'refused', reason: 'unsupported' });
-  await f.press(ASK_COPY.resume);
-  await settle();
-  expect(texts().slice(2)).toEqual(['Make the background white']);
+  expect(texts()).toEqual(['Replace the background with a beach at sunset']);
+  expect(document.querySelectorAll('[data-ask-offer]')).toHaveLength(2);
   await f.ask('brighten it');
   await settle();
-  expect(texts().slice(3)).toEqual(['brighten it']);
+  expect(texts().slice(1)).toEqual(['brighten it']);
 });
 
 it.each(['brighten it', 'make it warmer'])('Continue after declining the review of "%s" raises that review again and sends nothing', async words => {

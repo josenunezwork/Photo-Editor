@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformEngineSection } from '@/lib/platform/host/platformHost';
@@ -11,6 +11,15 @@ import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 import { DESKTOP_ENGINE_COPY as DESK } from './desktopEngineStart';
 import { SANDBOX_COPY } from '@/ui/dialogs/accounts/accountsCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { ENGINE_DOOR_COPY as DOOR } from './engineDoorCopy';
+import { engineDoorDisplayedCommand } from './engineDoorView';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
+
+/** The door's one filled button, if it is a button. */
+const action = () => document.querySelector<HTMLButtonElement>('[data-engine-door-action]');
 
 const TOKEN = 'd'.repeat(64);
 const host = vi.hoisted(() => ({ engine: null as unknown, keys: null as unknown, accounts: null as unknown, focus: null as null | (() => void) }));
@@ -56,27 +65,26 @@ async function mountDesktop(fake: ReturnType<typeof fakeEngine>) {
 afterEach(() => { cleanup(); host.engine = null; host.keys = null; host.accounts = null; generalImageSessionSetup.clear(); vi.clearAllMocks(); absent.phase = 'absent'; delete absent.working; });
 
 describe('GeneralImageConnectionStatus with a desktop engine', () => {
-  it('the web panel keeps its Terminal commands and has no Start button', () => {
+  it('the web panel keeps its Terminal command and has no Start button', () => {
     render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
-    expect(screen.getByText(COPY.fixIt)).toBeTruthy();
-    expect(screen.getAllByText(COPY.command)).toHaveLength(1);
-    expect(screen.getByRole('button', { name: COPY.showSetup })).toBeTruthy();
+    expect(screen.getAllByText(engineDoorDisplayedCommand(COPY.command))).toHaveLength(1);
+    expect(screen.getByRole('button', { name: DOOR.action.copyStart })).toBeTruthy();
     expect(screen.queryByRole('button', { name: DESK.start })).toBeNull();
-    expect(document.querySelector('[data-desktop-engine]')).toBeNull();
   });
 
   it('offers Start instead of Terminal commands, and a click starts, pairs and rechecks', async () => {
     const fake = fakeEngine('stopped');
     const view = await mountDesktop(fake);
-    expect(screen.getByText(DESK.stopped)).toBeTruthy();
-    expect(screen.queryByText(COPY.command)).toBeNull();
-    expect(screen.queryByText(COPY.fixIt)).toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.showSetup })).toBeNull();
+    expect(screen.getByText(DOOR.sentence.offDesktop)).toBeTruthy();
+    expect(document.querySelector('[data-engine-command]')).toBeNull();
     expect(fake.engine.start).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.start })); });
     expect(fake.engine.start).toHaveBeenCalledTimes(1);
     expect(screen.getByText(DESK.starting)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: DESK.start })).toBeNull();
+    // Starting: the same button, busy, which a second click cannot press.
+    expect(action()?.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(action()!); });
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
     await fake.emit('running');
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(generalImageSessionSetup.getOffer()).toBe(TOKEN);
@@ -96,6 +104,7 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
   it('a development build running the engine from a checkout keeps the desktop.json help', async () => {
     await mountDesktop(fakeEngine('not-configured', 'starting', 'stopped', { ...SETUP, runtime: 'repo' }));
     expect(screen.getByText(DESK.devNotConfigured)).toBeTruthy();
+    // The folder lives in its own line under the sentence: the door's sentence never carries a path.
     expect(screen.getByText(DESK.notConfiguredWhere)).toBeTruthy();
   });
 
@@ -136,27 +145,25 @@ describe('GeneralImageConnectionStatus with a desktop engine', () => {
   ] as const)('shows %s', async (state, line, button) => {
     await mountDesktop(fakeEngine(state));
     expect(screen.getByText(line)).toBeTruthy();
-    const buttons = document.querySelectorAll('[data-desktop-engine] button');
+    const buttons = document.querySelectorAll('[data-engine-door-action]:not([aria-disabled="true"])');
     expect([...buttons].map(node => node.textContent)).toEqual(button ? [button] : []);
   });
 
   it('leaves a connected desktop panel alone', async () => {
     absent.phase = 'connected';
     await mountDesktop(fakeEngine('running'));
-    expect(document.querySelector('[data-desktop-engine]')).toBeNull();
+    expect(document.querySelector('[data-engine-door-action="start-engine"], [data-engine-door-action="restart-engine"]')).toBeNull();
   });
 });
 
 const RESTART_PHASES = ['origin-refused', 'proof-required', 'interrupted'] as const;
 
 describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
-  it.each(RESTART_PHASES)('%s on the web keeps its Terminal restart command and has no Restart button', phase => {
+  it.each(RESTART_PHASES)('%s on the web has no Restart button', phase => {
     absent.phase = phase;
     render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
-    expect(screen.getAllByText(COPY.command).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: COPY.copyRestart }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: DESK.restart })).toBeNull();
-    expect(document.querySelector('[data-desktop-engine-restart]')).toBeNull();
+    expect(document.querySelector('[data-engine-door-action="restart-engine"]')).toBeNull();
   });
 
   it.each(RESTART_PHASES)('%s on desktop shows Restart and a reason instead of the Terminal command', async phase => {
@@ -165,10 +172,8 @@ describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
     await mountDesktop(fake);
     expect(screen.getByText(DESK.restartReason)).toBeTruthy();
     expect(screen.getByRole('button', { name: DESK.restart })).toBeTruthy();
-    expect(screen.queryByText(COPY.command)).toBeNull();
-    expect(screen.queryByText(COPY.fixIt)).toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.copyRestart })).toBeNull();
-    expect(document.querySelector('[data-engine-setup]')).toBeNull();
+    expect(document.querySelector('[data-engine-command]')).toBeNull();
+    expect(screen.queryByRole('button', { name: DOOR.action.copyRestart })).toBeNull();
     expect(fake.engine.stop).not.toHaveBeenCalled();
     expect(fake.engine.start).not.toHaveBeenCalled();
   });
@@ -196,7 +201,7 @@ describe('GeneralImageConnectionStatus restarts a desktop engine', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: DESK.restart })); });
     expect(fake.engine.stop).toHaveBeenCalledTimes(1);
     expect(screen.getByText(DESK.stopping)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: DESK.restart })).toBeNull();
+    expect(action()?.getAttribute('aria-disabled')).toBe('true');
     expect(fake.engine.start).not.toHaveBeenCalled();
     await fake.emit('stopped');
     expect(fake.engine.start).toHaveBeenCalledTimes(1);
