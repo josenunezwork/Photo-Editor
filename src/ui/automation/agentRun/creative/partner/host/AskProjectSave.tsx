@@ -2,7 +2,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { ProjectPhotoConflictCanvasContext, ProjectPhotoConflictLink, ProjectPhotoConflictNotice, useCanvasConflictTarget } from '@/ui/projects/projectPhotoConflictPlacement';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -20,8 +20,12 @@ import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 // Quiet words on the thread's line, not boxed buttons: the line sits among the thread's other quiet actions.
 const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
 
-/** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
-export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
+/**
+ * Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. `otherwise` is
+ * the thread's own note ("Conversation saved on this device"), drawn only while there is no save line: the note under
+ * a turn is one quiet line, never the save line plus a second note.
+ */
+export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{ actions: CanvasActions | null; active: boolean; otherwise?: ReactNode }>) {
   const noticeOnCanvas = useContext(ProjectPhotoConflictCanvasContext);
   const canvasConflictTarget = useCanvasConflictTarget();
   const document = useEditorStore(state => state.document);
@@ -61,12 +65,12 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     return () => { generation.current++; };
   }, [document, active]);
   // The project page is not the photo: its save line stays with the photo it saves.
-  if (!active || hubOpen || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
+  if (!active || hubOpen || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return otherwise;
 
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
-  if (!dirtyInProject && !stale && !notice) return null;
+  if (!dirtyInProject && !stale && !notice) return otherwise;
   const openNextPhoto = async (projectId: string, nextRefId: string) => {
     const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
     const latestNext = latestProject?.documents.find(item => item.id === nextRefId);
@@ -133,14 +137,16 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
   // One quiet line in the thread's note: the sentence and its quiet actions share a row, and Ask's header never moves.
-  return <section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-secondary">
+  return <section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-muted">
     {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
-      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
-        <p className="mr-auto text-primary">{COPY.keptDirty(project.name)}</p>
-        <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
-        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
-      </div> : null}
+      busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject
+      // One line that wraps as text: the sentence names the project once, so its Save is the one short word.
+      ? <p data-ask-project-save-line="true"><span>{COPY.keptDirty(project.name)}</span>{' '}
+        <button type="button" className={`${SECONDARY_SAVE_CLASS} inline`} aria-disabled={busy || undefined} aria-label={busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}
+          onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.save}</button>
+        {nextRef ? <>{' · '}<button type="button" className={`${SECONDARY_SAVE_CLASS} inline`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button></> : null}
+      </p> : null}
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
       <p key={noticeKey} ref={statusRef} tabIndex={-1} role="status">{notice}</p>
       <button type="button" className={SECONDARY_SAVE_CLASS} aria-disabled={busy || undefined} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>

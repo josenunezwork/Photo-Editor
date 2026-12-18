@@ -274,3 +274,20 @@ it('omits Save & Next Photo on the last photo and does not open the next photo w
   expect(screen.getByRole('button', { name: COPY.saveToProject(multiProject.name) })).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.saveAndNext })).toBeNull();
 });
+
+it('is one quiet line under the Keep: the sentence, Save and Save & Next Photo in one paragraph, standing in for the thread\'s note', () => {
+  const second = { ...project.documents[0]!, id: 'photo-2', title: 'Photo 2' };
+  useLibraryStore.setState({ projects: [{ ...project, documents: [project.documents[0]!, second] }] });
+  const note = <p data-testid="device-note">Conversation saved on this device</p>;
+  const { container } = render(<AskProjectSave actions={actions} active otherwise={note} />);
+  const line = container.querySelector('[data-ask-project-save-line]')!;
+  expect(line.tagName).toBe('P');
+  expect(line.textContent).toBe(`${COPY.keptDirty(project.name)} ${COPY.save} · ${COPY.saveAndNext}`);
+  // The project is named once, in the sentence; Save keeps the whole name for a screen reader.
+  expect(screen.getByRole('button', { name: COPY.saveToProject(project.name) }).textContent).toBe(COPY.save);
+  expect(screen.queryByTestId('device-note')).toBeNull();
+  // Once there is nothing to save, the thread's own note is the line.
+  act(() => useEditorStore.setState({ dirty: false }));
+  expect(container.querySelector('[data-ask-project-save-line]')).toBeNull();
+  expect(screen.getByTestId('device-note')).toBeTruthy();
+});

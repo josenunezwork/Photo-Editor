@@ -2889,7 +2889,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         messages={messages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: askConversationNote({
           // The project save line is a line of the thread, under the turn it saves, never a banner above Ask's header.
-          savedNote: <><AskProjectSave actions={actions} active={active} />{currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null}</>,
+          // The project photo's save line stands in for the quiet device note while it shows: one line, not three. A
+          // conversation that could not be stored is said whatever else shows.
+          savedNote: <>{currentDocumentId && !projectWorkspace?.thread && photoStorageFailed ? <p data-ask-conversation-note="true" className="mt-2 text-[11px] text-secondary">{ASK_PROJECT_COPY.storageFailed}</p> : null}
+            <AskProjectSave actions={actions} active={active} otherwise={currentDocumentId && !projectWorkspace?.thread && !photoStorageFailed && messages.length > 0 && keptUndo.available && !undone
+              ? <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null} /></>,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,

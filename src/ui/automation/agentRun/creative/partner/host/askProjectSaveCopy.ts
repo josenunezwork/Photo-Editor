@@ -1,5 +1,5 @@
 export const ASK_PROJECT_SAVE_COPY = Object.freeze({
-  save: 'Save to Project',
+  save: 'Save',
   saveToProject: (project: string) => `Save to “${project}”`,
   saveAndNext: 'Save & Next Photo',
   saveAndNextTooltip: 'Save this photo to the project and open the next photo',
