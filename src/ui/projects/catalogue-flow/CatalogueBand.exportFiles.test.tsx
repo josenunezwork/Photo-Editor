@@ -35,7 +35,7 @@ const last: LastExport = {
     notReached: 0, leftOut: 1, unhashed: 0 },
   files: [{ photoId: 'p-2', fileName: 'b.jpg' }, { photoId: 'p-1', fileName: 'a.jpg' }, { photoId: 'gone', fileName: 'c.jpg' }],
 };
-const documents = [{ id: 'p-1', title: 'Mug' }, { id: 'p-2', title: 'Cup' }, { id: 'p-3', title: 'Jug' }];
+const documents = [{ id: 'p-1', title: 'Mug', addedAt: 1 }, { id: 'p-2', title: 'Cup', addedAt: 1 }, { id: 'p-3', title: 'Jug', addedAt: 1 }];
 const files: CatalogueExportFiles = { last, documents };
 
 describe('CatalogueBand: Show Files beside the last export', () => {
@@ -44,6 +44,14 @@ describe('CatalogueBand: Show Files beside the last export', () => {
       files: [{ fileName: 'b.jpg', photoName: 'Cup' }, { fileName: 'a.jpg', photoName: 'Mug' }, { fileName: 'c.jpg', photoName: null }],
       notInIt: ['Jug'],
     });
+  });
+
+  it('never names a photo added after that export, nor any photo when some files have no row', () => {
+    const later = [...documents, { id: 'p-4', title: 'Bowl', addedAt: last.at + 1 }];
+    expect(catalogueExportFileRows({ last, documents: later }).notInIt).toEqual(['Jug']);
+    // One file went out with no row: it may have been Jug's, so nobody is named as left out.
+    const unlisted: LastExport = { ...last, files: last.files.slice(1), counts: { ...last.counts, unhashed: 1 } };
+    expect(catalogueExportFileRows({ last: unlisted, documents }).notInIt).toEqual([]);
   });
 
   it('opens the list of the last export, loaded on the click, and closes it with Done', async () => {

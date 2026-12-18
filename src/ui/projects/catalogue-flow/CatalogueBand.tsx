@@ -77,10 +77,14 @@ const ExportRecordSheet = lazy(() => import('@/ui/projects/batch-export-review-l
 /** What "Show Files" needs: the recorded last export and the project's photos now, which name each file's photo. */
 export interface CatalogueExportFiles {
   readonly last: LastExport;
-  readonly documents: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
+  readonly documents: readonly Pick<LibraryDocumentRef, 'id' | 'title' | 'addedAt'>[];
 }
 
-/** The sheet's rows: each file with its photo's name now (null once the photo has left), and the photos with no file. */
+/**
+ * The sheet's rows: each file with its photo's name now (null once the photo has left), and the photos that were in
+ * the project at that export with no file in it, never more than the record's own count (`inProject - written`).
+ * When some files were handed over without a row, which photos they were is unknown, so no photo is named as left out.
+ */
 export function catalogueExportFileRows({ last, documents }: CatalogueExportFiles): {
   readonly files: readonly { readonly fileName: string; readonly photoName: string | null }[];
   readonly notInIt: readonly string[];
@@ -89,7 +93,8 @@ export function catalogueExportFileRows({ last, documents }: CatalogueExportFile
   const written = new Set(last.files.map(file => file.photoId));
   return {
     files: last.files.map(file => ({ fileName: file.fileName, photoName: titles.get(file.photoId) ?? null })),
-    notInIt: documents.filter(ref => !written.has(ref.id)).map(ref => ref.title),
+    notInIt: last.counts.unhashed > 0 ? [] : documents.filter(ref => ref.addedAt <= last.at && !written.has(ref.id))
+      .slice(0, Math.max(0, last.counts.inProject - last.counts.written)).map(ref => ref.title),
   };
 }
 
