@@ -975,6 +975,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
+  // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
+  // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
+  const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
+  useEffect(() => { if (resultRunId && resultPinned.length > 0) setNeedYouRunShown(resultRunId); }, [resultRunId, resultPinned.length]);
+  const needYouMounted = resultPinned.length > 0 || (resultRunId !== null && needYouRunShown === resultRunId);
   // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({
@@ -3984,11 +3989,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           />
         </Suspense>
       ) : (<>
-        {resultPinned.length > 0 ? (() => {
+        {needYouMounted ? (() => {
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
             setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
             renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -256,5 +256,26 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     await mountBoard(3, 0, new Set([0, 1, 2]));
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
     expect(band()).toContain('nothing in the project has changed yet');
+  });
+});
+
+describe('Use Originals says what it did and keeps its Undo', () => {
+  it('keeps the row\'s sentence and Undo on the page after its last photo is decided', async () => {
+    await mountBoard(3, 2, new Set([0, 1, 2]));
+    const use = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')].find(item => /^Use Originals/.test(item.textContent ?? ''));
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    fireEvent.click(use);
+    await waitFor(() => expect(document.querySelector('[data-catalogue-need-you-message]')).not.toBeNull());
+    const said = document.querySelector('[data-catalogue-need-you-message]')!.textContent;
+    // The two photos now read as decided: the pinned row empties, as on the page after a real Use Originals.
+    act(() => {
+      mocks.states = new Map([...mocks.states].map(([id, state]) => [id, state === 'needs-check' ? 'fixed' : state]));
+      useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 9 }] });
+    });
+    await waitFor(() => expect(document.querySelector('[data-need-you-row]')).toBeNull());
+    expect(document.querySelector('[data-catalogue-need-you-message]')?.textContent).toBe(said);
   });
 });
