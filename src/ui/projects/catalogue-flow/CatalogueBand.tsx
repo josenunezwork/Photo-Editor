@@ -68,6 +68,10 @@ export function useCatalogueDelivery(
 /** One small status dot per Details row; the waiting row carries its own dot. */
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
+/** Sections whose content the band heads itself; the others bring their own heading. */
+const DETAIL_HEADING_CLASS = 'mb-1 text-[11px] font-medium uppercase tracking-wide text-secondary';
+const DETAIL_HEADING: Partial<Record<CatalogueDetail, string>> = { 'spot-checks': COPY.spotChecksSection, away: COPY.awaySection };
+
 /**
  * Stages that only wait for the person (results ready, a suggested look) keep a grey glyph: colour on the band means
  * work is running or something needs attention (docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md). Import and export stay accent.
@@ -275,6 +279,8 @@ export interface CatalogueBandHandlers {
   readonly onShowProposal?: () => void;
   /** Exports with the remembered settings, no dialog; offered only with `quickExport`. */
   readonly onQuickExport?: () => void;
+  /** Opens the ready results not yet looked at, after a spot check was changed. */
+  readonly onLookThrough?: (jobId: string, opener: HTMLButtonElement) => void;
 }
 
 /**
@@ -340,7 +346,7 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, below = null, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -355,6 +361,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly batch?: CatalogueBatch | null;
   /** Set while a run's results are on the grid: the Before hold beside the band's Keep. */
   readonly before?: CatalogueBefore | null;
+  /** Lines the page mounts under the band's row, inside the same panel (questions and notes from work done away from the window). */
+  readonly below?: ReactNode;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
@@ -373,12 +381,12 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // A page that wires no stop keeps the way into Review the running band had.
   const runView = primary?.kind === 'stop' && !handlers.onStopRun ? primary.view : null;
   const waitingDestination = primary?.kind === 'waiting' ? primary.waiting.destination
-    : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
+    : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'look-through' ? primary.keep.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
   const disabled = primary?.kind === 'stop' ? primary.disabled && !runView
     : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
-    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready') && primaryDisabledReason !== null;
+    ? primary.disabled : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
   const primaryDisabled = primaryDisabledReason !== null;
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
@@ -422,16 +430,15 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           else handlers.onStopRun?.(primary.jobId, event.currentTarget);
           return;
         case 'show-proposal': handlers.onShowProposal?.(); return;
+        case 'look-through': handlers.onLookThrough?.(primary.jobId, event.currentTarget); return;
       }
     }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
+  // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
+  const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason ?? primary.keep.label} side="top"><button type="button" className={TINTED}
+    aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true" disabled={disabled}
+    onClick={event => handlers.onKeepReady?.(primary.jobId, event.currentTarget)}>{primary.keep.label}</button></Tooltip> : null;
 
-  return (
-    <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
-      className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
-      data-catalogue-band={model.stage}
-      data-project-method-band="true"
-      data-project-waiting={waitingDestination ? '' : undefined}
-      data-project-new-photos={isNewPhotos ? '' : undefined}>
+  const row = <>
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
@@ -471,6 +478,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}
+        {keepSecond}
         {/* Details keeps the last seat: the controls before it change with the stage (Keep, Before, an export and its
             settings), so a press aimed at Details never lands on whatever took its place. */}
         {sections.length > 0 ? <Popover.Root>
@@ -487,12 +495,30 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
                 {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
-                <div className="min-w-0 flex-1" data-detail-body>{details[key]}</div>
+                <div className="min-w-0 flex-1" data-detail-body>
+                  {DETAIL_HEADING[key] ? <h3 className={DETAIL_HEADING_CLASS}>{DETAIL_HEADING[key]}</h3> : null}
+                  {details[key]}
+                </div>
               </div>)}
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root> : null}
       </span>
+  </>;
+  // Lines the page mounts under the row (away work's questions and notes) share the band's panel; without them the band is the one row.
+  const column = below != null;
+  return (
+    <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
+      className={column ? 'focus-ring mt-1 flex w-full min-w-0 flex-col rounded-panel bg-panel text-[13px] text-primary'
+        : 'focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary'}
+      data-catalogue-band={model.stage}
+      data-project-method-band="true"
+      data-project-waiting={waitingDestination ? '' : undefined}
+      data-project-new-photos={isNewPhotos ? '' : undefined}>
+      {column ? <>
+        <div className="flex min-h-9 w-full min-w-0 items-center gap-2 pl-3 pr-1">{row}</div>
+        <div data-catalogue-band-below="true" className="flex min-w-0 flex-col gap-1 pb-2 pl-3 pr-3">{below}</div>
+      </> : row}
     </section>
   );
 }

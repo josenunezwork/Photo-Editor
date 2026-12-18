@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
+import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { CatalogueBand, type CatalogueBandHandlers } from './CatalogueBand';
+import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+
+afterEach(cleanup);
+
+const ready: ProjectWaiting = { label: '156 ready to keep', readyCount: 156, destination: { kind: 'review', jobId: 'run-7', section: 'ready' } };
+const inputs: CatalogueStageInputs = {
+  photoCount: 200, importing: null, importResult: null, exportRun: null, waiting: ready, secondaryWaiting: null,
+  cullWaiting: null, withLook: 0, delivery: null, canChooseLook: true,
+  needYou: 8, setAside: 1, lookFirst: true, run: { ready: 155, held: 8, stopping: false, measured: 155 },
+};
+const BUSY = 'Unavailable while another action finishes';
+
+function handlers() {
+  return { onOpenWaiting: vi.fn(), onStopImport: vi.fn(), onStopExport: vi.fn(), onExport: vi.fn(),
+    onExportChanged: vi.fn(), onDismissNewPhotos: vi.fn(), onKeepReady: vi.fn(), onLookThrough: vi.fn() } satisfies CatalogueBandHandlers;
+}
+
+describe('CatalogueBand: Look Through the Rest after a changed spot check', () => {
+  it('fills Look Through the Rest and puts the quieter Keep beside it, each calling its own handler', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage(inputs)} details={{}} handlers={spy} />);
+    const look = screen.getByRole('button', { name: 'Look Through the Rest' });
+    const keep = screen.getByRole('button', { name: 'Keep 155' });
+    expect(look.dataset.catalogueBandPrimary).toBe('look-through');
+    expect(look.className).toBe(PRIMARY);
+    expect(keep.className).toBe(TINTED);
+    expect(keep.hasAttribute('data-catalogue-band-keep-second')).toBe(true);
+    expect(look.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('region').textContent).toContain('155 ready · 1 set aside · 8 need you');
+
+    fireEvent.click(look);
+    expect(spy.onLookThrough).toHaveBeenCalledWith('run-7', look);
+    expect(spy.onKeepReady).not.toHaveBeenCalled();
+    fireEvent.click(keep);
+    expect(spy.onKeepReady).toHaveBeenCalledWith('run-7', keep);
+    expect(spy.onLookThrough).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds both with the page’s reason while it cannot keep', () => {
+    const spy = handlers();
+    render(<CatalogueBand model={catalogueStage(inputs)} details={{}} primaryDisabledReason={BUSY} handlers={spy} />);
+    for (const button of [document.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="look-through"]')!,
+      document.querySelector<HTMLButtonElement>('[data-catalogue-band-keep-second]')!]) {
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('aria-label')).toContain(BUSY);
+    }
+  });
+
+  it('draws one Keep, filled, without the changed spot check', () => {
+    render(<CatalogueBand model={catalogueStage({ ...inputs, lookFirst: false })} details={{}} handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band-keep-second]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Keep 155' }).className).toBe(PRIMARY);
+  });
+});
