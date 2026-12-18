@@ -44,6 +44,8 @@ import { prepareMethodComparison, ProjectMethodComparison, type ProjectMethodSec
 import { deriveProjectMethodRowFreshness, passingOrdinals, projectMethodResultRows, projectMethodRowsFromItems, type ProjectMethodResultRow, type SavedProjectMethod } from './projectMethodFlow';
 import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { useExportHeldUnderPointer } from '@/ui/projects/catalogue-flow/exportHeldUnderPointer';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
@@ -1566,6 +1568,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
   const exportKeptPrimary = terminal && !showKeepAllReady && !showKeepAgain && keptIds.length > 0 && Boolean(onExportKept);
   const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
+  // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
+  const exportKeptHeld = useExportHeldUnderPointer(showKeepAllReady || showKeepAgain ? 'keep-ready' : exportKeptPrimary ? 'export' : undefined);
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
@@ -2194,7 +2198,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           <span className="sr-only" id="method-review-unseen-status">{REVIEW_COPY.notYetSeen(unseenPassing.length)}</span>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2" onPointerEnter={exportKeptHeld.enter} onPointerLeave={exportKeptHeld.leave}>
         <ProjectMethodReviewMoreMenu items={moreItems} />
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
@@ -2216,8 +2220,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
           {COPY.keepAgain(repeatOperations.size)}
-        </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} disabled={busy}
-          onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
+        </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
+          {...busyRefusal(exportKeptHeld.held, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
       </div>
       </div>
     </div>, footerHost) : null}
