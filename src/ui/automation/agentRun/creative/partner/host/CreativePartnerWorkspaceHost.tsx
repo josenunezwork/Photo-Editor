@@ -1474,9 +1474,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const stopsBefore = stopCount.current;
     // Wait for the restored photo to render: admitting in the same task as Undo reads the photo mid-change and refuses.
     window.setTimeout(() => {
-      if (!mounted.current || useEditorStore.getState().document !== preimage) return;
+      if (!mounted.current) return;
+      if (useEditorStore.getState().document !== preimage) { if (held) giveBackHeldDraft(live, held); return; }
       void admitSource(followUpText ?? undefined, preimage).then(admitted => {
-        if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) return;
+        if (!admitted || !mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== preimage) {
+          if (held) giveBackHeldDraft(live, held);
+          return;
+        }
         if (stopCount.current !== stopsBefore) {
           if (followUpText) returnToBox(followUpText);
           return;
@@ -1530,6 +1534,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setMessages(current => current.map(message => restoredTurns.has(message.id) && message.unkept ? { ...message, unkept: false, discarded: true } : message));
       setFailure(ASK_HOST_WIRE_COPY.bringBackUnavailable);
     });
+  };
+  /**
+   * Ask could not read the photo a step row's Undo or Redo left, so the draft it took off cannot draft again there: its
+   * turns read discarded, Ask says so, and its words go back in the box, never lost without a word.
+   */
+  const giveBackHeldDraft = (live: CreativePartnerCanvasSessionV1 | null, held: AskHeldDraft): void => {
+    if (!mounted.current || sessionRef.current !== live) return;
+    conversation.pending = []; conversation.candidate = []; conversation.sequence = [];
+    conversation.strength = null;
+    const heldTurns = new Set(held.turns);
+    setMessages(current => current.map(message => heldTurns.has(message.id) && message.unkept ? { ...message, unkept: false, discarded: true } : message));
+    returnToBox(held.requests.join('\n'));
+    setFailure(ASK_HOST_WIRE_COPY.heldDraftUnavailable);
   };
   /**
    * The kept edit comes back as the draft only when the Keep alone was undone: anything done after it, now waiting
@@ -1661,9 +1678,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Without it the session saw an outside change: "The photo changed" and Continue From This Photo, and no Kept.
     const redoneDocument = after.document;
     window.setTimeout(() => {
-      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== redoneDocument) return;
+      if (!mounted.current || sessionRef.current !== live) return;
+      if (useEditorStore.getState().document !== redoneDocument) { if (held) giveBackHeldDraft(live, held); return; }
       void admitSource(undefined, redoneDocument).then(admitted => {
-        if (admitted && held && useEditorStore.getState().document === redoneDocument) restageHeldDraft(live, held);
+        if (!held) return;
+        if (admitted && useEditorStore.getState().document === redoneDocument) restageHeldDraft(live, held);
+        else giveBackHeldDraft(live, held);
       });
     }, UNDO_ADMISSION_DELAY_MS);
     return true;

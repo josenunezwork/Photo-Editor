@@ -7,6 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { ASK_KEPT_PILL_COPY } from '@/ui/automation/agentRun/creative/partner/askKeptPillCopy';
 import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
@@ -218,5 +219,34 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
     expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
     expect(screen.queryAllByText(ASK_COPY.sourceChanged)).toHaveLength(0);
+  });
+
+  /** Ask could not read the photo again: its draft's words come back in the box, and Ask says so. */
+  const expectHeldWordsGivenBack = async (live: Awaited<ReturnType<typeof liveSession>>) => {
+    await waitFor(() => expect(screen.getAllByText(ASK_HOST_WIRE_COPY.heldDraftUnavailable).length).toBeGreaterThan(0));
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('brighter');
+    expect(live.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' }));
+    // The draft's turn is no longer a draft waiting on the photo: it never reads "Kept." either.
+    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+  };
+
+  it('a step row\'s Undo whose photo Ask cannot read again gives the draft\'s words back and says so', async () => {
+    const live = await liveSession(false);
+    await keptThenDrafted(live);
+    live.admitSource.mockImplementationOnce(async () => ({ code: 'refused', reason: 'unsupported' }));
+    await act(async () => { fireEvent.click(document.querySelector('[data-ask-step-undo]')!); });
+    await expectHeldWordsGivenBack(live);
+  });
+
+  it('a step row\'s Redo whose photo Ask cannot read again gives the draft\'s words back and says so', async () => {
+    const live = await liveSession(false);
+    await keptThenDrafted(live);
+    await act(async () => { fireEvent.click(document.querySelector('[data-ask-step-undo]')!); });
+    await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
+    await screen.findByRole('button', { name: ASK_COPY.keep });
+    live.dispatch.mockClear();
+    live.admitSource.mockImplementationOnce(async () => ({ code: 'refused', reason: 'unsupported' }));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_STEP_COPY.redo })); });
+    await expectHeldWordsGivenBack(live);
   });
 });
