@@ -1638,8 +1638,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     });
     return held.draftId;
   };
-  // Hooks Ask draws once its props carry them: Bring back on the discarded row and pill.
-  const askHostHooks = { onBringBack: discardedDraft.discarded ? bringBackDraft : undefined };
+  // Bring back on the discarded row and pill. Passed as Ask's typed `discardedDraft` prop, never spread loose: a stray
+  // spread key compiles and draws nothing.
+  const askHostHooks = { discardedDraft: discardedDraft.discarded ? { onBringBack: bringBackDraft } : null };
   // Keep again rides beside Undo for the undone row and the kept pill; Ask draws it once its prop carries `onRedo`.
   const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); } };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
