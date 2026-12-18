@@ -110,7 +110,8 @@ export function ExportRecordSheet({
               </tbody>
             </table>
           </div>
-        ) : needle ? <p className={META_CLASS} role="status">{COPY.noMatch}</p> : null}
+        ) : needle ? <p className={META_CLASS} role="status">{COPY.noMatch}</p>
+          : written === 0 && outcome === 'completed' ? <p className="text-[12px] text-secondary" data-export-record-empty="true">{COPY.noFiles}</p> : null}
         {more > 0 ? <p className={META_CLASS}>{COPY.more(more)}</p> : null}
         {notInIt.length > 0 ? (
           <div className="grid gap-1.5 text-[11px] leading-4 text-secondary" data-export-record-not-in-it="true">

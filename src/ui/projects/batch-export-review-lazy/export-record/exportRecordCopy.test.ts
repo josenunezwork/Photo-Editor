@@ -16,7 +16,7 @@ function everyString(): string[] {
     COPY.when(at, now), COPY.when(at, new Date(2027, 0, 2).getTime()), COPY.title(COPY.when(at, now)), COPY.title(''),
     ...Object.values(COPY.destinations),
     ...Object.values(COPY.destinations).map(destination => COPY.summary(164, destination)), COPY.summary(1, COPY.destinations.zip),
-    COPY.stopped(80, 164), COPY.stopped(0, 1), COPY.unconfirmed, COPY.unhashed(1), COPY.unhashed(2),
+    COPY.stopped(80, 164), COPY.stopped(0, 1), COPY.unconfirmed, COPY.unhashed(1), COPY.unhashed(2), COPY.noFiles,
     COPY.find, COPY.noMatch, COPY.listLabel, ...Object.values(COPY.columns), COPY.gone, COPY.nameNotKept, COPY.more(364),
     COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.done,
   ];
@@ -40,8 +40,9 @@ describe('export record copy', () => {
     expect(COPY.destinations.folder).toBe('Folder');
     expect(COPY.stopped(80, 164)).toBe('Stopped after 80 of 164 files.');
     expect(COPY.unconfirmed).toBe('The app could not confirm this export. These files were handed over before it lost track.');
-    expect(COPY.unhashed(2)).toBe('2 files are missing from this list.');
-    expect(COPY.unhashed(1)).toBe('1 file is missing from this list.');
+    expect(COPY.unhashed(2)).toBe('2 files could not be listed.');
+    expect(COPY.unhashed(1)).toBe('1 file could not be listed.');
+    expect(COPY.noFiles).toBe('No files were handed over in this export.');
     expect(COPY.more(364)).toBe('and 364 more');
     expect(COPY.notInIt(36)).toBe('36 photos were not in it.');
     expect(COPY.notInIt(1)).toBe('1 photo was not in it.');
@@ -73,7 +74,7 @@ describe('export record copy', () => {
 
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
     const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'exportAnyway', 'leaveOut', 'when', 'title',
-      'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
+      'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'noFiles', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
       'deviceOnly', 'done']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);
   });

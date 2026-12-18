@@ -118,8 +118,21 @@ describe('ExportRecordSheet', () => {
   it('counts files handed over that are missing from the list', () => {
     show({ unhashed: 2, asked: 12, files: madeFiles(10) });
     expect(screen.getByText('12 files · ZIP')).toBeTruthy();
-    expect(screen.getByText('2 files are missing from this list.')).toBeTruthy();
+    expect(screen.getByText('2 files could not be listed.')).toBeTruthy();
     expect(bodyRows()).toHaveLength(10);
+  });
+
+  it('says in one plain sentence that a finished export handed over no file, instead of an empty body', () => {
+    show({ files: [], asked: 0 });
+    expect(screen.getByText('No files were handed over in this export.')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    cleanup();
+    // A stopped export already says how far it got; a file missing from the list is not "no file".
+    show({ files: [], asked: 4, outcome: 'stopped' });
+    expect(document.querySelector('[data-export-record-empty]')).toBeNull();
+    cleanup();
+    show({ files: [], asked: 2, unhashed: 2 });
+    expect(document.querySelector('[data-export-record-empty]')).toBeNull();
   });
 
   it('says how many project photos were not in the export and lists them on Show', async () => {
