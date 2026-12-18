@@ -1,15 +1,14 @@
 {
-  "base": "4011d7420dfaf32e073a0cf9bddaea4dac3b54292a1399f619a4fd46758f0afd",
-  "accepted": "636f21e1a67dcda3d2377bb0d2de98958618af2f17912a9112538da1e1a657cb",
+  "base": "636f21e1a67dcda3d2377bb0d2de98958618af2f17912a9112538da1e1a657cb",
+  "accepted": "42de78913e48f3b48b638f7a46e6d4cbb10fa9fa0b69ee52ad2b18f78f45de4b",
   "declarations": [
     {
-      "lane": "markparts",
+      "lane": "ps-contracts",
       "files": [
-        "src/lib/marketplace/busySceneCutout.ts",
-        "src/lib/marketplace/pointObjectParts.ts"
+        "src/lib/automation/project/jobs/database.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the point-prompted branch of segmentBusySceneSubject changed (hint.point set): after the existing point outline, joinObjectParts (new, pointObjectParts.ts) may add neighbouring parts of the clicked object; pointObjectParts.ts is reachable only from that branch. Saved Looks call segmentBusySceneSubject without a hint (methodLocalSubject.ts), so no saved Look can produce different output."
+      "reason": "Adds seven empty object stores, their name constants and one pass-through transaction method. No existing store, row, decoder or look code path is read or changed; no look result can differ. Proof: database.v8.test.ts (existing rows byte-for-byte after upgrade) and an unchanged methodLocalCatalog.test.ts."
     }
   ],
   "legacyIdentity": []

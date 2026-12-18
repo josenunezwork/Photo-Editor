@@ -87,6 +87,17 @@ function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', w
 beforeEach(() => vi.clearAllMocks());
 
 describe('bounded geometry transaction publication and recovery', () => {
+  it('says nothing on success for a step its caller names (an Ask Keep, which says Kept itself); the label is History\'s', async () => {
+    const invertible = harness({ kind: 'rotate-90-cw' }, 3);
+    await executeBoundedGeometry({ ...invertible.host, historyLabel: 'Ask: Rotated' });
+    expect(invertible.state.commitCompletedDocumentResourceCommand.mock.calls[0]![0]).toBe('Ask: Rotated');
+    expect(invertible.host.toast).not.toHaveBeenCalled();
+    const lossy = harness();
+    await executeBoundedGeometry({ ...lossy.host, historyLabel: 'Ask: Smaller' });
+    expect(lossy.state.commitCompletedDocumentResourceCommand).toHaveBeenCalledTimes(1);
+    expect(lossy.host.toast).not.toHaveBeenCalled();
+  });
+
   it('applies invertible flips and rotations without pixel checkpoints or progress flash, and replays via inverse GPU work', async () => {
     const { host, adapter, state, getUndo, getRedo, getOptions } = harness({ kind: 'rotate-90-cw' }, 3);
     await executeBoundedGeometry({ ...host, fitViewportOnAspectChange: true });

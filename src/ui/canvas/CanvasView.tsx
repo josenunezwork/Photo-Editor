@@ -8586,6 +8586,7 @@ export function CanvasView() {
     operationInput: DocumentGeometryOperation,
     afterTransform?: (after: EditorDocument) => EditorDocument,
     fitViewportOnAspectChange = false,
+    // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
@@ -8761,7 +8762,7 @@ export function CanvasView() {
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
           release(() => useEditorStore.getState().document === published);
-          showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
+          if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
           return witness;
         }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -8841,7 +8842,7 @@ export function CanvasView() {
         release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
+        if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
         return witness;
       } catch {
         const state = useEditorStore.getState();

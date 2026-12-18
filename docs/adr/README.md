@@ -300,3 +300,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0291 | [ADR — Draft — Ask and the image engine share one drawn glyph family and one motion grammar, and never claim a draft that is not there](0291-adr-draft-ask-and-the-image-engine-share-one-drawn-glyph.md) |
 | 0292 | [Ask is one panel beside the photo: it offers, it keeps one stack of steps, the draft is judged on the photo, and the image engine has one door](0292-ask-is-one-panel-beside-the-photo-it-offers-it-keeps-one.md) |
 | 0293 | [Draft — Raise the first-use bundle ceilings](0293-draft-raise-the-first-use-bundle-ceilings.md) |
+| 0294 | [A project keeps its own record on the device: seven empty stores in the runs database](0294-a-project-keeps-its-own-record-on-the-device-seven-empty.md) |
+| 0295 | [Ask's own Keep again is Ask's Redo: the Keep comes back kept, with its Undo](0295-ask-s-own-keep-again-is-ask-s-redo-the-keep-comes-back-kept.md) |
