@@ -1,17 +1,29 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
+import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { setUnattended, watchedFolderIdentity } from './away/unattended';
+import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { HOT_FOLDER_COPY as COPY } from './hotFolderCopy';
-import { HotFolderPanel } from './HotFolderPanel';
+import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 
+const LOOK_DIGEST = 'a'.repeat(64);
 const fake = vi.hoisted(() => ({
   pick: vi.fn(),
-  read: vi.fn(async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] })) as unknown as ReturnType<typeof vi.fn>,
+  read: vi.fn(async () => ({ methods: [{ methodId: 'look-1', name: 'Clean White', versions: [{ version: { contentDigest: 'a'.repeat(64), definition: {} }, proof: {}, stale: false }] }] })) as unknown as ReturnType<typeof vi.fn>,
   /** The running hot folder the panel sees; null means off. */
-  running: null as null | { config: Record<string, string>; status: () => unknown; start: () => Promise<void>; pause: () => Promise<void> },
+  running: null as null | { config: Record<string, string>; status: () => unknown; start: () => Promise<void>; pause: () => Promise<void>; recheck?: () => void },
   switchOn: vi.fn(async (_config: unknown) => undefined),
+  projects: [] as unknown[],
+  /** Photos with no result for the look yet. */
+  newIds: [] as string[],
+  submissionPolicies: [] as unknown[],
+  recheck: vi.fn(),
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ folders: { pick: fake.pick } }),
@@ -27,9 +39,35 @@ vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) =
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: () => fake.read(),
+  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
+    fake.submissionPolicies.push(policy);
+    return { submission: { ids, policy }, unreadable: [] };
+  },
+  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
+    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
+}));
+vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
+vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
+vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
+  readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
+}));
+vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: async () => false, objectModelOnDevice: async () => false }));
+vi.mock('@/state/libraryStore', () => ({
+  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
 }));
 
-const project = { id: 'p1', name: 'Project', documents: [] } as unknown as LibraryProject;
+const project = { id: 'p1', name: 'Project', documents: [], createdAt: 1_700_000_000_000 } as unknown as LibraryProject;
+const KEY = { projectId: 'p1', projectCreatedAt: 1_700_000_000_000 };
+let databaseSeq = 0;
+beforeEach(async () => {
+  // A read left over from the last test can make the default handle after its reset; start from a fresh one.
+  resetProjectRecordHandleForTests();
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  const database = new AutomationJobsDatabase({ databaseName: `hot-folder-panel-${++databaseSeq}`, indexedDb: new IDBFactory() });
+  projectRecord(database);
+  await database.list();
+});
 
 async function openPanel() {
   localStorage.clear();
@@ -42,11 +80,15 @@ const describedText = (element: HTMLElement): string =>
   (element.getAttribute('aria-describedby') ?? '').split(/\s+/u).filter(Boolean)
     .map(id => document.getElementById(id)?.textContent ?? '').join(' ');
 
-afterEach(() => { cleanup(); fake.running = null; fake.switchOn.mockClear(); fake.pick.mockReset(); });
+afterEach(() => {
+  cleanup(); fake.running = null; fake.switchOn.mockClear(); fake.pick.mockReset(); fake.recheck.mockClear();
+  fake.projects = []; fake.newIds = []; fake.submissionPolicies = [];
+  resetProjectRecordHandleForTests(); vi.unstubAllGlobals();
+});
 
 const runningConfig = { grantId: 'g1', grantName: 'Old', projectId: 'p1', methodId: 'look-1', outputSubfolder: 'Done' };
 function runAs(status: unknown, config: Record<string, string> = runningConfig) {
-  fake.running = { config, status: () => status, start: async () => undefined, pause: async () => undefined };
+  fake.running = { config, status: () => status, start: async () => undefined, pause: async () => undefined, recheck: fake.recheck };
 }
 const counts = { queued: 0, done: 0, failed: 0 };
 
@@ -94,7 +136,7 @@ describe('HotFolderPanel', () => {
     fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g2', name: 'New' } });
     await openRunningPanel(COPY.launch);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
-    expect(fake.switchOn).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fake.switchOn).toHaveBeenCalledTimes(1));
     expect(fake.switchOn.mock.calls[0]?.[0]).toEqual({ ...runningConfig, grantId: 'g2', grantName: 'New' });
   });
 
@@ -133,10 +175,22 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).toContain(COPY.watchingNoLook('Old'));
   });
 
-  it('names the running Look once saved Looks are read', async () => {
+  it('says new photos get the Look by themselves only once the folder is ticked', async () => {
     runAs({ kind: 'watching', ...counts });
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     await openRunningPanel(COPY.launchWatching);
-    expect(screen.getByRole('dialog').textContent).toContain(COPY.watching('Old', 'Clean White'));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(screen.getByRole('dialog').textContent).toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
+  });
+
+  it('says photos wait for the person when the folder is not ticked', async () => {
+    runAs({ kind: 'watching', ...counts, waiting: 3 });
+    await openRunningPanel(COPY.launchWatching);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    const text = screen.getByRole('dialog').textContent ?? '';
+    expect(text).toContain('3 new photos are waiting for you.');
+    expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
+    expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('renders DialogIconTile header with subtitle and × close, avoids legacy popover chrome, and focuses Choose Folder', async () => {
@@ -190,7 +244,7 @@ describe('HotFolderPanel', () => {
     expect(startButton.getAttribute('aria-disabled')).toBeNull();
     expect(startButton.getAttribute('aria-describedby')).toBeNull();
     await act(async () => { fireEvent.click(startButton); });
-    expect(fake.switchOn).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fake.switchOn).toHaveBeenCalledTimes(1));
     expect(fake.switchOn.mock.calls[0]?.[0]).toMatchObject({
       grantId: 'g9',
       grantName: 'Drop In',
@@ -221,5 +275,77 @@ describe('HotFolderPanel', () => {
     await act(async () => { await Promise.resolve(); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
     expect(screen.getByText('Incoming Shoot')).toBeTruthy();
+  });
+});
+
+const events = async (type: 'autonomy-set' | 'run-started') => (await projectRecord().readEventsOfType(KEY, type)).rows;
+
+describe('HotFolderPanel tick', () => {
+  it('writes nothing until the person ticks, then one row by the person', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(await events('autonomy-set')).toHaveLength(0);
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') })); });
+    await vi.waitFor(async () => expect(await events('autonomy-set')).toHaveLength(1));
+    expect((await events('autonomy-set'))[0]).toMatchObject({ actor: 'person', on: true, folderDigest: await watchedFolderIdentity('g1') });
+    // Ticking starts the look on the photos already waiting.
+    await vi.waitFor(() => expect(fake.recheck).toHaveBeenCalledTimes(1));
+  });
+
+  it('turns the earlier folder\'s tick off when the person watches another folder', async () => {
+    runAs({ kind: 'paused', reason: 'gone', ...counts });
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g2', name: 'New' } });
+    await openRunningPanel(COPY.launch);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
+    await vi.waitFor(() => expect(fake.switchOn).toHaveBeenCalledTimes(1));
+    const rows = await events('autonomy-set');
+    expect(rows.at(-1)).toMatchObject({ actor: 'person', on: false, folderDigest: await watchedFolderIdentity('g1') });
+  });
+});
+
+describe('a watched folder\'s run', () => {
+  const ids = Array.from({ length: 20 }, (_, index) => `photo-${index}`);
+  const submit = vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-1' } }));
+  const deps = (grantId = 'g1') => hotFolderDeps({} as PlatformFoldersSection, 'p1', 'look-1', submit as never, grantId);
+  beforeEach(() => {
+    submit.mockClear();
+    fake.projects = [{ ...project, documents: ids.map(id => ({ id })) }];
+    fake.newIds = ids;
+  });
+
+  it('starts nothing for 20 arrivals without the tick', async () => {
+    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(submit).toHaveBeenCalledTimes(0);
+    expect(await events('run-started')).toHaveLength(0);
+  });
+
+  it('starts nothing when only another folder is ticked', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g2'), true);
+    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(submit).toHaveBeenCalledTimes(0);
+  });
+
+  it('with the tick, submits the 20 once as device-only drafts and records the run and its limits', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    expect(await deps().runLook(ids)).toBe('started');
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids);
+    expect(fake.submissionPolicies).toEqual([expect.objectContaining({ browserOnly: true, reviewDrafts: true })]);
+    expect(await events('run-started')).toEqual([expect.objectContaining({ actor: 'run', jobId: 'job-1', startedBy: 'watch-folder', targetCount: 20, lookContentDigest: LOOK_DIGEST })]);
+    const { row } = await projectRecord().readRunBinding('job-1');
+    expect(row?.limits).toEqual({ startedBy: 'watch-folder', leavesDevice: false, spendCeilingMicros: 0 });
+  });
+
+  it('runs only the photos without a result and answers started when none are new', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    fake.newIds = ids.slice(0, 5);
+    expect(await deps().runLook(ids)).toBe('started');
+    expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids.slice(0, 5));
+    fake.newIds = [];
+    submit.mockClear();
+    expect(await deps().runLook(ids)).toBe('started');
+    expect(submit).not.toHaveBeenCalled();
   });
 });
