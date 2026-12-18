@@ -66,7 +66,8 @@ import { askSetStorageFit } from './askSetStorage';
 import { askSetLinkedFileStamp, askSetLinkedReadUnchanged, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_GRID_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
@@ -1661,7 +1662,7 @@ export function useAskSetController(options: {
       const { createAskSetEngineCanvas } = await import('./askSetEngineCanvas');
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
-      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
+      const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/generalImageKeepable');
       if (!current() || !actionsRef.current?.generalImage) return;
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
       // Later runs of the same prepared set (Retry, Send to Engine) reuse the set's assignment, so the worker

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +10,10 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 // The panel-level half of the engine result bar: Esc discards on the first press, the photo shows
 // "Discarded · Bring back", and Bring back puts the same draft, on the same version, back on the photo.

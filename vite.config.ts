@@ -612,7 +612,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Engine-connection copy names the look planners; a leaf here keeps agent-run from statically pulling agent-image-task.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/methodAuthoringLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
   // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. The four
   // the image task reads statically sit in project-method-engine, not project-method: project-method would pull the
@@ -635,9 +634,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // the agent-run <-> agent-project cycle read them before initialization; this leaf chunk loads before both.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
+  // The review's own words; Ask's thread reads only ASK_SET_REVIEW_THREAD_COPY, which stays in askSetCopy.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts' },
   // Ask's side of the set on the grid: read only by the set controller, and it reads the set's keep rules.
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetGridResults.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts' },
+  // The set controller imports these only when it sends a set to the engine or checks a set's areas.
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
   // The set can offer a Look without loading its sample-review dialog or recipe builder, and the Look
   // dialog can read the mapping without loading set review.
@@ -1459,6 +1464,28 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/EngineProblemFixRow.tsx',
     'src/ui/automation/agentRun/generalImage/engineFailureView.ts',
     'src/ui/automation/agentRun/generalImage/engineProblemFix.ts',
+    // Ask draws these only around a draft, a dropped picture or a project, through `import()` (AskPhotoDraft,
+    // AskExperience, AskComposer), preloaded once Ask has painted. Keep's own bar and strength stay in agent-run.
+    'src/ui/automation/agentRun/creative/partner/AskVersionsStrip.tsx',
+    'src/ui/automation/agentRun/creative/partner/askVersionsCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx',
+    'src/ui/automation/agentRun/creative/partner/askRefineRowCopy.ts',
+    'src/ui/automation/agentRun/creative/partner/askRefineRowModel.ts',
+    'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx',
+    // The before picture is drawn once a request is sent; Ask's send and Discard reach it through askBeforePlayers.
+    'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx',
+    'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx',
+    'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts',
+    'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx',
+    'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts',
+    // The engine door's body, its view and the worker's abilities: drawn when a person opens the door or a status
+    // shows the engine needs something; GeneralImageConnectionStatus, GeneralImageReconnect and GeneralImageSetup
+    // reach it through `import()`.
+    'src/ui/automation/agentRun/generalImage/EngineDoor.tsx',
+    'src/ui/automation/agentRun/generalImage/engineDoorView.ts',
+    'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-ask-surfaces', match: 'exact', path })),
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
@@ -1538,6 +1565,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The existing sheet import runs only when a person chooses Apply to Other Photos.
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetPreviewTabs.ts' },
   // The series review screens and their controller load when a person opens a series; the controller
   // registry, contact sheet and saved-review cards stay with Ask.
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesComparisonReview.tsx' },
@@ -1559,6 +1587,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // GeneralImageSetup and GeneralImageTaskEntry (agent-run) render the reconnect control; on the generalImage/
     // prefix it closed agent-run -> agent-image-task -> agent-run, a TDZ that crashed History on desktop.
     'src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx',
+    // The engine door's one lazy seat, which those three draw the door through.
+    'src/ui/automation/agentRun/generalImage/engineDoorSeat.tsx',
     // The connection status and the reconnect control draw these; on the generalImage/ prefix they closed the same
     // agent-run -> agent-image-task -> agent-run cycle and put the whole image task in Ask's static closure.
     'src/ui/automation/agentRun/generalImage/EngineCopyCommand.tsx',
@@ -1569,9 +1599,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts',
     // The engine door is drawn by the connection status and the reconnect control (agent-run), and Ask's paused line
     // reads the failure card's words; on the generalImage/ prefix they put the whole image task in Ask's static closure.
-    'src/ui/automation/agentRun/generalImage/EngineDoor.tsx',
     'src/ui/automation/agentRun/generalImage/engineDoorCopy.ts',
-    'src/ui/automation/agentRun/generalImage/engineDoorView.ts',
     'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',

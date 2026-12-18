@@ -2,7 +2,7 @@
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { ENGINE_FAIL_FAST_COPY } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
@@ -10,6 +10,11 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import type { AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_COPY } from './askCopy';
 import { resetAskAreaState } from './area/askAreaState';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
 vi.mock('./askCanvasExtension', () => canvasExtension);

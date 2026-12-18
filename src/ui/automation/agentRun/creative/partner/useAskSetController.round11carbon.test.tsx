@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 11: the Carbon review-2 reproduction suite (run red on f34a8ebf1c70), kept as regression tests. Each test

@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
 // Round 15 (orchestrator, agy Carbon review 2 finding 3): every public action of the controller is classified, and

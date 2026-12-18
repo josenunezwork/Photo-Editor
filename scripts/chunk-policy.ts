@@ -444,6 +444,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/referenceImages/types.ts',
   'src/lib/selection/subjectBackgroundColours.ts',
   'src/ui/automation/agentRun/creative/partner/askCopy.ts',
+  'src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts',
   'src/ui/automation/agentRun/generalImage/engineProblemCopy.ts',
   'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts',
   'src/ui/automation/agentRun/generalImage/generalImageConnection.ts',

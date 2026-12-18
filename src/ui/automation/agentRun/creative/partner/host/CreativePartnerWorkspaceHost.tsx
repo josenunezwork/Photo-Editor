@@ -43,7 +43,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
-import { ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';

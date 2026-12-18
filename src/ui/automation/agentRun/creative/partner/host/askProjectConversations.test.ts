@@ -1,4 +1,4 @@
-import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { askProjectConversationKey, clearAskProjectConversation, isAskProjectKeptFix, projectConversationWords, readAskProjectConversation, withAskProjectKeptFix, writeAskProjectConversation } from './askProjectConversations';

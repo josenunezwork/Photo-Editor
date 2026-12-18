@@ -2,7 +2,7 @@
 import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { afterEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -10,6 +10,10 @@ import { ENGINE_CHECK_MIN_MS, ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStat
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as DOOR } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 

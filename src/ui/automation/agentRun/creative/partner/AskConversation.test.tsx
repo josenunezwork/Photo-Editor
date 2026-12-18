@@ -1,5 +1,5 @@
 import { useLibraryStore } from '@/state/libraryStore';
-import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';

@@ -1,3 +1,9 @@
+/**
+ * The shortest time a check the person started shows as checking, so a 20 ms local probe is still seen. Here, not in
+ * EngineDoor.tsx, because the door's body loads on demand and the status and fix rows read it without loading the door.
+ */
+export const ENGINE_CHECK_MIN_MS = 400;
+
 /** The words of the engine door (EngineDoor.tsx): one headline, one sentence and one button for each engine state. */
 export const ENGINE_DOOR_COPY = Object.freeze({
   title: 'Engine',

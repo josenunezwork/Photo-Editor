@@ -4,7 +4,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';

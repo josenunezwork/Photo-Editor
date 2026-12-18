@@ -1,5 +1,6 @@
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import type { AskSetReviewSurfaceProps } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -15,7 +16,7 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render as renderTesting, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import type { CreativeAssignmentControllerV1, CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -61,6 +62,11 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const engineConnection = vi.hoisted(() => ({ state: { phase: 'found', worker: null } as EngineConnection, discover: vi.fn(async () => {}), connect: vi.fn(async () => {}) }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ probeEngineOnAskOpen: async () => {}, generalImageConnection: {

@@ -24,7 +24,7 @@ import { askJobList, type AskJobRow } from './askJobRows';
 import { filterAskSuggestions, recentKinds, type AskSuggestionKind, type AskSuggestionStack } from './askSuggestionFilter';
 import { provideAskAreaMenuHandlers, type AskAreaMenuHandlers } from './area/askAreaMenu';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
-import { AskComposer } from './AskComposer';
+import { AskComposer, preloadAskReferenceSurfaces } from './AskComposer';
 import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
@@ -52,8 +52,8 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSumma
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskDraftBar, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
-import { coverAskPhotoForRequest, playAskDiscardWipe } from './AskBeforePreview';
+import { AskDraftBar, preloadAskDraftSurfaces, askDraftBarName, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { coverAskPhotoForRequest, playAskDiscardWipe } from './askBeforePlayers';
 import { markAskDraftBarDiscarded } from './askDraftBarMotion';
 import { setHistoryCommandTitle } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
@@ -72,7 +72,6 @@ import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_MENU_
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import type { AskBodyView, AskExperienceHostProps, AskInputMeta, AskRequestDraftResult, AskWaiting } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
@@ -100,6 +99,15 @@ const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['i
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
+// A crop or straighten draft's frame and its two small choices draw only for that draft; agent-ask-surfaces, preloaded
+// with the draft's rows once Ask has painted (preloadAskOpenSurfaces).
+const AskCropDraftOverlay = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskCropDraftOverlay }), 'Crop Draft', 'inline');
+const AskSquareCropChoice = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskSquareCropChoice }), 'Square Crop', 'inline');
+const AskStraightenNudgeControl = retryableSurface(async () => ({ default: (await import('./AskCropDraftOverlay')).AskStraightenNudgeControl }), 'Straighten', 'inline');
+export function preloadAskOpenSurfaces(): Promise<void> {
+  return Promise.all([preloadAskDraftSurfaces(), preloadAskReferenceSurfaces(),
+    ...[AskBeforePreview, AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl, AskSetStartingPoints].map(surface => surface.preload())]).then(() => undefined);
+}
 
 const normalizeStarterWords = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/u, '');
 /** An offer the person picked whose `then` step is still to come: it waits for that pick's own draft. */
@@ -123,6 +131,7 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 export const ASK_STOP_SEAT_GUARD_MS = 500;
 
 export function AskExperience(props: AskExperienceProps) {
+  useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
@@ -1183,7 +1192,7 @@ export function AskExperience(props: AskExperienceProps) {
     exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} /> : null;
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft
-    ? squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /> : null
+    ? squareChoice ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense> : null
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
@@ -1709,14 +1718,14 @@ export function AskExperience(props: AskExperienceProps) {
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft
-            ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
+            ? <Suspense fallback={null}><AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} /></Suspense>
             : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
         discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
-      {draftCrop ? <AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
+      {draftCrop ? <Suspense fallback={null}><AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}
-        holding={holding} onReposition={photo?.onRepositionCrop} /> : null}
+        holding={holding} onReposition={photo?.onRepositionCrop} /></Suspense> : null}
       {hadDraft.current || photo && presentation === 'column' && !taskWorkspaceActive ? <Suspense fallback={null}><AskBeforePreview
         capture={photo && presentation === 'column' && !taskWorkspaceActive ? photo.captureBefore : null}
         quiet={photoQuiet} engaged={draft.text.trim().length > 0} draftKey={draftKey} holding={holding} marking={pickingCorrectedSubject}

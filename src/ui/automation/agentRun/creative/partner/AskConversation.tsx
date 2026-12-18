@@ -1,5 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
-import { ASK_SET_REVIEW_COPY } from './askSetCopy';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';

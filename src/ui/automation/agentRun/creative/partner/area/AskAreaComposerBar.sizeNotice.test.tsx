@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
@@ -10,6 +10,10 @@ import { TooltipProvider } from '@/ui/primitives';
 import { setAskAreaPickWarning } from './askAreaSegmentation';
 import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
+import { preloadAskMarkMenu } from '@/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskMarkMenu()]));
 
 beforeEach(() => {
   resetAskAreaState();

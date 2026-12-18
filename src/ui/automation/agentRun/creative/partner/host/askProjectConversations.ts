@@ -1,5 +1,5 @@
 import { isStoredAskSavedPhotos, storedAskSavedPhotos } from '@/lib/library/askPhotoConversations';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { isRecord } from '@/lib/guards';

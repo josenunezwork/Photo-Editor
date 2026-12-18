@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GeneralImageReconnect } from './GeneralImageReconnect';
 import { generalImageConnection } from './generalImageConnection';
 import { ENGINE_CONNECTION_COPY, ENGINE_RECHECK_AFTER_COPY_MS } from './generalImageConnectionCopy';
 import { ENGINE_DOOR_COPY as DOOR_COPY } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 let discover: ReturnType<typeof vi.spyOn>;
 let writeText: ReturnType<typeof vi.fn>;

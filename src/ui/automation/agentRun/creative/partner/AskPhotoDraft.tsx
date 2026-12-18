@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
+import { Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { ZoomIn } from 'lucide-react';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
@@ -8,20 +8,32 @@ import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
 import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askLookLabel, askDraftPercent, askDraftState } from './askDraftBarCopy';
-import { askReducedMotion } from './AskBeforePreview';
+import { askReducedMotion } from './askBeforePlayers';
 import { askDraftBarDiscarded, askDraftBarKept, leaveAskDraftBar, markAskDraftBarDiscarded, type AskDraftBarSettleBox } from './askDraftBarMotion';
 import { askDraftParts } from './askDraftParts';
 import { ASK_DRAFT_PARTS_COPY } from './askDraftPartsCopy';
-import { AskKeptPill } from './AskKeptPill';
-import { AskRefineRow, type AskRefineNotDoneChip } from './AskRefineRow';
+import type { AskRefineNotDoneChip } from './AskRefineRow';
 import { ASK_RESULT_BAR_GHOST_CLASS, ASK_RESULT_BAR_KEEP_CLASS, AskResultAmountContext, AskResultBar, askResultBarLayout, askResultBarNameSqueezed, askResultBarReply,
   stripResultBarTrailingPeriod, type AskResultBarPart, type AskResultBarStatus } from './AskResultBar';
-import { AskVersionsStrip, type AskVersion } from './AskVersionsStrip';
+import type { AskVersion } from './AskVersionsStrip';
 import { ASK_VERSION_ORIGINAL_ID } from './askVersionsSelection';
 import type { AskKeepControl } from './useAskKeep';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import { MOTION_EASE, MOTION_MS, usePresence } from '@/ui/primitives/motion';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+
+// The rows above the bar and the pill that takes its seat draw only around a judged draft, so they load as
+// agent-ask-surfaces, preloaded when Ask opens (preloadAskDraftSurfaces) and there before the first draft. The bar
+// itself, with Keep, stays in Ask's own chunk: Keep must work whatever happens to the network after Ask opened.
+const AskVersionsStrip = retryableSurface(async () => ({ default: (await import('./AskVersionsStrip')).AskVersionsStrip }), 'Versions', 'inline');
+const AskRefineRow = retryableSurface(async () => ({ default: (await import('./AskRefineRow')).AskRefineRow }), 'Refine', 'inline');
+const AskKeptPill = retryableSurface(async () => ({ default: (await import('./AskKeptPill')).AskKeptPill }), 'Kept', 'inline');
+
+/** Fetches the draft's on-demand rows ahead of the first draft; Ask calls it once it has painted. */
+export function preloadAskDraftSurfaces(): Promise<void> {
+  return Promise.all([AskVersionsStrip, AskRefineRow, AskKeptPill].map(surface => surface.preload())).then(() => undefined);
+}
 
 /** The shared bar's layout rules and classes under the names this file has always exported them by. */
 export const askDraftBarLayout = askResultBarLayout;
@@ -360,7 +372,7 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
     { id: 'enhanced', label: draftComparison.enhancedLabel, improving: draftComparison.enhancedPending === true,
       thumbnail: draftComparison.enhancedThumbnail, thumbnailUrl: draftComparison.enhancedThumbnailUrl },
   ] : [];
-  const versions = draftComparison ? <AskVersionsStrip
+  const versions = draftComparison ? <Suspense fallback={null}><AskVersionsStrip
     original={{ thumbnail: draftComparison.originalThumbnail, thumbnailUrl: draftComparison.originalThumbnailUrl }}
     versions={versionsList}
     selectedId={holding && !previewingOriginalRef.current ? ASK_VERSION_ORIGINAL_ID : draftComparison.active}
@@ -385,8 +397,8 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
       if (holding) onHoldChange(false);
       if (id === 'local' || id === 'enhanced') draftComparison.onSelect(id);
     }}
-  /> : null;
-  const refineRow = refine ? <AskRefineRow
+  /></Suspense> : null;
+  const refineRow = refine ? <Suspense fallback={null}><AskRefineRow
     view={{
       kind: 'device',
       hasMark: Boolean(refine.hasMark),
@@ -403,7 +415,7 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
     onScopeNeedMark={refine.onScopeNeedMark}
     onTryAgain={refine.onTryAgain}
     onPickSubject={refine.onPickSubject}
-  /> : null;
+  /></Suspense> : null;
   const aboveContent = versions || refineRow ? <>{versions}{refineRow}</> : null;
   const withdrawNewest = onWithdrawNewest ?? (refine ? () => refine.onSend(ASK_DRAFT_PARTS_COPY.withdrawNewestWords) : null);
   const barParts: readonly AskResultBarPart[] | undefined = draftParts.length > 1
@@ -411,7 +423,7 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
       ? { key: part.key, name: part.name, onRemove: withdrawNewest }
       : { key: part.key, name: part.name })
     : undefined;
-  const settledPill = settled ? <AskKeptPill
+  const settledPill = settled ? <Suspense fallback={null}><AskKeptPill
     key={settled.key ?? settled.kind}
     kind={settled.kind}
     onUndo={settled.onUndo}
@@ -420,7 +432,7 @@ export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabl
     onLeave={settled.onLeave}
     from={lastBarBoxRef.current}
     placement="inline"
-  /> : null;
+  /></Suspense> : null;
   // Spend and the verified zero sit at the end of the bar's one line, where an engine result also says what to check.
   const lineEnd = settledSpendLabel || outsidePreservedVerified ? <>
     {settledSpendLabel ? <span data-ask-settled-spend="true" className="numeric">{settledSpendLabel}</span> : null}

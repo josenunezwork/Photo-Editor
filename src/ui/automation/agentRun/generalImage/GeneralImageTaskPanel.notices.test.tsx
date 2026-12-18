@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -18,6 +18,10 @@ import { GENERAL_IMAGE_COPY as COPY, generalImageStopNotice } from './generalIma
 import { generalImageNoticeContent } from './useGeneralImageArrivalNotice';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;

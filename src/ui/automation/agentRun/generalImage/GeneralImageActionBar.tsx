@@ -11,6 +11,9 @@ import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageCanvasReview, GeneralImageCheckedAlternative } from './GeneralImageCanvasResult';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageQueuedDirection } from './GeneralImageQueuedDirection';
+import { canKeepGeneralImageSelection } from './generalImageKeepable';
+
+export { canKeepGeneralImageSelection };
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
@@ -19,19 +22,6 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 interface ReviewControls {
   readonly canvasReviewRef?: RefObject<GeneralImageCanvasReview | null>;
   readonly onSelectOption?: (step: 1 | -1) => void;
-}
-
-/** Whether the selected result may be kept: the one rule the action bar and the result layer over the photo share. */
-export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarProps, 'selected' | 'view'>): boolean {
-  const { selected, view } = props;
-  if (view?.selectedKeepCheck !== undefined) return false;
-  if (!selected || !view || (selected.localVariant && selected.reviewRevision !== view.intentRevision)
-    || view.notice?.kind === 'publication-uncertain' || view.steps.some(step => step.taskId === view.taskId && step.candidateId === selected.id) || view.terminalReason === 'source-changed' || view.imageVariantsPending && !view.humanCandidates || selected.hardChecks !== 'passed' || view.pendingDirection !== null
-    || ((selected.composition !== undefined || selected.nativeAdjustmentStep !== undefined) && !selected.stagedCompositionId)) return false;
-  const changed = selected.measurement.changedPixels;
-  const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
-  // A bounded resize preview can equal the working capture while the native canvas size changes.
-  return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
 }
 
 /** A draft that cost money, or a run longer than this, asks for a second Esc when its discard cannot be brought back. */

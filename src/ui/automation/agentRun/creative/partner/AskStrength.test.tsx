@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
@@ -8,6 +8,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 let workspace: HTMLDivElement;
 let frames: FrameRequestCallback[] = [];

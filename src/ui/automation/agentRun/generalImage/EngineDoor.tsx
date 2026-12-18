@@ -18,15 +18,14 @@ import { EngineCopyCommand } from './EngineCopyCommand';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { engineEstimate } from './generalImageEstimate';
-import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
+import { ENGINE_CHECK_MIN_MS, ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
 import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
 
-/** The shortest time a check the person started shows as checking, so a 20 ms local probe is still seen. */
-export const ENGINE_CHECK_MIN_MS = 400;
+export { ENGINE_CHECK_MIN_MS };
 /** How long "Engine on" and its tick stay before a door that was waiting for the engine closes itself. */
 export const ENGINE_DOOR_CONNECTED_CLOSE_MS = 1_200;
 

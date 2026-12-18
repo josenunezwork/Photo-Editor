@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import type { GeneralImageTaskHostProps } from './GeneralImageTaskHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -13,6 +13,10 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const connection = vi.hoisted(() => ({
   state: { phase: 'checking', worker: null } as EngineConnection,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { generalImageConnection, type EngineConnection } from './generalImageConnection';
-import { EngineDoorBody } from './EngineDoor';
+import { EngineDoorSeat } from './engineDoorSeat';
 
 export function useGeneralImageReconnect() {
   const pending = useRef(false);
@@ -33,6 +33,6 @@ export function useGeneralImageReconnect() {
  */
 export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
   return <div className="grid gap-1" data-general-image-reconnect>
-    <EngineDoorBody phase={phase} reconnect={{ reconnecting, disabled, onReconnect }} />
+    <EngineDoorSeat phase={phase} reconnect={{ reconnecting, disabled, onReconnect }} />
   </div>;
 }

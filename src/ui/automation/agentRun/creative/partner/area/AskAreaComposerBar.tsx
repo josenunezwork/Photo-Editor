@@ -1,11 +1,11 @@
-import { useSyncExternalStore } from 'react';
+import { Suspense, useSyncExternalStore } from 'react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { AskAreaPhotoTag } from './AskAreaPhotoTag';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { setAskAreaLinked, useAskAreaLinked } from './askAreaLink';
 import { AskAreaChip } from './AskAreaChip';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
@@ -22,6 +22,12 @@ import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { askAreaMarkCoversMostOfPhoto } from './askAreaClickedPart';
 import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepareAskAreaQuickPick, subscribeAskAreaPickWarning } from './askAreaSegmentation';
+
+// The mark's own menu on the photo (Remove · Recolor… · Brighter · More) draws once something is marked; it loads as
+// agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
+const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+/** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
+export function preloadAskMarkMenu(): Promise<void> { return AskAreaPhotoTag.preload(); }
 
 /**
  * Hovering or focusing Brush starts the photo's quick-pick matte so a stroke finds it warm;
@@ -182,7 +188,7 @@ export function AskAreaComposerBar({
 
   return (
     <div className="grid gap-1" data-ask-area-bar="true">
-      <AskAreaPhotoTag disabled={disabled} />
+      <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>
       {area.hasArea || includeTools ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {area.hasArea ? (

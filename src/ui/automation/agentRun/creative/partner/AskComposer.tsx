@@ -1,5 +1,5 @@
 import { Lightbulb, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askAreaToolChord, askComposerEnterKeeps, askComposerEnterWouldKeep, askComposerFocusKey, askKeyTitle, ASK_ENTER_KEEP_GUARD_MS } from '@/lib/shell/askKeys';
@@ -14,15 +14,23 @@ import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/ene
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
-import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
+import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
-import { AskReferencePill, AskReferenceRefusal } from './AskReferencePill';
 import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askComposerFadeStyle, launchAskComposerWords } from './askComposerMotion';
 import { MOTION_MS, usePresence } from '@/ui/primitives/motion';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+
+// A picture shown to Ask draws its pill (or the line refusing it) only after a drop or paste; agent-ask-surfaces,
+// fetched when the box mounts so it is there before the first picture lands.
+const AskReferencePill = retryableSurface(async () => ({ default: (await import('./AskReferencePill')).AskReferencePill }), 'Picture', 'inline');
+const AskReferenceRefusal = retryableSurface(async () => ({ default: (await import('./AskReferencePill')).AskReferenceRefusal }), 'Picture', 'inline');
+export function preloadAskReferenceSurfaces(): Promise<void> {
+  return Promise.all([AskReferencePill.preload(), AskReferenceRefusal.preload(), preloadAskMarkMenu()]).then(() => undefined);
+}
 
 export interface AskComposerProps {
   readonly text: string;
@@ -134,6 +142,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, sendRoute }: AskComposerProps) {
+  useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
@@ -456,11 +465,11 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
       className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="inline-flex animate-fade-in items-center gap-1 rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary"><AskGlyph name="referenceAdd" size={14} />{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
-    {readPending || attached ? <AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
+    {readPending || attached ? <Suspense fallback={null}><AskReferencePill state={readPending ? 'reading' : 'ready'} name={readPending ? readingName.current : attached!.name}
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
       unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
-      route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /> : null}
-    {unreadable !== null ? <AskReferenceRefusal line={unreadable} /> : null}
+      route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
+    {unreadable !== null ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${recalledAt !== null && text.length > 0 ? 'pr-14' : 'pr-3'}`}

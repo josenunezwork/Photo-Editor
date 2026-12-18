@@ -7,11 +7,11 @@ import {
   type EngineConnectionState,
 } from './generalImageConnectionCopy';
 import { EngineSignal, type EngineConnectionTone } from './EngineSignal';
-import { EngineDoorBody } from './EngineDoor';
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
+import { EngineDoorSeat } from './engineDoorSeat';
 
 // The fix row's Check Again holds the door's 400 ms too; it reads the constant from here.
-export { ENGINE_CHECK_MIN_MS } from './EngineDoor';
+export { ENGINE_CHECK_MIN_MS } from './engineDoorCopy';
 
 export { ENGINE_COPY_CONFIRM_MS } from './EngineCopyCommand';
 export type { EngineConnectionTone } from './EngineSignal';
@@ -63,7 +63,8 @@ export function GeneralImageConnectionStatus({
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
   }, [monitoring, state.phase]);
 
-  const body = <EngineDoorBody working={working} onConnected={onConnected} methodStatus={methodStatus} statusRef={statusRef} recheckOnFocus={monitoring}
+  const placeholder = <p data-engine-door-placeholder="true" className="text-[12px] leading-5 text-secondary">{ENGINE_CONNECTION_STATES[engineConnectionState(state, working || state.working === true)].sentence}</p>;
+  const body = <EngineDoorSeat fallback={placeholder} working={working} onConnected={onConnected} methodStatus={methodStatus} statusRef={statusRef} recheckOnFocus={monitoring}
     onUseOnDevice={onUseOnDevice ? () => { setOpen(false); onUseOnDevice(); } : undefined}
     onDismiss={header ? undefined : onDismiss} onDone={header ? () => setOpen(false) : undefined} />;
 

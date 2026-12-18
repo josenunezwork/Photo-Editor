@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactElement } from 'react';
 import { act, cleanup, fireEvent, render as baseRender, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformEngineSection } from '@/lib/platform/host/platformHost';
@@ -13,6 +13,10 @@ import { SANDBOX_COPY } from '@/ui/dialogs/accounts/accountsCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { ENGINE_DOOR_COPY as DOOR } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 /** The door's one filled button, if it is a button. */
 const action = () => document.querySelector<HTMLButtonElement>('[data-engine-door-action]');

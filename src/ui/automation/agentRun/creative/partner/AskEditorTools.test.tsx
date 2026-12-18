@@ -2,7 +2,7 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { copySpotHealRegion } from '@/lib/automation/generalImage/markedSpotHeal';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
@@ -15,6 +15,11 @@ import { markAskSpot } from '@/ui/canvas/agent/askSpotPointPort';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskEditorTools } from './AskEditorTools';
 import { ASK_COPY } from './askCopy';
+import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
+import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+
+// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
+beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 const store = () => useEditorStore.getState();
 afterEach(() => { cleanup(); store().setDocument(null); vi.restoreAllMocks(); });

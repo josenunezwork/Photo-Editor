@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askGlyphs';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
-import { askReducedMotion } from './AskBeforePreview';
+import { askReducedMotion } from './askBeforePlayers';
 
 const GLYPH_PX = 14;
 /** 1.5 screen px at 14 px on the 16-unit grid. */
