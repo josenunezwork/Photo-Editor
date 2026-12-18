@@ -445,7 +445,7 @@ parts are fetched the first time you use them and then kept:
 Practical consequence: open the app online once and let the background download finish. After that,
 editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
 once while online if you plan to rely on them offline. Offline, before its model is stored, Point
-shows *Preparing Point (once)*, and **Select Subject** and the other subject cutouts wait on
+shows *Finding what you clicked (first time only)*, and **Select Subject** and the other subject cutouts wait on
 *Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
 download has finished says it needs an internet connection the first time.
 

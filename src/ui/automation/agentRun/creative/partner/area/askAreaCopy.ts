@@ -25,7 +25,7 @@ export const ASK_AREA_COPY = Object.freeze({
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
   /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
-  selectorDownload: (percent: number) => `Preparing Point (once) · ${percent}%`,
+  selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
