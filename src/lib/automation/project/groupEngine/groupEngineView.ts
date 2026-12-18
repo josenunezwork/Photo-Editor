@@ -18,6 +18,8 @@ export interface GroupEngineCardView {
   readonly wholePhotos: boolean;
   /** min(the limit, what is left of it); null when the engine is not connected or reports no limit. */
   readonly mostMicros: number | null;
+  /** The spending limit itself; null or omitted when unavailable. */
+  readonly limitMicros?: number | null;
   /** Why Approve is not offered. */
   readonly refusal: GroupApprovalRefusal | null;
   /**

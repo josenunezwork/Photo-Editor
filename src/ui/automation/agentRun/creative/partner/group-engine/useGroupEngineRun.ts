@@ -503,6 +503,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     sharePreviews: approval ? approval.facts.sharePreviews : engineCost?.sharePreviews === true,
     wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
     mostMicros: mostMicros(limit, spend),
+    limitMicros: limit,
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
     first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
       shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,

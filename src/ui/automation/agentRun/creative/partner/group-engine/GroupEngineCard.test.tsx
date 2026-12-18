@@ -31,6 +31,7 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
     sharePreviews: true,
     wholePhotos: true,
     mostMicros: 1_400_000,
+    limitMicros: 1_400_000,
     refusal: null,
     first: list[0] ? { ...list[0], resultUrl: 'blob:first-result', shown: true } : null,
     cameBack: 0,
@@ -121,10 +122,23 @@ describe('GroupEngineCard: the offer', () => {
   it('uses the singular for one photo and makes no promise about a first one', () => {
     mount(makeView({ members: members(1) }));
     expect(screen.getByRole('group', { name: 'Try the same on this photo?' })).toBeTruthy();
-    expect(screen.getByText('Up to $1.40 for the whole run.')).toBeTruthy();
+    expect(screen.getByText('Up to $1.40 for the whole run (your spending limit).')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try It' })).toBeTruthy();
     expect(screen.queryByText('You see the first one before the rest.')).toBeNull();
     expect(screen.queryByText(/for all/)).toBeNull();
+    expect(screen.queryByText(/per photo/i)).toBeNull();
+  });
+
+  it('says what is left of the limit when the one-photo ceiling is below the limit, and stays neutral if the limit is unknown', () => {
+    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }));
+    expect(screen.getByText('Up to $0.40 for the whole run (what is left of the limit).')).toBeTruthy();
+    expect(screen.queryByText(/your spending limit/i)).toBeNull();
+    expect(screen.queryByText(/per photo/i)).toBeNull();
+    cleanup();
+    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: undefined }));
+    expect(screen.getByText('Up to $0.40 for the whole run.')).toBeTruthy();
+    expect(screen.queryByText(/your spending limit/i)).toBeNull();
+    expect(screen.queryByText(/what is left/i)).toBeNull();
   });
 
   it.each<[string, Partial<GroupEngineCardView>]>([
@@ -176,7 +190,8 @@ describe('GroupEngineCard: the words are fixed', () => {
   // money, so finish work around it must leave every word where it was.
   it.each<[string, Partial<GroupEngineCardView>, string]>([
     ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
-    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for the whole run.Try ItNot Now'],
+    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for the whole run (your spending limit).Try ItNot Now'],
+    ['approve, one photo below limit', { members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $0.40 for the whole run (what is left of the limit).Try ItNot Now'],
     ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review in Image Engine…Not Now'],
     ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
     ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],

@@ -222,7 +222,7 @@ describe('useGroupEngineRun', () => {
     const card = hook.result.current.card!;
     expect(card.phase).toBe('offered');
     expect(card.members.map(member => member.refId)).toEqual(refs(12).filter(refId => refId !== 'photo-05'));
-    expect(card).toMatchObject({ recipients: 'Engine / model', mostMicros: 1_400_000, refusal: null, notSent: 11 });
+    expect(card).toMatchObject({ recipients: 'Engine / model', mostMicros: 1_400_000, limitMicros: 1_400_000, refusal: null, notSent: 11 });
     expect(hook.result.current.board).toMatchObject({ projectId: PROJECT, jobId: 'job-1', phase: 'offered', count: 11 });
     expect(hook.result.current.governing).toBe(true);
     expect(hook.result.current.locked).toBe(false);
@@ -675,6 +675,7 @@ describe('useGroupEngineRun', () => {
     made.emit();
     const hook = mount(made, consentPlan(refs(1)));
     expect(hook.result.current.card?.mostMicros).toBe(400_000);
+    expect(hook.result.current.card?.limitMicros).toBe(COST.spendingLimitMicros);
   });
 
   it('refuses without a receiver, limit or key and sends nothing', async () => {
