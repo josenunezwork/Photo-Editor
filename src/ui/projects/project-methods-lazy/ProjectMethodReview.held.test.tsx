@@ -31,6 +31,9 @@ vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports,
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
+// The record's "Keep N" answer, read at the press; by default every passing photo may join.
+const joined = vi.hoisted(() => vi.fn(async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals));
+vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const IDS = ['a', 'b', 'c'];
@@ -94,4 +97,18 @@ it('does not count a held photo as ready, before or after Keep All Ready', async
   expect(nav.queryByRole('link', { name: 'Ready (1)' })).toBeNull();
   expect(card('a').getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem(HOLD_KEY)!)).toEqual({ v: 1, jobs: { job: [{ ordinal: 0, documentRefId: 'a' }] } });
+});
+
+it('Keep Passing keeps only the passing photos the record lets join, read at the press', async () => {
+  const footer = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(3) });
+  // The record says photo b was set aside on the page (or waits for a look): it stays out of the bulk keep.
+  joined.mockImplementationOnce(async (_project, _jobId, ordinals) => ordinals.filter(ordinal => ordinal !== 1));
+  keep.mockImplementationOnce(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
+  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect((keepAll as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(keepAll);
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(joined).toHaveBeenCalledWith(project, 'job', [0, 1, 2]);
+  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
 });

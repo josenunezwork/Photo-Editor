@@ -522,6 +522,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (terminal && initialSection === 'stopped') setSectionTarget(element);
   }, [initialSection, setSectionTarget, terminal]);
   const focusedSection = useRef(false);
+  // Keep Passing's record read is in flight: a second press waits for it.
+  const joiningKeep = useRef(false);
   const rows = useMemo(() => deriveProjectMethodRowFreshness(rawRows, project, scope), [rawRows, project, scope]);
   const held = useMemo(() => new Set(rows.flatMap(row => row.state === 'changed'
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
@@ -1523,7 +1525,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       const documentRefId = targets?.[ordinal]?.documentRefId;
       return !held.has(ordinal) && (!documentRefId || saved.holds.get(ordinal) !== documentRefId);
     });
-    void keep(unheld, 'ready-only', owner);
+    // The "Keep N" rule, read from the record at the press: a result set aside, or one nobody looked at where the
+    // record asks for a look, stays out. A record that cannot answer keeps as before. One read at a time.
+    if (joiningKeep.current) return;
+    joiningKeep.current = true;
+    void import('@/lib/automation/project/keepJoin/keepJoin')
+      .then(({ keepJoinOrdinals }) => keepJoinOrdinals(project, jobId, unheld))
+      .then(joined => { joiningKeep.current = false; return keep(joined, 'ready-only', owner); },
+        () => { joiningKeep.current = false; });
   };
   const heldIds = [...new Set(
     rows.filter(row => row.state === 'changed' && held.has(row.ordinal)
