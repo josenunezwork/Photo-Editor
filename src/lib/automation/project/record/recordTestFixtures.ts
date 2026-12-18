@@ -63,7 +63,7 @@ export const EVENT_EXAMPLES: { readonly [T in RecordEventV1['type']]: Extract<Re
   'look-changed': { ...base, actor: 'person', refId: null, jobId: null, type: 'look-changed', lookMethodId: 'look-1', fromContentDigest: null, toContentDigest: H('3') },
   'look-scope-set': { ...base, actor: 'person', refId: null, jobId: null, type: 'look-scope-set', lookMethodId: 'look-1', predicate: { v: 1, backdrop: ['plain-light'], minSide: 800, maxSide: null } },
   'left-alone-decided': { ...base, actor: 'person', refId: null, jobId: null, type: 'left-alone-decided', lookMethodId: 'look-1', count: 4, decision: 'leave' },
-  'autonomy-set': { ...base, actor: 'person', refId: null, jobId: null, type: 'autonomy-set', what: 'run-look-on-new-photos', on: true },
+  'autonomy-set': { ...base, actor: 'person', refId: null, jobId: null, type: 'autonomy-set', what: 'run-look-on-new-photos', folderDigest: H('f'), on: true },
   'draft-evicted': { ...base, actor: 'run', refId: 'ref-1', jobId: null, type: 'draft-evicted', resultId: 'r', outputDigest: H('d'), maskDigest: null, bytesFreed: 1024 },
   'draft-rebuilt': { ...base, actor: 'run', refId: 'ref-1', jobId: null, type: 'draft-rebuilt', resultId: 'r', same: true },
   'legacy-copied': { ...base, actor: 'import', refId: null, jobId: null, type: 'legacy-copied', from: 'fix-ledger', rows: 12 },

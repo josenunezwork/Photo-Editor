@@ -123,23 +123,34 @@ describe('run limits', () => {
 describe('mayStartRun', () => {
   const person = { startedBy: 'person', leavesDevice: false, spendCeilingMicros: 0 };
   const schedule = { startedBy: 'schedule', leavesDevice: false, spendCeilingMicros: 0 };
+  const watch = { startedBy: 'watch-folder', leavesDevice: false, spendCeilingMicros: 0 };
+  const TICKED = { folderDigest: 'f'.repeat(64), turnedOnFolderDigest: 'f'.repeat(64) };
+  const NO_TICK = { folderDigest: 'f'.repeat(64), turnedOnFolderDigest: null };
   it('refuses invalid limits', () => {
-    expect(mayStartRun({ limits: { ...schedule, spendCeilingMicros: 5 }, targetStates: ['none'] }, { unattendedTurnedOn: true })).toEqual({ ok: false, refusal: 'limits-invalid' });
+    expect(mayStartRun({ limits: { ...schedule, spendCeilingMicros: 5 }, targetStates: ['none'] }, TICKED)).toEqual({ ok: false, refusal: 'limits-invalid' });
   });
   it('refuses an unattended run nobody turned on', () => {
-    expect(mayStartRun({ limits: schedule, targetStates: ['none'] }, { unattendedTurnedOn: false })).toEqual({ ok: false, refusal: 'unattended-not-turned-on' });
+    expect(mayStartRun({ limits: schedule, targetStates: ['none'] }, NO_TICK)).toEqual({ ok: false, refusal: 'unattended-not-turned-on' });
+  });
+  it('refuses an unattended run on a folder other than the ticked one, or on no folder', () => {
+    for (const limits of [schedule, watch]) {
+      expect(mayStartRun({ limits, targetStates: ['none'] }, { folderDigest: 'e'.repeat(64), turnedOnFolderDigest: 'f'.repeat(64) }))
+        .toEqual({ ok: false, refusal: 'unattended-not-turned-on' });
+      expect(mayStartRun({ limits, targetStates: ['none'] }, { folderDigest: null, turnedOnFolderDigest: null }))
+        .toEqual({ ok: false, refusal: 'unattended-not-turned-on' });
+    }
   });
   it('refuses an unattended run over photos that are not new', () => {
-    expect(mayStartRun({ limits: schedule, targetStates: ['none', 'kept'] }, { unattendedTurnedOn: true })).toEqual({ ok: false, refusal: 'unattended-targets-not-new' });
+    expect(mayStartRun({ limits: schedule, targetStates: ['none', 'kept'] }, TICKED)).toEqual({ ok: false, refusal: 'unattended-targets-not-new' });
   });
   it('refuses a person\'s run over photos it cannot run', () => {
     for (const state of ['queued', 'fixed', 'left-alone'] as const) {
-      expect(mayStartRun({ limits: person, targetStates: ['none', state] }, { unattendedTurnedOn: false })).toEqual({ ok: false, refusal: 'targets-not-runnable' });
+      expect(mayStartRun({ limits: person, targetStates: ['none', state] }, NO_TICK)).toEqual({ ok: false, refusal: 'targets-not-runnable' });
     }
   });
   it('starts a person\'s run and a turned-on unattended run over new photos', () => {
-    expect(mayStartRun({ limits: person, targetStates: ['none', 'kept', 'needs-you'] }, { unattendedTurnedOn: false })).toMatchObject({ ok: true });
-    expect(mayStartRun({ limits: schedule, targetStates: ['none'] }, { unattendedTurnedOn: true })).toMatchObject({ ok: true, limits: schedule });
+    expect(mayStartRun({ limits: person, targetStates: ['none', 'kept', 'needs-you'] }, NO_TICK)).toMatchObject({ ok: true });
+    expect(mayStartRun({ limits: schedule, targetStates: ['none'] }, TICKED)).toMatchObject({ ok: true, limits: schedule });
   });
 });
 

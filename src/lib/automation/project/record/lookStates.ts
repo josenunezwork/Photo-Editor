@@ -2,11 +2,12 @@
  * Photo and run state machines, with the moves that are allowed. Nothing here is stored by itself: a photo state is
  * stored inside a `photoLatest` row and run limits inside a `runBindings` row.
  */
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { CONTEXT_HOLD_REASONS, type ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
 import type { AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
-import { isRecordCount, isRecordText } from './recordPrimitives';
+import { isRecordCount, isRecordHash, isRecordText } from './recordPrimitives';
 import type { StaleCause } from './resultBasis';
 import type { ResultClass } from './resultEvidence';
 
@@ -203,14 +204,19 @@ export function sampleIsDefined(phase: LookRunPhase): boolean {
 
 export type RunStartRefusal = 'limits-invalid' | 'unattended-not-turned-on' | 'unattended-targets-not-new' | 'targets-not-runnable';
 
+/**
+ * `facts.folderDigest` is the folder the run would work on and `facts.turnedOnFolderDigest` the folder whose tick
+ * `unattendedTurnedOn` confirmed (null when none). A run nobody started needs both, and equal: a tick for one folder
+ * never lets a run start on another.
+ */
 export function mayStartRun(
   request: { readonly limits: unknown; readonly targetStates: readonly PhotoLookStateName[] },
-  facts: { readonly unattendedTurnedOn: boolean },
+  facts: { readonly folderDigest: Sha256Hex | null; readonly turnedOnFolderDigest: Sha256Hex | null },
 ): { readonly ok: true; readonly limits: RunLimitsV1 } | { readonly ok: false; readonly refusal: RunStartRefusal } {
   const limits = decodeRunLimits(request.limits);
   if (!limits) return { ok: false, refusal: 'limits-invalid' };
   if (limits.startedBy !== 'person') {
-    if (!facts.unattendedTurnedOn) return { ok: false, refusal: 'unattended-not-turned-on' };
+    if (!isRecordHash(facts.folderDigest) || facts.turnedOnFolderDigest !== facts.folderDigest) return { ok: false, refusal: 'unattended-not-turned-on' };
     if (request.targetStates.some(state => state !== 'none')) return { ok: false, refusal: 'unattended-targets-not-new' };
   } else if (request.targetStates.some(state => state === 'queued' || state === 'fixed' || state === 'left-alone')) {
     return { ok: false, refusal: 'targets-not-runnable' };

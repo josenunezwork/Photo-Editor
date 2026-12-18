@@ -8,8 +8,9 @@ import {
   CONTEXT_HOLD_REASONS, PHOTO_SCENE_BACKDROPS, isContextOutcomeKind,
   type ContextHoldReason, type ContextOutcomeKind, type PhotoSceneBackdrop,
 } from '@/lib/automation/project/context/contextTypes';
+import type { ProjectRecordDb } from './projectRecordDb';
 import {
-  RECORD_INSTALL_ID, isProjectKeyParts, isRecordCount, isRecordHash, isRecordText, isRecordTime, isRecordToken,
+  RECORD_INSTALL_ID, isProjectKeyParts, isRecordCount, isRecordHash, isRecordText, isRecordTime, isRecordToken, type ProjectKeyV1,
 } from './recordPrimitives';
 import { decodePhotoFeaturePredicate, type PhotoFeaturePredicateV1 } from './recordStores';
 import { MAX_APPLIED_FIXES } from './resultBasis';
@@ -88,7 +89,8 @@ export type RecordEventV1 =
   | (RecordEventBase<'look-changed'> & { readonly lookMethodId: string; readonly fromContentDigest: Sha256Hex | null; readonly toContentDigest: Sha256Hex })
   | (RecordEventBase<'look-scope-set'> & { readonly lookMethodId: string; readonly predicate: PhotoFeaturePredicateV1 | null })
   | (RecordEventBase<'left-alone-decided'> & { readonly lookMethodId: string; readonly count: number; readonly decision: 'leave' | 'suggest-a-look' })
-  | (RecordEventBase<'autonomy-set'> & { readonly what: 'run-look-on-new-photos'; readonly on: boolean })
+  /** `folderDigest` is `recordDigest('folder', …)` of the watched folder's identity, never a path: a tick is per folder. */
+  | (RecordEventBase<'autonomy-set'> & { readonly what: 'run-look-on-new-photos'; readonly folderDigest: Sha256Hex; readonly on: boolean })
   | (RecordEventBase<'draft-evicted'> & { readonly resultId: string; readonly outputDigest: Sha256Hex; readonly maskDigest: Sha256Hex | null; readonly bytesFreed: number })
   | (RecordEventBase<'draft-rebuilt'> & { readonly resultId: string; readonly same: boolean })
   | (RecordEventBase<'legacy-copied'> & { readonly from: 'fix-ledger' | 'context-events' | 'export-ledger' | 'review-holds' | 'forget-list'; readonly rows: number });
@@ -213,8 +215,8 @@ const EVENT_RULES: Readonly<Record<RecordEventType, EventRule>> = {
     valid: r => text(r.lookMethodId) && isRecordCount(r.count, MAX_TARGETS) && oneOf(r.decision, 'leave', 'suggest-a-look'),
   },
   'autonomy-set': {
-    keys: ['what', 'on'], actors: PERSON, refId: 'null', jobId: 'null',
-    valid: r => r.what === 'run-look-on-new-photos' && typeof r.on === 'boolean',
+    keys: ['what', 'folderDigest', 'on'], actors: PERSON, refId: 'null', jobId: 'null',
+    valid: r => r.what === 'run-look-on-new-photos' && isRecordHash(r.folderDigest) && typeof r.on === 'boolean',
   },
   'draft-evicted': {
     keys: ['resultId', 'outputDigest', 'maskDigest', 'bytesFreed'], actors: PERSON_OR_RUN, refId: 'set', jobId: 'any',
@@ -290,11 +292,20 @@ export function sampleBound(changed: number, looked: number): number | null {
   return SAMPLE_BOUND_NUMERATORS[changed]! / looked;
 }
 
-/** The latest 'autonomy-set' for 'run-look-on-new-photos', or false when there is none. */
-export function unattendedTurnedOn(events: readonly RecordEventV1[]): boolean {
+/**
+ * True only when the newest 'autonomy-set' for this folder is on. Reads through the record reader and fails closed:
+ * an unreadable 'autonomy-set' row or a read that stopped before the end gives false, since either could hide a
+ * later 'off'. A tick for one folder never answers for another.
+ */
+export async function unattendedTurnedOn(
+  reader: Pick<ProjectRecordDb, 'readEventsOfType'>, project: ProjectKeyV1, folderDigest: Sha256Hex,
+): Promise<boolean> {
+  const read = await reader.readEventsOfType(project, 'autonomy-set');
+  if (read.unreadable > 0 || read.truncated) return false;
   let latest: Extract<RecordEventV1, { type: 'autonomy-set' }> | null = null;
-  for (const event of events) {
-    if (event.type === 'autonomy-set' && event.what === 'run-look-on-new-photos' && (!latest || latest.seq < event.seq)) latest = event;
+  for (const event of read.rows) {
+    if (event.type === 'autonomy-set' && event.what === 'run-look-on-new-photos' && event.folderDigest === folderDigest
+      && (!latest || latest.seq < event.seq)) latest = event;
   }
   return latest?.on ?? false;
 }

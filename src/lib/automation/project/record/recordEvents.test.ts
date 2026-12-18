@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { EVENT_EXAMPLES, H } from './recordTestFixtures';
+import type { RecordRead } from './projectRecordDb';
+import { EVENT_EXAMPLES, H, PROJECT } from './recordTestFixtures';
 import { decodeRecordEvent, lookCounts, sampleBound, unattendedTurnedOn, type LookCounterKeyV1, type RecordEventV1 } from './recordEvents';
 
 const example = <T extends RecordEventV1['type']>(type: T, overrides: Record<string, unknown> = {}): RecordEventV1 =>
@@ -110,6 +111,8 @@ describe('decodeRecordEvent: who may write what', () => {
   it('autonomy-set: a person only', () => {
     expect(decodes(example('autonomy-set', { actor: 'run' }))).toBe(false);
     expect(decodes(example('autonomy-set', { refId: 'ref-1' }))).toBe(false);
+    expect(decodes(example('autonomy-set', { folderDigest: '/Users/someone/Photos' }))).toBe(false);
+    expect(decodes(example('autonomy-set', { folderDigest: null }))).toBe(false);
   });
   it('draft-evicted and draft-rebuilt: about a photo; a rebuild by the run', () => {
     expect(decodes(example('draft-evicted', { actor: 'person' }))).toBe(true);
@@ -154,9 +157,23 @@ describe('sampleBound and unattendedTurnedOn', () => {
     expect(sampleBound(1, 150)).toBe(4.7 / 150);
     expect(sampleBound(4, 1_000)).toBeNull();
   });
-  it('is off with no event and follows the latest one', () => {
-    expect(unattendedTurnedOn([])).toBe(false);
-    expect(unattendedTurnedOn([example('autonomy-set', { seq: 1, on: true })])).toBe(true);
-    expect(unattendedTurnedOn([example('autonomy-set', { seq: 2, on: false }), example('autonomy-set', { seq: 1, on: true })])).toBe(false);
+  const reader = (rows: readonly RecordEventV1[], more: Partial<RecordRead<RecordEventV1>> = {}) =>
+    ({ readEventsOfType: async () => ({ rows, unreadable: 0, truncated: false, ...more }) });
+  const FOLDER = H('f');
+  it('is off with no event and follows the latest one for the folder', async () => {
+    expect(await unattendedTurnedOn(reader([]), PROJECT, FOLDER)).toBe(false);
+    expect(await unattendedTurnedOn(reader([example('autonomy-set', { seq: 1, on: true })]), PROJECT, FOLDER)).toBe(true);
+    expect(await unattendedTurnedOn(reader([example('autonomy-set', { seq: 2, on: false }), example('autonomy-set', { seq: 1, on: true })]), PROJECT, FOLDER)).toBe(false);
+  });
+  it('never lets a tick for one folder answer for another', async () => {
+    const ticked = reader([example('autonomy-set', { seq: 1, on: true }), example('autonomy-set', { seq: 2, folderDigest: H('e'), on: false })]);
+    expect(await unattendedTurnedOn(ticked, PROJECT, H('e'))).toBe(false);
+    expect(await unattendedTurnedOn(ticked, PROJECT, H('0'))).toBe(false);
+    expect(await unattendedTurnedOn(ticked, PROJECT, FOLDER)).toBe(true);
+  });
+  it('is off when any autonomy-set row is unreadable or the read stopped early', async () => {
+    const on = [example('autonomy-set', { seq: 1, on: true })];
+    expect(await unattendedTurnedOn(reader(on, { unreadable: 1 }), PROJECT, FOLDER)).toBe(false);
+    expect(await unattendedTurnedOn(reader(on, { truncated: true }), PROJECT, FOLDER)).toBe(false);
   });
 });

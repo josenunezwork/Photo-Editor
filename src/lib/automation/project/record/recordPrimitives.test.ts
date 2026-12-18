@@ -67,11 +67,11 @@ describe('recordDigest', () => {
     expect(await recordDigest('intent', { a: 1, b: [1, 2] })).toBe(await recordDigest('intent', { b: [1, 2], a: 1 }));
   });
 
-  it('gives a different answer in each of the seven domains', async () => {
+  it('gives a different answer in each of the eight domains', async () => {
     const domains = Object.keys(RECORD_DIGEST_DOMAINS) as RecordDigestDomain[];
-    expect(domains).toHaveLength(7);
+    expect(domains).toHaveLength(8);
     const digests = await Promise.all(domains.map(domain => recordDigest(domain, { same: true })));
-    expect(new Set(digests).size).toBe(7);
+    expect(new Set(digests).size).toBe(8);
   });
 
   it('throws on a value in which one object appears twice', async () => {

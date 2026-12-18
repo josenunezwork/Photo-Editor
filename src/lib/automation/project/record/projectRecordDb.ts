@@ -35,7 +35,8 @@ export type RecordWriteRefusal =
   | 'record-full' | 'fixes-full' | 'unreadable-row' | 'already-written' | 'not-found'
   | 'illegal-row' | 'illegal-move' | 'illegal-fix' | 'unsafe-row' | 'row-too-large';
 export type RecordWrite<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly refusal: RecordWriteRefusal };
-export interface RecordRead<T> { readonly rows: readonly T[]; readonly unreadable: number }
+/** `truncated` is true when a read stopped at its limit with rows left unread. */
+export interface RecordRead<T> { readonly rows: readonly T[]; readonly unreadable: number; readonly truncated: boolean }
 
 type ReadOptions = { readonly afterSeq?: number; readonly limit?: number };
 
@@ -163,7 +164,7 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
       cursor.continue();
       cursor = await ask(cursor.request as IDBRequest<IDBCursorWithValue | null>);
     }
-    return { rows, unreadable };
+    return { rows, unreadable, truncated: cursor !== null };
   }
 
   async function readAll<T>(stores: AutomationProjectRecordStoreName, range: IDBKeyRange, decode: (value: unknown) => T | null): Promise<RecordRead<T>> {
@@ -176,7 +177,7 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
         if (row) rows.push(row);
         else unreadable += 1;
       }
-      return { rows, unreadable };
+      return { rows, unreadable, truncated: false };
     });
   }
 

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AutomationJobsDatabase, AUTOMATION_JOBS_DB_VERSION } from '@/lib/automation/project/jobs/database';
 import { assertDurableAutomationMetadataSafe } from '@/lib/automation/project/jobs/types';
 import { createProjectRecordDb, type ProjectRecordDb, type ProjectRecordDbPort } from './projectRecordDb';
-import type { NewRecordEvent, RecordEventV1 } from './recordEvents';
+import { unattendedTurnedOn, type NewRecordEvent, type RecordEventV1 } from './recordEvents';
 import { RECORD_INSTALL_ID } from './recordPrimitives';
 import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
 import { actionDigestOf, type RememberedFixV1 } from './rememberedFix';
@@ -218,6 +218,22 @@ describe('project record store', () => {
     expect(after!.state).toBe('active');
     expect((await store.readEventsOfType(PROJECT, 'fix-activated')).rows).toHaveLength(1);
     expect(await store.moveRememberedFix({ project: PROJECT, id: 'missing', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'not-found' });
+  });
+
+  it('says when a read stopped at its limit', async () => {
+    for (let i = 0; i < 3; i += 1) await store.appendEvent(newEvent('fix-proposed'));
+    expect((await store.readEvents(PROJECT, { limit: 2 })).truncated).toBe(true);
+    expect((await store.readEvents(PROJECT, { limit: 3 })).truncated).toBe(false);
+    expect((await store.readEvents(PROJECT)).truncated).toBe(false);
+  });
+
+  it('reads the unattended tick per folder and fails closed on an unreadable autonomy-set row', async () => {
+    await store.appendEvent(newEvent('autonomy-set'));
+    expect(await unattendedTurnedOn(store, PROJECT, H('f'))).toBe(true);
+    expect(await unattendedTurnedOn(store, PROJECT, H('e'))).toBe(false);
+    // A later row this build cannot read (here: a newer shape) could be an 'off', so the answer is false.
+    await putRaw('projectRecord', { ...EVENT_EXAMPLES['autonomy-set'], v: 2, seq: 2, on: false });
+    expect(await unattendedTurnedOn(store, PROJECT, H('f'))).toBe(false);
   });
 
   it('leaves a project-level event out of the photo index and reads one type in seq order', async () => {

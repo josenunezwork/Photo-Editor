@@ -54,8 +54,11 @@ export function isProjectKeyParts(projectId: unknown, projectCreatedAt: unknown)
 
 export const RECORD_DIGEST_BUDGET: CanonicalJsonBudget = { maxDepth: 8, maxNodes: 4_096, maxStringCodeUnits: 65_536, maxUtf8Bytes: 131_072 };
 
-export type RecordDigestDomain = 'intent' | 'basis' | 'action' | 'fix-set' | 'sample' | 'catalogue' | 'policy';
-/** `policy` is declared now and first used by a later lane. A changed domain string changes every stored digest. */
+export type RecordDigestDomain = 'intent' | 'basis' | 'action' | 'fix-set' | 'sample' | 'catalogue' | 'policy' | 'folder';
+/**
+ * `policy` is declared now and first used by a later lane. `folder` names a watched folder by its identity (never a
+ * path); the lane that adds watching defines that identity. A changed domain string changes every stored digest.
+ */
 export const RECORD_DIGEST_DOMAINS: Readonly<Record<RecordDigestDomain, string>> = {
   intent: 'gimpshop.record.intent.v1',
   basis: 'gimpshop.record.basis.v1',
@@ -64,6 +67,7 @@ export const RECORD_DIGEST_DOMAINS: Readonly<Record<RecordDigestDomain, string>>
   sample: 'gimpshop.record.sample.v1',
   catalogue: 'gimpshop.record.catalogue.v1',
   policy: 'gimpshop.record.policy.v1',
+  folder: 'gimpshop.record.folder.v1',
 };
 
 /**
