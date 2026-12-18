@@ -16,7 +16,9 @@ import {
   type ProjectExportReceipt,
   type ProjectExportReceiptStatus,
 } from '@/lib/library/projectExportActivity';
+import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 
 import { Tooltip } from '@/ui/primitives';
 import { energyView } from '@/ui/primitives/energy';
@@ -60,8 +62,9 @@ export function useCatalogueDelivery(
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
   const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
-  const changed = useMemo(() => heads ? diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew : null,
-    [documents, heads, lookStates]);
+  const exportRecord = useExportRecord(project);
+  const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
+    [documents, heads, lookStates, exportRecord.sameContent]);
   return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed } : null, [changed, receipt]);
 }
 
