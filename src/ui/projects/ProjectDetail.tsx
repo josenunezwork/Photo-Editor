@@ -3811,8 +3811,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
       {filterActive && (visibleDocuments.length > 0 || offerRemoveRejects) ? (
         <div
-          className="mt-2 flex flex-wrap items-center gap-2 rounded bg-input px-2.5 py-1.5"
-          data-doc-batch-bar="true"
+          // The filled bar frames a group: the actions with the sentence about rejects. One export button alone is not
+          // a group, and inside the fill it read as an empty bar, so it stands on the page by itself.
+          className={`mt-2 flex flex-wrap items-center gap-2${offerRemoveRejects ? ' rounded bg-input px-2.5 py-1.5' : ''}`}
+          data-doc-batch-bar={offerRemoveRejects ? 'true' : 'lone'}
         >
           {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
