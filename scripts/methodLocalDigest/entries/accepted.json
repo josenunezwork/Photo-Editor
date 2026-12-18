@@ -100,7 +100,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",
       "row": "39cb42631e0b2189161d78b7af4fa886aec3bc3025ef0f97e968b804df92fb92",
-      "accepted": "39cb42631e0b2189161d78b7af4fa886aec3bc3025ef0f97e968b804df92fb92"
+      "accepted": "083d1c03dd0d62128fe23d2d3b0799190a72020094cc02c9479c3fd10f4031ed"
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrarySidecar.ts",
@@ -180,7 +180,7 @@
     {
       "file": "src/lib/automation/generalImage/methodTypes.ts",
       "row": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761",
-      "accepted": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761"
+      "accepted": "cbdbf53a52bdf48de94673e11ef3fa6bf76a591dac652bb81d453dc3cdd54188"
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -365,7 +365,7 @@
     {
       "file": "src/lib/automation/project/jobs/database.ts",
       "row": "9b59255cb9e53a4534929392c6403cff48a4a8f3dd5675e694988c3941656438",
-      "accepted": "9b59255cb9e53a4534929392c6403cff48a4a8f3dd5675e694988c3941656438"
+      "accepted": "ca51f812e9f4a747a28a67b864b8bee43e0519d248c5af7141c69ac87161118e"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
@@ -395,7 +395,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
       "row": "7ab8a9ed57a69595d107abc2675315560b0c411e077f27971863d4fc94ef871b",
-      "accepted": "7ab8a9ed57a69595d107abc2675315560b0c411e077f27971863d4fc94ef871b"
+      "accepted": "6ed2884e11230e1e69708411f8ce5a5aaa4697d1911d3d2a56fe9113dd9400d9"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
@@ -515,7 +515,7 @@
     {
       "file": "src/lib/segmentation/salientObjectModel.ts",
       "row": "aa8701eca5d5be3bd061f45811d5088650ebbb94709a800ffa3e1a569b683b3a",
-      "accepted": "aa8701eca5d5be3bd061f45811d5088650ebbb94709a800ffa3e1a569b683b3a"
+      "accepted": "00e852a429ffb7286a8a5f36372f8736bd8be461eacdda2a283ca67d61be2f69"
     },
     {
       "file": "src/lib/automation/spatial/localSegmentation.ts",
@@ -1176,6 +1176,10 @@
       "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
       "row": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
       "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
+    },
+    {
+      "file": "src/lib/segmentation/salientObjectModelFacts.ts",
+      "accepted": "8c4eeaee7cf061254f491ab9551b1374d84a2d6c11793d7e6b3cb071378e7289"
     }
   ]
 }

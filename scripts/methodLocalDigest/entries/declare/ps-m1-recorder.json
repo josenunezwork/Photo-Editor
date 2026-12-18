@@ -1,6 +1,0 @@
-{
-  "lane": "ps-m1-recorder",
-  "files": ["src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts"],
-  "kind": "equivalent",
-  "reason": "Adds onFullSizeResult and one synchronous, try/catch-wrapped call that hands an already prepared full-size receipt to an optional listener after reviewRasters.take resolves. The call reads the record and returns nothing; the raster, its order and what Keep publishes are unchanged (projectMethodKeepHost.fullSize.test.ts asserts the same result with no listener and with a throwing one). No pixels, mattes, tones, holds or proof fields change."
-}
