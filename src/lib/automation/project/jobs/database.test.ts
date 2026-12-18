@@ -888,7 +888,8 @@ describe('AutomationJobsDatabase', () => {
     await database.list();
     const db = await openRaw(factory, name);
     expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
-    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE, AUTOMATION_SERIES_DRAFTS_STORE]);
+    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE, AUTOMATION_METHOD_PUBLICATIONS_STORE,
+      'photoFeatures', 'photoLatest', 'projectRecord', 'recordMeta', 'rememberedFixes', 'resultEvidence', 'runBindings', AUTOMATION_SERIES_DRAFTS_STORE]);
     const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE]);
     expect([...tx.objectStore(AUTOMATION_JOBS_STORE).indexNames]).toEqual(['byDedupeKey', 'byStatus', 'byUpdatedAt']);
     expect([...tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).indexNames]).toEqual(['byJobId']);

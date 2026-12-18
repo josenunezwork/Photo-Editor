@@ -71,7 +71,8 @@ import {
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
 // Older clients reject the added batch summary field and do not update detached candidate counters.
-export const AUTOMATION_JOBS_DB_VERSION = 7;
+// v8 adds the seven empty project record stores. An older client is refused by the version, as for every earlier bump.
+export const AUTOMATION_JOBS_DB_VERSION = 8;
 export const AUTOMATION_METHOD_CANDIDATES_STORE = 'methodCandidates';
 export const AUTOMATION_METHOD_PUBLICATIONS_STORE = 'methodPublications';
 export const AUTOMATION_JOBS_STORE = 'jobs';
@@ -80,6 +81,22 @@ export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
 /** ADR 0084 compatibility store. No draft writer or payload reader is enabled. */
 export const AUTOMATION_SERIES_DRAFTS_STORE = 'seriesDrafts';
+/** Project record stores (ADR draft-ps-contracts). The v8 upgrade creates them empty; rows are read and written only by `project/record/projectRecordDb.ts`. */
+export const AUTOMATION_PROJECT_RECORD_STORE = 'projectRecord';
+export const AUTOMATION_REMEMBERED_FIXES_STORE = 'rememberedFixes';
+export const AUTOMATION_PHOTO_FEATURES_STORE = 'photoFeatures';
+export const AUTOMATION_PHOTO_LATEST_STORE = 'photoLatest';
+export const AUTOMATION_RESULT_EVIDENCE_STORE = 'resultEvidence';
+export const AUTOMATION_RUN_BINDINGS_STORE = 'runBindings';
+export const AUTOMATION_RECORD_META_STORE = 'recordMeta';
+export type AutomationProjectRecordStoreName =
+  | typeof AUTOMATION_PROJECT_RECORD_STORE | typeof AUTOMATION_REMEMBERED_FIXES_STORE | typeof AUTOMATION_PHOTO_FEATURES_STORE
+  | typeof AUTOMATION_PHOTO_LATEST_STORE | typeof AUTOMATION_RESULT_EVIDENCE_STORE | typeof AUTOMATION_RUN_BINDINGS_STORE
+  | typeof AUTOMATION_RECORD_META_STORE;
+const PROJECT_RECORD_STORES: ReadonlySet<string> = new Set<AutomationProjectRecordStoreName>([
+  AUTOMATION_PROJECT_RECORD_STORE, AUTOMATION_REMEMBERED_FIXES_STORE, AUTOMATION_PHOTO_FEATURES_STORE, AUTOMATION_PHOTO_LATEST_STORE,
+  AUTOMATION_RESULT_EVIDENCE_STORE, AUTOMATION_RUN_BINDINGS_STORE, AUTOMATION_RECORD_META_STORE,
+]);
 export const AGENT_SHIFT_NOT_BEFORE_HORIZON_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /**
@@ -799,6 +816,31 @@ export class AutomationJobsDatabase {
           drafts.createIndex('byProjectId', 'projectId');
           drafts.createIndex('byUpdatedAt', 'updatedAt');
         }
+        if (!db.objectStoreNames.contains(AUTOMATION_PROJECT_RECORD_STORE)) {
+          const record = db.createObjectStore(AUTOMATION_PROJECT_RECORD_STORE, { keyPath: ['projectId', 'projectCreatedAt', 'seq'] });
+          record.createIndex('byType', ['projectId', 'projectCreatedAt', 'type', 'seq']);
+          record.createIndex('byPhoto', ['projectId', 'projectCreatedAt', 'refId', 'seq']);
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_REMEMBERED_FIXES_STORE)) {
+          db.createObjectStore(AUTOMATION_REMEMBERED_FIXES_STORE, { keyPath: ['projectId', 'projectCreatedAt', 'id'] });
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_PHOTO_FEATURES_STORE)) {
+          db.createObjectStore(AUTOMATION_PHOTO_FEATURES_STORE, { keyPath: ['projectId', 'projectCreatedAt', 'refId'] });
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_PHOTO_LATEST_STORE)) {
+          db.createObjectStore(AUTOMATION_PHOTO_LATEST_STORE, { keyPath: ['projectId', 'projectCreatedAt', 'refId', 'lookMethodId'] });
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_RESULT_EVIDENCE_STORE)) {
+          const evidence = db.createObjectStore(AUTOMATION_RESULT_EVIDENCE_STORE, { keyPath: ['projectId', 'projectCreatedAt', 'refId', 'resultId', 'stage'] });
+          evidence.createIndex('byJob', ['jobId', 'ordinal', 'stage']);
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_RUN_BINDINGS_STORE)) {
+          const bindings = db.createObjectStore(AUTOMATION_RUN_BINDINGS_STORE, { keyPath: 'jobId' });
+          bindings.createIndex('byProject', ['projectId', 'projectCreatedAt']);
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_RECORD_META_STORE)) {
+          db.createObjectStore(AUTOMATION_RECORD_META_STORE, { keyPath: 'key' });
+        }
       },
       messages: {
         unavailable: 'IndexedDB is unavailable; automation jobs cannot be persisted.',
@@ -829,6 +871,17 @@ export class AutomationJobsDatabase {
     return this.envelope.transact(stores, mode, (tx) =>
       work({ tx, store: (name) => tx.objectStore(name) }),
     );
+  }
+
+  /**
+   * One transaction over the project record stores only (ADR draft-ps-contracts). Their readers and writers live in
+   * `project/record/projectRecordDb.ts`; this class adds no behaviour for them and names no other store here.
+   */
+  transactProjectRecord<T>(stores: readonly AutomationProjectRecordStoreName[], mode: IDBTransactionMode, work: (tx: IDBTransaction) => Promise<T>): Promise<T> {
+    if (stores.length === 0 || stores.some((name) => !PROJECT_RECORD_STORES.has(name))) {
+      throw new TypeError('transactProjectRecord names a store outside the project record.');
+    }
+    return this.envelope.transact(stores, mode, work);
   }
 
   async submit(submission: AutomationJobSubmission): Promise<AutomationJobSubmitResult> {

@@ -34,7 +34,7 @@ export const DENIED_ADJUSTMENT_REASONS: ReadonlySet<string> = new Set([
 ]);
 
 /** Which hold reason offers which override. Nothing else can be relaxed. */
-const RELAXABLE: Readonly<Partial<Record<ContextHoldReason, readonly ProjectAdjustmentOutcome[]>>> = {
+export const RELAXABLE: Readonly<Partial<Record<ContextHoldReason, readonly ProjectAdjustmentOutcome[]>>> = {
   'source-enlargement-required': ['keep-size', 'smaller-result'],
   'margin-text': ['margin-text-leave-out'],
 };

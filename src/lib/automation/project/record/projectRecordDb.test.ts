@@ -1,0 +1,290 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { AutomationJobsDatabase, AUTOMATION_JOBS_DB_VERSION } from '@/lib/automation/project/jobs/database';
+import { assertDurableAutomationMetadataSafe } from '@/lib/automation/project/jobs/types';
+import { createProjectRecordDb, type ProjectRecordDb, type ProjectRecordDbPort } from './projectRecordDb';
+import { unattendedTurnedOn, type NewRecordEvent, type RecordEventV1 } from './recordEvents';
+import { RECORD_INSTALL_ID } from './recordPrimitives';
+import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
+import { MAX_ACTIVE_REMEMBERED_FIXES, actionDigestOf, type RememberedFixV1 } from './rememberedFix';
+import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from './recordTestFixtures';
+
+const OTHER = { projectId: 'project-2', projectCreatedAt: 1_700_000_000_000 } as const;
+const WRITE_METHODS = new Set(['add', 'put', 'delete', 'clear']);
+
+function newEvent<T extends RecordEventV1['type']>(type: T, overrides: Record<string, unknown> = {}): NewRecordEvent {
+  const { v: _v, seq: _seq, at: _at, installId: _installId, ...rest } = EVENT_EXAMPLES[type];
+  return { ...rest, ...overrides } as unknown as NewRecordEvent;
+}
+
+const features = (): PhotoFeaturesV1 => ({
+  v: 1, ...PROJECT, refId: 'ref-1', sourceKey: 'source-key-1', replacementEpoch: 0, classifier: 'scene-v1', backdrop: 'plain-light',
+  lighting: 'even', width: 1200, height: 800, measuredAt: 5,
+});
+const latest = (): PhotoLatestV1 => ({
+  v: 1, ...PROJECT, refId: 'ref-1', lookMethodId: 'look-1', replacementEpoch: 0, state: { state: 'none' }, jobId: null, ordinal: null,
+  basisDigest: null, intentDigest: null, kept: null, updatedSeq: 0, updatedAt: 9,
+});
+const binding = (): RunBindingV1 => ({
+  v: 1, jobId: 'job-1', ...PROJECT, lookMethodId: 'look-1', lookContentDigest: H('3'),
+  limits: { startedBy: 'person', leavesDevice: false, spendCeilingMicros: 0 }, fixes: [], fixSetDigest: H('7'), scope: null, createdAt: 3,
+});
+const fixInput = (id = 'fix-1') => ({
+  project: PROJECT, id, scope: { kind: 'hold-reason', lookMethodId: 'look-1', reason: 'margin-text' } as const,
+  action: { kind: 'override', override: 'margin-text-leave-out' } as const, origin: 'explicit' as const, fromEventSeqs: [], by: 'person' as const,
+});
+
+describe('project record store', () => {
+  let factory: IDBFactory;
+  let name: string;
+  let counter = 0;
+  let calls: string[];
+  let store: ProjectRecordDb;
+  let clock: number;
+
+  function openRaw(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = factory.open(name, AUTOMATION_JOBS_DB_VERSION);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('raw open failed'));
+    });
+  }
+  async function putRaw(storeName: string, value: unknown): Promise<void> {
+    const db = await openRaw();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(value);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
+    });
+    db.close();
+  }
+  async function putRawMany(storeName: string, values: readonly unknown[]): Promise<void> {
+    const db = await openRaw();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      for (const value of values) tx.objectStore(storeName).put(value);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
+    });
+    db.close();
+  }
+  async function getAllRaw(storeName: string): Promise<unknown[]> {
+    const db = await openRaw();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction(storeName).objectStore(storeName).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  }
+
+  /** Wraps `tx.objectStore` so every write call is counted by store and method. */
+  function countingPort(database: AutomationJobsDatabase): ProjectRecordDbPort {
+    const bind = <T extends object>(target: T, wrap?: (prop: PropertyKey, value: unknown) => unknown) => new Proxy(target, {
+      get(object, prop) {
+        const value = Reflect.get(object, prop, object) as unknown;
+        const wrapped = wrap?.(prop, value);
+        if (wrapped !== undefined) return wrapped;
+        return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(object) : value;
+      },
+    });
+    return {
+      transactProjectRecord: (stores, mode, work) => database.transactProjectRecord(stores, mode, tx => work(bind(tx, (prop) => {
+        if (prop !== 'objectStore') return undefined;
+        return (storeName: string) => bind(tx.objectStore(storeName), (method, fn) => {
+          if (typeof method !== 'string' || !WRITE_METHODS.has(method) || typeof fn !== 'function') return undefined;
+          return (...args: unknown[]) => { calls.push(`${storeName}.${method}`); return (fn as (...a: unknown[]) => unknown).apply(tx.objectStore(storeName), args); };
+        });
+      }))),
+    };
+  }
+
+  beforeEach(async () => {
+    factory = new IDBFactory();
+    counter += 1;
+    name = `project-record-${counter}`;
+    calls = [];
+    clock = 100;
+    const database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory });
+    await database.list();
+    let byte = 0;
+    store = createProjectRecordDb(countingPort(database), {
+      now: () => (clock += 1),
+      keyRange: IDBKeyRange,
+      randomBytes: length => Uint8Array.from({ length }, () => (byte += 17) & 0xff),
+    });
+  });
+
+  it('numbers events densely from 1 within each project, even when two appends start together', async () => {
+    const [a, b] = await Promise.all([store.appendEvent(newEvent('fix-proposed')), store.appendEvent(newEvent('fix-proposed'))]);
+    expect([a, b].map(r => (r.ok ? r.value.seq : 0)).sort()).toEqual([1, 2]);
+    const other = await store.appendEvent(newEvent('fix-proposed', OTHER));
+    expect(other.ok && other.value.seq).toBe(1);
+  });
+
+  it('appends only: a repeated input gets the next seq and leaves earlier rows unchanged', async () => {
+    for (let i = 0; i < 3; i += 1) await store.appendEvent(newEvent('fix-proposed'));
+    const before = await getAllRaw('projectRecord');
+    const fourth = await store.appendEvent(newEvent('fix-proposed'));
+    expect(fourth.ok && fourth.value.seq).toBe(4);
+    expect((await getAllRaw('projectRecord')).slice(0, 3)).toEqual(before);
+  });
+
+  it('calls put only on rememberedFixes, and only to move a choice', async () => {
+    await store.readOrCreateInstallId();
+    await store.appendEvent(newEvent('run-started'));
+    expect((await store.proposeRememberedFix(fixInput())).ok).toBe(true);
+    expect((await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'active', by: 'person' })).ok).toBe(true);
+    expect((await store.writeResultEvidence(testEvidence())).ok).toBe(true);
+    expect((await store.writeRunBinding(binding())).ok).toBe(true);
+    expect(calls.filter(call => call.endsWith('.put'))).toEqual(['rememberedFixes.put']);
+    expect(calls.some(call => call.endsWith('.delete') || call.endsWith('.clear'))).toBe(false);
+    expect(new Set(calls.filter(call => call.endsWith('.add')))).toEqual(new Set(['recordMeta.add', 'projectRecord.add', 'rememberedFixes.add', 'resultEvidence.add', 'runBindings.add']));
+  });
+
+  it('refuses an append once the record is full, and removes nothing', async () => {
+    await putRaw('projectRecord', { ...PROJECT, seq: 500_000, type: 'fix-proposed', refId: null });
+    expect(await store.appendEvent(newEvent('fix-proposed'))).toEqual({ ok: false, refusal: 'record-full' });
+    expect(await getAllRaw('projectRecord')).toHaveLength(1);
+  });
+
+  it('never writes over a row it cannot read', async () => {
+    const fixKey = { ...PROJECT, id: 'fix-1', v: 2 };
+    await putRaw('rememberedFixes', fixKey);
+    expect(await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'unreadable-row' });
+    expect(await getAllRaw('rememberedFixes')).toEqual([fixKey]);
+
+    const featureRow = { ...features(), v: 2 };
+    await putRaw('photoFeatures', featureRow);
+    expect(await store.putPhotoFeatures(features())).toEqual({ ok: false, refusal: 'unreadable-row' });
+    expect(await getAllRaw('photoFeatures')).toEqual([featureRow]);
+
+    const latestRow = { ...latest(), v: 2 };
+    await putRaw('photoLatest', latestRow);
+    expect(await store.putPhotoLatest(latest())).toEqual({ ok: false, refusal: 'unreadable-row' });
+    expect(await getAllRaw('photoLatest')).toEqual([latestRow]);
+
+    const metaRow = { key: 'install', v: 2, installId: 'c'.repeat(32), createdAt: 1 };
+    await putRaw('recordMeta', metaRow);
+    expect(await store.readOrCreateInstallId()).toEqual({ ok: false, refusal: 'unreadable-row' });
+    expect(await store.appendEvent(newEvent('fix-proposed'))).toEqual({ ok: false, refusal: 'unreadable-row' });
+    expect(await getAllRaw('recordMeta')).toEqual([metaRow]);
+  });
+
+  it('appends past an unreadable event and counts it on read', async () => {
+    await putRaw('projectRecord', { ...EVENT_EXAMPLES['fix-proposed'], v: 2, seq: 1 });
+    const appended = await store.appendEvent(newEvent('fix-proposed'));
+    expect(appended.ok && appended.value.seq).toBe(2);
+    const read = await store.readEvents(PROJECT);
+    expect(read.unreadable).toBe(1);
+    expect(read.rows.map(row => row.seq)).toEqual([2]);
+  });
+
+  it('writes evidence and run bindings once', async () => {
+    expect((await store.writeResultEvidence(testEvidence())).ok).toBe(true);
+    expect(await store.writeResultEvidence(testEvidence({ writtenAt: 99 }))).toEqual({ ok: false, refusal: 'already-written' });
+    expect(await getAllRaw('resultEvidence')).toEqual([testEvidence()]);
+    expect((await store.readResultEvidence(PROJECT, 'ref-1', 'method:job-1:0')).draft).toEqual(testEvidence());
+
+    expect((await store.writeRunBinding(binding())).ok).toBe(true);
+    expect(await store.writeRunBinding({ ...binding(), createdAt: 99 })).toEqual({ ok: false, refusal: 'already-written' });
+    expect(await getAllRaw('runBindings')).toEqual([binding()]);
+    expect(await store.readRunBinding('job-1')).toEqual({ row: binding(), unreadable: false });
+  });
+
+  it('writes a remembered choice and its event together, or neither', async () => {
+    const proposed = await store.proposeRememberedFix(fixInput());
+    expect(proposed.ok).toBe(true);
+    expect((await store.readEventsOfType(PROJECT, 'fix-proposed')).rows).toHaveLength(1);
+
+    await putRaw('projectRecord', { ...OTHER, seq: 500_000, type: 'fix-proposed', refId: null });
+    expect(await store.proposeRememberedFix({ ...fixInput(), project: OTHER })).toEqual({ ok: false, refusal: 'record-full' });
+    expect((await store.readRememberedFixes(OTHER)).rows).toEqual([]);
+  });
+
+  it('refuses a choice that may not be remembered', async () => {
+    expect(await store.proposeRememberedFix({ ...fixInput(), scope: { kind: 'hold-reason', lookMethodId: 'look-1', reason: 'person-or-animal' } }))
+      .toEqual({ ok: false, refusal: 'illegal-fix' });
+  });
+
+  it('moves a choice by the allowed actor only, changing only its state and time', async () => {
+    await store.proposeRememberedFix(fixInput());
+    const [before] = (await store.readRememberedFixes(PROJECT)).rows as RememberedFixV1[];
+    const eventsBefore = (await store.readEvents(PROJECT)).rows.length;
+    expect(await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'lapsed', by: 'run', cause: 'reshoot' })).toEqual({ ok: false, refusal: 'illegal-move' });
+    // The input type has no run activation; a caller that forces one through is still refused by the store.
+    const runActivation = { project: PROJECT, id: 'fix-1', to: 'active', by: 'run' } as unknown as Parameters<ProjectRecordDb['moveRememberedFix']>[0];
+    expect(await store.moveRememberedFix(runActivation)).toEqual({ ok: false, refusal: 'illegal-move' });
+    expect((await store.readEvents(PROJECT)).rows).toHaveLength(eventsBefore);
+    expect((await store.readRememberedFixes(PROJECT)).rows).toEqual([before]);
+
+    const moved = await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'active', by: 'person' });
+    expect(moved.ok).toBe(true);
+    const [after] = (await store.readRememberedFixes(PROJECT)).rows as RememberedFixV1[];
+    expect({ ...after, state: before!.state, stateAt: before!.stateAt }).toEqual(before);
+    expect(after!.state).toBe('active');
+    expect((await store.readEventsOfType(PROJECT, 'fix-activated')).rows).toHaveLength(1);
+    expect(await store.moveRememberedFix({ project: PROJECT, id: 'missing', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'not-found' });
+  });
+
+  it('counts unreadable remembered choices toward the active cap', async () => {
+    await store.proposeRememberedFix(fixInput());
+    const newer = Array.from({ length: MAX_ACTIVE_REMEMBERED_FIXES }, (_, i) => ({ v: 2, ...PROJECT, id: `newer-${i}`, state: 'active' }));
+    await putRawMany('rememberedFixes', newer);
+    expect(await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'fixes-full' });
+    expect((await store.readRememberedFixes(PROJECT)).rows.map(row => row.state)).toEqual(['proposed']);
+  });
+
+  it('says when a read stopped at its limit', async () => {
+    for (let i = 0; i < 3; i += 1) await store.appendEvent(newEvent('fix-proposed'));
+    expect((await store.readEvents(PROJECT, { limit: 2 })).truncated).toBe(true);
+    expect((await store.readEvents(PROJECT, { limit: 3 })).truncated).toBe(false);
+    expect((await store.readEvents(PROJECT)).truncated).toBe(false);
+  });
+
+  it('reads the unattended tick per folder and fails closed on an unreadable autonomy-set row', async () => {
+    await store.appendEvent(newEvent('autonomy-set'));
+    expect(await unattendedTurnedOn(store, PROJECT, H('f'))).toBe(true);
+    expect(await unattendedTurnedOn(store, PROJECT, H('e'))).toBe(false);
+    // A later row this build cannot read (here: a newer shape) could be an 'off', so the answer is false.
+    await putRaw('projectRecord', { ...EVENT_EXAMPLES['autonomy-set'], v: 2, seq: 2, on: false });
+    expect(await unattendedTurnedOn(store, PROJECT, H('f'))).toBe(false);
+  });
+
+  it('leaves a project-level event out of the photo index and reads one type in seq order', async () => {
+    await store.appendEvent(newEvent('fix-proposed'));
+    await store.appendEvent(newEvent('result-put-back'));
+    await store.appendEvent(newEvent('fix-proposed', { fixId: 'fix-2' }));
+    expect((await store.readEvents(PROJECT)).rows).toHaveLength(3);
+    expect((await store.readEventsOfPhoto(PROJECT, 'ref-1')).rows.map(row => row.type)).toEqual(['result-put-back']);
+    const ofType = (await store.readEventsOfType(PROJECT, 'fix-proposed')).rows;
+    expect(ofType.map(row => row.seq)).toEqual([1, 3]);
+    expect((await store.readEvents(PROJECT, { afterSeq: 1, limit: 1 })).rows.map(row => row.seq)).toEqual([2]);
+  });
+
+  it('passes the safety check for a valid row of every type, and refuses a forbidden key name', async () => {
+    const fix: RememberedFixV1 = {
+      v: 1, ...PROJECT, id: 'fix-1', scope: fixInput().scope, action: fixInput().action, actionDigest: await actionDigestOf(fixInput().scope, fixInput().action),
+      origin: 'explicit', fromEventSeqs: [1, 2], state: 'proposed', createdAt: 1, stateAt: 1, appliesTo: 'photos-without-a-kept-result', confirmEachRun: false,
+    };
+    const rows: unknown[] = [...Object.values(EVENT_EXAMPLES), fix, testEvidence(), features(), latest(), binding(), { key: 'install', v: 1, installId: 'c'.repeat(32), createdAt: 1 }];
+    for (const row of rows) expect(() => assertDurableAutomationMetadataSafe(row)).not.toThrow();
+    const { outputDigest, ...rest } = testEvidence();
+    expect(() => assertDurableAutomationMetadataSafe({ ...rest, outputPixelDigest: outputDigest })).toThrow();
+  });
+
+  it('makes the install id once and keeps it', async () => {
+    const first = await store.readOrCreateInstallId();
+    const second = await store.readOrCreateInstallId();
+    expect(first.ok && RECORD_INSTALL_ID.test(first.value)).toBe(true);
+    expect(second).toEqual(first);
+    expect(await getAllRaw('recordMeta')).toHaveLength(1);
+  });
+
+  it('offers no way to delete, clear, remove or prune', () => {
+    for (const key of Object.keys(store)) expect(key).not.toMatch(/delete|clear|remove|prune/i);
+  });
+});
