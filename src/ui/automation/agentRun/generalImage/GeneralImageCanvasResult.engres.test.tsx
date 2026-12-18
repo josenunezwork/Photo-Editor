@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactElement } from 'react';
-import { act, cleanup, fireEvent, render as baseRender, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as baseRender, renderHook, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { AskResultBar } from '@/ui/automation/agentRun/creative/partner/AskResultBar';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
-import { GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsStep } from './GeneralImageCandidateFilmstrip';
+import { GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack } from './GeneralImageCandidateFilmstrip';
 import { GeneralImageCanvasResult, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
 import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
@@ -162,6 +162,26 @@ describe('the versions rule for an engine task', () => {
     state = generalImageVersionsStep(state, 'task', ['v1', 'v2', 'v3'], 'v1');
     expect(state.versions.selectedId).toBe('v1');
     expect(state.held).toBeNull();
+  });
+
+  it('a click on the engine’s own tile while another is held ends the hold there', () => {
+    let state = generalImageVersionsStep(GENERAL_IMAGE_VERSIONS_EMPTY, 'task', ['v1', 'v2'], 'v2');
+    state = generalImageVersionsStep(state, 'task', ['v1', 'v2'], 'v1');
+    state = generalImageVersionsStep(state, 'task', ['v1', 'v2', 'v3'], 'v3');
+    expect(state).toMatchObject({ held: 'v3', versions: { selectedId: 'v1' } });
+    // The engine already has v3, so selecting it changes nothing there; the photo must still move to it.
+    state = generalImageVersionsRelease(state, 'v3');
+    state = generalImageVersionsStep(state, 'task', ['v1', 'v2', 'v3'], 'v3');
+    expect(state).toMatchObject({ held: null, versions: { selectedId: 'v3' } });
+  });
+
+  it('selects the held tile back once the engine’s transition clears, not only when the hold starts', () => {
+    const controller = { selectCandidate: vi.fn() };
+    const hook = renderHook(({ pending }: { pending: boolean }) => useGeneralImageHeldSelectBack('v1', 'v3', pending, controller, () => true, () => undefined),
+      { initialProps: { pending: true } });
+    expect(controller.selectCandidate).not.toHaveBeenCalled();
+    hook.rerender({ pending: false });
+    expect(controller.selectCandidate).toHaveBeenCalledExactlyOnceWith('v1');
   });
 
   it('starts over for a new task', () => {

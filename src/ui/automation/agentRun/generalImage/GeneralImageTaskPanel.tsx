@@ -14,7 +14,7 @@ import { generalImageFollowups } from '@/automationRuntime/generalImage/generalI
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsStep, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, GENERAL_IMAGE_VERSIONS_EMPTY, generalImageVersionsRelease, generalImageVersionsStep, useGeneralImageHeldSelectBack, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
   askCaptureProviderTarget,
@@ -526,14 +526,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     : null;
   const presentedSelected = deferredLocalCandidate ?? heldVersion ?? selected;
   const heldVersionId = heldVersion?.id ?? null;
-  useLayoutEffect(() => {
-    const controller = state.controller;
-    if (heldVersionId === null || !controller || controller !== currentController.current || state.view?.transitionPending) return;
-    // The engine's jump to the new draft was never on screen, so it must not count as the draft Keep was hovered on.
-    prevSelectedCandidateRef.current = null;
-    controller.selectCandidate(heldVersionId);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly held tile selects back; the controller and view are read at that moment.
-  }, [heldVersionId, versionsNow.held]);
+  // The engine's jump to the new draft was never on screen, so it must not count as the draft Keep was hovered on.
+  useGeneralImageHeldSelectBack(heldVersionId, versionsNow.held, Boolean(state.view?.transitionPending), state.controller ?? null,
+    () => state.controller === currentController.current, () => { prevSelectedCandidateRef.current = null; });
   const restoreTaskId = state.view?.taskId ?? null;
   const restoreSelectedId = selected?.id ?? null;
   useEffect(() => { setRestoreCanvasView(null); }, [restoreTaskId, restoreSelectedId]);
@@ -2123,7 +2118,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }),
     selectedId: presentedSelected.id,
     newIds: versionsNow.versions.newIds,
-    onSelect: candidateId => { setDeferredUpgrade(null); state.controller?.selectCandidate(candidateId); },
+    onSelect: candidateId => {
+      setDeferredUpgrade(null);
+      if (candidateId === selected?.id && versionsNow.held === candidateId) setVersionsState(current => generalImageVersionsRelease(current, candidateId));
+      else state.controller?.selectCandidate(candidateId);
+    },
   } : null;
   const keptScopeStep = view?.phase === 'published'
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)

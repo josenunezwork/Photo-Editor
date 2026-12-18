@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
@@ -34,6 +34,30 @@ export function generalImageVersionsStep(state: GeneralImageVersionsState, taskI
   const arrivedNow = previousIds.length > 0 && !previousIds.includes(engineSelectedId);
   if (chosen !== null && ids.includes(chosen) && (arrivedNow || start.held === engineSelectedId)) return settle(versions, engineSelectedId);
   return settle(askVersionsReducer(versions, { type: 'select', id: engineSelectedId }), null);
+}
+
+/**
+ * A click on the tile the engine already has selected, while the photo is held on another: the person chose the
+ * engine's version, so the hold ends there. Without it the engine sees no change and the photo never moves.
+ */
+export function generalImageVersionsRelease(state: GeneralImageVersionsState, engineSelectedId: string): GeneralImageVersionsState {
+  if (state.held !== engineSelectedId) return state;
+  return { ...state, versions: askVersionsReducer(state.versions, { type: 'select', id: engineSelectedId }), held: null };
+}
+
+/**
+ * Selects the person's tile back in the engine while a version is held. The engine refuses a selection while its
+ * transition is pending, so the attempt runs again when that clears: do not drop `transitionPending` from the
+ * dependencies, or Keep stays bound to a version the photo is not showing and refuses every press.
+ */
+export function useGeneralImageHeldSelectBack(heldVersionId: string | null, held: string | null, transitionPending: boolean,
+  controller: Readonly<{ selectCandidate: (id: string) => unknown }> | null, isCurrent: () => boolean, onSelectBack: () => void): void {
+  useLayoutEffect(() => {
+    if (heldVersionId === null || held === null || !controller || !isCurrent() || transitionPending) return;
+    onSelectBack();
+    controller.selectCandidate(heldVersionId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- isCurrent and onSelectBack are read at that moment.
+  }, [heldVersionId, held, transitionPending, controller]);
 }
 
 /** A thumbnail's arrival: scale 0.92 -> 1 and opacity 0.6 -> 1 over the swap token; returns the animation so a caller can cancel it. */
