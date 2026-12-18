@@ -6,6 +6,7 @@ import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { ProjectMethodNeedCheckGroups } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
 import { pageChoiceOrdinals } from './catalogueResolveGroup';
 import { NEED_YOU_CHOICES_COPY as COPY } from './needYouChoicesCopy';
 import { NeedYouChoices } from './NeedYouChoices';
@@ -36,6 +37,22 @@ describe('NeedYouChoices', () => {
     fireEvent.click(pressed('smaller-result')!);
     fireEvent.click(pressed('keep-own-size')!);
     expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pressed button as wide as its idle label while it reads Working…, with the waiting ring inside', () => {
+    const { rerender } = render(<NeedYouChoices keepOwnSize={3} smallerResult={2} busy={null} disabled={false} onChoose={vi.fn()} />);
+    const label = (action: string) => pressed(action)!.querySelector<HTMLElement>('span[data-reserve]')!;
+    expect(label('keep-own-size').getAttribute('data-reserve')).toBe('Keep Own Size (3)');
+    expect(label('keep-own-size').className).toContain(RESERVE_LABEL);
+    expect(document.querySelector('[data-busy-mark]')).toBeNull();
+    rerender(<NeedYouChoices keepOwnSize={3} smallerResult={2} busy="keep-size" disabled={false} onChoose={vi.fn()} />);
+    expect(label('keep-own-size').textContent).toBe(COPY.working);
+    expect(label('keep-own-size').getAttribute('data-reserve')).toBe('Keep Own Size (3)');
+    // The ring is inside the reserved span, so it cannot add to the button's width; the other button has none.
+    expect(label('keep-own-size').querySelectorAll('[data-busy-mark="unknown"]').length).toBe(1);
+    expect(pressed('keep-own-size')!.children.length).toBe(1);
+    expect(pressed('smaller-result')!.querySelector('[data-busy-mark]')).toBeNull();
+    expect(label('smaller-result').getAttribute('data-reserve')).toBe('Smaller Result (2)');
   });
 
   it('refuses both while another action of the row is working', () => {
