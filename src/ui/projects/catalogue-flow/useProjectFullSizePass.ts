@@ -1,0 +1,84 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
+import type { FullSizePassPorts } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
+
+type PassModule = typeof import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass');
+
+export interface ProjectFullSizePass {
+  readonly measured: number;
+  readonly total: number;
+  /** Ready drafts that passed at full size: the only ones Keep All may offer. */
+  readonly passedOrdinals: ReadonlySet<number>;
+  /** Photos of ready drafts not yet measured; their tiles read as still working. */
+  readonly pendingPhotoIds: ReadonlySet<string>;
+}
+
+const noSubscription = () => () => undefined;
+
+/**
+ * Runs the full-size pass for a finished review-draft run while the page is mounted. The pass and its ports load
+ * with `import()` (a static edge here would put the first-use project-methods chunk on the page's boot path), and
+ * only once a finished run has ready drafts. A new ready draft restarts the walk; one leaving the ready list
+ * (kept, or moved to "need you") does not.
+ */
+export function useProjectFullSizePass(project: LibraryProject, job: AutomationJobRecord | null, readyOrdinals: readonly number[],
+  ports: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>): ProjectFullSizePass {
+  const eligible = !!job?.plan.projectMethod?.reviewDrafts && !projectMethodReviewIsLive(job) && readyOrdinals.length > 0;
+  const jobId = eligible ? job!.id : null;
+  const [pass, setPass] = useState<PassModule | null>(null);
+  const portsRef = useRef(ports);
+  portsRef.current = ports;
+  const jobRef = useRef(job);
+  jobRef.current = job;
+
+  useEffect(() => {
+    if (!jobId || pass) return;
+    let live = true;
+    void import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass').then(module => { if (live) setPass(module); }, () => undefined);
+    return () => { live = false; };
+  }, [jobId, pass]);
+
+  const [walk, setWalk] = useState<{ readonly jobId: string | null; readonly ordinals: readonly number[] }>({ jobId: null, ordinals: [] });
+  useEffect(() => {
+    setWalk(current => {
+      if (!jobId) return current.jobId === null ? current : { jobId: null, ordinals: [] };
+      const known = current.jobId === jobId ? new Set(current.ordinals) : new Set<number>();
+      if (current.jobId === jobId && readyOrdinals.every(ordinal => known.has(ordinal))) return current;
+      for (const ordinal of readyOrdinals) known.add(ordinal);
+      return { jobId, ordinals: [...known].sort((a, b) => a - b) };
+    });
+  }, [jobId, readyOrdinals]);
+
+  const projectId = project.id;
+  useEffect(() => {
+    const current = jobRef.current;
+    if (!pass || !current || walk.jobId !== current.id || !walk.ordinals.length) return;
+    const real = pass.createFullSizePassPorts(projectId, {
+      recordPassed: input => portsRef.current.recordPassed(input),
+      measuredBefore: id => portsRef.current.measuredBefore(id),
+    });
+    const handle = pass.startFullSizePass(current, walk.ordinals, real);
+    return () => {
+      handle.stop();
+      real.dispose();
+    };
+  }, [pass, projectId, walk]);
+
+  const state = useSyncExternalStore(pass?.subscribeFullSizePass ?? noSubscription,
+    () => (jobId && pass?.fullSizePassState(jobId)) || null);
+
+  return useMemo(() => {
+    const passedOrdinals = new Set(readyOrdinals.filter(ordinal => state?.passed.has(ordinal)));
+    const targets = job?.plan.projectMethod?.targets;
+    const pendingPhotoIds = new Set<string>();
+    if (jobId) {
+      for (const ordinal of readyOrdinals) {
+        const refId = targets?.[ordinal]?.documentRefId;
+        if (refId && !passedOrdinals.has(ordinal)) pendingPhotoIds.add(refId);
+      }
+    }
+    return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds };
+  }, [job, jobId, readyOrdinals, state]);
+}

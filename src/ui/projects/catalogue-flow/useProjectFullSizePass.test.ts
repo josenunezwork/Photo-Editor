@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import type { FullSizePassState } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
+
+const fake = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = { current: null as FullSizePassState | null };
+  return {
+    state, listeners,
+    set(next: FullSizePassState) { state.current = next; for (const listener of listeners) listener(); },
+    start: vi.fn((_job: unknown, _ordinals: readonly number[], _ports: unknown) => ({ stop: () => undefined })),
+    dispose: vi.fn(),
+  };
+});
+vi.mock('@/ui/projects/project-methods-lazy/projectMethodFullSizePass', () => ({
+  startFullSizePass: fake.start,
+  createFullSizePassPorts: (_projectId: string, record: object) => ({ ...record, dispose: fake.dispose }),
+  fullSizePassState: (jobId: string) => fake.state.current?.jobId === jobId ? fake.state.current : null,
+  subscribeFullSizePass: (listener: () => void) => { fake.listeners.add(listener); return () => { fake.listeners.delete(listener); }; },
+}));
+
+const { useProjectFullSizePass } = await import('./useProjectFullSizePass');
+
+const project = { id: 'project-1' } as LibraryProject;
+const job = (status = 'succeeded', reviewDrafts = true) => ({
+  id: 'job-1', status,
+  plan: { projectMethod: { targets: [0, 1, 2, 3].map(n => ({ documentRefId: `ref-${n}` })), ...(reviewDrafts ? { reviewDrafts: true } : {}) } },
+}) as unknown as AutomationJobRecord;
+const recordPorts = { recordPassed: vi.fn(async () => undefined), measuredBefore: vi.fn(async () => new Set<number>()) };
+const passed = (ordinals: number[]): FullSizePassState => ({ jobId: 'job-1', passed: new Set(ordinals), failed: 0, left: 4 - ordinals.length, working: true });
+
+afterEach(() => {
+  cleanup();
+  fake.state.current = null;
+  fake.start.mockClear();
+  fake.dispose.mockClear();
+});
+
+describe('useProjectFullSizePass', () => {
+  it('shrinks the pending photos as drafts pass, with measured equal to the passed set', async () => {
+    const ready = [0, 1, 2, 3];
+    const { result } = renderHook(() => useProjectFullSizePass(project, job(), ready, recordPorts));
+    expect(result.current.pendingPhotoIds).toEqual(new Set(['ref-0', 'ref-1', 'ref-2', 'ref-3']));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    expect(fake.start.mock.calls[0]![1]).toEqual([0, 1, 2, 3]);
+
+    act(() => fake.set(passed([0])));
+    expect(result.current).toMatchObject({ measured: 1, total: 4, passedOrdinals: new Set([0]) });
+    expect(result.current.pendingPhotoIds).toEqual(new Set(['ref-1', 'ref-2', 'ref-3']));
+
+    act(() => fake.set(passed([0, 1, 3])));
+    expect(result.current.measured).toBe(result.current.passedOrdinals.size);
+    expect(result.current.measured).toBe(3);
+    expect(result.current.pendingPhotoIds).toEqual(new Set(['ref-2']));
+  });
+
+  it('counts only drafts still ready, and does not restart when one leaves the ready list', async () => {
+    let ready = [0, 1, 2, 3];
+    const { result, rerender } = renderHook(() => useProjectFullSizePass(project, job(), ready, recordPorts));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    act(() => fake.set(passed([0, 1])));
+    ready = [0, 2, 3];
+    rerender();
+    expect(result.current).toMatchObject({ measured: 1, total: 3, passedOrdinals: new Set([0]) });
+    expect(fake.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts nothing and marks nothing pending for a live run or a run without review drafts', async () => {
+    for (const record of [job('running'), job('succeeded', false), null]) {
+      const { result, unmount } = renderHook(() => useProjectFullSizePass(project, record, [0, 1], recordPorts));
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(result.current).toMatchObject({ measured: 0, pendingPhotoIds: new Set() });
+      unmount();
+    }
+    expect(fake.start).not.toHaveBeenCalled();
+  });
+
+  it('stops the pass and frees its worker when the page goes away', async () => {
+    const stop = vi.fn();
+    fake.start.mockImplementationOnce(() => ({ stop }));
+    const { unmount } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1], recordPorts));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(fake.dispose).toHaveBeenCalledTimes(1);
+  });
+});
