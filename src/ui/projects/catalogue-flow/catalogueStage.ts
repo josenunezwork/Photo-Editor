@@ -140,10 +140,14 @@ export interface CatalogueStageInputs {
     readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
   readonly leftAlone?: number;
-  /** How many of `leftAlone` the band's Export sends (as the originals); when it is all of them the line says so. */
+  /** How many of `leftAlone` the band's Export sends; when it is all of them the line says so. */
   readonly leftAloneInExport?: number;
-  /** Photos the band's Export sends without a kept look (as they are); Ask says the split beside its Export. */
-  readonly exportOriginals?: number;
+  /** One of those has edits of its own, so the line says "without the look" rather than "as the original". */
+  readonly leftAloneEdited?: true;
+  /** Photos the band's Export sends without a kept look; Ask says the split beside its Export. */
+  readonly exportWithoutLook?: number;
+  /** One of `exportWithoutLook` has edits of its own, so Ask's split says "without the look" rather than "original". */
+  readonly exportWithoutLookEdited?: true;
   /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
   readonly runSummary?: true;
   /**
@@ -234,7 +238,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     primary?: CataloguePrimary, note?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => {
     // No photo left alone goes out without the band saying so: the sentence leads the second line of every export.
     const noLook = leftAlone > 0 && (primary?.kind === 'export' || primary?.kind === 'export-changed')
-      ? inputs.leftAloneInExport === leftAlone ? COPY.leftAloneExported(leftAlone) : COPY.leftAlone(leftAlone) : undefined;
+      ? inputs.leftAloneInExport === leftAlone ? COPY.leftAloneExported(leftAlone, inputs.leftAloneEdited !== true) : COPY.leftAlone(leftAlone) : undefined;
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,

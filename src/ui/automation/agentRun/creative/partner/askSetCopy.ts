@@ -128,7 +128,7 @@ export const ASK_PROJECT_REST_COPY = {
   keepReady: (count: number) => `Keep ${count}`,
   showHeld: (count: number) => count === 1 ? 'Show the photo' : `Show the ${count}`,
   exportCount: (count: number) => `Export ${count}`,
-  /** Beside the kept line when Export also sends originals: `split` is the band's own words for it. */
+  /** Beside the kept line when Export also sends photos without the look: `split` is the band's own words for it. */
   exportSplit: (count: number, split: string) => `Export ${count.toString()} is ${split}.`,
   exportChanged: (count: number) => `Export ${count} changed`,
   applyLookToNew: (count: number) => `Use the look on ${count} new`,

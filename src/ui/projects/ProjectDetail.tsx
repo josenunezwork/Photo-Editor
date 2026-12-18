@@ -732,6 +732,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
   const photoFixKinds = useProjectFixKinds(project);
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
+  // A photo without a kept look goes out as the original only while it has no edits of its own: no saved version and
+  // no fix by hand or with Ask. Otherwise the band and Ask say it goes "without the look".
+  const isUneditedPhoto = (ref: LibraryDocumentRef) => (ref.versions?.length ?? 0) === 0 && !exportFixedPhotoIds.has(ref.id);
   // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
   const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
   // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
@@ -2597,8 +2600,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     exportCount: deliverableExport.documents.length,
-    exportOriginals: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    exportWithoutLook: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    ...(deliverableExport.documents.some(ref => photoLookStates.get(ref.id) !== 'kept' && !isUneditedPhoto(ref)) ? { exportWithoutLookEdited: true } : {}),
     ...(leftAloneCount > 0 ? { leftAloneInExport: deliverableExport.documents.filter(ref => leftAloneIds.has(ref.id)).length } : {}),
+    ...(deliverableExport.documents.some(ref => leftAloneIds.has(ref.id) && !isUneditedPhoto(ref)) ? { leftAloneEdited: true } : {}),
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2718,7 +2723,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
     summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
-    originals: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
+    asOriginals: quickExportKind === 'export'
+      && quickExportDocuments.every(ref => photoLookStates.get(ref.id) === 'kept' || isUneditedPhoto(ref)),
   } : null;
   const runQuickExport = () => {
     const kind = quickExportKind;

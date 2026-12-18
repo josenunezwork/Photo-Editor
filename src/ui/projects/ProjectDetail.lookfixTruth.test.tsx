@@ -262,6 +262,50 @@ describe('the band and Ask name one Export count', () => {
     const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
     expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 original.');
   });
+  it('a left-alone photo fixed by hand is not called an original: the line, the button\'s name and Ask say "without the look"', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    const { recordFix } = await import('./projectMethodFixes');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    const fixed = project.documents.find(ref => ref.id === 'a0')!;
+    expect(recordFix(project, { jobId: 'job-1', ordinal: 5, kind: 'by-hand',
+      recordedHead: { tileDocumentId: 'tile-before', revisionAtAdd: 1, versionCount: 0 } }, fixed)).toBe(true);
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported without the look'));
+    const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
+    expect(exportButton.getAttribute('aria-label')).not.toContain('original');
+    const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
+    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept and 1 without the look.');
+  });
+  it('Export Changed never calls a changed photo an original', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const { recordProjectExportReceipt } = await import('@/lib/library/projectExportActivity');
+    const { captureDeliveryHeads, recordProjectDeliveryHeads } = await import('@/lib/library/projectDeliveryLedger');
+    // An earlier export delivered all six at older heads, so every photo has changed since.
+    const receiptId = 'receipt-changed';
+    expect(recordProjectExportReceipt({ id: receiptId, projectId: project.id, projectCreatedAt: project.createdAt, at: 5, delivery: 'folder',
+      total: 6, requested: 6, failed: 0, unrequested: 0, outcome: 'completed' })).toBe(true);
+    const older = project.documents.map(ref => ({ ...ref, source: { ...ref.source, tileDocumentId: `older-${ref.id}` } }) as LibraryDocumentRef);
+    expect(recordProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt, receiptId, at: 5,
+      heads: captureDeliveryHeads(older), delivered: older.map(ref => ref.id) })).toBe(true);
+    await mount(project);
+    const exportButton = await waitFor(() => {
+      const found = bandEl()?.querySelector<HTMLButtonElement>('[data-catalogue-band-primary="export-changed"][data-catalogue-band-quick-export]');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(exportButton.textContent).toBe('Export 6 Changed');
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
+    expect(exportButton.getAttribute('aria-label')).not.toContain('original');
+  });
 });
 
 describe('the band claims nothing changed only while nothing was kept', () => {

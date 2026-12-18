@@ -396,8 +396,10 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
 export interface CatalogueQuickExport {
   readonly count: number;
   readonly summary: string;
-  /** Of `count`, the photos with no kept look, sent as they are: the button's hint and name say the split. */
-  readonly originals?: number;
+  /** Of `count`, the photos with no kept look: the button's hint and name say the split. */
+  readonly withoutLook?: number;
+  /** Every photo of `withoutLook` is unedited and the Export is a plain one, so the split may call them originals. */
+  readonly asOriginals?: boolean;
 }
 
 /**
@@ -466,8 +468,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  // An Export that sends originals beside the kept photos says so in its hint and name ("5 kept photos and 1 original").
-  const quickSplit = quick && quick.originals && quick.originals > 0 && quick.originals < quick.count ? COPY.exportSplit(quick.count - quick.originals, quick.originals) : null;
+  // An Export that sends photos without the look beside the kept ones says so in its hint and name ("5 kept and 1
+  // original", or "without the look" when one has edits of its own or the Export is Export Changed).
+  const quickSplit = quick && quick.withoutLook && quick.withoutLook > 0 && quick.withoutLook < quick.count
+    ? COPY.exportSplit(quick.count - quick.withoutLook, quick.withoutLook, quick.asOriginals === true) : null;
   const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason ?? quickSplit} open={primaryDisabledReason === null && quickSplit === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}

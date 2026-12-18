@@ -303,11 +303,11 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     // Results set aside in the run stay on the grid; Ask says so beside the kept count, as the band does.
     const setAside = band.setAside ?? 0;
     const sentence = setAside > 0 ? COPY.keptWithSetAside(keptCount, setAside) : COPY.kept(keptCount);
-    // An Export that also sends originals says the split, as the band's Export does, so "Export 6" beside "5 photos"
-    // is never unexplained.
-    const originals = band.exportOriginals ?? 0;
-    const split = steps[0]?.kind === 'export' && originals > 0 && originals < exportCount
-      ? COPY.exportSplit(exportCount, BAND_COPY.exportSplit(exportCount - originals, originals)) : null;
+    // An Export that also sends photos without the look says the split, as the band's Export does, so "Export 6"
+    // beside "5 photos" is never unexplained. They are "originals" only while none has edits of its own.
+    const withoutLook = band.exportWithoutLook ?? 0;
+    const split = steps[0]?.kind === 'export' && withoutLook > 0 && withoutLook < exportCount
+      ? COPY.exportSplit(exportCount, BAND_COPY.exportSplit(exportCount - withoutLook, withoutLook, band.exportWithoutLookEdited !== true)) : null;
     return base(split ? `${sentence}. ${split}` : sentence, steps);
   }
 
