@@ -9,8 +9,11 @@ const MAX_MARKED = 16;
 export interface QuitMarkerEnvironment {
   readonly window: Pick<Window, 'addEventListener'>;
   readonly storage: () => Pick<Storage, 'getItem' | 'setItem'>;
-  /** Only the desktop app marks a quit; a closed browser tab keeps today's behaviour. */
-  readonly isDesktop: () => boolean;
+  /**
+   * Only a host that keeps runs going in the background (the desktop app) marks a quit; a closed browser tab keeps
+   * today's behaviour.
+   */
+  readonly runsInBackground: () => boolean;
 }
 
 export interface QuitMarker {
@@ -38,7 +41,7 @@ export function createQuitMarker(environment: QuitMarkerEnvironment): QuitMarker
   };
   return {
     noteRunsWorking(jobIds) {
-      if (!environment.isDesktop()) return;
+      if (!environment.runsInBackground()) return;
       working = [...jobIds];
       if (!listening) {
         listening = true;
@@ -71,7 +74,7 @@ function marker(): QuitMarker {
   pageMarker ??= createQuitMarker({
     window,
     storage: () => window.localStorage,
-    isDesktop: () => getPlatformHost().background !== null,
+    runsInBackground: () => getPlatformHost().background !== null,
   });
   return pageMarker;
 }

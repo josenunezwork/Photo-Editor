@@ -9,7 +9,7 @@ function desktopPage(overrides: Partial<QuitMarkerEnvironment> = {}) {
   const marker = createQuitMarker({
     window: target as unknown as Window,
     storage: () => window.localStorage,
-    isDesktop: () => true,
+    runsInBackground: () => true,
     ...overrides,
   });
   return { marker, quit: () => target.dispatchEvent(new Event('pagehide')) };
@@ -70,7 +70,7 @@ it('answers false and never throws when storage throws', () => {
 });
 
 it('does nothing on a host with no desktop background section (every browser)', async () => {
-  const page = desktopPage({ isDesktop: () => false });
+  const page = desktopPage({ runsInBackground: () => false });
   page.marker.noteRunsWorking(['run-a']);
   page.quit();
   expect(window.localStorage.getItem(QUIT_MARKER_KEY)).toBeNull();
