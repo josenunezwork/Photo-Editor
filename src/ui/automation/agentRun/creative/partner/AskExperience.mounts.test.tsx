@@ -171,6 +171,35 @@ it('wires the mark’s menu: a job sends or writes its words, More opens the job
   expect(getAskAreaMenuHandlers()).toBeNull();
 });
 
+it('drafts a mark’s Brighter at once on a photo Ask has not opened yet, as the job list does', () => {
+  const view = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
+  const unbound = { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' as const }, steer: { enabled: false, reason: 'needs-source' as const } } };
+  const onInput = vi.fn(), onDraftChange = vi.fn();
+  render(<AskExperience {...props({ view: unbound, canAdmitCurrentPhoto: true, onInput, onDraftChange })} />);
+  const brighter = ASK_AREA_MENU_JOBS.find(job => job.id === 'brighter')!;
+  act(() => getAskAreaMenuHandlers()!.onJob!(brighter));
+  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: brighter.words, context: null });
+  expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ text: brighter.words }));
+});
+
+it('moves the mark’s More to the job list, even when the list is already open', () => {
+  render(<AskExperience {...props()} />);
+  expect(rows().length).toBeGreaterThan(0);
+  act(() => getAskAreaMenuHandlers()!.onMore!());
+  expect(document.activeElement).toBe(rows()[0]);
+});
+
+it('drafts a job tapped from the filtered list, as at rest, even while a kept draft would take typed words as a change', async () => {
+  const checked = await creativeAssignmentCheckedViewFixtureV1();
+  const view = { ...checked, currentDraft: null, publication: 'committed' as const };
+  expect(view.actions.steer.enabled).toBe(true);
+  const onInput = vi.fn(), onDraftChange = vi.fn();
+  render(<AskExperience {...props({ view, messages: asked, onInput, onDraftChange, draft: { text: 'whi', context: view.inputContext } })} />);
+  const row = rows().find(candidate => candidate.dataset.askJobRow !== undefined && /white/i.test(candidate.textContent ?? ''))!;
+  fireEvent.click(row);
+  expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit' }));
+});
+
 it('keeps a quiet Bring back on the discarded turn, and calls the host’s restore', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const onBringBack = vi.fn();

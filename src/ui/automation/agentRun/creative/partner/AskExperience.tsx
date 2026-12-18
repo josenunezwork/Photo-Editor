@@ -611,6 +611,19 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { activeStarter.current = null; }, [view.currentDraft]);
   const starterSendable = (Boolean(view.source) || unboundAdmission) && (availability.enabled || unboundAdmission)
     && (unboundAdmission || view.sourceStatus === 'current') && view.publication !== 'uncertain' && action === 'submit';
+  // A picked job is a new request whatever the box holds: typed words were the list's filter, not a change to a draft,
+  // so the gate reads Submit (not the box's Steer), and a photo Ask has not opened yet is admitted as the box admits it.
+  const pickAdmits = !view.source && (canAdmitCurrentPhoto || canAdmitProjectSet) && (view.actions.submit.enabled || view.actions.submit.reason === 'needs-source');
+  const pickSendable = (Boolean(view.source) || pickAdmits) && (view.actions.submit.enabled || pickAdmits)
+    && (pickAdmits || view.sourceStatus === 'current') && view.publication !== 'uncertain';
+  const submitPick = (text: string, label: string): boolean => {
+    if (!pickSendable) return false;
+    setSentOnce(true); setSendCount(count => count + 1);
+    closeOptions();
+    const sent = emit({ type: 'submit', text, context: pickAdmits ? null : view.inputContext }, picked(label));
+    inputRef.current?.focus({ preventScroll: true });
+    return sent;
+  };
   const chooseStarter = (starter: AskStarter) => {
     cancelStarterHover();
     activeStarter.current = null;
@@ -682,12 +695,9 @@ export function AskExperience(props: AskExperienceProps) {
     if (row.action === 'open-setup') { (onOpenEngineDoor ?? openEngineOptions)(); return; }
     if (row.action === 'write') { writeStarter(row.text); return; }
     if (row.engine && props.onOpenEngineStarter) { props.onOpenEngineStarter(row.text); return; }
-    if (!starterSendable) { writeStarter(row.text); return; }
+    if (!pickSendable) { writeStarter(row.text); return; }
     if (draft.text.length > 0) onDraftChange({ text: '', context: null });
-    setSentOnce(true); setSendCount(count => count + 1);
-    closeOptions();
-    emit({ type: 'submit', text: row.text, context: unboundAdmission ? null : view.inputContext }, picked(row.name));
-    inputRef.current?.focus({ preventScroll: true });
+    submitPick(row.text, row.name);
   };
   const previewJob = (row: AskJobRow | null) => {
     if (row === null) { leaveStarter(); return; }
@@ -1136,11 +1146,11 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
   // The mark's menu on the photo: a job sends its words with the mark (or writes them when they end open, or when
-  // nothing can be sent now); More opens the job list, which a marked area already narrows to area jobs.
+  // nothing can be sent now); More moves focus into the job list (already open on a fresh photo), which a mark narrows to area jobs.
   const areaMenu = useRef<AskAreaMenuHandlers>({});
   areaMenu.current = {
-    onJob: job => { if (!job.send || !sendWords(job.words, job.label)) writeStarter(job.words); },
-    onMore: () => openJobList(false),
+    onJob: job => { if (!job.send || !(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
+    onMore: () => openJobList(true),
   };
   useEffect(() => provideAskAreaMenuHandlers({ onJob: job => areaMenu.current.onJob?.(job), onMore: () => areaMenu.current.onMore?.() }), []);
   // Words in the box dim the answers; say so, but only when that alone is the cause.
