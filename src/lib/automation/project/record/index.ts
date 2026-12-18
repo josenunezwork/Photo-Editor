@@ -37,3 +37,7 @@ export * from './projectRecordHandle';
 // Which results stand in the first row, and the look counter of one result.
 export * from './firstRowPolicy';
 export * from './lookCounter';
+// What the record says about repeated choices, and using and forgetting them.
+export * from './rememberLedger';
+export * from './applyRememberedFixes';
+export * from './forgetRememberedFix';

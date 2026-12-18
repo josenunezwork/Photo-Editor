@@ -14,9 +14,8 @@ import {
   MAX_ACTIVE_REMEMBERED_FIXES, actionDigestOf, rememberedFixRefusal,
   type RememberedFixActionV1, type RememberedFixScopeV1, type RememberedFixV1,
 } from './rememberedFix';
+import type { RememberedOverride } from './rememberLedger';
 
-/** The two choices the app may repeat by itself. Use Originals and Leave Out are never among them. */
-export type RememberedOverride = 'keep-size' | 'smaller-result';
 
 const isRememberedOverride = (value: unknown): value is RememberedOverride => value === 'keep-size' || value === 'smaller-result';
 

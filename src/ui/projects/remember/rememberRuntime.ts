@@ -13,60 +13,24 @@ import { methodReviewFailureDigest } from '@/lib/automation/project/jobs/project
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import {
   applyRememberedAfterRun, bindRunAtStart, turnOnRememberedChoice,
-  type ApplyOutcome, type ApplyPorts, type HeldItem, type RememberedOverride,
+  type ApplyOutcome, type ApplyPorts, type HeldItem,
 } from '@/lib/automation/project/record/applyRememberedFixes';
 import { projectRecord } from '@/lib/automation/project/record/projectRecordHandle';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { RecordEventType, RecordEventV1 } from '@/lib/automation/project/record/recordEvents';
 import { isRecordHash, type ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import type { RunBindingV1 } from '@/lib/automation/project/record/recordStores';
-import type { RememberedFixV1 } from '@/lib/automation/project/record/rememberedFix';
+import type {
+  AskAgainV1, LedgerInput, RememberedOverride, RememberedTouchV1, RememberOfferV1,
+} from '@/lib/automation/project/record/rememberLedger';
 import type { LibraryProject } from '@/lib/library/types';
 import { createProjectMethodGroupDecisions, type GroupDecisionRead } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type LoadedFixes } from '@/ui/projects/projectMethodFixes';
 
-export type { RememberedOverride };
+export type { AskAgainV1, LedgerInput, RememberedOverride, RememberedTouchV1, RememberOfferV1 };
 
-// ── The ledger port. These shapes are the ones `record/rememberLedger.ts` declares; the integrator deletes this copy. ──
+// ── The ledger port: `record/rememberLedger.ts`, reached through `import()` like the rest of the record. ──
 
-export interface RememberOfferV1 {
-  readonly lookMethodId: string;
-  readonly reason: ContextHoldReason;
-  readonly override: RememberedOverride;
-  /** The person's own choices of this override for this reason. */
-  readonly photos: number;
-  /** Runs those choices were made in. */
-  readonly runs: number;
-  /** `seq` of the contributing 'choice-made' events, ascending, the newest MAX_FIX_SOURCE_EVENTS. */
-  readonly fromEventSeqs: readonly number[];
-}
-export interface AskAgainV1 {
-  readonly lookMethodId: string;
-  readonly reason: ContextHoldReason;
-  readonly outcome: 'original' | 'omit';
-  readonly photos: number;
-  readonly runs: number;
-}
-export interface RememberedTouchV1 {
-  readonly fixId: string;
-  readonly jobId: string;
-  readonly ordinal: number;
-  readonly refId: string;
-  readonly reason: ContextHoldReason;
-  readonly override: RememberedOverride;
-  /** `seq` of the 'choice-made' event written when it was applied. */
-  readonly seq: number;
-  readonly now: 'draft' | 'kept';
-}
-export interface LedgerInput {
-  readonly lookMethodId: string;
-  /** Every 'choice-made' event of the project (other types are ignored). */
-  readonly events: readonly RecordEventV1[];
-  /** Run id to the look it ran. A run missing here counts for nothing. */
-  readonly lookOfJob: ReadonlyMap<string, string>;
-  readonly fixes: readonly RememberedFixV1[];
-  readonly now: number;
-}
 /** What the run item holds now. `override` is the stored result's review override, null when it has none. */
 export type ResultOf = (jobId: string, ordinal: number) => { readonly state: 'draft' | 'kept' | 'none'; readonly override: RememberedOverride | null };
 export interface TouchInput {
@@ -91,8 +55,14 @@ export const NO_LEDGER: RememberLedgerPort = {
   secondThoughts: () => new Map(),
 };
 
-/** The integrator points this at `record/rememberLedger` and keeps NO_LEDGER for a rejected import. */
-export async function loadRememberLedger(): Promise<RememberLedgerPort> { return NO_LEDGER; }
+/** The record's ledger; NO_LEDGER when its chunk cannot load (nothing is offered then, and nothing is marked). */
+export async function loadRememberLedger(): Promise<RememberLedgerPort> {
+  try {
+    return await import('@/lib/automation/project/record/rememberLedger');
+  } catch {
+    return NO_LEDGER;
+  }
+}
 
 // ── Reads and writes, as ports ──
 

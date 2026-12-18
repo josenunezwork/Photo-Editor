@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
 import {
   applyRememberedAfterRun, bindRunAtStart, boundFixesFor, turnOnRememberedChoice,
-  type ApplyPorts, type HeldItem, type RememberedOverride,
+  type ApplyPorts, type HeldItem,
 } from './applyRememberedFixes';
+import type { RememberedOverride } from './rememberLedger';
 import type { RunLimitsV1 } from './lookStates';
 import type { RecordWrite } from './projectRecordDb';
 import type { NewRecordEvent, RecordEventV1 } from './recordEvents';
