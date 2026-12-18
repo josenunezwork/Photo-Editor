@@ -150,7 +150,7 @@ export const FIRST_USE_CHUNK_WARN_GZIP_BYTES = 150 * KB;
 // (4x CPU, 20 Mbps / 40 ms RTT, 50.71 ms / 100 kB gzip). Ask (`agent-run`,
 // 352.34 kB standalone / 364.99 kB agentic) opens cold in 104.9 ms desktop and
 // 370.1 ms Profile (b). Owner decision 2026-12-17 raised the ceiling 425 -> 500 kB
-// (docs/adr/draft-mb-budget-raise.md): derived, not measured, first-open pause at
+// (docs/adr/0293-draft-raise-the-first-use-bundle-ceilings.md): derived, not measured, first-open pause at
 // 500 kB is 370.1 ms + (500 - 352.34) kB x 50.71 ms / 100 kB = ~445 ms, above the
 // 400 ms reference.
 export const FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 500 * KB;

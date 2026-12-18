@@ -1844,4 +1844,4 @@ the requested private agentic development-browser look.
 
 ## 24. First-use ceilings raised — 2026-12-17
 
-Owner decision (`docs/adr/draft-mb-budget-raise.md`): first-use chunk hard ceiling 425 to 500 kB gzip, closure hard ceiling 1,500 to 1,750 kB gzip. Warn thresholds and every other ceiling unchanged; no baseline or pin regenerated. Derived (not measured) cold Ask open at 500 kB is about 445 ms on Profile (b).
+Owner decision (`docs/adr/0293-draft-raise-the-first-use-bundle-ceilings.md`): first-use chunk hard ceiling 425 to 500 kB gzip, closure hard ceiling 1,500 to 1,750 kB gzip. Warn thresholds and every other ceiling unchanged; no baseline or pin regenerated. Derived (not measured) cold Ask open at 500 kB is about 445 ms on Profile (b).
