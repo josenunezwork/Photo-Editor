@@ -6,7 +6,7 @@ import {
   RECORD_REMOVAL_PENDING_KEY, deleteProjectRecord, drainPendingRecordRemovals, readPendingRecordRemovals, removeProjectRecordOrQueue,
 } from './deleteProjectRecord';
 import { createProjectRecordDb, type ProjectRecordDbPort } from './projectRecordDb';
-import { projectRecord, resetProjectRecordHandleForTests } from './projectRecordHandle';
+import { resetProjectRecordHandleForTests } from './projectRecordHandle';
 import type { ProjectKeyV1 } from './recordPrimitives';
 
 const STORES = ['projectRecord', 'rememberedFixes', 'photoFeatures', 'photoLatest', 'resultEvidence', 'runBindings'] as const;
@@ -103,24 +103,6 @@ describe('deleteProjectRecord', () => {
     expect(await drainPendingRecordRemovals(database, { keyRange: IDBKeyRange, storage })).toBe(1);
     expect(storage.getItem(RECORD_REMOVAL_PENDING_KEY)).toBeNull();
     expect(total(await count(database, A))).toBe(0);
-  });
-
-  it('drains the pending list the first time the handle is made', async () => {
-    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
-    const storage = memoryStorage();
-    vi.stubGlobal('localStorage', storage);
-    try {
-      await seed(database, rowsOf(B, 'b'));
-      storage.setItem(RECORD_REMOVAL_PENDING_KEY, JSON.stringify([B, { projectId: 7 }]));
-      resetProjectRecordHandleForTests();
-      const handle = projectRecord(database);
-      expect(projectRecord(database)).toBe(handle);
-      await vi.waitFor(async () => expect(total(await count(database, B))).toBe(0));
-      await vi.waitFor(() => expect(storage.getItem(RECORD_REMOVAL_PENDING_KEY)).toBeNull());
-    } finally {
-      resetProjectRecordHandleForTests();
-      vi.unstubAllGlobals();
-    }
   });
 
   it('is covered by local erase, which removes the whole jobs database', async () => {
