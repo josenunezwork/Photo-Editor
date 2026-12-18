@@ -82,6 +82,19 @@ describe('startFullSizePass', () => {
     })));
   });
 
+  it('records a pass with the review choice it was measured with, as Keep tells its own full-size result', async () => {
+    const job = fakeJob(2);
+    const p = ports(job, {
+      readDraft: vi.fn(async (jobId: string, ordinal: number) =>
+        (ordinal === 1 ? { ...draft(jobId, ordinal), reviewOverride: 'keep-size' } : draft(jobId, ordinal)) as ProjectMethodCandidateRecord),
+    });
+    startFullSizePass(job, [0, 1], p);
+    await finished(job.id);
+    const inputs = p.recordPassed.mock.calls.map(([input]) => input);
+    expect(inputs[0]).not.toHaveProperty('reviewOverride');
+    expect(inputs[1]).toEqual({ jobId: job.id, ordinal: 1, refId: 'ref-1', receipt: { planDigest: 'plan', failures: [] }, reviewOverride: 'keep-size' });
+  });
+
   it('counts a draft made at full size as passed without materializing it', async () => {
     const job = fakeJob(2);
     const p = ports(job, { readDraft: vi.fn(async (jobId: string, ordinal: number) => draft(jobId, ordinal, ordinal !== 1)) });

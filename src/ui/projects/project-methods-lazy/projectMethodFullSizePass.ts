@@ -20,7 +20,13 @@ import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from '@/ui/projec
 export interface FullSizePassPorts {
   readonly readDraft: (jobId: string, ordinal: number) => Promise<ProjectMethodCandidateRecord | null>;
   readonly materialize: (plan: AutomationJobPlan, candidate: ProjectMethodCandidateRecord, signal: AbortSignal) => Promise<ProjectMethodMaterialization>;
-  readonly recordPassed: (input: { jobId: string; ordinal: number; refId: string; receipt: LocalMethodReceipt }) => Promise<void>;
+  /**
+   * Shaped as Keep's own full-size result (`ProjectMethodFullSizeResult`) plus the photo, so the page can hand it to
+   * the project record through the same queue; `reviewOverride` is the measured draft's, the basis Keep would use.
+   */
+  readonly recordPassed: (input: {
+    jobId: string; ordinal: number; refId: string; receipt: LocalMethodReceipt; reviewOverride?: ProjectMethodCandidateRecord['reviewOverride'];
+  }) => Promise<void>;
   /** True only when this call moved the draft to "need you"; anything else (lock refused, photo changed, another tab won) is not this pass's. */
   readonly recordFailed: (plan: AutomationJobPlan, jobId: string, ordinal: number, payloadDigest: string, receipt: LocalMethodReceipt) => Promise<boolean>;
   readonly measuredBefore: (jobId: string) => Promise<ReadonlySet<number>>;
@@ -127,7 +133,9 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
     const refId = job.plan.projectMethod?.targets[ordinal]?.documentRefId;
     if (!refId) return null;
     // A record that cannot be written still counts for this visit.
-    await ports.recordPassed({ jobId, ordinal, refId, receipt: record.receipt }).catch(() => undefined);
+    await ports.recordPassed({
+      jobId, ordinal, refId, receipt: record.receipt, ...(record.reviewOverride !== undefined ? { reviewOverride: record.reviewOverride } : {}),
+    }).catch(() => undefined);
     return 'passed';
   };
 
