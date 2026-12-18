@@ -38,7 +38,7 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     expect(spy.onLookThrough).toHaveBeenCalledWith('run-7', look);
     expect(spy.onKeepReady).not.toHaveBeenCalled();
     fireEvent.click(keep);
-    expect(spy.onKeepReady).toHaveBeenCalledWith('run-7', keep);
+    expect(spy.onKeepReady).toHaveBeenCalledWith('run-7', keep, 155);
     expect(spy.onLookThrough).toHaveBeenCalledTimes(1);
   });
 
