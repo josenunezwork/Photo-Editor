@@ -681,6 +681,14 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const v1Sample = await sampleTestProof(v1);
   expect(await saveProvenProjectMethod(s.project.id, v1Sample.context, v1Sample.proof, { jobsDatabase: s.database })).toBe('saved');
 
+  // Run v1 job and Keep photo 0 so v1 is needed for Undo! Kept while v1 is the saved look: a later version refuses it.
+  await s.coordinator.runNext();
+  expect(await keepProjectMethodResults('method-job', [0], {
+    database: s.database,
+    ...s.publication,
+    currentLookVersion: async () => v1,
+  })).toEqual(['kept']);
+
   const v2 = (await editMethodVersion(v1, [v1], { parameters: { margin: 0.11 } }))!;
   const v2Sample = await sampleTestProof(v2);
   expect(await saveProvenProjectMethod(s.project.id, v2Sample.context, v2Sample.proof, { jobsDatabase: s.database })).toBe('saved');
@@ -688,14 +696,6 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const v3 = (await editMethodVersion(v2, [v1, v2], { parameters: { margin: 0.12 } }))!;
   const v3Sample = await sampleTestProof(v3);
   expect(await saveProvenProjectMethod(s.project.id, v3Sample.context, v3Sample.proof, { jobsDatabase: s.database })).toBe('saved');
-
-  // Run v1 job and Keep photo 0 so v1 is needed for Undo!
-  await s.coordinator.runNext();
-  expect(await keepProjectMethodResults('method-job', [0], {
-    database: s.database,
-    ...s.publication,
-    currentLookVersion: async () => v3,
-  })).toEqual(['kept']);
 
   // Stage a v2 job (unkept Ready candidate) so v2 is ALSO referenced!
   const witness1 = (await methodSampleWitness(s.sources[1]!.identity, s.sources[1]!))!;
