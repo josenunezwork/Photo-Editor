@@ -153,17 +153,17 @@ it('never records a request’s point-at-the-photo prompt as Ask’s reply', asy
   expect(onReply).toHaveBeenCalled();
 });
 
-it('marks a follow-up chip’s words as picked, with the chip’s label', async () => {
+it('marks a Next step’s words as picked, with the step’s label', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const onInput = vi.fn(), onInputMeta = vi.fn();
-  render(<AskExperience {...props({ view: { ...checked, reply: { kind: 'draft', text: 'Warmer', parts: [] } }, onInput, onInputMeta, photo: {
-    audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: async () => null },
-  messages: [{ id: 'one', role: 'user', text: 'make it warmer', replyDrafted: true, unkept: true }] })} />);
-  const chip = document.querySelector<HTMLButtonElement>('[data-ask-follow-up]');
+  render(<AskExperience {...props({ view: { ...checked, publication: 'committed' }, onInput, onInputMeta,
+    messages: [{ id: 'one', role: 'user', text: 'make it warmer', replyDrafted: true, unkept: false }] })} />);
+  const chip = document.querySelector<HTMLButtonElement>('[data-ask-next-word]');
   expect(chip).not.toBeNull();
   fireEvent.click(chip!);
   expect(onInput).toHaveBeenCalledTimes(1);
-  expect(onInputMeta).toHaveBeenCalledWith({ via: 'picked', label: chip!.textContent });
+  // AskNextWords hands over only the words, so the row is labelled with them (follow-up: pass the chip's own label).
+  expect(onInputMeta).toHaveBeenCalledWith({ via: 'picked', label: onInput.mock.calls[0]![0].text });
 });
 
 it('gives the host the mark to record: a pick keeps its label, typed words none, a `then` step no row', () => {

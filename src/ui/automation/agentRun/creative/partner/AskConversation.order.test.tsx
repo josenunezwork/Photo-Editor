@@ -87,7 +87,7 @@ describe('E1-3 Ask conversation order and look', () => {
     expect(document.querySelectorAll('[data-ask-clarification-actions="true"]')).toHaveLength(1);
   });
 
-  it('gives a draft one line and its chips: no Try line, and Keep only on the bar (with a screen-reader route)', async () => {
+  it('gives a draft one line and no new-edit chips: no Try line, and Keep only on the bar (with a screen-reader route)', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const first = { ...checked, reply: { kind: 'draft' as const, text: 'Warmer', parts: [] } };
     render(<AskExperience {...props(first, { photo: ports() })} />);
@@ -97,9 +97,8 @@ describe('E1-3 Ask conversation order and look', () => {
     expect(panelKeep).not.toBeNull();
     expect(panelKeep.className).toContain('sr-only');
     expect(panelKeep.className).toContain('focus-visible:not-sr-only');
-    const chips = document.querySelector('[data-ask-follow-ups="true"]')!;
-    expect(follows(document.querySelector('[data-ask-reply="true"]')!, chips)).toBe(true);
-    for (const chip of chips.querySelectorAll('button')) expect(chip.className).toContain('rounded-full');
+    // An unkept draft offers no new-edit chips; the bar's Keep and Undo carry it.
+    expect(document.querySelector('[data-ask-follow-ups="true"]')).toBeNull();
   });
 
   it('says a clarification decision as Ask’s next line by the composer: no band border, heading kept for focus only', async () => {

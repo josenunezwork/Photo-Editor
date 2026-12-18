@@ -201,6 +201,12 @@ export interface AskConversationProps {
    * image engine's live line, or the reply that says a request needs the engine.
    */
   readonly nowReply?: ReactNode;
+  /**
+   * The image engine's turn, drawn as the last row of the turn in progress (inside `[data-ask-now]`, under the person's
+   * words): its Send card before the run, its live steps and queued words during it, its result after. Like
+   * `nowReply`, it takes the reply's seat, so Ask's own line, working line and outcome step aside.
+   */
+  readonly nowTurn?: ReactNode;
   /** A row directly under the reply's seat of the turn in progress (offer chips). */
   readonly nowBelow?: ReactNode;
   /**
@@ -436,7 +442,7 @@ function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void
   });
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowBelow = null, waiting = null, rowAction, stepHistory = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -457,7 +463,8 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   useAskChipsReveal(threadRef);
   // What stands in the reply's seat instead of Ask's own line: a question, the prompt that waits on the person, or a
   // reply a caller supplies. The working line, the outcome and the reply step aside for it.
-  const seatTaken = !!question || waiting !== null || (nowReply !== null && nowReply !== undefined);
+  const seatTaken = !!question || waiting !== null || (nowReply !== null && nowReply !== undefined) || (nowTurn !== null && nowTurn !== undefined);
+  const engineTurnRow = nowTurn !== null && nowTurn !== undefined ? <li data-ask-now-turn="engine" className="min-w-0">{nowTurn}</li> : null;
   // The working line hands off to the reply in place: for one swap it stays over its place, fading, while the reply
   // or outcome is said underneath. Not under reduced motion or without Web Animations (nothing would fade).
   const workingNow = working && !seatTaken ? working : null;
@@ -531,7 +538,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}
-    {inProgress.length ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
+    {inProgress.length || engineTurnRow ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
       const ordinal = ordinals.get(message.id) ?? null;
       const fate = askTurnFate(message, keepStanding);
       return <li key={message.id} data-ask-row-id={message.id} tabIndex={ordinal !== null ? -1 : undefined}
@@ -552,12 +559,12 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : hasLaterOutcome && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
-    </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
+    </li>; })}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
       {questionActions}
     </div> : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} />
-      : seatTaken ? <div data-ask-now-reply="true" data-ask-thread-row="reply" className="grid min-w-0 gap-2 px-1">{nowReply}</div> : null}
+      : nowReply !== null && nowReply !== undefined ? <div data-ask-now-reply="true" data-ask-thread-row="reply" className="grid min-w-0 gap-2 px-1">{nowReply}</div> : null}
     {/* Keep beside Ask's line stays put (disabled while the work runs) so the row does not jump when the work ends. */}
     {workingNow ? <AskWorking line={workingNow.line} action={replyAction ? <>{workingNow.action}{replyAction}</> : workingNow.action} />
       : workingLeaving ? <AskWorking line={lastWorking.current!.line} action={lastWorking.current!.action} leaving={{ top: workingTop.current }} /> : null}

@@ -102,7 +102,8 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
       <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
     </span>
     <div className="flex min-w-0 flex-1 items-baseline">
-      <p className={sourceLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
+      {/* A marked area is named by its tag on the photo; the header says nothing more about it (it stays for assistive technology). */}
+      <p className={sourceLabel || markedArea && !projectScopeLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
       {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
           1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
       {sourceLabel ? <p className={metaLine} aria-label={ASK_COPY.source} role="group" title={sourceLabel}>{shortenName(sourceLabel, 28)}</p> : null}

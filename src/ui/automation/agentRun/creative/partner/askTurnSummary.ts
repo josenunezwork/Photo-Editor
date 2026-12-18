@@ -2,12 +2,8 @@ import type { AskMessage } from './askPresentationTypes';
 import { askTurnFate, type AskKeepStanding, type AskTurnFate } from './askTurnFate';
 import { ASK_STEP_COPY } from './askStepCopy';
 
-/**
- * A turn as the thread reads it. `via` and `label` say the request was picked from a chip (drawn as that chip, never
- * as typed words); `replaced` says the next request replaced this turn's draft. All three are optional display
- * fields the session may set; a turn without them is a typed request that was not replaced.
- */
-export type AskTurnMessage = AskMessage & { readonly via?: 'typed' | 'picked'; readonly label?: string; readonly replaced?: boolean };
+/** A turn as the thread reads it: the session's own message, whose `via`, `label` and `replaced` it draws. */
+export type AskTurnMessage = AskMessage;
 
 export type AskStepTone = 'kept' | 'draft' | 'not-kept' | 'replaced' | 'undone' | 'no-change' | 'earlier' | 'note';
 
