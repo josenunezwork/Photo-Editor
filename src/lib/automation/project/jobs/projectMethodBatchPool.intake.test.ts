@@ -21,10 +21,14 @@ vi.mock('./projectMethodSourceReader', () => ({
 }));
 
 const PROJECT_ID = 'project-intake';
-const workers = { created: 0, busy: 0, widest: 0, bigBeside: -1, ids: new Set<string>(), failOn: new Set<string>() };
+const workers = { created: 0, busy: 0, widest: 0, bigBeside: -1, ids: new Set<string>(), failOn: new Set<string>(),
+  // A test that asks for a count of busy workers holds every reply until that many tasks are in flight at once, so the
+  // count does not depend on how fast the reads run against the reply timers.
+  holdRepliesUntilBusy: 0, opened: Promise.resolve(), open: () => undefined as void };
 
 beforeEach(() => {
   workers.created = 0; workers.busy = 0; workers.widest = 0; workers.bigBeside = -1; workers.ids.clear(); workers.failOn.clear();
+  workers.holdRepliesUntilBusy = 0; workers.opened = Promise.resolve(); workers.open = () => undefined;
   reads.active = 0; reads.widest = 0; reads.order = []; reads.failOn.clear();
   vi.stubGlobal('navigator', { hardwareConcurrency: 18, deviceMemory: 8 });
   class TestWorker {
@@ -39,7 +43,8 @@ beforeEach(() => {
       workers.widest = Math.max(workers.widest, workers.busy);
       workers.ids.add(taskId);
       if (workers.ids.has('big')) workers.bigBeside = Math.max(workers.bigBeside, workers.ids.size - 1);
-      setTimeout(() => {
+      if (workers.holdRepliesUntilBusy && workers.busy >= workers.holdRepliesUntilBusy) workers.open();
+      void Promise.all([new Promise(resolve => setTimeout(resolve, 5)), workers.opened]).then(() => {
         workers.busy--;
         workers.ids.delete(taskId);
         if (workers.failOn.has(taskId)) { this.onerror?.(); return; }
@@ -47,7 +52,7 @@ beforeEach(() => {
         const result = task.kind === 'witness' ? { kind: 'witness' as const, witness: { id: source.id } as never }
           : { kind: 'brand-summary' as const, summary: { id: source.id } as never };
         this.onmessage?.({ data: { kind: 'result', id, result } } as unknown as MessageEvent<ProjectMethodWorkerResponse>);
-      }, 5);
+      });
     }
     terminate() { /* nothing to free */ }
   }
@@ -66,6 +71,9 @@ const doc = (id: string, kind: 'handle' | 'snapshot', width = 1000, height = 100
 const projectOf = (documents: LibraryDocumentRef[]) => ({ id: PROJECT_ID, documents }) as unknown as LibraryProject;
 
 it('decodes linked-file witnesses on many workers while reading one file at a time, in order', async () => {
+  // No worker answers until five tasks are in flight together; the reads run one at a time throughout.
+  workers.holdRepliesUntilBusy = 5;
+  workers.opened = new Promise<void>(resolve => { workers.open = resolve; });
   const docs = Array.from({ length: 24 }, (_, index) => doc(`d${index}`, 'handle'));
   const ids = docs.map(d => d.id);
   const progress: number[] = [];
