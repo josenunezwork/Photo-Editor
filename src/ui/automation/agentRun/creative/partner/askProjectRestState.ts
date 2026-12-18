@@ -249,17 +249,20 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     // While drafts are measured at full size Ask says what the band says and offers the band's Keep, or none: Keep
     // takes only measured drafts, so with none measured there is nothing to keep yet.
     const measuring = band.run?.measured !== undefined && band.run.measured < band.run.ready;
-    const readyCount = bandStage.primary?.kind === 'keep-ready'
-      ? bandStage.primary.count
-      : measuring ? 0 : band.run?.measured !== undefined ? band.run.ready : band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+    // Keep's count is the band's, whether its Keep leads or sits beside Look Through the Rest; with no Keep on the
+    // band there is none here either (a ready count can hold drafts that wait for a spot check).
+    const primary = bandStage.primary;
+    const bandKeep = primary?.kind === 'keep-ready' ? { count: primary.count, jobId: primary.jobId }
+      : primary?.kind === 'look-through' ? { count: primary.keep.count, jobId: primary.jobId } : null;
+    const readyCount = measuring ? 0 : band.run?.measured !== undefined ? band.run.ready
+      : bandKeep?.count ?? band.waiting?.readyCount ?? leadingCount(bandStage.headline);
+    const keepCount = bandKeep?.count ?? 0;
     const heldCount = runCounts?.held ?? leadingCount(bandStage.secondaryChecks?.label ?? band.secondaryWaiting?.label);
-    const readyJobId = bandStage.primary?.kind === 'keep-ready'
-      ? bandStage.primary.jobId
-      : reviewJobId(band.waiting) ?? '';
+    const readyJobId = bandKeep?.jobId ?? reviewJobId(band.waiting) ?? '';
     const heldJobId = reviewJobId(bandStage.secondaryChecks) ?? reviewJobId(band.secondaryWaiting) ?? readyJobId;
     const steps: AskProjectRestStep[] = [];
-    if (readyCount > 0 && band.canKeepReady !== false) {
-      steps.push({ kind: 'keep-ready', label: COPY.keepReady(readyCount), count: readyCount, jobId: readyJobId, primary: true });
+    if (keepCount > 0 && band.canKeepReady !== false) {
+      steps.push({ kind: 'keep-ready', label: COPY.keepReady(keepCount), count: keepCount, jobId: readyJobId, primary: true });
     }
     if (heldCount > 0) {
       steps.push({ kind: 'show-held', label: COPY.showHeld(heldCount), count: heldCount, jobId: heldJobId, primary: steps.length === 0 });
