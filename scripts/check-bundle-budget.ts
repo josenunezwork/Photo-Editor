@@ -149,8 +149,11 @@ export const FIRST_USE_CHUNK_WARN_GZIP_BYTES = 150 * KB;
 // Measured basis: target <= 400 ms Doherty interactive threshold on Profile (b)
 // (4x CPU, 20 Mbps / 40 ms RTT, 50.71 ms / 100 kB gzip). Ask (`agent-run`,
 // 352.34 kB standalone / 364.99 kB agentic) opens cold in 104.9 ms desktop and
-// 370.1 ms Profile (b); 425 kB bounds first-open pause to ~401-407 ms.
-export const FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 425 * KB;
+// 370.1 ms Profile (b). Owner decision 2026-12-17 raised the ceiling 425 -> 500 kB
+// (docs/adr/draft-mb-budget-raise.md): derived, not measured, first-open pause at
+// 500 kB is 370.1 ms + (500 - 352.34) kB x 50.71 ms / 100 kB = ~445 ms, above the
+// 400 ms reference.
+export const FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 500 * KB;
 
 // ADR 0162: soft warning (exit 0) for a first-use chunk's unprecached static-import
 // closure in standalone and hosted builds (what one click downloads). Measured max
@@ -163,10 +166,11 @@ export const FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 750 * KB;
 export const AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 1_150 * KB;
 
 // ADR 0162: hard fail (exit 1) backstop for any first-use chunk's unprecached
-// static-import closure in any build mode (~760 ms wire+eval on Profile (b) at
-// 50.71 ms / 100 kB gzip). Prevents chains of chunks that each stay under the
-// 425 kB per-chunk cap from creating multi-megabyte single-click downloads.
-export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_500 * KB;
+// static-import closure in any build mode (derived ~890 ms wire+eval on Profile (b)
+// at 50.71 ms / 100 kB gzip; owner decision 2026-12-17 raised it 1,500 -> 1,750 kB).
+// Prevents chains of chunks that each stay under the 500 kB per-chunk cap from
+// creating multi-megabyte single-click downloads.
+export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_750 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the three LiteRT binaries this
 // app can load: 28,147,949 bytes raw / 8,541,329 bytes gzip. A browser downloads
