@@ -227,7 +227,7 @@ function* worlds(): Generator<World> {
 /** Where a live set is judged: its kind, a project gone, a hold, or where the person is. */
 type Region = 'tabs' | 'gone' | 'hold' | 'photo-beside' | 'photo-hub' | 'page' | 'nothing-shown' | 'hub-no-page';
 /** Regions the module decides by the place rule. Each row fix adds its region. */
-const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page']);
+const MOVED: ReadonlySet<Region> = new Set<Region>(['tabs', 'gone', 'photo-beside', 'page', 'nothing-shown']);
 
 function regionOf(w: World, binding: AskSetBinding): Region {
   if (binding.kind === 'tabs') return 'tabs';
@@ -508,10 +508,16 @@ const ROWS: readonly Row[] = [
   { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs', seatedProjectId: null }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
 
   { id: 'row10-hub-remembered-p', world: at({ remembered: P }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
-  { id: 'row10-hub-nothing', world: BASE, live: HUB_SET, expect: { action: 'close', reason: 'nothing-names-project' }, status: 'undefined', intended: 'keep' },
+  // Closing the photo tab is not going anywhere: the set stays, whatever the hub last remembered.
+  { id: 'row10-hub-nothing', world: BASE, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W3', before: { action: 'close', reason: 'nothing-names-project' } } },
   { id: 'row10-beside-remembered-p', world: at({ remembered: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
-  { id: 'row10-beside-nothing', world: BASE, live: BESIDE_SET, expect: { action: 'close', reason: 'nothing-names-project' }, status: 'undefined', intended: 'keep' },
-  { id: 'row10-beside-remembered-q', world: at({ remembered: Q }), live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
+  { id: 'row10-beside-nothing', world: BASE, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W3', before: { action: 'close', reason: 'nothing-names-project' } } },
+  { id: 'row10-beside-remembered-q', world: at({ remembered: Q }), live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W3', before: { action: 'close', reason: 'other-project-page' } } },
+  { id: 'row10-beside-stale-seat-q', world: at({ seated: Q }), live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok',
+    fixed: { by: 'W3', before: { action: 'close', reason: 'seated-on-other-project' } } },
 
   { id: 'row11-hub', world: ROW11, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },
   { id: 'row11-beside', world: ROW11, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },

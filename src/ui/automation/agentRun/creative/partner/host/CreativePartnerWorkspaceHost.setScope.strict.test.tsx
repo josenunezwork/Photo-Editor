@@ -353,14 +353,8 @@ describe('cells fixed by the place rule', () => {
     expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null });
     expect(effects.clients).toBe(sentBefore);
   });
-});
 
-/**
- * Today's outcome in the cells the scope design marks wrong. Each test pins what the host does now and is tagged
- * `known-wrong`: the lane that fixes the cell flips its assertion to the intended outcome named beside it.
- */
-describe('known-wrong cells, as the host behaves today', () => {
-  it('known-wrong row 10: a set beside a P photo reached while the hub remembers Q closes when the photo tab closes (intended: it stays)', { timeout: 30_000 }, async () => {
+  it('W3 row 10: a set beside a P photo reached while the hub remembers Q stays when the photo tab closes (before: it closed)', { timeout: 30_000 }, async () => {
     askApp.openPhoto('Earlier photo');
     askApp.openAsk();
     askApp.showProjectPage(Q.id);
@@ -369,8 +363,11 @@ describe('known-wrong cells, as the host behaves today', () => {
     expect(scope().projectScopeId).toBeNull();
     await askApp.send(SET_WORDS);
     await expectSetReviewStays();
+    const sentBefore = effects.clients;
     askApp.closePhoto();
-    await waitFor(() => expect(askSetReview()).toBeNull());
+    await expectSetReviewStays();
+    expect(askSetReview()!.textContent).toContain('Jar 5');
+    expect(effects.clients).toBe(sentBefore);
   });
 });
 

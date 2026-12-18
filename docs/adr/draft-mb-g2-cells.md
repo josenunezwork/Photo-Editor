@@ -30,6 +30,8 @@ The person saw sets bind a project they had left, vanish as they appeared, or st
 - W2: when the hub moves to another project's page, a set on the first project closes, even with one of its photos
   open behind the hub; before, it stayed live but hidden, and Ask's header still named it. A set asked for on a
   project's page belongs to that page's project, even if Ask still carried another one.
+- W3: closing the last photo tab no longer closes a set; before, it closed whenever the hub happened to remember
+  another project, or none, stopping any engine run on it.
 
 ## What still may not happen
 
