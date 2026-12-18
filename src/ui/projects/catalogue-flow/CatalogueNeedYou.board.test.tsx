@@ -56,9 +56,9 @@ it('draws the live group\'s line under the row, for this project and run only', 
   mount();
   await waitFor(() => expect(document.querySelector('[data-need-you-group="overlay-text"]')).not.toBeNull());
   expect(board()).toBeNull();
-  act(() => publishGroupEngineBoard({ projectId: 'p', jobId: 'other-job', phase: 'offered', count: 2, cameBack: 0 }));
+  act(() => publishGroupEngineBoard({ projectId: 'p', jobId: 'other-job', phase: 'offered', count: 2, sent: 0, cameBack: 0 }));
   expect(board()).toBeNull();
-  act(() => publishGroupEngineBoard({ projectId: 'p', jobId: JOB, phase: 'offered', count: 2, cameBack: 0 }));
+  act(() => publishGroupEngineBoard({ projectId: 'p', jobId: JOB, phase: 'offered', count: 2, sent: 0, cameBack: 0 }));
   expect(board()?.textContent).toContain(GROUP_ENGINE_BOARD_COPY.waiting(2));
   // Under the row, not inside it.
   expect(document.querySelector('[data-need-you-row]')!.contains(board())).toBe(false);
