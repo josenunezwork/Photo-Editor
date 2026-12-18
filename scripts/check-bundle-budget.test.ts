@@ -236,9 +236,9 @@ const budget: BundleBudget = {
   precachedGzipBytes: 720 * KB,
   precacheTotalRawBytes: 10_000 * KB,
   firstUseChunkWarnGzipBytes: 150 * KB,
-  firstUseChunkHardCeilingGzipBytes: 500 * KB,
+  firstUseChunkHardCeilingGzipBytes: 425 * KB,
   firstUseClosureWarnGzipBytes: 750 * KB,
-  firstUseClosureHardCeilingGzipBytes: 1_750 * KB,
+  firstUseClosureHardCeilingGzipBytes: 1_500 * KB,
   forbiddenEntrySourcePrefixes: ['src/lib/automation/', 'src/ui/panels/'],
   forbiddenBootSourcePrefixes: ['src/ui/dialogs/ColorRangeDialog.', 'src/lib/export/tiff.'],
   forbiddenBootChunkNamePrefixes: ['icons-lazy', 'radix-lazy'],
@@ -383,7 +383,7 @@ describe('evaluateBundleBudget', () => {
     }
   });
 
-  it('passes any aggregate size of independent first-use chunks under the 500 kB per-chunk cap', () => {
+  it('passes any aggregate size of independent first-use chunks under the 425 kB per-chunk cap', () => {
     const report = cleanReport({
       onDemandChunkGzipBytes: {
         'agent-lazy': { 'agent-run-abc.js': 360 * KB, 'agent-image-task-def.js': 360 * KB },
@@ -404,7 +404,7 @@ describe('evaluateBundleBudget', () => {
     expect(firstUseEval.warnings).toHaveLength(7);
   });
 
-  it('warns above 150 kB and fails above 500 kB for a single first-use chunk', () => {
+  it('warns above 150 kB and fails above 425 kB for a single first-use chunk', () => {
     const warnReport = cleanReport({
       nonAgentOnDemandChunkGzipBytes: { 'export-dialog-lazy': { 'big-dialog.js': 151 * KB } },
     });
@@ -414,22 +414,22 @@ describe('evaluateBundleBudget', () => {
     ]);
 
     const failReport = cleanReport({
-      onDemandChunkGzipBytes: { 'agent-lazy': { 'monolith.js': 501 * KB } },
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'monolith.js': 426 * KB } },
     });
     expect(evaluateBundleBudget(failReport, budget)).toEqual([
       expect.stringContaining('First-use chunk agent-lazy/monolith.js'),
     ]);
   });
 
-  it('computes unprecached static closures and fails chained chunks exceeding 1,750 kB even when each passes 500 kB', () => {
+  it('computes unprecached static closures and fails chained chunks exceeding 1,500 kB even when each passes 425 kB', () => {
     const baseReport = cleanReport({
       nonAgentOnDemandChunkGzipBytes: {
         'export-dialog-lazy': {
-          'chain-1.js': 360 * KB,
-          'chain-2.js': 360 * KB,
-          'chain-3.js': 360 * KB,
-          'chain-4.js': 360 * KB,
-          'chain-5.js': 360 * KB,
+          'chain-1.js': 310 * KB,
+          'chain-2.js': 310 * KB,
+          'chain-3.js': 310 * KB,
+          'chain-4.js': 310 * KB,
+          'chain-5.js': 310 * KB,
         },
       },
     });
@@ -443,7 +443,7 @@ describe('evaluateBundleBudget', () => {
     };
     const closures = computeFirstUseStaticClosures(baseReport, artifacts);
     const chain1 = closures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
-    expect(chain1?.closureGzipBytes).toBe(1800 * KB);
+    expect(chain1?.closureGzipBytes).toBe(1550 * KB);
     expect(chain1?.closureChunkPaths).toHaveLength(5);
 
     const chainedReport = {
@@ -454,30 +454,30 @@ describe('evaluateBundleBudget', () => {
     for (const mode of ['standalone', 'agentic', 'hosted'] as const) {
       const errors = evaluateBundleBudget(chainedReport, defaultBundleBudgetForMode(mode), mode);
       expect(errors).toEqual([
-        expect.stringContaining('unprecached static closure is 1800.00 kB'),
+        expect.stringContaining('unprecached static closure is 1550.00 kB'),
       ]);
     }
   });
 
   it('counts non-resident assets/ dependencies in hosted first-use closures while still excluding boot and startup-resident chunks', () => {
-    // Reviewer's construction: five-chunk chain totalling 1,857.02 kB where
-    // three chunks live in a first-use root (1,114.23 kB) and two live in
-    // assets/ (742.79 kB) outside boot and startup-resident closures.
+    // Reviewer's construction: five-chunk chain totalling 1,557.02 kB where
+    // three chunks live in a first-use root (934.23 kB) and two live in
+    // assets/ (622.79 kB) outside boot and startup-resident closures.
     const baseReport = cleanReport({
       chunkGzipBytes: {
         'index-abc.js': 280 * KB,
         'vendor-def.js': 200 * KB,
         'AutomationRoot-aaa.js': 120 * KB,
         'automation-dep-bbb.js': 30 * KB,
-        'hosted-dep-4.js': 371_400,
-        'hosted-dep-5.js': 371_390,
+        'hosted-dep-4.js': 311_400,
+        'hosted-dep-5.js': 311_390,
       },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
       nonAgentOnDemandChunkGzipBytes: {
         'export-dialog-lazy': {
-          'chain-1.js': 371_410,
-          'chain-2.js': 371_410,
-          'chain-3.js': 371_410,
+          'chain-1.js': 311_410,
+          'chain-2.js': 311_410,
+          'chain-3.js': 311_410,
         },
       },
     });
@@ -498,7 +498,7 @@ describe('evaluateBundleBudget', () => {
       hasInstallPrecache: true,
     });
     const standaloneChain1 = standaloneClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
-    expect(standaloneChain1?.closureGzipBytes).toBe(1_114_230);
+    expect(standaloneChain1?.closureGzipBytes).toBe(934_230);
     expect(standaloneChain1?.closureChunkPaths).toEqual([
       'export-dialog-lazy/chain-1.js',
       'export-dialog-lazy/chain-2.js',
@@ -509,7 +509,7 @@ describe('evaluateBundleBudget', () => {
       hasInstallPrecache: false,
     });
     const hostedChain1 = hostedClosures.find((c) => c.path === 'export-dialog-lazy/chain-1.js');
-    expect(hostedChain1?.closureGzipBytes).toBe(1_857_020);
+    expect(hostedChain1?.closureGzipBytes).toBe(1_557_020);
     expect(hostedChain1?.closureChunkPaths).toEqual([
       'assets/hosted-dep-4.js',
       'assets/hosted-dep-5.js',
@@ -535,7 +535,7 @@ describe('evaluateBundleBudget', () => {
     };
     const hostedErrors = evaluateBundleBudget(hostedReport, defaultBundleBudgetForMode('hosted'), 'hosted');
     expect(hostedErrors).toEqual([
-      expect.stringContaining('unprecached static closure is 1857.02 kB'),
+      expect.stringContaining('unprecached static closure is 1557.02 kB'),
     ]);
 
     // Verify readBundleReport wires hosted (no precache manifest) vs standalone automatically.
@@ -792,10 +792,10 @@ describe('evaluateBundleBudget', () => {
     expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
     expect(PRECACHE_ALARM_DELTA_GZIP_BYTES).toBe(35 * KB);
     expect(FIRST_USE_CHUNK_WARN_GZIP_BYTES).toBe(150 * KB);
-    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(500 * KB);
+    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(425 * KB);
     expect(FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(750 * KB);
     expect(AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(1_150 * KB);
-    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_750 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_500 * KB);
     expect(ENTRY_FORBIDDEN_SOURCE_PREFIXES.length).toBeGreaterThan(0);
   });
 
@@ -1010,8 +1010,8 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       expect(firstUseClosureWarnCeilingForMode('standalone')).toBe(750 * KB);
       expect(firstUseClosureWarnCeilingForMode('hosted')).toBe(750 * KB);
       expect(firstUseClosureWarnCeilingForMode('agentic')).toBe(1_150 * KB);
-      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('standalone'))).toContain('closure warn > 750.00 kB / fail > 1750.00 kB');
-      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('agentic'))).toContain('closure warn > 1150.00 kB / fail > 1750.00 kB');
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('standalone'))).toContain('closure warn > 750.00 kB / fail > 1500.00 kB');
+      expect(formatBundleBudgetLimits(defaultBundleBudgetForMode('agentic'))).toContain('closure warn > 1150.00 kB / fail > 1500.00 kB');
     } finally {
       if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
       else process.env.VITE_AGENTIC_BUILD = previous;
@@ -1024,8 +1024,8 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       expect(modeBudget.entryGzipBytes).toBe(450 * KB);
       expect(modeBudget.bootGzipBytes).toBe(950 * KB);
       expect(modeBudget.precachedGzipBytes).toBe(2_500 * KB);
-      expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
-      expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_750 * KB);
+      expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(425 * KB);
+      expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_500 * KB);
     }
   });
 
@@ -1890,8 +1890,8 @@ describe('evaluatePrecacheManifest', () => {
     // ADR 0162 retired constant aggregate on-demand ceilings in favor of per-chunk
     // and unprecached static-closure caps; the reviewed root registries and
     // precache extension exclusions remain fail-closed.
-    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(500 * KB);
-    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_750 * KB);
+    expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(425 * KB);
+    expect(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES).toBe(1_500 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });
