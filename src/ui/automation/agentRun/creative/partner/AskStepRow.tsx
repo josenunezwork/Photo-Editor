@@ -7,6 +7,7 @@ import { ASK_STEP_COPY } from './askStepCopy';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { askFoldSteps, askTurnSummary, askTurnWords, formatAskReplySentence, type AskStepSummary, type AskStepTone, type AskTurnMessage } from './askTurnSummary';
 import { isAskRestoredTurn } from './host/askDocumentConversations';
+import { ASK_REFINE_ROW_COPY } from './askRefineRowCopy';
 
 /** Reuse of an opened row's words: More Options' Use as Draft path (or its review path), with that path's refusals. */
 export interface AskStepAgain {
@@ -109,6 +110,27 @@ export interface AskStepStackProps {
   readonly again?: AskStepAgain | null;
   readonly details?: ((turn: AskMessage) => ReactNode) | undefined;
   readonly history?: AskStepHistory | null;
+  /** The turn in progress, after `turns`: a refine of the newest step folds that step into it. */
+  readonly next?: AskMessage | null;
+}
+
+/** Less or More from the refine row: the same change at another amount, not a change of its own. */
+function isAskRefineTurn(turn: AskMessage): boolean {
+  const words = turn.text.trim();
+  return turn.role === 'user' && (words === ASK_REFINE_ROW_COPY.moreText || words === ASK_REFINE_ROW_COPY.lessText);
+}
+
+/**
+ * A step a refine then took to another amount is not a step of its own: the refine's row (or the turn in progress)
+ * carries the amount that was kept, drafted or discarded. The step stays its own row only when it was settled apart
+ * from the refine (kept by one Keep, the refine then discarded or kept by another).
+ */
+function askStepRefined(step: AskStepSummary, refine: AskStepSummary, keeps: AskKeepStanding): boolean {
+  if (step.tone === 'no-change' || step.tone === 'earlier') return true;
+  if (step.tone !== refine.tone) return false;
+  if (step.tone !== 'kept' && step.tone !== 'undone') return true;
+  const keep = keeps.keepOf?.get(askTurnKey(step.message));
+  return keep !== undefined && keep === keeps.keepOf?.get(askTurnKey(refine.message));
 }
 
 /** A turn's row, with one correction `askTurnSummary` cannot see: a Keep undone and then cleared from Redo changed nothing. */
@@ -134,11 +156,17 @@ function newestIn(steps: readonly AskStepSummary[], tone: AskStepTone, keys: Rea
  * The newest kept row carries Undo while its Keep is the top of History; an undone row carries Redo while its Keep
  * is the top of Redo; every other kept row offers Show in History when opened.
  */
-export function AskStepStack({ turns, keeps, rowAction, again = null, details, history = null }: AskStepStackProps) {
+export function AskStepStack({ turns, keeps, rowAction, again = null, details, history = null, next = null }: AskStepStackProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [openFold, setOpenFold] = useState<string | null>(null);
   if (turns.length === 0) return null;
-  const steps = turns.map(turn => askStepSummary(turn, keeps));
+  const summaries = turns.map(turn => askStepSummary(turn, keeps));
+  const following = next ? askStepSummary(next, keeps) : null;
+  const steps = summaries.filter((step, index) => {
+    const after = index + 1 < summaries.length ? summaries[index + 1]! : following;
+    return !(after && isAskRefineTurn(after.message) && step.message.role === 'user' && askStepRefined(step, after, keeps));
+  });
+  if (steps.length === 0) return null;
   const undoRow = history && history.undoAvailable !== false ? newestIn(steps, 'kept', keeps.top) : null;
   const redoRow = history?.onRedo ? newestIn(steps, 'undone', keeps.redoTop) : null;
   const earlier = turns.some(turn => isAskRestoredTurn(turn));

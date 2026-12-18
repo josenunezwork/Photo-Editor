@@ -21,6 +21,8 @@ export interface AskKeepStanding {
   readonly redoTop?: ReadonlySet<string>;
   /** Turns whose Keep was last seen waiting in Redo and has since left History (Redo cleared): none of it is on the photo. */
   readonly dropped?: ReadonlySet<string>;
+  /** Which Keep settled each turn (its place in History), so two turns can be told apart as one Keep or two. */
+  readonly keepOf?: ReadonlyMap<string, number>;
 }
 
 /** Where each turn's Keep was last seen, so a Keep that leaves Redo reads as gone rather than unknown. */
@@ -41,7 +43,10 @@ export function readAskKeepStanding<C>(undoStack: readonly C[], redoStack: reado
   for (const key of standing) sightings.set(key, 'standing');
   for (const key of undone) sightings.set(key, 'undone');
   for (const [key, seen] of sightings) if (seen === 'undone' && !standing.has(key) && !undone.has(key)) dropped.add(key);
-  return { standing, undone, top: at(undoStack.at(-1)), redoTop: at(redoStack.at(-1)), dropped };
+  const keepOf = new Map<string, number>();
+  undoStack.forEach((command, index) => { for (const key of turnsOf(command) ?? []) keepOf.set(key, index); });
+  redoStack.forEach((command, index) => { for (const key of turnsOf(command) ?? []) keepOf.set(key, -1 - index); });
+  return { standing, undone, top: at(undoStack.at(-1)), redoTop: at(redoStack.at(-1)), dropped, keepOf };
 }
 
 /** True when this turn's Keep was undone and its Redo then cleared: the row claims no change. */

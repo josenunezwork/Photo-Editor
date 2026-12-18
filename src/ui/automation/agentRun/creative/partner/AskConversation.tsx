@@ -534,7 +534,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   return <div ref={threadRef} data-ask-conversation="true" className="relative grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
-    <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails}
+    <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}
