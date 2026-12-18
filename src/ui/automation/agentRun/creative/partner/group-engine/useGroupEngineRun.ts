@@ -184,23 +184,14 @@ function dispatchedTile(tile: AskSetTileView | undefined): boolean {
     || (tile.status === 'error' && tile.engineRetry === true);
 }
 
-/** Everything the assignment may have cost: settled, unmatched receipts and calls whose cost is not confirmed yet. */
-const spendTotal = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0) + spend.unconfirmedMicros;
-
 /** Settled spend shown on the set's spend line (`AskSetReviewSurface`): excludes unconfirmed holds shown under Reserved. */
 const spendSettled = (spend: SpendSnapshot): number => spend.settledMicros + (spend.unmatchedMicros ?? 0);
 
 /**
- * What this group cost for the persisted `spent` row: the set's assignment total, less what that same assignment had
- * already cost when the person approved (a set's later runs reuse its assignment). A new assignment started from
- * nothing, so all of it counts.
+ * Confirmed spend for this group (used by both the card and the persisted `spent` row read by the project page):
+ * settled + unmatched receipts on the same basis as the set review's spend line, less what that same assignment had
+ * already spent when the person approved. A new assignment started from nothing, so all of it counts.
  */
-function groupSpend(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
-  if (!spend) return null;
-  return Math.max(0, spendTotal(spend) - (base && base.assignmentId === spend.assignmentId ? spendTotal(base) : 0));
-}
-
-/** What the card shows as spent, using the same settled + unmatched basis as the set review's spend line directly below it. */
 function groupSpentShown(spend: SpendSnapshot | null | undefined, base: SpendSnapshot | null): number | null {
   if (!spend) return null;
   return Math.max(0, spendSettled(spend) - (base && base.assignmentId === spend.assignmentId ? spendSettled(base) : 0));
@@ -451,14 +442,14 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     if (run.phase === 'stopped') latest.current.input.set.stop();
   }, [run]);
 
-  // The `spent` row: written once the set has nothing live and nothing held, so calls still out after a Stop are in
-  // it, and written again whenever a late settlement raises the amount; the board reads the newest row, so it is
-  // never lower than what the group cost.
+  // The `spent` row: written once the set has nothing live and nothing held, using the same confirmed spend basis as
+  // the card (excluding unconfirmed holds), and written again whenever a late settlement raises the amount; the board
+  // reads the newest row.
   const engineSpend = set.view.engineSpend;
   useEffect(() => {
     const approval = run.approval;
     if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || engineRunning || !engineSpend || engineSpend.heldMicros > 0) return;
-    const micros = groupSpend(engineSpend, spendBase);
+    const micros = groupSpentShown(engineSpend, spendBase);
     const written = spentWritten.current?.approval === approval ? spentWritten.current.micros : null;
     if (micros === null || (written !== null && micros <= written)) return;
     spentWritten.current = { approval, micros };

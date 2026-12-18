@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { pickFirstMember } from '@/lib/automation/project/groupEngine';
+import { lastGroupSend } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
@@ -560,7 +561,13 @@ describe('useGroupEngineRun', () => {
     made.engineSpend = ledger(30_000, 0);
     made.emit();
     const spent: { settledMicros: number; ended: string; photos: number }[] = [];
-    const hook = mount(made, consentPlan(refs(6)), { sent: () => undefined, spent: input => { spent.push(input); } });
+    const sentRows: Record<string, unknown>[] = [];
+    const spentRows: Record<string, unknown>[] = [];
+    let seq = 0;
+    const hook = mount(made, consentPlan(refs(6)), {
+      sent: input => { sentRows.push({ v: 1, projectCreatedAt: 1, installId: 'c'.repeat(32), actor: 'person', seq: ++seq, at: seq * 100, type: 'sent', ...input }); },
+      spent: input => { spent.push(input); spentRows.push({ v: 1, projectCreatedAt: 1, installId: 'c'.repeat(32), actor: 'person', seq: ++seq, at: seq * 100, refId: null, type: 'spent', ...input }); },
+    });
     await approveAndShowFirst(made, hook);
     act(() => { hook.result.current.release(); });
     await waitFor(() => expect(made.startCount()).toBe(2));
@@ -572,13 +579,15 @@ describe('useGroupEngineRun', () => {
     expect(spent).toEqual([]);
     act(() => { made.engineSpend = ledger(100_000, 0, 5_000); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(1));
-    expect(spent[0]).toMatchObject({ settledMicros: 75_000, ended: 'stopped', photos: 3 });
-    // Card shows confirmed + unmatched spend only (matching the spend strip below it), excluding unconfirmed holds.
+    // Card and saved row both use confirmed + unmatched spend only, excluding unconfirmed holds.
+    expect(spent[0]).toMatchObject({ settledMicros: 70_000, ended: 'stopped', photos: 3 });
     expect(hook.result.current.card?.spentMicros).toBe(70_000);
+    expect(lastGroupSend(sentRows, spentRows, 'job-1')?.spentMicros).toBe(hook.result.current.card?.spentMicros);
     // A late settlement raises it: a corrected row. A lower reading writes nothing.
     act(() => { made.engineSpend = ledger(110_000, 0); made.emit(); });
     await waitFor(() => expect(spent).toHaveLength(2));
     expect(spent[1]).toMatchObject({ settledMicros: 80_000 });
+    expect(lastGroupSend(sentRows, spentRows, 'job-1')?.spentMicros).toBe(hook.result.current.card?.spentMicros);
     act(() => { made.engineSpend = ledger(90_000, 0); made.emit(); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     expect(spent).toHaveLength(2);

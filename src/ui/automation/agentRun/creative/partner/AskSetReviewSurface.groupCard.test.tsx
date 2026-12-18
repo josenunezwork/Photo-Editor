@@ -85,7 +85,7 @@ it('the group card is not wrapped in the cost strip, so its own border and paddi
   expect(container.querySelector('[data-ask-set-engine-cost]')).toBeNull();
 });
 
-it('a queued group photo waiting its turn says Waiting without Include, while a person-skipped photo stays Skipped with Include', () => {
+it('a queued group photo waiting its turn says Waiting without Include, while a person-skipped photo disables Include with a reason', () => {
   draw(view({
     engineRunning: true,
     engineStarted: true,
@@ -97,10 +97,78 @@ it('a queued group photo waiting its turn says Waiting without Include, while a 
     ],
   }), <div data-testid="group-card" />, new Set(['tile-3', 'tile-4']));
   expect(screen.getAllByText(COPY.waitingTurnBadge)).toHaveLength(1);
-  expect(screen.getByText(COPY.noteWaitingTurn)).not.toBeNull();
+  const waitingNote = screen.getByText(COPY.noteWaitingTurn);
+  expect(waitingNote.textContent).toBe('Waiting its turn for the image engine. Stop the group to leave it out.');
+  expect(waitingNote.classList.contains('truncate')).toBe(false);
+  expect(waitingNote.classList.contains('whitespace-normal')).toBe(true);
   expect(screen.queryByText(COPY.noteWaitingForEngine)).toBeNull();
   expect(screen.getAllByText(COPY.skippedBadge)).toHaveLength(2);
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) })).toBeNull();
   expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.skipOne} #3 `) })).toBeNull();
-  expect(screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) })).not.toBeNull();
+  const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #4 `) }) as HTMLButtonElement;
+  expect(include.disabled).toBe(true);
+  const reasonId = include.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupIncludeLocked);
+});
+
+it('disables Include on a person-skipped ready tile while a group run has waiting photos', () => {
+  draw(view({
+    engineRunning: false,
+    engineStarted: true,
+    tiles: [
+      tile(1, { status: 'ready', afterUrl: 'blob:after-1', engineDraft: true }),
+      tile(2, { note: COPY.noteWaitingForEngine }),
+      tile(3, { status: 'ready', afterUrl: 'blob:after-3', skipped: true, note: COPY.noteSkippedManual }),
+    ],
+  }), <div data-testid="group-card" />, new Set(['tile-2']));
+  const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #3 `) }) as HTMLButtonElement;
+  expect(include.disabled).toBe(true);
+  const reasonId = include.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.groupIncludeLocked);
+});
+
+it('never tells the person to run it above when no Run with Image Engine button is on screen, and wraps queued notes', () => {
+  const { container } = draw(view({
+    engineRunning: false,
+    engineStarted: true,
+    tiles: [
+      tile(1, { status: 'ready', afterUrl: 'blob:after-1', engineDraft: true }),
+      tile(2, { note: COPY.noteWaitingForEngine }),
+    ],
+  }), <div data-testid="group-card" />);
+  expect(screen.queryByRole('button', { name: COPY.runEngine })).toBeNull();
+  const note = container.querySelector('[data-ask-set-note="2"]') as HTMLElement;
+  expect(note.textContent).toBe(COPY.noteNotSentYet);
+  expect(note.textContent).not.toMatch(/run it above/i);
+  expect(note.classList.contains('truncate')).toBe(false);
+  expect(note.classList.contains('whitespace-normal')).toBe(true);
+});
+
+it('keeps the Run it above note (wrapped, not truncated) when Run with Image Engine is on screen', () => {
+  const { container } = draw(view({
+    tiles: [tile(1, { note: COPY.noteWaitingForEngine })],
+  }));
+  expect(screen.getByRole('button', { name: COPY.runEngine })).not.toBeNull();
+  const note = container.querySelector('[data-ask-set-note="1"]') as HTMLElement;
+  expect(note.textContent).toBe(COPY.noteWaitingForEngine);
+  expect(note.classList.contains('truncate')).toBe(false);
+  expect(note.classList.contains('whitespace-normal')).toBe(true);
+});
+
+it('explains why Include is disabled on a skipped queued tile during a single-photo or final-batch engine run', () => {
+  draw(view({
+    engineRunning: true,
+    engineStarted: true,
+    tiles: [
+      tile(1, { engineTaskOpen: true }),
+      tile(2, { skipped: true, note: COPY.noteSkippedManual }),
+    ],
+  }), <div data-testid="group-card" />);
+  const include = screen.getByRole('button', { name: new RegExp(`^${COPY.includeOne} #2 `) }) as HTMLButtonElement;
+  expect(include.disabled).toBe(true);
+  const reasonId = include.getAttribute('aria-describedby');
+  expect(reasonId).toBeTruthy();
+  expect(document.getElementById(reasonId!)?.textContent).toBe(COPY.engineIncludeLocked);
 });
