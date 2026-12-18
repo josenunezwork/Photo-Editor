@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   recordCalls: 0,
   runIds: null as readonly string[] | null,
   usedLook: null as string | null,
+  lookRefusal: null as string | null,
+  passOptions: [] as { paused?: boolean; lookChanged?: boolean }[],
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', async (original) => {
   const actual = await original<typeof import('@/ui/canvas/CanvasActionsContext')>();
@@ -65,7 +67,9 @@ vi.mock('./useProjectPhotoLookStates', async (original) => ({
 }));
 // The pass itself is proven in its own files; here it is the page's join: its counts, its pending photos, its set.
 vi.mock('./catalogue-flow/useProjectFullSizePass', () => ({
-  useProjectFullSizePass: (_project: unknown, job: AutomationJobRecord | null, readyOrdinals: readonly number[]) => {
+  useProjectFullSizePass: (_project: unknown, job: AutomationJobRecord | null, readyOrdinals: readonly number[], _ports: unknown,
+    options: { paused?: boolean; lookChanged?: boolean } = {}) => {
+    mocks.passOptions.push(options);
     const passed = mocks.passed;
     const targets = job?.plan.projectMethod?.targets ?? [];
     const passedOrdinals = new Set(passed ? readyOrdinals.filter(ordinal => passed.has(ordinal)) : []);
@@ -76,7 +80,7 @@ vi.mock('./catalogue-flow/useProjectFullSizePass', () => ({
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', async (original) => ({
   ...(await original<typeof import('@/lib/automation/project/jobs/projectMethodKeep')>()),
-  projectMethodRunLookRefusal: async () => null,
+  projectMethodRunLookRefusal: async () => mocks.lookRefusal,
 }));
 vi.mock('./useProjectRecord', async (original) => {
   const actual = await original<typeof import('./useProjectRecord')>();
@@ -191,6 +195,8 @@ beforeEach(() => {
   mocks.recordCalls = 0;
   mocks.runIds = null;
   mocks.usedLook = null;
+  mocks.lookRefusal = null;
+  mocks.passOptions = [];
   localStorage.clear();
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
@@ -259,6 +265,20 @@ describe('ProjectDetail: the full-size pass on the band', () => {
     expect(pending.querySelector('[data-project-look-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-run-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
+  });
+});
+
+describe('ProjectDetail: Keep\'s look rule for the run reaches the pass', () => {
+  it('holds the pass until the rule is read, then measures a run whose look is unchanged', async () => {
+    await mountRun(4, new Set());
+    expect(mocks.passOptions[0]).toMatchObject({ paused: true, lookChanged: false });
+    await waitFor(() => expect(mocks.passOptions.at(-1)).toMatchObject({ paused: false, lookChanged: false }));
+  });
+
+  it('tells the pass a run whose saved look changed since, so it measures none of its drafts', async () => {
+    mocks.lookRefusal = 'look-changed';
+    await mountRun(4, new Set());
+    await waitFor(() => expect(mocks.passOptions.at(-1)).toMatchObject({ lookChanged: true }));
   });
 });
 
