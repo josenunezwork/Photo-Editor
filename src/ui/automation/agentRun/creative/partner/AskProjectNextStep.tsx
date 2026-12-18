@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -50,7 +52,7 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   signal.throwIfAborted();
   let jobId = null as string | null;
   let heldOrdinal = null as number | null;
-  let targets: readonly { readonly documentRefId: string }[] = [];
+  let targets: readonly (Pick<ProjectMethodTarget, 'documentRefId'> & Partial<Pick<ProjectMethodTarget, 'headTileDocumentId' | 'revisionAtAdd' | 'versionCount'>>)[] = [];
   for (const job of jobs) {
     const ordinal = job.plan.projectMethod?.targets.findIndex(target => target.documentRefId === link.refId) ?? -1;
     if (ordinal >= 0) { jobId = job.id; heldOrdinal = ordinal; targets = job.plan.projectMethod?.targets ?? []; break; }
@@ -75,6 +77,16 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   signal.throwIfAborted();
   const settledOrdinals = new Set<number>();
   for (const record of [...readDecisions(project), ...readFixes(project)]) if (record.jobId === jobId) settledOrdinals.add(record.ordinal);
+  const refById = new Map(project.documents.map(doc => [doc.id, doc]));
+  for (const [ordinal, target] of targets.entries()) {
+    if (ordinal === heldOrdinal || settledOrdinals.has(ordinal)) continue;
+    const ref = refById.get(target.documentRefId);
+    if (!ref) continue;
+    const headChanged = target.headTileDocumentId !== undefined
+      && !matchesProjectPhotoHead(ref, { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd });
+    const versionsChanged = target.versionCount !== undefined && (ref.versions?.length ?? 0) !== target.versionCount;
+    if (headChanged || versionsChanged) settledOrdinals.add(ordinal);
+  }
   const runNotes = readNotes(project.id).find(job => job.jobId === jobId)?.notes ?? [];
   const step = askProjectNextStep({
     kept: true, undone: false, link: { projectId: project.id, refId: link.refId }, jobId, heldOrdinal, notes: runNotes, settledOrdinals,

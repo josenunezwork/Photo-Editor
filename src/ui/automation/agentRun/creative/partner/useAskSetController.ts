@@ -1117,9 +1117,10 @@ export function useAskSetController(options: {
   const sessionProjectIdRef = useRef<string | null>(null);
   const sessionStartedInProjectRef = useRef(false);
   /**
-   * The photo a repeat was pressed beside, while the editor (hub closed) showed it. The editor showing a photo of no
-   * project or of another project retires the repeat set, even while Ask's stale project scope still names its project.
-   * Closing the photo or showing another photo of the same project keeps it, so a group run under way is not lost.
+   * The photo a set (a repeat offer, or a typed set request) was started beside, while the editor (hub closed)
+   * showed it. The editor showing a photo of no project or of another project retires the set, even while Ask's
+   * stale project scope still names its project. Closing the photo or showing another photo of the same project
+   * keeps it, so a group run under way is not lost.
    */
   const repeatBesideDocRef = useRef<string | null>(null);
   const scopeRef = useRef<AskActiveScope>(scope);
@@ -2626,12 +2627,15 @@ export function useAskSetController(options: {
           besideDocId: repeatBesideDocRef.current,
         };
       }
-      // A repeat is pressed under the project photo shown in the editor, so it never started in project scope, even
-      // when Ask still carries the project's scope (Ask opened on the project, then the photo opened from Review).
-      // Counting it as project scope made the scope watcher below retire it the moment it showed: nothing appeared.
+      // A set started beside a project photo open in the editor (a repeat offer, or a typed set request) never
+      // started in project scope, even when Ask still carries the project's scope (Ask opened on the project, then
+      // the photo opened from Review). Counting it as project scope made the scope watcher below retire it the
+      // moment it showed: nothing appeared.
+      const startedBesideOpenPhoto = openDoc !== null && !editorState.hubOpen && chosenScope !== 'tabs'
+        && (Boolean(only) || (project !== null && linkedProjectId === project.id));
       const startedInProjectScope = chosenScope !== 'tabs'
-        && Boolean((projectScopeId && !(only && openDoc !== null)) || editorState.hubOpen || openDoc === null);
-      const besideDocId = only && openDoc !== null && !editorState.hubOpen && chosenScope !== 'tabs' ? openDoc.id : null;
+        && Boolean((projectScopeId && !startedBesideOpenPhoto) || editorState.hubOpen || openDoc === null);
+      const besideDocId = startedBesideOpenPhoto ? openDoc.id : null;
       sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       sessionStartedInProjectRef.current = startedInProjectScope;
       repeatBesideDocRef.current = besideDocId;
@@ -4975,7 +4979,7 @@ export function useAskSetController(options: {
       sessionProjectIdRef.current = pendingBinding.projectId;
       sessionStartedInProjectRef.current = pendingBinding.startedInProjectScope;
       repeatBesideDocRef.current = pendingBinding.besideDocId;
-      const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId);
+      const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId && item.deletedAt === undefined);
       if (pendingBinding.projectId !== null && (currentTargetProjectId() !== pendingBinding.projectId || !exists)) retire();
     }
   }, [beginSetLifecycleEvent, currentTargetProjectId, haltSetChanges, retire, stopEngineWork]);
@@ -5093,7 +5097,7 @@ export function useAskSetController(options: {
         hubProjectId: observedHubProjectId,
         startedInProjectScope: sessionStartedInProjectRef.current,
       });
-      const exists = observedProjects.some(item => item.id === boundProjectId);
+      const exists = observedProjects.some(item => item.id === boundProjectId && item.deletedAt === undefined);
       if (targetId !== boundProjectId || !exists) {
         retire();
       }
