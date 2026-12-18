@@ -1454,6 +1454,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx',
     'src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.tsx',
     'src/ui/automation/agentRun/creative/partner/regions/protectionCopy.ts',
+    // Ask's paused line opens the engine failure card on demand; on the generalImage/ prefix the card put agent-run in
+    // the image task's static closure, and in agent-run it was downloaded with Ask though only a paused engine draws it.
+    'src/ui/automation/agentRun/generalImage/EngineProblemFixRow.tsx',
+    'src/ui/automation/agentRun/generalImage/engineFailureView.ts',
+    'src/ui/automation/agentRun/generalImage/engineProblemFix.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-ask-surfaces', match: 'exact', path })),
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/photoToneCopy.ts' },
@@ -1569,8 +1574,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/engineDoorView.ts',
     'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts',
-    // Ask's engine live line reads the task's stage from it.
-    'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts',
     'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
