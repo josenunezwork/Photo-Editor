@@ -369,7 +369,7 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await user.keyboard('{Escape}');
   emptyView.unmount();
 
-  // Populated project with a previously opened photo shows Continue This Project, Find Outliers…, and clean tile details.
+  // Populated project with a previously opened photo shows Continue This Project and clean tile details.
   const openedRef: LibraryDocumentRef = {
     ...versionedDocument(),
     id: 'opened-1',
@@ -384,10 +384,8 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   renderDetail(shown);
 
   expect(screen.getByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue })).toBeTruthy();
-  const checkButton = screen.getByRole('button', { name: PROJECT_DETAIL_COPY.check });
-  await user.hover(checkButton);
-  expect(await screen.findByRole('tooltip', { name: PROJECT_DETAIL_COPY.checkTooltip })).toBeTruthy();
-  await user.unhover(checkButton);
+  // Find Outliers is retired on this page: the first row and the need-you lines took its place.
+  expect(screen.queryByRole('button', { name: 'Find Outliers…' })).toBeNull();
 
   // Tile details popover uses singular Rename Photo, dimensionText, Open in Editor, and omits Editable / Legacy snapshot.
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(openedRef.title) }));

@@ -312,7 +312,6 @@ const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
 const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
-const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -570,9 +569,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lastReviewCardBefore = useRef<string | null>(null);
   const exportReturnRef = useRef<ReviewExportReturn | null>(null);
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
-  const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
-  const catalogueOpen = catalogueProjectId === project.id;
-  const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
@@ -1023,7 +1019,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     change => void selection.undoMarks(change), selection.focusPhotos);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
@@ -1335,7 +1331,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = catalogueOpen || duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -3215,21 +3211,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
-      {catalogueOpen ? <Suspense fallback={null}><CatalogueCheckDialog project={project}
-        onClose={() => setCatalogueProjectId(null)}
-        onSelect={ids => {
-          tileCull.cancelFocus();
-          photoQuery.clear();
-          if (triageResult) clearProjectTriage();
-          selectProjectReviewPhotos(project.id, ids);
-          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
-          setCatalogueProjectId(null);
-        }}
-        onMakeConsistent={ids => {
-          rememberDialogOpener(catalogueTriggerRef.current);
-          setCatalogueProjectId(null);
-          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids, makeConsistent: true });
-        }} /></Suspense> : null}
       {resultWalk && resultRunJob && actions ? <Suspense fallback={null}><ResultWalk project={project} actions={actions} job={resultRunJob}
         stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
         titleOf={id => projectDocumentsById.get(id)?.title ?? id}
@@ -3549,17 +3530,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
-                  <button
-                    aria-haspopup="dialog"
-                    className={TOOLBAR_GHOST}
-                    onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
-                    ref={catalogueTriggerRef}
-                    type="button"
-                  >
-                    {PROJECT_DETAIL_COPY.check}
-                  </button>
-                </Tooltip>
                 {selectionToggle}
                 <ProjectGridShortcutsButton />
               </div>
