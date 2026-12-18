@@ -46,6 +46,30 @@ describe('the tile seats of the first row, Not This One and Remember this', () =
     expect(renderTile(photo('b'), 'ready').container.querySelector('[data-usual-choice]')).toBeNull();
   });
 
+  it('draws the first row\'s compact tile with a one-line caption and the name across the whole width', () => {
+    const { container } = renderTile(photo('a'), 'ready', { triageReason: 'Spot check', compact: true });
+    const caption = container.querySelector<HTMLElement>('[data-project-triage-reason]')!;
+    // One 24 px line straight above the name, where the grid's tile keeps a two-line box for its longer reasons.
+    expect(caption.className.split(' ')).toEqual(expect.arrayContaining(['h-6', 'truncate', 'px-0.5']));
+    expect(caption.className).not.toContain('line-clamp-2');
+    expect(caption.title).toBe('Spot check');
+    const footer = container.querySelector<HTMLElement>('[data-project-doc-footer]')!;
+    expect(footer.className.split(' ')).toEqual(expect.arrayContaining(['mt-1', 'px-0.5', 'group-hover:pr-6', 'group-focus-within:pr-6', 'has-[[aria-expanded=true]]:pr-6']));
+    expect(footer.className.split(' ')).not.toContain('mt-2');
+    // The details button lies over the footer's right end, out of the name's way.
+    const details = footer.querySelector<HTMLElement>(`button[aria-label="${PROJECT_GRID_COPY.details('a.png')}"]`)!;
+    expect(details.parentElement!.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0.5']));
+    expect(details.parentElement!.parentElement).toBe(footer);
+    cleanup();
+
+    const plain = renderTile(photo('b'), 'ready', { triageReason: 'Spot check' }).container;
+    expect(plain.querySelector<HTMLElement>('[data-project-triage-reason]')!.className.split(' ')).toEqual(expect.arrayContaining(['h-10', 'line-clamp-2', 'px-1.5']));
+    const plainFooter = plain.querySelector<HTMLElement>('[data-project-doc-footer]')!;
+    expect(plainFooter.className.split(' ')).toEqual(expect.arrayContaining(['mt-2', 'gap-1.5', 'px-1.5']));
+    expect(plainFooter.className).not.toContain('pr-6');
+    expect(plainFooter.querySelector<HTMLElement>(`button[aria-label="${PROJECT_GRID_COPY.details('b.png')}"]`)!.parentElement).toBe(plainFooter);
+  });
+
   it('draws a corner control and a state word only when the page gives them', () => {
     const press = vi.fn();
     const { container } = renderTile(photo('a'), 'held', { corner: <button type="button" onClick={press}>Not This One</button>, lookStateWord: 'Set aside' });

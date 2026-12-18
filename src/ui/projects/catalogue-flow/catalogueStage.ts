@@ -380,6 +380,15 @@ export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
     || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
 }
 
+/**
+ * The header's Looks… is the page's filled button only while the band offers no step of its own. A band that says
+ * Stop, Review, Apply or Suggest a Look is the line the person is reading: its tinted button is then the strongest on
+ * the page, and Looks… beside it stays plain instead of outshining it.
+ */
+export function catalogueHeaderLooksFills(stage: CatalogueStage): boolean {
+  return !catalogueBandFillsPrimary(stage) && !(catalogueBandShown(stage) && stage.primary !== undefined);
+}
+
 /** Where the failures of one running export sit among its photos, read from the counts each progress report carries. */
 export interface ExportFailureTrail {
   readonly processed: number;

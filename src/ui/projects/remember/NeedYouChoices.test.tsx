@@ -6,7 +6,7 @@ import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { ProjectMethodNeedCheckGroups } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
-import { RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
+import { BUSY_FULL, RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
 import { pageChoiceOrdinals } from './catalogueResolveGroup';
 import { NEED_YOU_CHOICES_COPY as COPY } from './needYouChoicesCopy';
 import { NeedYouChoices } from './NeedYouChoices';
@@ -34,6 +34,10 @@ describe('NeedYouChoices', () => {
     expect(pressed('keep-own-size')?.textContent).toBe(COPY.working);
     expect(pressed('smaller-result')?.getAttribute('aria-disabled')).toBe('true');
     expect(pressed('smaller-result')?.disabled).toBe(false);
+    // The one working keeps its full strength (it is busy and refused at once); the one it holds back only dims.
+    expect(pressed('keep-own-size')?.getAttribute('aria-busy')).toBe('true');
+    expect(pressed('keep-own-size')?.className).toContain(BUSY_FULL);
+    expect(pressed('smaller-result')?.getAttribute('aria-busy')).toBeNull();
     fireEvent.click(pressed('smaller-result')!);
     fireEvent.click(pressed('keep-own-size')!);
     expect(onChoose).not.toHaveBeenCalled();

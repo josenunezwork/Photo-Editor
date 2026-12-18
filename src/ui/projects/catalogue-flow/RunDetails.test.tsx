@@ -26,6 +26,8 @@ const input = (patch: Partial<RunDetailsInput> = {}): RunDetailsInput => ({
   photos: 200, ready: 153, measured: null, needYou: 11, kept: 0, decided: 0, leftAlone: 36, results: 4, evidence: rows(4), ...patch,
 });
 const itemText = (item: HTMLElement) => (item.textContent ?? '').replace(/\s*·\s*$/, '').trim();
+/** The opened list sets each name on its own line, so each starts with a capital. */
+const lineCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 describe('RunSummary', () => {
   it('draws the heading, the counts, where the results were made and the full-size sentence', () => {
@@ -79,7 +81,11 @@ describe('NotLookedAfter', () => {
   it('opens the whole list of 19 with Show, in order and in these words, and closes it with Show Less', async () => {
     render(<NotLookedAfter input={input()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
-    expect(screen.getAllByRole('listitem').map(itemText)).toEqual(ALL_19);
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(ALL_19.map(lineCase));
+    // Nineteen names are a list, one name to a line with no dots between, not one run-on sentence.
+    const list = screen.getByRole<HTMLElement>('list');
+    expect(list.dataset.runDetailsList).toBe('lines');
+    expect(list.textContent).not.toContain('·');
     expect(screen.queryByText(/and 16 more/)).toBeNull();
     const less = screen.getByRole('button', { name: 'Show Less' });
     expect(less.getAttribute('aria-expanded')).toBe('true');
@@ -101,7 +107,7 @@ describe('NotLookedAfter', () => {
     await userEvent.click(button());
     const items = screen.getAllByRole('listitem');
     expect(items.map(item => item.classList.contains('mo-reveal'))).toEqual(ALL_19.map((_, index) => index >= 3));
-    expect(items.every(item => item.classList.contains('inline'))).toBe(true);
+    expect(items.some(item => item.classList.contains('inline'))).toBe(false);
     expect(button().className).toBe(GHOST);
     expect(label().dataset.reserve).toBe('Show');
     expect(button().textContent).toBe('Show Less');
@@ -116,6 +122,9 @@ describe('NotLookedAfter', () => {
     render(<NotLookedAfter input={input({ evidence: rows(4, { notChecked: ['tone-shifted', 'shadow-wrong'] }) })} />);
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(document.querySelector('.mo-reveal')).toBeNull();
+    // Two names stay one short sentence: no lines for a list that fits one.
+    expect(screen.getByRole<HTMLElement>('list').dataset.runDetailsList).toBe('true');
+    expect(screen.getByRole('list').textContent).toBe('True colour · the shadow');
   });
 
   it('is reached and worked by keyboard alone, and the button keeps focus', async () => {
@@ -147,7 +156,8 @@ describe('NotLookedAfter', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
     const items = screen.getAllByRole('listitem').map(itemText);
     expect(items).toHaveLength(18);
-    expect(items).not.toContain('the picture’s size');
+    expect(items).toContain('The space around the product');
+    expect(items).not.toContain('The picture’s size');
   });
 
   it('shows a short list whole, with no Show, and draws nothing at all when the rows leave nothing', () => {

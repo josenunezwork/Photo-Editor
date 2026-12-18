@@ -128,7 +128,8 @@ it('wears the band line recipe packed from the left, and seats the box and Forge
   const row = view.container.querySelector<HTMLElement>('[data-remember-line]')!;
   expect(row.className).toBe(BAND_LINE.replace(' justify-between', ''));
   const seat = box().closest('label')!.parentElement!;
-  expect(seat.className).toContain('min-w-[8.5rem]');
+  // 110 px: the measured width of the box with its label. A wider floor showed as a gap between the sentence and the box.
+  expect(seat.className).toContain('min-w-[6.875rem]');
   expect(seat.className).toContain('shrink-0');
   show({ state: 'on' });
   expect(screen.getByRole('button', { name: 'Forget' }).parentElement).toBe(seat);

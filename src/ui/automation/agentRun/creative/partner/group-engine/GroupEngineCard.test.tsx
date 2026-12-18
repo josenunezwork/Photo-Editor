@@ -368,6 +368,14 @@ describe('GroupEngineCard: marks and motion around the words', () => {
   const phaseElement = () => document.querySelector<HTMLElement>('[data-group-engine-phase]')!;
   const marks = () => document.querySelectorAll('[data-energy-mark]');
 
+  it.each(PHASES)('leaves the fill, the rule and the inset to the strip it is seated in: %s', (phase, overrides) => {
+    mount(makeView({ phase, ...overrides }));
+    const classes = cardElement().className.split(' ');
+    // A second frame inside the strip's own showed as a doubled margin and two rules; full width lets the sentences wrap.
+    expect(classes).toEqual(expect.arrayContaining(['w-full', 'min-w-0']));
+    expect(classes.filter(name => /^(bg-|border|p[xy]?-|shrink-0$)/.test(name))).toEqual([]);
+  });
+
   it.each(PHASES)('a mark turns only while the image engine works: %s', (phase, overrides) => {
     mount(makeView({ phase, ...overrides }));
     const working = phase === 'first-sending' || phase === 'rest-sending';

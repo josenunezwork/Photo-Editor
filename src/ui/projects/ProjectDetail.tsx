@@ -11,7 +11,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -205,6 +205,7 @@ import { useProjectOpenSessionWorkflow } from './useProjectOpenSessionWorkflow';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
+import { useLostFocusLanding } from './useLostFocusLanding';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
@@ -1129,6 +1130,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
+  // A control that takes itself away when pressed (Not This One, Put Back, Use Originals, a finished Keep) leaves focus on the page, not on <body>.
+  useLostFocusLanding(tileCull.paneRef);
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
@@ -2765,6 +2768,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
   // ends `lookProposalShown`.
   const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
+  // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
+  const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
   const refusedAddFolder: ProjectOptionsAction = {
     key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
@@ -2964,7 +2969,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
-  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size) => {
+  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size, compact = false) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
@@ -3000,7 +3005,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
-        showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
+        showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
           onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
@@ -3306,7 +3311,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   return (
     <div
-      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      // The scrollbar's lane is kept on a short page too, so the header and the band sit at one right edge in every project.
+      className="relative min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]"
       style={{
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
@@ -3573,7 +3579,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, methodsRefusal)}
-                className={bandFillsPrimary ? HEADER_SECONDARY : HEADER_PRIMARY}
+                className={headerLooksFilled ? HEADER_PRIMARY : HEADER_SECONDARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
                 onBlur={() => { methodsHintAfterClose.current = false; }}
@@ -3813,8 +3819,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
       {filterActive && (visibleDocuments.length > 0 || offerRemoveRejects) ? (
         <div
-          className="mt-2 flex flex-wrap items-center gap-2 rounded bg-input px-2.5 py-1.5"
-          data-doc-batch-bar="true"
+          // The filled bar frames a group: the actions with the sentence about rejects. One export button alone is not
+          // a group, and inside the fill it read as an empty bar, so it stands on the page by itself.
+          className={`mt-2 flex flex-wrap items-center gap-2${offerRemoveRejects ? ' rounded bg-input px-2.5 py-1.5' : ''}`}
+          data-doc-batch-bar={offerRemoveRejects ? 'true' : 'lone'}
         >
           {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -4003,7 +4011,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
           // The lazy seat drops the row's photo type; the view holds this page's photos.
-          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) })}
+          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) }, true)}
           onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
         <div
           className="mt-1.5 grid items-start gap-2"

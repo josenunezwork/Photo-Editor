@@ -1,7 +1,7 @@
 import { useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Terminal, Trash2, type LucideIcon } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
@@ -45,6 +45,8 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
   'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat,
+  // The same glyphs their dialogs lead with.
+  'command-line-copy': Terminal, 'command-line-results': FolderOpen,
 };
 
 function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {

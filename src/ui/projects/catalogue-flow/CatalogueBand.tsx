@@ -494,7 +494,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
     {...busyRefusal(exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
-    : primary ? <Tooltip content={heldReason ?? (runView ? PROJECT_CARD_COPY.viewWaiting : primary.label)} side="top"><button type="button" className={fill}
+    // The tooltip is for the reason a held button gives; with none it would only repeat the label under the pointer.
+    : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
     data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
     data-project-method-review-open={(primary.kind === 'waiting' || runView) && waitingDestination?.kind === 'review' ? 'true' : undefined}
@@ -522,7 +523,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       }
     }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
-  const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason ?? primary.keep.label} side="top"><button type="button" className={TINTED}
+  const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={TINTED}
     aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true"
     {...busyRefusal(disabled, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
 

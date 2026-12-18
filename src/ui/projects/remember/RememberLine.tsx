@@ -42,8 +42,9 @@ export function RememberLine({ choice, photos, runs, state, onRemember, onForget
         : state === 'failed' ? <ProjectLineGlyph className="text-danger" kind="alert" /> : null}
       <p className="min-w-0 truncate tabular-nums" id={sentence} role="status">{text}</p>
     </div>
-    {/* One seat with a floor as wide as the box and its label: Forget lands on the right edge the box had, not to its left. */}
-    <div className="flex min-w-[8.5rem] shrink-0 justify-end">
+    {/* One seat with a floor as wide as the box and its label (16 px box, 8 px gap, the 85 px words: 110 px measured), so
+        Forget lands on the right edge the box had and no spare room opens between the sentence and the box. */}
+    <div className="flex min-w-[6.875rem] shrink-0 justify-end">
       {state === 'on'
         // Not described by the sentence: it has just been announced, and focus arriving here would read it a second time.
         ? <button className={`${GHOST} mo-reveal`} data-remember-control="forget" onClick={onForget} ref={forget} type="button">{COPY.forget}</button>

@@ -45,6 +45,12 @@ describe('project button recipes', () => {
     expect(classes(styles.RESERVE_LABEL)).toEqual(expect.arrayContaining(['inline-grid', 'after:invisible', 'after:h-0', 'after:content-[attr(data-reserve)]']));
   });
 
+  it('keeps a busy button at full strength with a selector stronger than the one that dims a refused button', () => {
+    // `aria-disabled:opacity-50` is one attribute on the class; both variants stacked are two, so this wins wherever it is written.
+    expect(styles.BUSY_FULL).toBe('aria-busy:aria-disabled:opacity-100');
+    for (const name of ['PRIMARY', 'SECONDARY_LIFTED'] as const) expect(classes(styles[name]), name).toContain('aria-disabled:opacity-50');
+  });
+
   it('uses the bare radius and never an opacity modifier on a colour token', () => {
     for (const [name, recipe] of recipes) {
       expect(recipe, name).not.toContain('rounded-md');

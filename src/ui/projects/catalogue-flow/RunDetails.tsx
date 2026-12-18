@@ -44,9 +44,12 @@ export function NotLookedAfter({ input }: Readonly<{ input: RunDetailsInput }>) 
     <h3 id={heading} className={HEADING}>{COPY.notLookedAfter}</h3>
     <div className="flex items-start gap-2">
       <div id={body} className="min-w-0 flex-1">
-        {all ? <ul role="list" data-run-details-list="true">
-          {/* Only the names Show adds fade in: the first three were already on the page, in the short form. */}
-          {phrases.map((phrase, index) => <li key={phrase} className={index < NAMED ? 'inline' : 'mo-reveal inline'}>
+        {all && more > 0 ? <ul role="list" data-run-details-list="lines">
+          {/* The opened list is long (up to nineteen names), so each name has its own line instead of one run-on
+              sentence. Only the names Show adds fade in: the first three were already on the page, in the short form. */}
+          {phrases.map((phrase, index) => <li key={phrase} className={index < NAMED ? undefined : 'mo-reveal'}>{sentenceCase(phrase)}</li>)}
+        </ul> : all ? <ul role="list" data-run-details-list="true">
+          {phrases.map((phrase, index) => <li key={phrase} className="inline">
             {index === 0 ? sentenceCase(phrase) : phrase}
             {index < phrases.length - 1 ? <span aria-hidden="true"> · </span> : null}
           </li>)}

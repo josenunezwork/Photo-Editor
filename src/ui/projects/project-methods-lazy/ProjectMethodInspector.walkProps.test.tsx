@@ -5,7 +5,7 @@ import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { MOTION_MS } from '@/ui/primitives/motion';
-import { KEY_CAP } from '@/ui/projects/projectButtonStyles';
+import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
 
 // The pixels themselves are covered by the inspector's own tests; here only what is on screen matters.
 vi.mock('./ProjectMethodInspectorViewport', () => ({
@@ -58,6 +58,8 @@ describe('ProjectMethodInspector walk props', () => {
     render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} position="Spot check 4 of 13" />);
     expect(await screen.findByRole('button', { name: 'Not This One' })).toBeTruthy();
     expect(screen.getByText('Spot check 4 of 13')).toBeTruthy();
+    // The dialog itself takes focus when the result under it changes; it draws no ring round the whole look-through.
+    expect(screen.getByRole('dialog').className.split(' ')).toContain('outline-none');
     expect(screen.getAllByText(labels.help).length).toBeGreaterThan(0);
     expect(textNodes().filter(text => /Hold/.test(text))).toEqual([]);
   });
@@ -124,6 +126,8 @@ describe('ProjectMethodInspector walk props', () => {
     expect(button(COPY.keep)).toBe(keep);
     expect(keep.getAttribute('aria-busy')).toBe('true');
     expect(keep.getAttribute('aria-disabled')).toBe('true');
+    // Busy and refused at once: the recipe would dim it and the ring with it, so it carries the full-strength exception.
+    expect(keep.className).toContain(BUSY_FULL);
     // The word stays in the button, unseen, so the button is as wide as before; the ring is the 12 px one for a filled button.
     expect(word.isConnected).toBe(true);
     expect(word.className).toBe('invisible');

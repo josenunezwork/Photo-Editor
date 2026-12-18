@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SECTION_HEADING } from '@/ui/projects/projectButtonStyles';
-import { FIRST_ROW_TILE_WIDTH, FirstRow } from './FirstRow';
+import { FIRST_ROW_TILE_MIN_WIDTH, FIRST_ROW_TILE_WIDTH, FirstRow } from './FirstRow';
 import type { FirstRowMode, FirstRowView } from './useFirstRow';
 
 afterEach(cleanup);
@@ -47,16 +47,21 @@ describe('FirstRow: the row', () => {
     expect(boxes.map(box => box.style.getPropertyValue('--mo-i'))).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
     for (const box of boxes) {
       expect(box.className.split(' ')).toContain('mo-reveal');
-      expect(box.style.width).toBe('104px');
+      // The line's columns size the tile, so it can give way in a narrow pane.
+      expect(box.style.width).toBe('');
+      expect(box.className.split(' ')).toContain('min-w-0');
       expect(all(box, '[data-tile]')).toHaveLength(1);
       expect(all(box, '[data-caption]')).toHaveLength(1);
     }
     expect(all(section!, '[data-caption]').map(caption => caption.textContent)).toEqual(CAPTIONS);
-    // One wrapping line with 8 px between tiles: ten tiles are 1,112 px.
+    // One line that never wraps, 8 px between tiles: a column per tile, each from 99 to 104 px, scrolling sideways below that.
     const line = section!.querySelector<HTMLElement>('[data-first-row-tiles]')!;
-    expect(line.className).toContain('flex-wrap');
-    expect(line.className).toContain('gap-2');
+    expect(line.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-2', 'overflow-x-auto', 'overflow-y-hidden']));
+    expect(line.className).not.toContain('flex-wrap');
+    expect(line.style.gridTemplateColumns).toBe('repeat(10, minmax(99px, 104px))');
     expect(FIRST_ROW_TILE_WIDTH * 10 + 8 * 9).toBe(1112);
+    // Ten tiles at their narrowest fit the project pane of a 1280 px window (1,070 px).
+    expect(FIRST_ROW_TILE_MIN_WIDTH * 10 + 8 * 9).toBeLessThanOrEqual(1070);
 
     const divider = section!.querySelector<HTMLElement>('[data-first-row-divider]')!;
     expect(divider.textContent).toBe('the other 146');
@@ -70,6 +75,7 @@ describe('FirstRow: the row', () => {
     const { section } = draw(viewOf('row', { ready: 8 }, 8));
     expect(screen.getByRole('heading').textContent).toBe('8 ready · look at the first row');
     expect(all(section!, '[data-first-row-tile]')).toHaveLength(8);
+    expect(section!.querySelector<HTMLElement>('[data-first-row-tiles]')!.style.gridTemplateColumns).toBe('repeat(8, minmax(99px, 104px))');
     expect(section!.querySelector('[data-first-row-divider]')).toBeNull();
     expect(section!.textContent).not.toContain('the other');
   });

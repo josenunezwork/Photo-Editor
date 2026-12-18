@@ -1,6 +1,6 @@
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
-import { RESERVE_LABEL, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
+import { BUSY_FULL, RESERVE_LABEL, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import type { PageChoice } from './catalogueResolveGroup';
 import { NEED_YOU_CHOICES_COPY as COPY } from './needYouChoicesCopy';
@@ -26,7 +26,7 @@ export function NeedYouChoices({ keepOwnSize, smallerResult, busy, disabled, onC
     if (count <= 0) return null;
     const working = busy === choice;
     const reason = refused && !working ? COPY.busyRefusal : null;
-    return <button key={action} type="button" className={SECONDARY_LIFTED} data-need-you-action={action}
+    return <button key={action} type="button" className={`${SECONDARY_LIFTED} ${BUSY_FULL}`} data-need-you-action={action}
       aria-busy={working ? 'true' : undefined}
       aria-label={reason === null ? undefined : refusedProjectControlName(label, reason)}
       {...busyRefusal(refused, () => onChoose(choice), reason ?? undefined)}>

@@ -21,7 +21,11 @@ export interface GroupEngineCardProps {
 }
 
 const THUMBNAILS = 6;
-const CARD = 'grid shrink-0 gap-1.5 border-b border-border bg-panel-raised px-3 py-2 text-[12px] leading-4 text-primary';
+/**
+ * No frame of its own: the strip it is seated in (the set review's engine line) already draws the fill, the rule under
+ * it and the inset, and a second set showed as a doubled margin and two rules. Full width, so its sentences wrap.
+ */
+const CARD = 'grid w-full min-w-0 gap-1.5 text-[12px] leading-4 text-primary';
 const ROW = 'flex flex-wrap items-center gap-2';
 const THUMB = 'mo-reveal h-10 w-10 shrink-0 rounded bg-input';
 /** The sentence of a wait, behind the mark that turns while the image engine works. */
