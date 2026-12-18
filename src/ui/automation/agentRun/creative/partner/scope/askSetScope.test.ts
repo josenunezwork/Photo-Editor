@@ -28,7 +28,7 @@ const shownOf = (name: PhotoName | null): AskShownPhoto =>
   name === null ? { kind: 'none' } : { kind: 'photo', documentId: name, projectId: PHOTO_PROJECT[name] };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The oracle: the shipped decisions, copied from `resolveLiveSetProjectId` (askSetProjectScope), `resolveAskScope` (askSetProjectScope), the scope watcher and
+// The oracle: the shipped decisions, copied from the since-removed `resolveLiveSetProjectId` and `resolveAskScope`, the scope watcher and
 // the binding lines of `runPreparation` (useAskSetController), and `targetMatches` (AskSetRuntime). Inputs keep the
 // shipped names. Deleted with the last known-wrong row, once a target rule set replaces `as-shipped`.
 // ---------------------------------------------------------------------------------------------------------------------
@@ -533,5 +533,44 @@ describe('as-shipped readers', () => {
       expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'unshown')).toEqual(live);
       expect(judgeAskSet({ kind: 'tabs' }, factsOf(w), 'as-shipped', 'action')).toEqual(live);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The named cases the old resolvers' own test pinned (askSetProjectScope.test.ts), now asked of this module.
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('the old resolvers\' named cases', () => {
+  it('an open photo in the editor is always photo, whatever project scope came before', () => {
+    expect(askActiveScope(factsOf(at({ shown: 'u1' })), null)).toBe('photo');
+    for (const last of ['project', 'selection', 'tabs'] as const) {
+      expect(askActiveScope(factsOf(at({ shown: 'u1', remembered: P, seated: last === 'project' ? P : null })), last)).toBe('photo');
+    }
+  });
+
+  it('a project in the hub is a project scope, even with a photo behind the hub; no project means photo', () => {
+    expect(askActiveScope(factsOf(at({ shown: 'u1', hubOpen: true, remembered: P })), null)).toBe('project');
+    expect(askActiveScope(factsOf(at({ hubOpen: true, seated: P })), 'selection')).toBe('selection');
+    expect(askActiveScope(factsOf(at({ hubOpen: true })), null)).toBe('photo');
+  });
+
+  it('a set started in the hub closes when a photo shows in the editor, of its project or of none', () => {
+    for (const shown of ['u1', 'd1'] as const) {
+      expect(judgeAskSet(hubOn(P), factsOf(at({ shown, remembered: P })))).toEqual({ action: 'close', reason: 'photo-opened-over-hub-set' });
+    }
+  });
+
+  it('a set started beside a photo never falls back to the remembered hub project for a photo of no project', () => {
+    expect(judgeAskSet(besideOn('d1', P, 'typed'), factsOf(at({ shown: 'u1', remembered: P })))).toEqual({ action: 'close', reason: 'photo-of-no-project' });
+  });
+
+  it('a set started beside a photo stays with its photo\'s project over another remembered hub project', () => {
+    expect(judgeAskSet(besideOn('d1', P, 'typed'), factsOf(at({ shown: 'd1', remembered: Q })))).toEqual({ action: 'keep', reason: 'photo-of-project' });
+  });
+
+  it('in the hub, the seated project is the set\'s project, over the remembered one', () => {
+    const hub = at({ hubOpen: true, seated: Q, remembered: P });
+    expect(judgeAskSet(hubOn(Q), factsOf(hub))).toMatchObject({ action: 'keep' });
+    expect(judgeAskSet(hubOn(P), factsOf(hub))).toEqual({ action: 'close', reason: 'seated-on-other-project' });
   });
 });

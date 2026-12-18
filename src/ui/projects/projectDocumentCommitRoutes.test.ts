@@ -1,19 +1,24 @@
 import { readFileSync, readdirSync } from 'node:fs';
+import { posix } from 'node:path';
 import { expect, it } from 'vitest';
 
 // The Ask set controller's source files, relative to `src/`. Moving code out of the controller adds the new file
 // here, so its Keep and Undo writes cannot leave these checks' sight by changing file. Every `useAskSet*` source file
-// in the folder must be listed; a file with another name is listed by hand when code moves into it.
+// in the folder, `useDeferredAskSet` and every file under `scope/` must be listed, with the `useRealUnmount` hook the
+// controller's teardown runs through; a file with another name is listed by hand when code moves into it.
 const ASK_SET_FOLDER = 'ui/automation/agentRun/creative/partner';
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
+const ASK_SET_SOURCE_FILES = [
+  'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
+  '../../../../hooks/useRealUnmount.ts',
+];
 /** Stands in for a path in the table below: the pattern must match inside one of the Ask set source files. */
 const ASK_SET_SOURCES = 'the Ask set controller source files';
 
 function askSetSourcePaths(): string[] {
   const unlisted = readdirSync(new URL(`../../${ASK_SET_FOLDER}/`, import.meta.url), { recursive: true, encoding: 'utf8' })
-    .filter(path => /(?:^|\/)useAskSet\w*\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
-  expect(unlisted, 'useAskSet* files missing from ASK_SET_SOURCE_FILES').toEqual([]);
-  return ASK_SET_SOURCE_FILES.map(file => `${ASK_SET_FOLDER}/${file}`);
+    .filter(path => /^(?:(?:.*\/)?useAskSet\w*|useDeferredAskSet|scope\/[^/]+)\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'set source files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+  return ASK_SET_SOURCE_FILES.map(file => posix.normalize(`${ASK_SET_FOLDER}/${file}`));
 }
 
 it.each([

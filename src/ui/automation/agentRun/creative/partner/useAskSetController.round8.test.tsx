@@ -242,8 +242,12 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
 
 // The set controller's source files, relative to this folder. Moving code out of the controller adds the new file
 // here, so a lifecycle marker cannot leave this check's sight by changing file. Every `useAskSet*` source file in the
-// folder must be listed; a file with another name is listed by hand when code moves into it.
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
+// folder, `useDeferredAskSet` and every file under `scope/` must be listed, with the `useRealUnmount` hook the
+// controller's teardown runs through; a file with another name is listed by hand when code moves into it.
+const ASK_SET_SOURCE_FILES = [
+  'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
+  '../../../../hooks/useRealUnmount.ts',
+];
 
 /**
  * Every set lifecycle path calls the one helper. The paths are found from the source, not listed by hand:
@@ -254,15 +258,20 @@ const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
 it('round 8: every path that resets the set, and Stop, goes through beginSetLifecycleEvent', () => {
   const folder = resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner');
   const unlisted = readdirSync(folder, { recursive: true, encoding: 'utf8' })
-    .filter(path => /(?:^|\/)useAskSet\w*\.tsx?$/u.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
-  expect(unlisted, 'useAskSet* files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+    .filter(path => /^(?:(?:.*\/)?useAskSet\w*|useDeferredAskSet|scope\/[^/]+)\.tsx?$/u.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'set source files missing from ASK_SET_SOURCE_FILES').toEqual([]);
   const sources = ASK_SET_SOURCE_FILES.map(file => readFileSync(resolve(folder, file), 'utf8'));
   // A callback's body runs to the next callback in the same file, or to the end of that file.
-  const callbacks = sources.flatMap(text => {
+  const callbacks = sources.flatMap((text, file) => {
     const starts = [...text.matchAll(/\n {2}const (\w+) = useCallback\(/gu)].map(match => ({ name: match[1]!, start: match.index! }));
-    return starts.map((callback, index) => ({ name: callback.name, body: text.slice(callback.start, starts[index + 1]?.start ?? text.length) }));
+    return starts.map((callback, index) => ({ file, name: callback.name, body: text.slice(callback.start, starts[index + 1]?.start ?? text.length) }));
   });
-  expect(new Set(callbacks.map(callback => callback.name)).size, 'callback names are unique across the source files').toBe(callbacks.length);
+  // Names are unique within a file; the deferred set's forwarders share the controller's names, so a lifecycle path's
+  // name must still pick out one callback across the files (checked below).
+  sources.forEach((_, file) => {
+    const names = callbacks.filter(callback => callback.file === file).map(callback => callback.name);
+    expect(new Set(names).size, `callback names are unique in ${ASK_SET_SOURCE_FILES[file]}`).toBe(names.length);
+  });
   const bodyOf = (index: number) => callbacks[index]!.body;
   const markers = [
     /reviewRevisionRef\.current \+= 1/u,
@@ -281,6 +290,7 @@ it('round 8: every path that resets the set, and Stop, goes through beginSetLife
     for (const marker of markers) expect(marker.test(outside), String(marker)).toBe(false);
   }
   expect([...paths].sort()).toEqual(['close', 'retire', 'runPreparation', 'stop', 'tearDownReplacedSet']);
+  for (const name of paths) expect(callbacks.filter(callback => callback.name === name), `${name} is one callback`).toHaveLength(1);
   // Round 11: the old set's teardown lives in one function, called from one place: runPreparation's commit point,
   // after its lifecycle moment and after its first read, so a new set stopped before then leaves the old set as it was.
   paths.delete('tearDownReplacedSet');

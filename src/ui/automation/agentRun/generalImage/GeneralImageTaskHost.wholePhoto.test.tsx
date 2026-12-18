@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -18,16 +18,20 @@ const REPO_ROOT = process.cwd();
 const SRC_ROOT = join(REPO_ROOT, 'src');
 
 // The Ask set controller's source files. Moving code out of the controller adds the new file here, so a whole-photo
-// approval cannot leave this scan's sight by changing file. Every `useAskSet*` source file in the folder must be
-// listed; a file with another name is listed by hand when code moves into it.
+// approval cannot leave this scan's sight by changing file. Every `useAskSet*` source file in the folder,
+// `useDeferredAskSet` and every file under `scope/` must be listed, with the `useRealUnmount` hook the controller's
+// teardown runs through; a file with another name is listed by hand when code moves into it.
 const ASK_SET_FOLDER = 'src/ui/automation/agentRun/creative/partner';
-const ASK_SET_SOURCE_FILES = ['useAskSetController.ts', 'useAskSetScope.ts'];
+const ASK_SET_SOURCE_FILES = [
+  'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
+  '../../../../hooks/useRealUnmount.ts',
+];
 
 function askSetSourcePaths(): string[] {
   const unlisted = readdirSync(join(REPO_ROOT, ASK_SET_FOLDER), { recursive: true, encoding: 'utf8' })
-    .filter(path => /(?:^|\/)useAskSet\w*\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
-  expect(unlisted, 'useAskSet* files missing from ASK_SET_SOURCE_FILES').toEqual([]);
-  return ASK_SET_SOURCE_FILES.map(file => `${ASK_SET_FOLDER}/${file}`);
+    .filter(path => /^(?:(?:.*\/)?useAskSet\w*|useDeferredAskSet|scope\/[^/]+)\.tsx?$/.test(path) && !path.includes('.test.') && !ASK_SET_SOURCE_FILES.includes(path));
+  expect(unlisted, 'set source files missing from ASK_SET_SOURCE_FILES').toEqual([]);
+  return ASK_SET_SOURCE_FILES.map(file => posix.normalize(`${ASK_SET_FOLDER}/${file}`));
 }
 
 function collectProdTsFiles(dir: string, out: string[] = []): string[] {
