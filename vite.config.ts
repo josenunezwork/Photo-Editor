@@ -644,6 +644,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
+  // The image-engine group in Ask: its driver, card and their words load with the set.
+  ...['GroupEngineCard.tsx', 'groupEngineCopy.ts', 'groupEngineFacts.ts', 'groupEngineSetPort.ts', 'useGroupEngineRun.ts']
+    .map(file => ({ chunk: 'agent-ask-set' as const, match: 'exact' as const, path: `src/ui/automation/agentRun/creative/partner/group-engine/${file}` as const })),
   // The set can offer a Look without loading its sample-review dialog or recipe builder, and the Look
   // dialog can read the mapping without loading set review.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
@@ -1126,6 +1129,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...[
     'FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/first-row/${file}` as const })),
+  // Remember this, Forget, and the look-version notes: reached through `import()` from the project page or from
+  // files already in this chunk. The page's own hook (useRememberedChoices.ts) and the order helper stay unpinned.
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/remember/' },
+  { chunk: 'project-methods', match: 'prefix', path: 'src/ui/projects/look-versions/' },
+  // The need-you row's line about a group sent to the image engine.
+  ...['GroupEngineBoardLine.tsx', 'groupEngineBoardCopy.ts', 'useLastGroupSend.ts']
+    .map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/group-engine/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
