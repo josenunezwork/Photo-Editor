@@ -61,6 +61,19 @@ describe('awake section', () => {
     expect(b.stopped).toEqual([100]);
   });
 
+  it('keeps the app alive while a hold is live, and not after its release or after stop', () => {
+    const a = setup();
+    expect(a.section.keepsAppAlive?.()).toBeNull();
+    const { id } = a.hold();
+    expect(a.section.keepsAppAlive?.()).toBe('work');
+    a.release(id);
+    expect(a.section.keepsAppAlive?.()).toBeNull();
+    const b = setup();
+    b.hold();
+    void b.section.stop?.();
+    expect(b.section.keepsAppAlive?.()).toBeNull();
+  });
+
   it('passes its smoke check and leaves no hold behind', () => {
     const { section, stopped } = setup();
     expect(section.smoke?.()).toEqual({ holdAndRelease: true });
