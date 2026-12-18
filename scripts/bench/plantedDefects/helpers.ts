@@ -13,6 +13,8 @@ import {
   type LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
 import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalSam';
+import type { GeneralImageMethodRecipeCheck } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { GeneralImageMethodParameter } from '@/lib/automation/generalImage/methodTypes';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { deltaE2000Lab, encodeLinear, labToLinearRgb, srgb8ToLab } from '@/lib/marketplace/color';
 import { BACKDROPS, drawScene, SCENE_NAMES, type DrawnScene } from '../../laneCheck/photoScenes.mjs';
@@ -96,6 +98,60 @@ export interface UncaughtPlantedRecord {
   readonly kind: DefectKindId;
   readonly defectClass: string;
   readonly params: PlantedTrialParams;
+}
+
+export type FrameConfirmPlantKind = 'offset-past-limit' | 'scale-past-limit';
+
+export interface FrameConfirmPlantParams {
+  readonly kind: FrameConfirmPlantKind;
+  readonly axis?: 'x' | 'y';
+  readonly sign: 1 | -1;
+}
+
+export type FrameConfirmPlantResult =
+  | {
+      readonly status: 'planted';
+      readonly candidate: LocalMethodCandidate;
+      readonly tolerance: number;
+      readonly delta: number;
+      readonly baseFill?: number;
+      readonly factor?: number;
+    }
+  | { readonly status: 'no-limit' }
+  | { readonly status: 'clipped-frame'; readonly baseFill: number; readonly targetFill: number };
+
+/** Reads the numeric `tolerance` for `subject-position` or `subject-fill` from a look's checks, or `null` if absent. */
+export function readLookCheckTolerance(
+  look: RecipeLook,
+  metric: 'subject-position' | 'subject-fill',
+): number | null {
+  const entry = look.artifact.checks.find(
+    (c): c is Extract<GeneralImageMethodRecipeCheck, { metric: 'subject-position' | 'subject-fill' }> =>
+      c.metric === metric,
+  );
+  if (!entry) return null;
+  const { tolerance } = entry;
+  if (typeof tolerance === 'number') {
+    return Number.isFinite(tolerance) ? tolerance : null;
+  }
+  const paramName = tolerance.parameter;
+  const param = look.parameters.find(
+    (p): p is Extract<GeneralImageMethodParameter, { type: 'number' }> =>
+      p.type === 'number' && p.name === paramName,
+  );
+  return param && Number.isFinite(param.default) ? param.default : null;
+}
+
+/** Limiting-axis fraction of the output frame occupied by the candidate's placed subject box. */
+export function measureCandidateFill(candidate: LocalMethodCandidate): number {
+  const { placedBox } = candidate.transform;
+  const left = Math.max(0, placedBox.left);
+  const right = Math.min(candidate.width, placedBox.right);
+  const top = Math.max(0, placedBox.top);
+  const bottom = Math.min(candidate.height, placedBox.bottom);
+  const fillX = Math.max(0, right - left) / candidate.width;
+  const fillY = Math.max(0, bottom - top) / candidate.height;
+  return Math.max(fillX, fillY);
 }
 
 export interface KindResult {
@@ -433,6 +489,109 @@ export function plantDefectOnDraft(base: PassingBaseCase, params: PlantedTrialPa
     deferredRaster: original.deferredRaster
       ? { ...original.deferredRaster, cleanedRgba }
       : undefined,
+  };
+}
+
+/**
+ * Plants a framing confirmation transform sized directly from the look's own tolerance checks:
+ * `offset-past-limit` shifts by `(subject-position.tolerance + 0.01)` of frame width/height;
+ * `scale-past-limit` scales around the placed centre so fill changes by `(subject-fill.tolerance + 0.01)`.
+ * Returns `no-limit` when the look omits the matching check, or `clipped-frame` when scaling would clip the frame.
+ */
+export function plantFrameConfirmOnDraft(
+  base: PassingBaseCase,
+  params: FrameConfirmPlantParams,
+): FrameConfirmPlantResult {
+  const original = base.draft.candidate;
+  const pb = original.transform.placedBox;
+  const mask = original.mask.slice();
+  const baseClean = original.deferredRaster?.cleanedRgba ?? original.source.rgba;
+  const cleanedRgba = baseClean.slice();
+
+  if (params.kind === 'offset-past-limit') {
+    const tolerance = readLookCheckTolerance(base.look, 'subject-position');
+    if (tolerance === null) return { status: 'no-limit' };
+    const delta = tolerance + 0.01;
+    const axis = params.axis ?? 'x';
+    let transform = original.transform;
+    if (axis === 'x') {
+      const dx = params.sign * delta * original.width;
+      transform = {
+        ...original.transform,
+        translateX: original.transform.translateX + dx,
+        placedBox: { ...pb, left: pb.left + dx, right: pb.right + dx },
+      };
+    } else {
+      const dy = params.sign * delta * original.height;
+      transform = {
+        ...original.transform,
+        translateY: original.transform.translateY + dy,
+        placedBox: { ...pb, top: pb.top + dy, bottom: pb.bottom + dy },
+      };
+    }
+    return {
+      status: 'planted',
+      tolerance,
+      delta,
+      candidate: {
+        ...original,
+        mask,
+        transform,
+        deferredRaster: original.deferredRaster
+          ? { ...original.deferredRaster, cleanedRgba }
+          : undefined,
+      },
+    };
+  }
+
+  const tolerance = readLookCheckTolerance(base.look, 'subject-fill');
+  if (tolerance === null) return { status: 'no-limit' };
+  const delta = tolerance + 0.01;
+  const baseFill = measureCandidateFill(original);
+  const targetFill = baseFill + params.sign * delta;
+  if (baseFill <= 0 || targetFill <= 0 || targetFill > 1) {
+    return { status: 'clipped-frame', baseFill, targetFill };
+  }
+  const factor = targetFill / baseFill;
+  const cx = (pb.left + pb.right) / 2;
+  const cy = (pb.top + pb.bottom) / 2;
+  const halfW = ((pb.right - pb.left) / 2) * factor;
+  const halfH = ((pb.bottom - pb.top) / 2) * factor;
+  const nextBox = {
+    left: cx - halfW,
+    right: cx + halfW,
+    top: cy - halfH,
+    bottom: cy + halfH,
+  };
+  if (
+    nextBox.left < 0
+    || nextBox.right > original.width
+    || nextBox.top < 0
+    || nextBox.bottom > original.height
+  ) {
+    return { status: 'clipped-frame', baseFill, targetFill };
+  }
+  const transform = {
+    ...original.transform,
+    scale: original.transform.scale * factor,
+    translateX: cx - (cx - original.transform.translateX) * factor,
+    translateY: cy - (cy - original.transform.translateY) * factor,
+    placedBox: nextBox,
+  };
+  return {
+    status: 'planted',
+    tolerance,
+    delta,
+    baseFill,
+    factor,
+    candidate: {
+      ...original,
+      mask,
+      transform,
+      deferredRaster: original.deferredRaster
+        ? { ...original.deferredRaster, cleanedRgba }
+        : undefined,
+    },
   };
 }
 
