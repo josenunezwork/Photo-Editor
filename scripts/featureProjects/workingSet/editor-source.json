@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "06de53be7a9beb6af343bce7181aaa8441d2f530",
-  "editorRevision": "06de53be7a9beb6af343bce7181aaa8441d2f530",
+  "qualifiedBase": "024dc96ee177729eb14d503eaf5b98735abdeb17",
+  "editorRevision": "024dc96ee177729eb14d503eaf5b98735abdeb17",
   "files": [
     {
       "path": "index.html",
@@ -17931,8 +17931,8 @@
     },
     {
       "path": "src/ui/panels/properties/custom/FillBar.tsx",
-      "sha256": "56f3e82a29ea2d53282d256bd051b6c5e4bc3cf7b55451e1e83ee74dce9f25c9",
-      "bytes": 14625
+      "sha256": "4731268f5766ec1967f90a3180f99d4c5076e95e0a3396219c7ac2ec41617d86",
+      "bytes": 14388
     },
     {
       "path": "src/ui/panels/properties/custom/HistogramThresholdTrack.tsx",
