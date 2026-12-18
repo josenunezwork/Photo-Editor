@@ -298,7 +298,9 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     if (fresh) {
       steps.push({ kind: 'use-look-on-new', label: COPY.applyLookToNew(fresh.count), count: fresh.count, waiting: fresh.waiting, primary: false });
     }
-    return base(COPY.kept(keptCount), steps);
+    // Results set aside in the run stay on the grid; Ask says so beside the kept count, as the band does.
+    const setAside = band.setAside ?? 0;
+    return base(setAside > 0 ? COPY.keptWithSetAside(keptCount, setAside) : COPY.kept(keptCount), steps);
   }
 
   if (bandStage.stage === 'new-photos') {

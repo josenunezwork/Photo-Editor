@@ -268,9 +268,13 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const { run } = inputs;
     const pageCounts = results && run !== null && run !== undefined && run.measured !== undefined;
     const ready = pageCounts ? run.ready : results ? waiting.readyCount ?? 0 : 0;
-    if (pageCounts && ready === 0 && run.held === 0 && (inputs.needYou ?? 0) === 0) {
-      // Nothing of the run is left to keep or decide on the grid: the band reads as the project stands without it.
-      return catalogueStage({ ...inputs, waiting: null, run: null });
+    const setAsideCount = inputs.setAside ?? 0;
+    if (pageCounts && ready === 0 && run.held <= setAsideCount && (inputs.needYou ?? 0) === 0) {
+      // Nothing of the run is left to keep or decide on the grid: the band reads as the project stands without it
+      // (kept, with its export), and says the results set aside, which the grid still pins, instead of "0 need you".
+      const standing = catalogueStage({ ...inputs, waiting: null, run: null });
+      return setAsideCount > 0
+        ? { ...standing, secondary: [standing.secondary, COPY.setAside(setAsideCount)].filter(Boolean).join(' · ') } : standing;
     }
     // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
     const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
