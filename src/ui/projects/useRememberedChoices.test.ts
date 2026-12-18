@@ -34,7 +34,7 @@ afterEach(() => {
 describe('useRememberedChoices', () => {
   it('runs the applier once per run, across re-renders and a second visit', async () => {
     runtime.readRememberedState.mockResolvedValue(EMPTY);
-    runtime.applyAfterRun.mockResolvedValue({ status: 'applied', applied: [], skipped: 0 });
+    runtime.applyAfterRun.mockResolvedValue({ status: 'applied', applied: [{ fixId: 'fix-1', ordinal: 0 }], skipped: 0 });
     const first = renderHook(({ job }) => useRememberedChoices(project, job), { initialProps: { job: run('job-once', 'succeeded') } });
     await waitFor(() => expect(runtime.applyAfterRun).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(first.result.current.applying).toBeNull());
@@ -46,6 +46,15 @@ describe('useRememberedChoices', () => {
     expect(runtime.applyAfterRun).toHaveBeenCalledTimes(1);
     expect(runtime.applyAfterRun.mock.calls[0]![1]).toBe('job-once');
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('leaves the jobs store alone when the applier made nothing', async () => {
+    runtime.readRememberedState.mockResolvedValue(EMPTY);
+    runtime.applyAfterRun.mockResolvedValue({ status: 'nothing-bound', applied: [], skipped: 0 });
+    const view = renderHook(() => useRememberedChoices(project, run('job-empty', 'succeeded')));
+    await waitFor(() => expect(runtime.applyAfterRun).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.result.current.applying).toBeNull());
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('does not run the applier before the run has succeeded', async () => {

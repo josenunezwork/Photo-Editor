@@ -114,21 +114,24 @@ export function useRememberedChoices(project: LibraryProject, job: AutomationJob
     appliedThisSession.add(jobId);
     const controller = new AbortController();
     let finished = false;
+    let changed = false;
     setApplying({ done: 0, total: 0 });
     void (async () => {
       try {
         const runtime = await loadRuntime();
         controller.signal.throwIfAborted();
-        await runtime.applyAfterRun(projectRef.current, jobId, {
+        const outcome = await runtime.applyAfterRun(projectRef.current, jobId, {
           signal: controller.signal,
           onProgress: (done, total) => { if (!controller.signal.aborted) setApplying({ done, total }); },
         });
+        changed = outcome.applied.length > 0;
       } catch {
         // A stopped or failed applier leaves the photos needing the person; nothing is tried again here.
       } finally {
         finished = true;
         if (!controller.signal.aborted) {
-          await useAutomationJobsStore.getState().refresh().catch(() => undefined);
+          // Only a pass that made drafts changed the run; an empty one leaves the jobs the page already holds.
+          if (changed) await useAutomationJobsStore.getState().refresh().catch(() => undefined);
           setApplying(null);
           reader.current?.request();
         }
