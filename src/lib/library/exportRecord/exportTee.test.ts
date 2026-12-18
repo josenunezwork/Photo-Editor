@@ -65,7 +65,7 @@ describe('teeProjectExport', () => {
     const writer = await tee.deps.delivery!.open();
     const file = await tee.deps.resolveFile(refs(1)[0]!, () => true);
     await expect(writer.write(file!, 'a.png', () => true)).rejects.toBe(error);
-    expect(await tee.settle()).toEqual({ files: [], unhashed: 0 });
+    expect(await tee.settle()).toEqual({ files: [], unhashed: 0, handedOff: [] });
   });
 
   it('counts a hash that throws as unhashed and leaves the export untouched', async () => {
@@ -79,6 +79,7 @@ describe('teeProjectExport', () => {
     const settled = await tee.settle();
     expect(settled.unhashed).toBe(1);
     expect(settled.files.map(file => file.photoId)).toEqual(['photo-1']);
+    expect(settled.handedOff).toEqual(['photo-0', 'photo-1']);
   });
 
   it('never awaits a hash on the export path', async () => {
@@ -93,7 +94,7 @@ describe('teeProjectExport', () => {
   it('counts a handed-off file of no known photo as unhashed', async () => {
     const tee = teeProjectExport({ resolveFile: async () => null, download: () => {} });
     tee.deps.download!(new File(['x'], 'x'), 'x.png');
-    expect(await tee.settle()).toEqual({ files: [], unhashed: 1 });
+    expect(await tee.settle()).toEqual({ files: [], unhashed: 1, handedOff: [] });
   });
 
   it('passes finish and dispose through and keeps their results', async () => {

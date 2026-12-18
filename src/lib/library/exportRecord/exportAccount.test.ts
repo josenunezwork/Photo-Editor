@@ -27,8 +27,8 @@ async function exportThroughTee(project: readonly LibraryDocumentRef[], asked: r
   const result = await runControlledProjectExport(asked, tee.deps, {
     current: () => checks++ < stopAfter, sourceCurrent: () => true, sourceChangedReason: 'changed', progress: () => {},
   });
-  const { files } = await tee.settle();
-  const account = exportAccount(project.map(ref => ref.id), asked.map(ref => ref.id), new Set(files.map(file => file.photoId)), result);
+  const { handedOff } = await tee.settle();
+  const account = exportAccount(project.map(ref => ref.id), asked.map(ref => ref.id), new Set(handedOff), result);
   return { account, result };
 }
 

@@ -16,8 +16,11 @@ export interface TeeFile {
 
 export interface ExportTee {
   readonly deps: ProjectExportDeps;
-  /** Resolves when every started hash has settled. A failed hash, or a file of no known photo, counts in `unhashed`. */
-  settle(): Promise<{ readonly files: readonly TeeFile[]; readonly unhashed: number }>;
+  /**
+   * Resolves when every started hash has settled. A failed hash, or a file of no known photo, counts in `unhashed`.
+   * `handedOff` lists every photo handed off, hashed or not, in hand-off order.
+   */
+  settle(): Promise<{ readonly files: readonly TeeFile[]; readonly unhashed: number; readonly handedOff: readonly string[] }>;
 }
 
 /** The default hash reads the file once more, after hand-off. */
@@ -27,11 +30,13 @@ export function teeProjectExport(deps: ProjectExportDeps, hash: (file: File) => 
   // One slot per hand-off, so `files` keeps hand-off order whatever order the hashes finish in.
   const slots: (TeeFile | null)[] = [];
   const started: Promise<void>[] = [];
+  const handedOffIds: string[] = [];
   let unhashed = 0;
 
   const handedOff = (file: File, fileName: string): void => {
     const photoId = photoOf.get(file);
     if (photoId === undefined) { unhashed += 1; return; }
+    handedOffIds.push(photoId);
     const fileByteLength = file.size;
     let digest: Promise<Sha256Hex>;
     try { digest = hash(file); } catch (error) { digest = Promise.reject(error); }
@@ -76,7 +81,7 @@ export function teeProjectExport(deps: ProjectExportDeps, hash: (file: File) => 
         seen = started.length;
         await Promise.all(batch);
       }
-      return { files: slots.filter((entry): entry is TeeFile => entry !== null), unhashed };
+      return { files: slots.filter((entry): entry is TeeFile => entry !== null), unhashed, handedOff: [...handedOffIds] };
     },
   };
 }
