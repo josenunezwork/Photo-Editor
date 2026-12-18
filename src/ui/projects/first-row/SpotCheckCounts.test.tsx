@@ -37,9 +37,17 @@ describe('SpotCheckCounts', () => {
     expect(container.textContent).toBe('Counts are not available at the moment.');
   });
 
-  it('draws nothing while the counts are loading', () => {
-    const { container } = render(<SpotCheckCounts counts={{ view: null, unreadable: false }} />);
+  it('holds its place with one 16 px waiting line and no words while the counts are loading', () => {
+    const { container, rerender } = render(<SpotCheckCounts counts={{ view: null, unreadable: false }} />);
     expect(container.textContent).toBe('');
+    expect(container.querySelector('[data-spot-check-counts]')?.getAttribute('data-spot-check-counts')).toBe('loading');
+    const sheens = container.querySelectorAll('[data-skeleton-sheen]');
+    expect(sheens).toHaveLength(1);
+    // The sheen fills its parent, which must clip it: one text line tall.
+    expect(sheens[0]!.parentElement!.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'h-4', 'overflow-hidden']));
+    rerender(<SpotCheckCounts counts={{ view: view(), unreadable: false }} />);
+    expect(container.querySelector('[data-skeleton-sheen]')).toBeNull();
+    expect(container.querySelector('[data-spot-check-counts]')?.getAttribute('data-spot-check-counts')).toBe('ready');
   });
 
   it('shows the bound sentence only when allowed, and found-later only when there is one', () => {
