@@ -32,8 +32,10 @@ interface WorkerScope {
 }
 
 const scopes = new AsyncLocalStorage<WorkerScope>();
-// Outside a worker's store `self` reads as absent, as it is in Node; the page side never sees a worker's scope.
-Object.defineProperty(globalThis, 'self', { configurable: true, get: () => scopes.getStore() });
+// Outside a worker's store `self` is what the environment gave the page (absent in Node, the window under jsdom);
+// the page side never sees a worker's scope.
+const pageSelf: unknown = (globalThis as { self?: unknown }).self;
+Object.defineProperty(globalThis, 'self', { configurable: true, get: () => scopes.getStore() ?? pageSelf });
 
 /** What the harness saw: one entry per worker created, and every message that crossed. */
 export interface RealWorkerTrace {
