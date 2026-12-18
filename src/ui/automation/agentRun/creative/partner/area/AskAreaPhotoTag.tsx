@@ -67,7 +67,7 @@ export interface AskAreaPhotoTagProps {
   readonly onJob?: (job: AskAreaMenuJob) => void;
   /** More was chosen: open the job list filtered to area jobs. */
   readonly onMore?: () => void;
-  /** False when Remove will not take the paid route here, so it shows no paid badge. */
+  /** True when Remove may take the paid route here, so it shows the paid badge; without it, Ask's provided word decides. */
   readonly removePaid?: boolean;
 }
 
@@ -79,7 +79,7 @@ export interface AskAreaPhotoTagProps {
  * the chip lights it and the outline (`askAreaLink`). While mounted it also answers a right-click on the photo
  * (`ASK_AREA_CONTEXT_EVENT`).
  */
-export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid = true }: AskAreaPhotoTagProps) {
+export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }: AskAreaPhotoTagProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const area = useActiveAskArea(openDocument);
@@ -257,7 +257,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid = 
                 </button>
               );
             }
-            const paid = row.job.paid === true && removePaid;
+            const paid = row.job.paid === true && (removePaid ?? provided?.removePaid === true);
             return (
               <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={disabled || undefined} className={ITEM}
                 onClick={act(() => chooseJob?.(row.job))}>

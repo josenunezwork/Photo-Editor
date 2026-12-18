@@ -99,7 +99,9 @@ export interface AskAreaMenuContext {
 }
 
 export type AskAreaBrushSign = 'add' | 'take-away';
-export type AskAreaMenuHandlers = Readonly<{ onJob?: (job: AskAreaMenuJob) => void; onMore?: () => void }>;
+export type AskAreaMenuHandlers = Readonly<{ onJob?: (job: AskAreaMenuJob) => void; onMore?: () => void;
+  /** True only while the paid image route is open, so Remove may spend; otherwise it carries no paid badge. */
+  removePaid?: boolean }>;
 type AskAreaContextMarker = (point: Readonly<{ x: number; y: number }>) => void;
 
 let context: AskAreaMenuContext | null = null;

@@ -182,6 +182,13 @@ it('drafts a mark’s Brighter at once on a photo Ask has not opened yet, as the
   expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ text: brighter.words }));
 });
 
+it('tells the mark’s menu Remove may be paid only while the paid image route is open', () => {
+  const mounted = render(<AskExperience {...props()} />);
+  expect(getAskAreaMenuHandlers()!.removePaid).toBe(false);
+  mounted.rerender(<AskExperience {...props({ imageRouteAvailable: true })} />);
+  expect(getAskAreaMenuHandlers()!.removePaid).toBe(true);
+});
+
 it('moves the mark’s More to the job list, even when the list is already open', () => {
   render(<AskExperience {...props()} />);
   expect(rows().length).toBeGreaterThan(0);

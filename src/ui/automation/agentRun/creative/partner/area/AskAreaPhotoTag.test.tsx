@@ -162,6 +162,10 @@ describe('AskAreaPhotoTag', () => {
     let forget = () => {};
     act(() => { forget = provideAskAreaMenuHandlers({ onJob, onMore }); });
     expect([...pill().querySelectorAll<HTMLElement>('[data-ask-area-tag-row]')].map(item => item.dataset.askAreaTagRow)).toEqual(['remove', 'recolor', 'brighter', 'more']);
+    // No paid route is open (no engine), so Remove carries no paid badge.
+    expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
+    expect(row('remove')!.title).toBe('');
+    act(() => { forget(); forget = provideAskAreaMenuHandlers({ onJob, onMore, removePaid: true }); });
     expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).not.toBeNull();
     expect(row('remove')!.title).toBe(ASK_AREA_COPY.menuPaidTooltip);
     expect(row('brighter')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();

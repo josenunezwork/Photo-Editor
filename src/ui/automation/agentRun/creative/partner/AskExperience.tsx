@@ -1156,7 +1156,8 @@ export function AskExperience(props: AskExperienceProps) {
     onJob: job => { if (!job.send || !(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
     onMore: () => openJobList(true),
   };
-  useEffect(() => provideAskAreaMenuHandlers({ onJob: job => areaMenu.current.onJob?.(job), onMore: () => areaMenu.current.onMore?.() }), []);
+  const removePaid = props.imageRouteAvailable === true;
+  useEffect(() => provideAskAreaMenuHandlers({ onJob: job => areaMenu.current.onJob?.(job), onMore: () => areaMenu.current.onMore?.(), removePaid }), [removePaid]);
   // Words in the box dim the answers; say so, but only when that alone is the cause.
   const answersWaitId = `${id}-answers-wait`;
   const answersWaitForWords = draft.text.trim().length > 0 && draft.text !== affectedWords;
