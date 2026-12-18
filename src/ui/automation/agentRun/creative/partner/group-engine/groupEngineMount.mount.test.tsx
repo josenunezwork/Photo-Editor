@@ -46,7 +46,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', ()
 // The card's own markup is ps-m6-ui's; this test only proves the runtime draws it in place of the set's prompt.
 vi.mock('./GroupEngineCard', () => ({
   GroupEngineCard: (props: { readonly view: { readonly members: readonly unknown[] }; readonly onNotNow: () => void }) =>
-    <div data-testid="group-engine-card">{props.view.members.length}<button type="button" onClick={props.onNotNow}>Not Now</button></div>,
+    <div data-testid="group-engine-card"><span data-testid="group-engine-members">{props.view.members.length}</span><button type="button" onClick={props.onNotNow}>Not Now</button></div>,
 }));
 
 const { AskSetRuntime } = await import('@/ui/automation/agentRun/creative/partner/AskSetRuntime');
@@ -100,7 +100,7 @@ it('a consent repeat draws the group card and not the set\'s own Run with Image 
     bind={vi.fn()} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
   await act(async () => { await Promise.resolve(); });
   expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })).toBeNull();
-  expect(screen.getByTestId('group-engine-card').textContent).toBe('3');
+  expect(screen.getByTestId('group-engine-members').textContent).toBe('3');
   expect(made.calls).toEqual([]);
 });
 
