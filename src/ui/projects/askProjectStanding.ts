@@ -101,7 +101,7 @@ export function useAskProjectStanding(projectId: string | null): AskProjectStand
  * its words and its primary; the rest are the inputs Ask's own steps count from.
  */
 export function askProjectStandingKey(band: CatalogueStageInputs, stage: CatalogueStage): string {
-  return JSON.stringify([stage, band.photoCount, band.withLook, band.canChooseLook, band.canKeepReady ?? null,
+  return JSON.stringify([stage, band.photoCount, band.withLook, band.exportCount ?? null, band.canChooseLook, band.canKeepReady ?? null,
     band.waiting ?? null, band.secondaryWaiting ?? null]);
 }
 

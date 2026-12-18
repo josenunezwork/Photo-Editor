@@ -2552,6 +2552,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!view.changedResultIds.some(id => asideResults.has(id))) return false;
     return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
   }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
+  // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
+  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
+    [exportableProjectDocuments, photoLookStates]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
@@ -2581,6 +2584,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
+    exportCount: deliverableExport.documents.length,
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2687,10 +2691,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
   const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
-  const quickExportRejects = useMemo(() => {
-    if (quickExportKind !== 'export') return null;
-    return withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates));
-  }, [exportableProjectDocuments, photoLookStates, quickExportKind]);
+  const quickExportRejects = quickExportKind === 'export' ? deliverableExport : null;
   const quickExportDocuments = useMemo(() => {
     if (quickExportRejects) return quickExportRejects.documents;
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;

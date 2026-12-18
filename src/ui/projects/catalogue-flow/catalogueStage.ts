@@ -105,6 +105,8 @@ export interface CatalogueStageInputs {
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept with a look. */
   readonly withLook: number;
+  /** How many photos the band's Export sends (kept ones and ones left alone); Ask's Export names the same. Absent: `withLook`. */
+  readonly exportCount?: number;
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null } | null;
   readonly canChooseLook: boolean;

@@ -21,6 +21,8 @@ import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
+import { askProjectStanding } from './askProjectStanding';
+import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/askProjectRestState';
 
 // The browser look's truth findings, on the mounted page: every surface names the count Keep keeps, and the band
 // says nothing the project contradicts. The harness is wave 1's (ProjectDetail.wave1.test.tsx).
@@ -222,5 +224,25 @@ describe('the need-you row names what Keep keeps', () => {
     await waitFor(() => expect(band()).toContain('need you'));
     expect(bandButton(/^Keep \d+$/)).toBeUndefined();
     expect(waitsLine()).toBeNull();
+  });
+});
+
+describe('the band and Ask name one Export count', () => {
+  it('five kept and one left alone: the band\'s Export and Ask\'s Export both say 6', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone'));
+    await waitFor(() => expect(bandButton(/^Export 6 Photos$/)).toBeTruthy());
+    const standing = askProjectStanding(project.id);
+    expect(standing).not.toBeNull();
+    const ask = askProjectRestState({ band: standing!.band! });
+    expect(ask.steps.find(step => step.kind === 'export')).toMatchObject({ count: 6, label: 'Export 6' });
+    expect(ask.sentence).toContain('5 photos');
   });
 });

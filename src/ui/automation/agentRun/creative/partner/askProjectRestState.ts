@@ -285,12 +285,14 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
   if (bandStage.stage === 'settled' || bandStage.stage === 'delivered' || bandStage.stage === 'changed-since-export'
     || (bandStage.stage === 'new-photos' && band.withLook > 0)) {
     const keptCount = band.withLook > 0 ? band.withLook : band.photoCount;
+    // The band's Export count, which sends photos left alone too; the sentence still counts the kept ones.
+    const exportCount = band.exportCount ?? keptCount;
     const fresh = newPhotosWaiting(band);
     const steps: AskProjectRestStep[] = [];
     if (bandStage.primary?.kind === 'export-changed') {
       steps.push({ kind: 'export-changed', label: COPY.exportChanged(bandStage.primary.count), count: bandStage.primary.count, primary: true });
-    } else if (keptCount > 0) {
-      steps.push({ kind: 'export', label: COPY.exportCount(keptCount), count: keptCount, primary: true });
+    } else if (exportCount > 0) {
+      steps.push({ kind: 'export', label: COPY.exportCount(exportCount), count: exportCount, primary: true });
     }
     steps.push({ kind: 'change-look', label: COPY.changeLook, primary: false });
     if (fresh) {
@@ -320,7 +322,7 @@ export function askProjectRestState(input: AskProjectRestStateInput): AskProject
     return base(bandStage.headline, [{ kind: 'stop-keep', label: bandStage.primary.label, disabled: bandStage.primary.disabled, primary: false }]);
   }
   if (bandStage.stage === 'export-problem') {
-    const count = band.withLook > 0 ? band.withLook : band.photoCount;
+    const count = band.exportCount ?? (band.withLook > 0 ? band.withLook : band.photoCount);
     return base(bandStage.headline, [{ kind: 'export', label: COPY.exportCount(count), count, primary: true }]);
   }
   if (bandStage.stage === 'stale-look' || bandStage.stage === 'sorting') {
