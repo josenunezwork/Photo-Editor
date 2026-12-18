@@ -1,18 +1,26 @@
 {
-  "base": "e7981aa3babb10e39f2268024fa70d0298288aba0fce5af243de56cdfaa40f73",
-  "accepted": "682a5c12d49ee8c148d87e56c63f94a7c8cddbde481ffdd92ac535b14ec2b27e",
+  "base": "682a5c12d49ee8c148d87e56c63f94a7c8cddbde481ffdd92ac535b14ec2b27e",
+  "accepted": "80dce96ef994e79d4aabc6619bf7d04b7854478019e86d74c3331aac92f00061",
   "declarations": [
     {
-      "lane": "mb-ps-holdnotes",
+      "lane": "mb-found-f1b",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-        "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
         "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadow notes only. The worker path now records the same per-photo hold notes and released-scene entries as the serial path, after each photo's own write; the worker reports the photo's context beside its result only when the run keeps notes. prepareProjectMethodItem, runLocalMethod inputs, results, receipts, candidates and holds are unchanged; projectMethodExecutor.context.test.ts asserts byte-identical item rows, receipts and candidate payloads with notes on and off on both paths."
+      "reason": "A move. The worker's per-photo prepare step now lives in projectMethodPhotoPrepare.ts as prepareProjectMethodPhoto, and the worker passes its request proxies, snapshot cache, plan cache and model port in as services; the statements run in the same order with the same arguments, and the job configuration is still read at the same three points. Replies now go through the scope captured when the worker module loads, which is self in every worker. No rule, threshold, read, pack, check or compression changed. projectMethodBatch.worker.real.test.ts and projectMethodRunPath.parity.test.ts pass unchanged against the real worker module, with the same records, payload digests, compressed rows, holds and notes, and an unchanged DRIVER_DIFFERENCES list; projectMethodPhotoPrepare.test.ts drives the moved procedure with direct services."
+    },
+    {
+      "lane": "mb-found-f1c",
+      "files": [
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/lib/automation/project/jobs/projectMethodRunCommit.ts",
+        "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "A move. The worker path's stored-write rules (stage, skip, mark-error write and tail, storage pause, uncertain, consecutive-failure rule, control handling) moved from projectMethodApplyParallel.ts into projectMethodRunCommit.ts with the same statements in the same order; projectMethodRunDriver.ts declares an interface only; runOrderedProjectMethodWindow gains a lookAhead option whose default (workers) keeps today's window of 2 x workers. No photo is prepared differently and no output, record or hold can change: the real-worker test (projectMethodBatch.worker.real.test.ts) and the serial-versus-worker parity test (projectMethodRunPath.parity.test.ts, stored candidates hashed plane by plane, its difference list unedited) pass unchanged, as do the existing projectMethodApplyParallel.*, projectMethodBatchPool.* and projectMethodStorageLimit tests."
     }
   ],
   "legacyIdentity": []
