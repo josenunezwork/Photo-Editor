@@ -288,7 +288,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      [run?.checkedWhenKept ? `${COPY.nothingChangedYet} · ${COPY.checkedWhenKept}` : COPY.nothingChangedYet,
+      // "Nothing changed yet" only while no photo of the project is kept: after a Keep it would be untrue.
+      [withLook > 0 ? null : COPY.nothingChangedYet, run?.checkedWhenKept ? COPY.checkedWhenKept : null,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'

@@ -246,3 +246,15 @@ describe('the band and Ask name one Export count', () => {
     expect(ask.sentence).toContain('5 photos');
   });
 });
+
+describe('the band claims nothing changed only while nothing was kept', () => {
+  it('drops "nothing in the project has changed yet" once photos are kept, and says it before', async () => {
+    await mountBoard(3, 0, new Set([0, 1, 2]), 2);
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    expect(band()).not.toContain('nothing in the project has changed yet');
+    cleanup();
+    await mountBoard(3, 0, new Set([0, 1, 2]));
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
+    expect(band()).toContain('nothing in the project has changed yet');
+  });
+});
