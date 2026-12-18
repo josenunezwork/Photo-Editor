@@ -146,9 +146,11 @@ describe('Project Hub Continue ownership', () => {
     expect(view.queryByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).not.toBeNull();
     expect(view.container.querySelectorAll('[data-hub-tab-card]')).toHaveLength(3);
 
+    // On a project's own page the strip shows only that project's open photos, and only while one has unsaved changes:
+    // the page's grid already shows the photo, and a saved one needs no row above it.
     act(() => useLibraryStore.setState({ hubProjectId: 'catalogue' }));
     expect(view.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel })).toBeTruthy();
-    expect([...view.container.querySelectorAll('[data-hub-tab-card]')].map((el) => el.getAttribute('data-hub-tab-card'))).toEqual(['tab-cat']);
+    expect(view.container.querySelectorAll('[data-hub-tab-card]')).toHaveLength(0);
 
     act(() => useLibraryStore.setState({ hubProjectId: 'mailboxes' }));
     expect([...view.container.querySelectorAll('[data-hub-tab-card]')].map((el) => el.getAttribute('data-hub-tab-card'))).toEqual(['tab-box']);
