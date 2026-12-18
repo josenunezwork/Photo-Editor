@@ -6,6 +6,8 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
+import { holdFailureReason } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
@@ -448,6 +450,8 @@ export function CatalogueNeedYou({
     if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
     setLast(result.decisions);
     setMessage({ text: COPY.needYouDecided(result.decisions.length, kind, result.skipped) });
+    record(result.decisions.map(({ row }) => ({ ordinal: row.ordinal, refId: row.documentRefId,
+      reason: normalizeHoldReason(holdFailureReason(row.failure)), outcome: kind === 'original' ? 'original' : 'omit' })));
   };
   const choose = async (choice: PageChoice) => {
     const ordinals = choice === 'keep-size' ? keepSize : smaller;

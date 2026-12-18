@@ -122,6 +122,33 @@ it('a choice that made nothing says so as an alert and records nothing', async (
   expect(onChoicesRecorded).not.toHaveBeenCalled();
 });
 
+it('Use Originals and Leave Out reach the record as the person\'s choices, with each photo\'s own reason', async () => {
+  const onChoicesRecorded = vi.fn();
+  mount({ onChoicesRecorded });
+  await userEvent.click(within(await group('would-enlarge')).getByRole('button', { name: 'Use Originals (2)' }));
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Leave Out (1)' }));
+  await waitFor(() => expect(onChoicesRecorded).toHaveBeenCalledTimes(2));
+  expect(events().map(({ refId: id, reason, outcome, actor }) => [id, reason, outcome, actor])).toEqual([
+    ['p0', 'source-enlargement-required', 'original', 'person'],
+    ['p1', 'source-enlargement-required', 'original', 'person'],
+    ['p2', 'overlay-text', 'omit', 'person'],
+  ]);
+});
+
+it('a refused decision records nothing', async () => {
+  mount();
+  const text = await group('overlay-text');
+  localStorage.setItem = () => { throw new Error('full'); };
+  try {
+    await userEvent.click(within(text).getByRole('button', { name: 'Leave Out (1)' }));
+  } finally {
+    // @ts-expect-error -- jsdom's own method comes back from the prototype once the instance property is gone.
+    delete localStorage.setItem;
+  }
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(appendEvent).not.toHaveBeenCalled();
+});
+
 it('draws the page\'s second line under its reason, and its "again" is the row\'s own decision for that reason\'s photos', async () => {
   const seen: unknown[] = [];
   mount({ secondLine: (reason, row) => {
