@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-// The repeat offer pressed the way the browser run pressed it: a held project photo open in the editor (hub closed),
-// Ask still carrying that project's scope, an engine fix kept on the photo. The press goes through the real chain the
-// host wires (AskProjectNextStep → useDeferredAskSet → AskSetRuntime → useAskSetController → GroupEngineCard); only
-// the stored run, the photo reads and the engine transport are stand-ins.
-import { act, cleanup, render, screen } from '@testing-library/react';
+// The repeat offer pressed the way the browser run pressed it: under React's StrictMode as the app mounts (main.tsx),
+// a held project photo open in its editor tab (hub closed), Ask still carrying that project's scope, an engine fix
+// kept on the photo. The press goes through the real chain the host wires (AskProjectNextStep → useDeferredAskSet →
+// AskSetRuntime → useAskSetController → GroupEngineCard); only the stored run, the photo reads and the engine
+// transport are stand-ins.
+import { StrictMode } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -46,7 +49,7 @@ const REFS = ['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-5'];
 const project: LibraryProject = {
   id: 'project', name: 'Jars', createdAt: 1, updatedAt: 1,
   documents: REFS.map(id => ({
-    id, title: `Jar ${id.slice(-1)}`, width: 800, height: 600, layerCount: 1, thumbnail: null, addedAt: 1,
+    id, title: `Jar ${id.slice(-1)}`, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
     source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
   })),
 };
@@ -75,7 +78,7 @@ const replies: string[] = [];
 function AskNote({ documentId }: { readonly documentId: string }) {
   const { askSet, surface } = useDeferredAskSet({
     actions: { applyAskSetFullSize: vi.fn() } as unknown as CanvasActions, visible: true,
-    onReply: text => { if (text) replies.push(text); }, engineCost,
+    onReply: text => { replies.push(text); }, engineCost,
   });
   return <>
     <AskProjectNextStep documentId={documentId} kept undone={false} onLeave={() => undefined} sources={sources}
@@ -83,13 +86,20 @@ function AskNote({ documentId }: { readonly documentId: string }) {
     {surface}
   </>;
 }
+const OFFER = 'Try the same on the other 4 held for size with the image engine';
+const card = () => document.querySelector('[data-group-engine-card]');
 
-async function pressOffer() {
-  const offer = await screen.findByRole('button', { name: 'Try the same on the other 4 held for size with the image engine' });
+/** Shows `doc` in the editor as the app does: the active document tab holds it. */
+function showInEditor(doc: ReturnType<typeof createBlankDocument>) {
+  useEditorStore.setState({ document: doc, hubOpen: false });
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab(`tab-${doc.id}`), kind: 'document', title: doc.name,
+    session: { ...useEditorStore.getState().captureDocumentSession(), document: doc } }], activeTabId: `tab-${doc.id}` });
+}
+
+async function renderAndPress() {
+  render(<StrictMode><AskNote documentId={documentId} /></StrictMode>);
+  const offer = await screen.findByRole('button', { name: OFFER });
   expect(offer.getAttribute('data-ask-project-repeat')).toBe('needs-consent');
-  await userEvent.click(offer);
-  // Long enough for the lazy set runtime to load, the set to show, and a retire that follows it to land.
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 1500)); });
   return offer;
 }
 
@@ -99,11 +109,10 @@ beforeEach(() => {
   transport.clients = 0;
   // Ask was opened on the project, then the held photo was opened from Review: Ask keeps the project's scope.
   useAgentWorkspaceStore.setState({ projectScopeId: project.id, hubAskProjectId: null, editorAskBeforeHub: null });
-  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id, hubSection: 'projects' });
-  const doc = createBlankDocument(10, 10, 'Jar 1');
+  const doc = createBlankDocument(360, 360, 'Jar 1');
   documentId = doc.id;
-  useEditorStore.setState({ document: doc, hubOpen: false });
+  showInEditor(doc);
   rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'photo-1', projectCreatedAt: project.createdAt });
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL() { return 'blob:preview'; }
@@ -114,35 +123,52 @@ afterEach(() => {
   cleanup();
   clearProjectDocumentLinks();
   useEditorStore.setState({ document: null });
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useAgentWorkspaceStore.setState({ projectScopeId: null });
   vi.unstubAllGlobals();
 });
 
 it('the press shows the group card for the other 4 held photos, with what goes and the most it costs, and sends nothing', { timeout: 30_000 }, async () => {
-  render(<AskNote documentId={documentId} />);
-  await pressOffer();
+  const offer = await renderAndPress();
+  await userEvent.click(offer);
 
-  const card = document.querySelector('[data-group-engine-card]');
-  expect(card).not.toBeNull();
-  expect(card!.textContent).toContain(GROUP_ENGINE_COPY.heading(4));
-  expect(card!.textContent).toContain(GROUP_ENGINE_COPY.goesTo('openai'));
-  expect(card!.textContent).toContain(GROUP_ENGINE_COPY.upTo('$1.00', 4));
+  await waitFor(() => expect(card()).not.toBeNull(), { timeout: 5_000 });
+  expect(card()!.textContent).toContain(GROUP_ENGINE_COPY.heading(4));
+  expect(card()!.textContent).toContain(GROUP_ENGINE_COPY.goesTo('openai'));
+  expect(card()!.textContent).toContain(GROUP_ENGINE_COPY.upTo('$1.00', 4));
   expect(screen.getByRole('button', { name: GROUP_ENGINE_COPY.approve(4) })).not.toBeNull();
-  // The set's reply stays in the thread (a set retired after it showed would have taken the reply back).
+  // A few more turns: a retire that followed the showing would take the card and the reply back ('' erases it).
+  for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+  expect(card()).not.toBeNull();
   expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine]);
   // Nothing leaves before the card's approval.
   expect(transport.clients).toBe(0);
 });
 
 it('a press that cannot start says why in words and leaves the offer pressable', { timeout: 30_000 }, async () => {
-  render(<AskNote documentId={documentId} />);
-  await screen.findByRole('button', { name: 'Try the same on the other 4 held for size with the image engine' });
+  const offer = await renderAndPress();
   // The other photos left the project after the offer was drawn.
   useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(0, 1) }] });
-  const offer = await pressOffer();
+  await userEvent.click(offer);
 
-  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyRepeatNoPhotos]);
-  expect(document.querySelector('[data-group-engine-card]')).toBeNull();
-  expect(offer.getAttribute('aria-disabled')).toBeNull();
+  await waitFor(() => expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyRepeatNoPhotos]), { timeout: 5_000 });
+  await waitFor(() => expect(screen.getByRole('button', { name: OFFER }).getAttribute('aria-disabled')).toBeNull());
+  expect(card()).toBeNull();
+  expect(transport.clients).toBe(0);
+});
+
+it.each([
+  ['a photo from no project', null],
+  ['another project\'s photo', 'other-project'],
+] as const)('the repeat set closes when the editor shows %s, though Ask still carries the project\'s scope', { timeout: 30_000 }, async (_, otherProject) => {
+  const offer = await renderAndPress();
+  await userEvent.click(offer);
+  await waitFor(() => expect(card()).not.toBeNull(), { timeout: 5_000 });
+
+  const other = createBlankDocument(10, 10, 'Other');
+  if (otherProject) rememberProjectDocumentLink(other.id, { projectId: otherProject, refId: 'other-ref' });
+  act(() => { showInEditor(other); });
+  await waitFor(() => expect(card()).toBeNull());
+  expect(document.querySelector('[data-ask-set-review]')).toBeNull();
   expect(transport.clients).toBe(0);
 });
