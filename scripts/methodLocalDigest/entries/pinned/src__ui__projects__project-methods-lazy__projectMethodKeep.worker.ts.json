@@ -1,5 +1,5 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts",
-  "sha256": "71f994f87950777d2a06487edc251f7eaf1dc4128b91c569c53ac25f7ffa25b3",
-  "reason": "ps-keeptap: The keep worker adds one optional field, fullSize (the receipt and review override of a full-size result it materialized itself), to its answer; the keep host forwards it to the existing try/catch-wrapped, never-awaited onFullSizeResult tap and removes it before Keep sees the result. Pixels, snapshot, digests, accept/refuse branches and every other field are unchanged (projectMethodKeepHost.fullSize.test.ts asserts Keep gets the same result as from an old message, with no, a throwing and a never-settling listener), so no saved Look can produce different output or holds."
+  "sha256": "1e0f07d98a0d86900e41fe95a495d7a4aa85c296ed45d5f8ab9397ee75ef43e9",
+  "reason": "mb-shrink: Only Keep's check that the photo is unchanged was widened: a photo saved before small layers were averaged may also match its earlier drawing. The kept pixels still come from the stored candidate, and no Look step, matte, tone or hold reads this code."
 }
