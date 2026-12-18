@@ -7,6 +7,8 @@ const timeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
 const paceText = (pace: ExportPace | null) => pace
   ? (pace.perMinute >= 1 ? `about ${Math.round(pace.perMinute)} a minute · ` : '') + timeLeft(pace.secondsLeft)
   : 'Working out the time left…';
+/** "1 needs you", "2 need you": one form for the band, the live split, the grid's heading and Details. */
+const needsYou = (count: number) => `${count.toString()} need${count === 1 ? 's' : ''} you`;
 
 /** The one band above a project's photos: what stage the catalogue is in and its one next step. */
 export const CATALOGUE_BAND_COPY = {
@@ -55,7 +57,12 @@ export const CATALOGUE_BAND_COPY = {
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${count.toString()}`,
   /** The band's line over a finished run's results: what is ready and how many photos wait on the person. */
-  results: (ready: number, needYou: number) => needYou > 0 ? `${ready.toString()} ready · ${needYou.toString()} need you` : `${ready.toString()} ready`,
+  results: (ready: number, needYou: number) => needYou > 0 ? `${ready.toString()} ready · ${needsYou(needYou)}` : `${ready.toString()} ready`,
+  /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
+  measuring: (drafts: number, measured: number, needYou: number) =>
+    `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${needYou > 0 ? ` · ${needsYou(needYou)}` : ''}`,
+  /** Under an export button while some photos have no look, so none goes out without the band saying so. */
+  leftWithoutLook: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} no look.`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
   /** Review stays reachable from Details, no longer from the band itself. */
@@ -66,27 +73,33 @@ export const CATALOGUE_BAND_COPY = {
     pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
   /** The live run's count, with the split beside it; the grid under the band shows the photos themselves. */
   runCount: (done: number, total: number) => `${done.toString()} of ${countNoun(total, 'photo')}`,
-  runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? `${held.toString()} need you` : '']
+  runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? needsYou(held) : '']
     .filter(Boolean).join(' · '),
   stopRun: 'Stop',
   stoppingRun: 'Stopping…',
+  /** The two Details sections about a run's results: each one's heading, and its name if it fails to load. */
   runSection: 'This run',
+  notLookedAfterSection: 'Not looked after by the app',
   stoppingKeep: 'Stopping after this photo…',
   stopKeep: 'Stop',
   keptSome: (kept: number, requested: number) => `Kept ${kept} of ${countNoun(requested, 'photo')}. Review shows why the rest were not kept.`,
   keptAll: (kept: number) => `Kept ${countNoun(kept, 'photo')}. Export when you are ready.`,
+  /** A Keep that left out drafts made before the look was changed: what was kept, how many were left, and the way back. */
+  keptWithEarlierLook: (kept: number, earlier: number) => `${kept > 0 ? `Kept ${kept.toString()}.` : 'Nothing was kept.'} ${earlier === 1
+    ? '1 was made before you changed the look. Use the look on it again.'
+    : `${earlier.toString()} were made before you changed the look. Use the look on them again.`}`,
   keepStopped: (kept: number, requested: number) => `Stopped. Kept ${kept} of ${countNoun(requested, 'photo')}; the rest are still ready to keep.`,
   keepStoppedNone: 'Stopped. No photos were kept.',
   keepUnavailable: 'The ready photos could not be kept. Open Review to try again.',
-  /** Names the check strip if it fails to load. */
-  checksSurface: 'Photo Checks',
-  openChecks: (label: string) => `${label}: check them here`,
+  /** Names the need-you strip if it fails to load. */
+  checksSurface: 'Photos that need you',
+  openChecks: (label: string) => `${label}: see them here`,
 } as const;
 
 /** The project grid once a run's results are on it: the pinned row, the small-changes divider and the Before hold. */
 export const RESULT_GRID_COPY = {
   /** The pinned row's small heading. */
-  needYou: (count: number) => `${count.toString()} need you`,
+  needYou: needsYou,
   needYouRegion: 'Photos that need you',
   smallChanges: 'From here on, small changes',
   /** Held (pointer or B), the whole grid shows the originals; the same gesture as the result bar on one photo. */

@@ -47,8 +47,8 @@ export type CataloguePrimary =
   /** Brings back the look the page suggested after Not Now. */
   | { readonly kind: 'show-proposal'; readonly label: string };
 
-/** What Details holds, in this order. */
-export type CatalogueDetail = 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+/** What Details holds, in this order. `this-run` and `not-looked-after` describe a run's results and lead the list. */
+export type CatalogueDetail = 'this-run' | 'not-looked-after' | 'run' | 'full-review' | 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
 
 export type CatalogueTone = 'quiet' | 'active' | 'attention';
 
@@ -116,9 +116,16 @@ export interface CatalogueStageInputs {
   readonly needYou?: number;
   /**
    * The live Look run's counts and whether a stop was asked for. Without it the band reads the finished count from
-   * the waiting label and takes `needYou` as the held photos.
+   * the waiting label and takes `needYou` as the held photos. `measured` is set once a finished run's ready drafts
+   * are being measured at full size: how many have passed so far. While it is below `ready` the band counts both and
+   * Keep takes only the measured ones.
    */
-  readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number } | null;
+  readonly run?: { readonly ready: number; readonly held: number; readonly stopping: boolean; readonly done?: number; readonly total?: number;
+    readonly measured?: number } | null;
+  /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
+  readonly leftAlone?: number;
+  /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
+  readonly runSummary?: true;
   /** A Keep All Ready started from the band, while it runs. */
   readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean; readonly pace?: ExportPace | null } | null;
   /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
@@ -155,6 +162,9 @@ function waitingTone(waiting: ProjectWaiting): CatalogueTone {
 
 const COUNT_IN_LABEL = /(\d+)\s+of\s+(\d+)/;
 
+/** Stages in which a run's results are on the page, or were just kept: Details may lead with the run's own sections. */
+const RUN_SUMMARY_STAGES: ReadonlySet<CatalogueStageName> = new Set(['ready', 'keeping', 'settled', 'delivered']);
+
 /**
  * The split a live run shows: the page's own counts, else the label's count with the pinned photos as held and no
  * ready share claimed (a finished photo may be unchanged, so the count alone does not say it is ready).
@@ -174,7 +184,7 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 }
 
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
-  const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery } = inputs;
+  const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery, leftAlone = 0 } = inputs;
   const details: CatalogueDetail[] = [];
   // Results waiting on the grid: Review is no longer the band's destination, so it is offered from Details.
   if (waiting?.destination.kind === 'review' && waiting.destination.section === 'ready') details.push('full-review');
@@ -189,12 +199,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (delivery) details.push('delivery');
   const importNote = importResult?.needsLook ? COPY.importNeedsLook : undefined;
   const result = (stage: CatalogueStageName, headline: string, tone: CatalogueTone,
-    primary?: CataloguePrimary, secondary?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => ({
-    stage, headline, tone, details,
-    ...(secondary ? { secondary } : {}),
-    ...(primary ? { primary } : {}),
-    ...(secondaryChecks ? { secondaryChecks } : {}),
-  });
+    primary?: CataloguePrimary, note?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => {
+    // No photo left alone goes out without the band saying so: the sentence leads the second line of every export.
+    const noLook = leftAlone > 0 && (primary?.kind === 'export' || primary?.kind === 'export-changed')
+      ? COPY.leftWithoutLook(leftAlone) : undefined;
+    const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
+    return {
+      stage, headline, tone,
+      details: inputs.runSummary && RUN_SUMMARY_STAGES.has(stage) ? ['this-run', 'not-looked-after', ...details] : details,
+      ...(secondary ? { secondary } : {}),
+      ...(primary ? { primary } : {}),
+      ...(secondaryChecks ? { secondaryChecks } : {}),
+    };
+  };
 
   if (importing) {
     return result('importing', importing.label, 'active', importing.stopTitle === undefined ? undefined
@@ -226,11 +243,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     }
     // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
     const results = destination.kind === 'review' && destination.section === 'ready';
-    const keepReady: CataloguePrimary | null = results && waiting.readyCount ? { kind: 'keep-ready',
-      label: COPY.keepReady(waiting.readyCount), count: waiting.readyCount, jobId: destination.jobId, review: waiting } : null;
-    if (keepReady && !(exportRun && !exportRun.problem)) {
+    const ready = results ? waiting.readyCount ?? 0 : 0;
+    // Drafts still being measured at full size: the line counts both, and Keep takes only the ones that have passed.
+    const { run } = inputs;
+    const measuring = ready > 0 && run && run.measured !== undefined && run.measured < run.ready
+      ? { drafts: run.ready, measured: Math.max(0, run.measured) } : null;
+    const keepCount = measuring ? measuring.measured : ready;
+    // With nothing measured yet there is nothing to keep, so the button is absent instead of held.
+    const keepReady: CataloguePrimary | null = results && keepCount > 0 ? { kind: 'keep-ready',
+      label: COPY.keepReady(keepCount), count: keepCount, jobId: destination.jobId, review: waiting } : null;
+    if (ready > 0 && !(exportRun && !exportRun.problem)) {
       // The grid is the result: one line with both counts, the one Keep, and a muted clause that nothing changed yet.
-      return result('ready', COPY.results(keepReady.count, inputs.needYou ?? 0), waitingTone(waiting), keepReady, COPY.nothingChangedYet);
+      return result('ready', measuring ? COPY.measuring(measuring.drafts, measuring.measured, inputs.needYou ?? 0)
+        : COPY.results(ready, inputs.needYou ?? 0), waitingTone(waiting), keepReady ?? undefined, COPY.nothingChangedYet);
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
       ? secondaryWaiting : undefined;
