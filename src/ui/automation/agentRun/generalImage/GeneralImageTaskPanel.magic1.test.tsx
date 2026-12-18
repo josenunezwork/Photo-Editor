@@ -12,7 +12,6 @@ import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './Genera
 import { GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY } from './generalImageFailureHelp';
-import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
@@ -427,27 +426,6 @@ describe('returning after a result decision', () => {
   });
 });
 
-describe('a Keep reports the kept words, for the repeat on other project photos', () => {
-  it.each([
-    { goal: 'Make the tote forest green', request: { words: 'Make the tote forest green', markedArea: false } },
-    { goal: 'Remove the sticker (Where: the person drew a rough mark over the lid.)', request: { words: 'Remove the sticker', markedArea: true } },
-  ])('goal "$goal"', async ({ goal, request }) => {
-    offer();
-    const live = liveController();
-    const onComplete = vi.fn();
-    const result: GeneralImageCandidate = { id: 'candidate-1', pixels: { ...source, rgbaBase64: 'AAAA/w==' }, summary: 'Green tote', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'accepted', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] };
-    live.controller.keep = vi.fn(async () => ({ status: 'published' as const, layerId: 'result-layer', historyEntryId: 'entry', form: 'overlay' as const, binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null }));
-    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onComplete });
-    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
-    await waitFor(() => expect(send).toHaveProperty('disabled', false));
-    fireEvent.click(send);
-    await waitFor(() => expect(live.controller.start).toHaveBeenCalled());
-    live.setView({ ...idle, taskId: 'task-1', phase: 'ready', goal, source, candidates: [result], selectedCandidateId: result.id });
-    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
-    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'kept', request })));
-  });
-});
-
 describe('starter send review with remembered choices', () => {
   it.each([false, true])('waits for a send click and retains the model limit (share previews: %s)', async share => {
     generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: !share, maxModelCostMicros: 900_000,
@@ -615,8 +593,7 @@ describe('failure that helps: plain sentence, single next action, and zero raw p
     await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
 
     live.setView({ ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'expired', canContinue: false, goal: 'Make the tote forest green', source, error: 'RAW_PROVIDER_TIMEOUT_TRACE_504' });
-    // A run out of time is an engine failure: the fail-card lane's one card says it (ENGINE_FAILURE_COPY.timedOut).
-    expect(document.body.textContent).toContain(ENGINE_FAILURE_COPY.timedOut);
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RESULT_COPY.timeExpired);
     expect(document.body.textContent).not.toContain('RAW_PROVIDER_TIMEOUT_TRACE_504');
     fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['try-again'] }));
     await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(2));

@@ -8,7 +8,7 @@ import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { GENERAL_IMAGE_COPY as ENGINE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FOLLOWUP_CAUSE_COPY as CAUSE_COPY, generalImageFollowupCauseLine, isGeneralImageFollowupRouteCause } from './generalImageFollowupCauseCopy';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
-import { generalImageStepRailHidden } from './GeneralImageStepRail';
+import { GeneralImageStepRail, generalImageStepRailHidden } from './GeneralImageStepRail';
 
 /**
  * The engine's word on whether a further image-service pass can run for this request. Until the follow-up snapshot
@@ -42,6 +42,7 @@ export function GeneralImageFollowups({
   const loneStepShown = generalImageStepRailHidden(state.count, state.selected);
   const chips = [contextual, ...(strengthAvailable ? [COPY.less] : []), COPY.retry, ...(loneStepShown ? [] : [COPY.undo])];
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
+    <GeneralImageStepRail count={state.count} selected={state.selected} busy={state.busy} onSelect={index => session.select(index)} />
     {strengthAvailable ? <div className="grid gap-1 text-[12px] text-primary">
       <div className="flex items-center justify-between gap-2"><span>{COPY.strength}</span>
         <span aria-hidden="true" data-general-image-strength-value="true" className="numeric text-[11px] tabular-nums text-secondary">{`${String(strengthDraft.value ?? Math.round(state.strength * 100))}%`}</span></div>

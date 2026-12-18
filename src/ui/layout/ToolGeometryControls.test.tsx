@@ -114,14 +114,3 @@ it('Escape blurs the field when there is no canvas to move to', () => {
   fireEvent.keyDown(angle, { key: 'Escape' });
   expect(document.activeElement).not.toBe(angle);
 });
-
-it('gives the X and Y fields room for a negative four-digit offset after a crop', () => {
-  render(<CanvasActionsProvider><TooltipProvider><Live /></TooltipProvider></CanvasActionsProvider>);
-  const layer = activeLayerOf(useEditorStore.getState().document);
-  for (const field of ['x', 'y'] as const) {
-    const input = screen.getByRole('spinbutton', { name: geometryControlMeta(field, layer).ariaLabel });
-    const seat = input.closest('[data-geometry-position-field]');
-    // 72 px clipped "-1300" to "-13("; 88 px holds five characters beside the field's label.
-    expect(seat?.className).toContain('w-[88px]');
-  }
-});

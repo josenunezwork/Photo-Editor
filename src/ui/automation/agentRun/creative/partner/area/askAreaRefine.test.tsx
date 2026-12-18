@@ -6,7 +6,6 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { AskComposer } from '@/ui/automation/agentRun/creative/partner/AskComposer';
 import { askComposerLabel } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
 import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
 import { AskAreaComposerBar } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -121,12 +120,12 @@ describe('the composer names the area it is about', () => {
     expect(field.getAttribute('aria-label')).toBe(askComposerLabel(false));
 
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
-    expect(field.getAttribute('placeholder')).toBe(ASK_COMPOSER_COPY.placeholder);
+    expect(field.getAttribute('placeholder')).toBe(askComposerLabel(false));
   });
 
   it('keeps the ordinary question when nothing is marked', () => {
     act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Product')));
     render(composer());
-    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe(ASK_COMPOSER_COPY.placeholder);
+    expect(screen.getByRole('textbox').getAttribute('placeholder')).toBe(askComposerLabel(false));
   });
 });

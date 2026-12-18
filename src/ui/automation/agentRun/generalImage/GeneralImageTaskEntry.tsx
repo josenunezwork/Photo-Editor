@@ -12,7 +12,6 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
-import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageCapture } from '@/lib/automation/generalImage/types';
 
@@ -274,7 +273,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {pendingConnectionGoal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(pendingConnectionGoal)}</p> : null}
     {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
-        : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null)}>{ENGINE_DOOR_COPY.entry}</button>}
+        : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null, true)}>{SETUP_COPY.enterAddress}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.disconnect()}>{COPY.engineDisconnect}</button> : null}
     </div>}
   </section></> : null}</>;

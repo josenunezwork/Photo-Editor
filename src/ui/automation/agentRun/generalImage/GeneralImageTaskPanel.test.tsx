@@ -4,7 +4,7 @@ import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption'
 import { GENERAL_IMAGE_CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
@@ -42,17 +42,11 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { generalImageConnection } from './generalImageConnection';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY } from './generalImageCanvasResultCopy';
-import { ASK_REFINE_ROW_COPY as REFINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRefineRowCopy';
-import { ASK_VERSIONS_COPY } from '@/ui/automation/agentRun/creative/partner/askVersionsCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); generalImageSessionSetup.clear(); localStorage.clear(); usePaidImageGenerationPreference.setState({ choice: null }); });
 
@@ -1573,10 +1567,10 @@ describe('GeneralImageTaskPanel', () => {
       const keep = within(layer).getByRole('button', { name: COPY.keep });
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
-      // A one-tap correction is a chip of the refine row above the bar, sent as a direction.
-      const refine = within(layer).getByRole('group', { name: REFINE_COPY.group });
-      fireEvent.click(within(refine).getByRole('button', { name: REFINE_COPY.reasons.colour.label }));
-      expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(REFINE_COPY.reasons.colour.text);
+      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.fixSomething }));
+      expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
+      fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
+      expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
       // Discard hides the draft and offers Undo; nothing stops until the wait ends.
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
       expect(task.controller.stop).not.toHaveBeenCalled();
@@ -2054,9 +2048,8 @@ it('shows a plain critic-rejected warning beside Keep, focuses the conversation 
     const bar = workspace.querySelector('[data-general-image-canvas-result-bar="true"]') as HTMLElement;
     const keepButton = within(bar).getByRole('button', { name: COPY.keep });
     expect(keepButton).toHaveProperty('disabled', false);
-    const warning = bar.querySelector('[data-ask-result-check-text="true"]');
-    // The one check line says the critic's finding in its own words (the "not satisfied" preface is retired).
-    expect(warning?.textContent).toBe(reviewSummary);
+    const warning = bar.querySelector('[data-general-image-critic-warning="true"]');
+    expect(warning?.textContent).toBe(`The engine is not satisfied with this result: ${reviewSummary}`);
 
     // Default focus lands on the conversation input, not on Keep.
     const conversationInput = document.getElementById('general-image-direction');
@@ -2115,8 +2108,9 @@ it.each(['', 'Keep the background'])('continues a stopped assignment with the ex
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     act(() => task.setView({ ...ready, phase: 'stopped' }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
-    const firstReason = REFINE_COPY.reasons.edges;
-    fireEvent.click(await within(workspace).findByRole('button', { name: firstReason.label }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.fixSomething }));
+    const firstReason = GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!;
+    fireEvent.click(within(workspace).getByRole('button', { name: firstReason.label }));
     expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);
   } finally {
     workspace.remove();
@@ -2160,15 +2154,13 @@ it('opens a deferred local option while the active draft stays available', async
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.start }).disabled).toBe(false));
     act(() => task.setView(ready));
-    // The refine row's Try again opens the on-device alternatives; they arrive as version tiles above the bar.
-    const refine = await within(workspace).findByRole('group', { name: REFINE_COPY.group });
-    fireEvent.click(within(refine).getByRole('button', { name: REFINE_COPY.tryAgain }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.showAlternative }));
     expect(open).toHaveBeenCalledExactlyOnceWith(winner.id);
-    expect(task.controller.steer).not.toHaveBeenCalled();
-    expect(within(workspace).getByRole<HTMLButtonElement>('button', { name: COPY.keep }).getAttribute('aria-disabled')).toBeNull();
+    expect(within(workspace).getByRole<HTMLButtonElement>('button', { name: GENERAL_IMAGE_CANDIDATE_COPY.preparingAlternative }).disabled).toBe(true);
+    expect(within(workspace).getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
     await act(async () => { finish(); await pending; });
-    const strip = within(workspace).getByRole('group', { name: ASK_VERSIONS_COPY.group });
-    fireEvent.click(within(strip).getByRole('button', { name: ASK_VERSIONS_COPY.version('2', undefined) }));
+    const strip = within(workspace).getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.drafts });
+    fireEvent.keyDown(strip, { key: 'ArrowRight' });
     expect(task.controller.selectCandidate).toHaveBeenCalledWith(alternative.id);
     expect(task.controller.keep).not.toHaveBeenCalled();
   } finally {
@@ -2209,11 +2201,11 @@ it('never hands Keep an undisplayed alternate after an image decode failure', as
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     act(() => task.setView(ready));
-    const strip = await within(workspace).findByRole('group', { name: ASK_VERSIONS_COPY.group });
+    const strip = await within(workspace).findByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.drafts });
     expect(workspace.querySelector('[data-general-image-canvas-result="candidate-1"]')).not.toBeNull();
     const decode = vi.fn().mockRejectedValue(new DOMException('Decode failed', 'EncodingError'));
     Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: decode });
-    fireEvent.click(within(strip).getByRole('button', { name: ASK_VERSIONS_COPY.version('2', undefined) }));
+    fireEvent.click(within(strip).getAllByRole('button')[1]!);
     await waitFor(() => expect(decode).toHaveBeenCalled());
     const result = workspace.querySelector<HTMLElement>('[data-general-image-canvas-result]');
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
@@ -2329,19 +2321,17 @@ it('defers background Enhanced upgrade while hovering Keep, switches cleanly on 
       selectedCandidateId: enhancedCandidate.id,
     }));
     expect(workspace.querySelector('[data-general-image-canvas-result="cand-local"]')).not.toBeNull();
-    // Both drafts are version tiles above the bar; the photo's tile stays the local one.
-    const tile = (id: string) => workspace.querySelector(`[data-ask-version="${id}"] button`);
-    expect(tile('cand-local')?.getAttribute('aria-pressed')).toBe('true');
-    expect(tile('cand-enhanced')?.getAttribute('aria-pressed')).toBe('false');
-    expect(workspace.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe(RESULT_COPY.lineSpend('$0.04', 0));
+    expect(workspace.querySelector('[data-general-image-draft-choice="local"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(workspace.querySelector('[data-general-image-enhanced-pending="true"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe(RESULT_COPY.settledImageSpend('$0.04', 0));
     expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe('0 pixels changed outside');
     counters.hoverDeferred += 1;
 
     // Clicking Enhanced ($0.04) switches cleanly to Enhanced.
     fireEvent.pointerLeave(keepButton);
-    fireEvent.click(tile('cand-enhanced')!);
+    fireEvent.click(workspace.querySelector('[data-general-image-draft-choice="enhanced"]')!);
     expect(workspace.querySelector('[data-general-image-canvas-result="cand-enhanced"]')).not.toBeNull();
-    expect(tile('cand-enhanced')?.getAttribute('aria-pressed')).toBe('true');
+    expect(workspace.querySelector('[data-general-image-draft-choice="enhanced"]')?.getAttribute('aria-pressed')).toBe('true');
     counters.switchedToEnhanced += 1;
 
     // Adversarial: tampered pixelLock (outsideAreaChangedPixels: 1) MUST suppress the zero-outside badge.
@@ -2513,7 +2503,7 @@ describe('a layer-program draft', () => {
     expect(following(followups[0]!, headline!)).toBe(true);
   });
 
-  it('after a typed undo on the lone first step, returns to the original with no step strip in the panel', async () => {
+  it('after a typed undo on the lone first step, offers Step 1 back and restores the draft', async () => {
     const task = await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
       candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'clean', doubts: [] } });
     const session = () => generalImageFollowups(task)!.snapshot();
@@ -2523,9 +2513,12 @@ describe('a layer-program draft', () => {
     const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
     fireEvent.change(direction, { target: { value: 'undo that' } });
     await act(async () => { fireEvent.submit(direction.closest('form')!); });
-    await waitFor(() => expect(session().selected).toBe(0));
-    // The panel's step strip is retired (wire-engres); the versions strip above the result bar holds versions.
-    expect(screen.queryByRole('group', { name: FOLLOWUP_COPY.steps })).toBeNull();
+    const group = await screen.findByRole('group', { name: FOLLOWUP_COPY.steps });
+    expect(session().selected).toBe(0);
+    expect(within(group).getByRole('button', { name: FOLLOWUP_COPY.original }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(group).getByRole('button', { name: FOLLOWUP_COPY.step(1) }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: FOLLOWUP_COPY.steps })).toBeNull());
+    expect(session().selected).toBe(1);
   });
 
   describe('a keepable partial layer-program draft', () => {

@@ -1,88 +1,102 @@
-import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { projectAskFixNoteFor, projectAskFixNoteRevision, subscribeProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectAskFixNoteFor, projectAskFixNoteRevision, subscribeProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
-import { useAskProjectStanding } from '@/ui/projects/askProjectStanding';
-import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
-import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
-import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
-import { ASK_CLEAN_UP_TEXT_STARTER, type AskStarter } from './askCopy';
-import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
-import {
-  askProjectRestState,
-  type AskProjectLookChangeOption,
-  type AskProjectLookOnPage,
-  type AskProjectRestStateInput,
-  type AskProjectRestStep,
-} from './askProjectRestState';
-import { ASK_PROJECT_REST_COPY as REST_COPY, ASK_SET_START_COPY as COPY } from './askSetCopy';
-import { askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
+import { ASK_CLEAN_UP_TEXT_STARTER, ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
+import { ASK_SET_START_COPY as COPY } from './askSetCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
+import { ASK_HELD_PHOTO_SUGGESTED, askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
+import { AskProjectArrival, useAskProjectArrival } from './AskProjectArrival';
 
 const STRIP_LIMIT = 8;
-/**
- * The look's before/after wipe lives with the project screens' methods chunk; loaded on demand so Ask's own chunk never
- * statically imports that chunk (the cycle and closure the bundle guard forbids). The photo placeholder holds its seat.
- */
-const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
+const PREVIEW_LIMIT = 4;
+const BORDER_SAMPLE_EDGE = 48;
+const BORDER_COLOR_TOLERANCE = 28;
+type Preview = 'consistent' | 'white' | 'warmer' | 'brighter' | 'plain';
 
-const LOOK_CHANGE_BUTTON_CLASS =
-  'focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-border bg-panel px-2.5 text-[12px] text-primary transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-
-/** The look proposal currently on the page, with optional 48 px Before/After wipe pixels. */
-export interface AskProjectLookOnPageView extends AskProjectLookOnPage {
-  readonly previewPixels?: { readonly before: RgbaPixels; readonly after: RgbaPixels } | null;
+function thumbAssessmentKey(photo: Pick<LibraryDocumentRef, 'id' | 'thumbnail'>): string {
+  return `${photo.id}\n${photo.thumbnail ?? ''}`;
 }
 
-/** Band action callbacks wired by the host so Ask steps run the band's own actions with their existing prompts. */
-export interface AskProjectRestActions {
-  readonly onApplyLook?: () => void;
-  readonly onReviseLook?: (words: string) => void;
-  readonly onShowProposal?: () => void;
-  readonly onKeepReady?: (jobId: string) => void;
-  readonly onShowHeld?: (jobId?: string) => void;
-  readonly onChangeLook?: () => void;
-  readonly onExport?: () => void;
-  readonly onExportChanged?: () => void;
-  readonly onOpenWaiting?: (waiting: ProjectWaiting) => void;
-  readonly onStopImport?: () => void;
-  readonly onStopExport?: () => void;
-  readonly onStopKeep?: () => void;
+/** Matches `samplePlainBackdrop`'s 85%-uniform-perimeter rule so studio product cutouts are recognized without running full segmentation. */
+export function isPlainBackgroundBorderRgba(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number): boolean {
+  if (width < 4 || height < 4 || rgba.length !== width * height * 4) return false;
+  const border: number[] = [];
+  for (let x = 0; x < width; x += 1) border.push(x, (height - 1) * width + x);
+  for (let y = 1; y < height - 1; y += 1) border.push(y * width, y * width + width - 1);
+  let transparent = 0;
+  const opaque: number[] = [];
+  for (const idx of border) {
+    if (rgba[idx * 4 + 3]! < 250) transparent += 1;
+    else opaque.push(idx);
+  }
+  if (transparent >= border.length * 0.5) return true;
+  if (opaque.length === 0) return false;
+  const median = [0, 1, 2].map(channel => {
+    const values = opaque.map(idx => rgba[idx * 4 + channel]!).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)]!;
+  });
+  let plain = 0;
+  for (const idx of opaque) {
+    const o = idx * 4;
+    if (
+      Math.abs(rgba[o]! - median[0]!) <= BORDER_COLOR_TOLERANCE
+      && Math.abs(rgba[o + 1]! - median[1]!) <= BORDER_COLOR_TOLERANCE
+      && Math.abs(rgba[o + 2]! - median[2]!) <= BORDER_COLOR_TOLERANCE
+    ) {
+      plain += 1;
+    }
+  }
+  return plain >= opaque.length * 0.85;
 }
 
-export interface AskSetStartingPointsProps {
-  readonly label: string | null;
-  readonly sendable: boolean;
-  readonly onChoose: (starter: AskStarter) => void;
-  /** Kept optional for callers during transition; project Ask no longer shows a Make These Consistent tile. */
-  readonly onMakeConsistent?: () => void;
-  readonly renderChip: (starter: AskStarter) => ReactNode;
-  /** The image route is open; only then is the paid Clean up text starter offered for a held text or marks photo. */
-  readonly imageRouteAvailable?: boolean;
-  /** Closes Ask after Back to Review has moved the hub to the photo's run. */
-  readonly onLeave?: () => void;
-  /** The band's stage inputs, so Ask's rest state derives from the exact same `catalogueStage` as the band. */
-  readonly band?: CatalogueStageInputs | null;
-  /** Optional explicit live or finished run counts (for example, photos held so far during a running job). */
-  readonly runCounts?: AskProjectRestStateInput['runCounts'];
-  /** The suggested look currently shown on the page (for the `no-look` stage). */
-  readonly lookOnPage?: AskProjectLookOnPageView | null;
-  /** Callbacks for the band's own next-step actions. */
-  readonly actions?: AskProjectRestActions;
-  /** Overrides the active selection count when supplied by a caller; defaults to the remembered grid selection. */
-  readonly selectedCount?: number;
-  /**
-   * The thread already has a request: only the standing line and the band's next steps stay, as one compact row
-   * above the thread. The look row, its changes, the hints and the selection strip belong to the empty thread.
-   */
-  readonly pinned?: boolean;
+export function isMostlyPlainBackgroundSet(
+  targets: readonly LibraryDocumentRef[],
+  assessedThumbs: ReadonlyMap<string, boolean>,
+): boolean {
+  let plain = 0;
+  let total = 0;
+  for (const photo of targets) {
+    const method = photo.photoMeasurements?.evidence.subject?.method;
+    if (method === 'plain-background') {
+      plain += 1;
+      total += 1;
+    } else if (method === 'local-segmentation') {
+      total += 1;
+    } else {
+      const key = thumbAssessmentKey(photo);
+      if (assessedThumbs.has(key)) {
+        total += 1;
+        if (assessedThumbs.get(key)) plain += 1;
+      }
+    }
+  }
+  return total > 0 && plain * 2 > total;
+}
+
+function sampleImagePlainBackground(img: HTMLImageElement): boolean | null {
+  if (!img.complete || img.naturalWidth < 2 || img.naturalHeight < 2) return null;
+  const scale = Math.min(1, BORDER_SAMPLE_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+  const width = Math.max(4, Math.round(img.naturalWidth * scale));
+  const height = Math.max(4, Math.round(img.naturalHeight * scale));
+  try {
+    const ctx = typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
+      : Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+    const data = ctx.getImageData(0, 0, width, height).data;
+    return isPlainBackgroundBorderRgba(data, width, height);
+  } catch {
+    return null;
+  }
 }
 
 /** The photos a set covers, in project order: the remembered selection, or every photo with pixels when none is. */
@@ -94,12 +108,7 @@ export function askSetStartPhotos(project: LibraryProject | null, selectedIds: r
   return chosen.length > 0 ? chosen : usable;
 }
 
-function useAskSetPhotos(): {
-  projectId: string | null;
-  projectPhotoCount: number;
-  selectedCount: number;
-  targets: readonly LibraryDocumentRef[];
-} {
+function useAskSetPhotos(): { projectId: string | null; targets: readonly LibraryDocumentRef[] } {
   const scopeId = useEffectiveAskProjectScopeId();
   const openDocId = useEditorStore(state => state.document?.id ?? null);
   const hubProjectId = useLibraryStore(state => state.hubProjectId);
@@ -110,16 +119,7 @@ function useAskSetPhotos(): {
   return useMemo(() => {
     void revision;
     const project = projectId ? projects.find(item => item.id === projectId) ?? null : null;
-    if (!project) return { projectId: null, projectPhotoCount: 0, selectedCount: 0, targets: [] };
-    const usable = project.documents.filter(doc => doc.source.kind !== 'placeholder');
-    const selected = new Set(projectPhotoSelection(project.id));
-    const chosen = usable.filter(doc => selected.has(doc.id));
-    return {
-      projectId: project.id,
-      projectPhotoCount: usable.length,
-      selectedCount: chosen.length,
-      targets: chosen.length > 0 ? chosen : usable,
-    };
+    return { projectId: project?.id ?? null, targets: askSetStartPhotos(project, project ? projectPhotoSelection(project.id) : []) };
   }, [projectId, projects, revision]);
 }
 
@@ -134,171 +134,125 @@ function useHeldPhotoAnswer(projectId: string | null, targets: readonly LibraryD
   }, [projectId, targets, revision]);
 }
 
-function isStepDisabled(step: AskProjectRestStep): boolean {
-  return (step.kind === 'stop-import' || step.kind === 'stop-export' || step.kind === 'stop-keep') && step.disabled;
+/** The answering starter first, when the starters on offer have it; otherwise the list as it is. */
+export function suggestedStarterFirst(starters: readonly AskStarter[], starterId: string | undefined): { starters: readonly AskStarter[]; suggested: string | null } {
+  const index = starterId ? starters.findIndex(starter => starter.id === starterId) : -1;
+  if (index < 0) return { starters, suggested: null };
+  return { starters: [starters[index]!, ...starters.slice(0, index), ...starters.slice(index + 1)], suggested: starterId! };
 }
 
-function runRestStep(step: AskProjectRestStep, actions?: AskProjectRestActions): void {
-  if (isStepDisabled(step)) return;
-  switch (step.kind) {
-    case 'apply-look': actions?.onApplyLook?.(); return;
-    case 'show-proposal': actions?.onShowProposal?.(); return;
-    case 'keep-ready': actions?.onKeepReady?.(step.jobId); return;
-    case 'show-held': actions?.onShowHeld?.(step.jobId); return;
-    case 'export': actions?.onExport?.(); return;
-    case 'export-changed': actions?.onExportChanged?.(); return;
-    case 'use-look-on-new': actions?.onOpenWaiting?.(step.waiting); return;
-    case 'open-waiting': actions?.onOpenWaiting?.(step.waiting); return;
-    case 'change-look': actions?.onChangeLook?.(); return;
-    case 'stop-import': actions?.onStopImport?.(); return;
-    case 'stop-export': actions?.onStopExport?.(); return;
-    case 'stop-keep': actions?.onStopKeep?.(); return;
-  }
+// Indicative previews drawn from the stored thumbnails; the draft itself is computed per photo after the click.
+const PREVIEW_IMAGE_CLASS: Record<Preview, string> = {
+  consistent: 'object-cover',
+  white: 'object-contain p-[3px]',
+  warmer: 'object-cover [filter:sepia(0.3)_saturate(1.25)_hue-rotate(-10deg)]',
+  brighter: 'object-cover [filter:brightness(1.22)]',
+  plain: 'object-cover',
+};
+
+function previewKind(starter: AskStarter): Preview {
+  if (starter.id === 'set-white-background') return 'white';
+  if (starter.id === 'warmer') return 'warmer';
+  if (starter.id === 'brighter') return 'brighter';
+  return 'plain';
+}
+
+function SetPreviewImage({ value, preview }: { value: LibraryDocumentRef['thumbnail']; preview: Preview }) {
+  const [loaded, setLoaded] = useState<LibraryDocumentRef['thumbnail']>(null);
+  return <LibraryThumbnailImage value={value} fallback={null} decoding="async"
+    wrapperClassName="block h-full min-w-0 flex-1"
+    className={`h-full w-full ${PREVIEW_IMAGE_CLASS[preview]}${preview === 'white' && loaded === value ? ' bg-white' : ''}`}
+    onLoad={preview === 'white' ? () => setLoaded(value) : undefined} />;
+}
+
+function SetTile({ label, preview, photos, onClick, project = false, suggested = false }: Readonly<{
+  label: string; preview: Preview; photos: readonly LibraryDocumentRef[]; onClick: () => void; project?: boolean; suggested?: boolean;
+}>) {
+  const shown = photos.slice(0, PREVIEW_LIMIT);
+  return <button type="button" onClick={onClick}
+    data-ask-set-tile={preview} data-ask-project-methods={project ? 'true' : undefined}
+    data-ask-starter={project ? undefined : 'on-device'} data-ask-set-suggested={suggested ? 'true' : undefined}
+    className={`focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border ${suggested ? 'border-ask' : 'border-border'} bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted`}>
+    {shown.length > 0 ? <span aria-hidden="true" data-ask-set-tile-preview="true"
+      className="flex h-10 w-full shrink-0 gap-px overflow-hidden bg-inset">
+      {shown.map(photo => <SetPreviewImage key={photo.id} value={photo.thumbnail} preview={preview} />)}
+    </span> : null}
+    <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">
+      {suggested ? <span className="sr-only">{`${ASK_HELD_PHOTO_SUGGESTED}: `}</span> : null}{label}
+    </span>
+  </button>;
 }
 
 /**
- * Project Ask's rest state before any request: one status sentence and at most three next steps derived from the
- * band's own stage. In the no-look stage it shows the look on the page as one row (48 px Before/After wipe thumbnail,
- * plain summary, and the same primary button) with three or four look changes beneath it. The thumbnail strip shows
- * only when a grid selection narrows the scope, and whole-project steps are withheld then.
+ * Ask opened on a set of project photos before any request: the photos it covers, then starting points that each
+ * act on the whole set in one click. The project tile opens the project's methods flow, which sends nothing until
+ * its own sharing choice; every other tile drafts on this device through the box's own submit.
  */
-export function AskSetStartingPoints({
-  label,
-  sendable,
-  onChoose,
-  renderChip,
-  imageRouteAvailable = false,
-  onLeave,
-  band: bandProp,
-  runCounts,
-  lookOnPage: lookOnPageProp = null,
-  actions: actionsProp,
-  selectedCount: selectedCountProp,
-  pinned = false,
-}: Readonly<AskSetStartingPointsProps>) {
-  const { projectId, projectPhotoCount, selectedCount: storeSelectedCount, targets } = useAskSetPhotos();
-  const selectedCount = selectedCountProp ?? storeSelectedCount;
+export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsistent, renderChip, imageRouteAvailable = false, onLeave }: Readonly<{
+  label: string | null;
+  sendable: boolean;
+  onChoose: (starter: AskStarter) => void;
+  onMakeConsistent?: () => void;
+  renderChip: (starter: AskStarter) => ReactNode;
+  /** The image route is open; only then is the paid Clean up text starter offered for a held text or marks photo. */
+  imageRouteAvailable?: boolean;
+  /** Closes Ask after Back to Review has moved the hub to the photo's run. */
+  onLeave?: () => void;
+}>) {
+  const { projectId, targets } = useAskSetPhotos();
   const held = useHeldPhotoAnswer(projectId, targets);
   const arrival = useAskProjectArrival(projectId, targets);
-  // What the caller does not pass comes from the project's own page (askProjectStanding): its band, the band's
-  // actions and the look on it. With neither, the line can only count photos.
-  const standing = useAskProjectStanding(projectId);
-  const band = bandProp ?? standing?.band ?? null;
-  const lookOnPage = useMemo<AskProjectLookOnPageView | null>(() => lookOnPageProp ?? (standing?.look ? { summary: standing.look.summary,
-    settings: standing.look.settings, photoCount: standing.look.photoCount, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
-  const actions = useMemo<AskProjectRestActions | undefined>(() => actionsProp ?? (standing ? { ...standing.actions,
-    ...(standing.look ? { onApplyLook: standing.look.apply } : {}) } : undefined), [actionsProp, standing]);
-
-  const effectiveBand = useMemo<CatalogueStageInputs>(() => band ?? {
-    photoCount: projectPhotoCount,
-    importing: null,
-    importResult: null,
-    exportRun: null,
-    waiting: null,
-    secondaryWaiting: null,
-    cullWaiting: null,
-    withLook: 0,
-    delivery: null,
-    canChooseLook: projectPhotoCount >= 3,
-  }, [band, projectPhotoCount]);
-
-  const rest = useMemo(() => askProjectRestState({
-    band: effectiveBand,
-    runCounts,
-    lookOnPage,
-    selectedCount,
-  }), [effectiveBand, runCounts, lookOnPage, selectedCount]);
-
   const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
-  const strip = rest.showThumbnailStrip ? photos.slice(0, STRIP_LIMIT) : [];
-  const hidden = rest.showThumbnailStrip ? photos.length - strip.length : 0;
-  const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
-  const lookRowSteps = rest.lookRow && !pinned ? rest.steps.filter(step => step.kind !== 'apply-look') : rest.steps;
-  const stepButtons = lookRowSteps.map(step => {
-    const disabled = isStepDisabled(step) || (step.kind === 'apply-look' && rest.lookRow?.ready === false);
-    return <button key={step.kind} type="button"
-      data-ask-project-rest-step={step.kind}
-      aria-disabled={disabled || undefined}
-      className={step.primary ? PRIMARY : SECONDARY}
-      onClick={() => { if (!disabled) runRestStep(step, actions); }}>
-      {step.label}
-    </button>;
-  });
-
-  const chooseLookChange = (option: AskProjectLookChangeOption) => {
-    if (actions?.onReviseLook) {
-      actions.onReviseLook(option.words);
-      return;
-    }
-    if (!sendable) return;
-    onChoose({ id: `look-change-${option.id}`, label: option.label, text: option.words });
+  const [assessedThumbs, setAssessedThumbs] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const assessStripThumb = (photo: LibraryDocumentRef, img: HTMLImageElement) => {
+    const method = photo.photoMeasurements?.evidence.subject?.method;
+    if (method === 'plain-background' || method === 'local-segmentation') return;
+    const key = thumbAssessmentKey(photo);
+    if (assessedThumbs.has(key)) return;
+    const plain = sampleImagePlainBackground(img);
+    if (plain === null) return;
+    setAssessedThumbs(current => {
+      if (current.get(key) === plain) return current;
+      const next = new Map(current);
+      next.set(key, plain);
+      return next;
+    });
   };
-
-  const canChooseLookChange = Boolean(actions?.onReviseLook) || sendable;
-
-  const lookPlaceholder = <span aria-hidden="true" data-ask-project-look-placeholder="true"
-    className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-inset">
-    {photos[0] ? <LibraryThumbnailImage value={photos[0].thumbnail} fallback={null} alt="" decoding="async" className="h-full w-full object-cover" /> : null}
-  </span>;
-
-  if (pinned) {
-    // A selection's own scope is said by the composer; the pinned row is for where the whole project stands.
-    if (rest.scope.kind !== 'project' || !rest.sentence) return null;
-    return <div data-ask-set-start="pinned" data-ask-project-rest-stage={rest.group} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      <p data-ask-project-rest-status="true" className="min-w-0 flex-1 basis-40 text-[12px] leading-4 text-primary">{rest.sentence}</p>
-      {stepButtons.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
-        className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
-    </div>;
-  }
-
-  return <div data-ask-set-start="true" data-ask-project-rest-stage={rest.group} className="grid gap-2 pt-2">
+  const plainProductSet = useMemo(() => isMostlyPlainBackgroundSet(targets, assessedThumbs), [targets, assessedThumbs]);
+  const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
+  // Clean up text is a removal request, not an on-device set starter, so it is a chip of its own and never a tile.
+  const { starters, suggested } = suggestedStarterFirst(plainProductSet ? ASK_SHOP_SET_STARTERS : ASK_SET_STARTERS, cleanUp ? undefined : held?.starterId);
+  const makeConsistent = targets.length >= 3 ? onMakeConsistent : undefined;
+  const strip = photos.slice(0, STRIP_LIMIT);
+  const hidden = photos.length - strip.length;
+  const tiles = starters.slice(0, ASK_SET_TILE_STARTER_COUNT);
+  const chips = starters.slice(ASK_SET_TILE_STARTER_COUNT);
+  return <div data-ask-set-start="true" className="grid gap-2 pt-2">
     {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
       {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded border border-border bg-inset">
-        <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
+        <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover"
+          onLoad={event => assessStripThumb(photo, event.currentTarget)} />
       </li>)}
       {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded border border-border px-1 text-[11px] text-secondary">
         <span aria-hidden="true">{COPY.morePhotos(hidden)}</span>
       </li> : null}
     </ul> : null}
-
     {label ? <p data-ask-project-set-hint="true" className="text-[12px] leading-4 text-secondary">{label}</p> : null}
-
     {arrival && projectId ? <AskProjectArrival projectId={projectId} arrival={arrival} onLeave={onLeave} /> : null}
     {held ? <div data-ask-held-reason="true" className="grid gap-0.5 text-[12px] leading-4">
       {arrival ? null : <p className="text-primary">{askHeldPhotoReason(held.reason)}</p>}
       {held.line ? <p className="text-secondary">{held.line}</p> : null}
     </div> : null}
     {sendable && cleanUp ? <div data-ask-clean-up-text="true" className="flex flex-wrap gap-1">{renderChip(cleanUp)}</div> : null}
-
-    {rest.sentence ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{rest.sentence}</p> : null}
-
-    {rest.lookRow ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
-      className="flex min-w-0 items-center gap-2.5 rounded border border-border bg-panel p-2">
-      {lookOnPage?.previewPixels ? <Suspense fallback={lookPlaceholder}><LookPreview pixels={lookOnPage.previewPixels} /></Suspense>
-        : lookPlaceholder}
-      <div className="grid min-w-0 flex-1 gap-1.5">
-        <p data-ask-project-look-summary="true" className="min-w-0 text-[12px] leading-4 text-primary">{rest.lookRow.summary}</p>
-        <button type="button" data-ask-project-rest-step="apply-look"
-          aria-disabled={!rest.lookRow.ready || undefined}
-          className={`${PRIMARY} w-fit`}
-          onClick={() => { if (rest.lookRow?.ready) actions?.onApplyLook?.(); }}>
-          {rest.lookRow.primaryLabel}
-        </button>
+    {sendable || makeConsistent ? <div role="group" aria-label={ASK_COPY.starters} data-ask-set-starters="true"
+      data-ask-set-kind={plainProductSet ? 'shop-plain' : 'default'} className="grid gap-1.5">
+      <div className="grid grid-cols-2 gap-1">
+        {makeConsistent ? <SetTile label={PROJECT_METHODS_LAUNCH} preview="consistent" photos={photos} onClick={makeConsistent} project /> : null}
+        {sendable ? tiles.map(starter => <SetTile key={starter.id} label={starter.label} preview={previewKind(starter)}
+          photos={photos} onClick={() => onChoose(starter)} suggested={starter.id === suggested} />) : null}
       </div>
+      {sendable && chips.length > 0 ? <div className="flex flex-wrap gap-1">{chips.map(renderChip)}</div> : null}
     </div> : null}
-
-    {rest.lookChanges.length > 0 ? <div role="group" aria-label={REST_COPY.lookChangesLabel} data-ask-project-look-changes="true"
-      className="flex flex-wrap gap-1.5">
-      {rest.lookChanges.map(option => <button key={option.id} type="button"
-        data-ask-project-look-change={option.id}
-        aria-disabled={!canChooseLookChange || undefined}
-        className={LOOK_CHANGE_BUTTON_CLASS}
-        onClick={() => { if (canChooseLookChange) chooseLookChange(option); }}>
-        {option.label}
-      </button>)}
-    </div> : null}
-
-    {lookRowSteps.length > 0 ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
-      className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
+    {onMakeConsistent && !makeConsistent ? <p className="text-[11px] leading-4 text-secondary">{COPY.consistentMinimum}</p> : null}
   </div>;
 }

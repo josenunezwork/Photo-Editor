@@ -31,14 +31,3 @@
 @media (prefers-reduced-motion: reduce) {
   [data-ask-latest-pill] { animation: none; }
 }
-
-/* A step row opens in place: its words and reply settle in under the row; the rows below glide down to make room. */
-@keyframes ask-step-open {
-  from { opacity: 0; transform: translateY(-3px); }
-}
-[data-ask-step-open] {
-  animation: ask-step-open 160ms var(--ease-out) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-ask-step-open] { animation: none; }
-}

@@ -151,7 +151,8 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
    * in one write, then every delivery decision in one store write; a failed delivery write takes back, in one more
    * ledger write, exactly the ledger records this press wrote.
    */
-  const decideEntries = useCallback((decidable: readonly CatalogueCheckEntry[], skipped: number, kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
+  const decideGroup = useCallback((entry: CatalogueCheckEntry, kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
+    const { decidable, skipped } = catalogueCheckGroupMembers(entries ?? [], entry);
     if (decidable.length === 0) return { ok: false };
     const rows = decidable.map(({ row }) => row);
     const written = recordMany(rows, kind);
@@ -164,21 +165,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
       ok: true, skipped,
       decisions: rows.map(row => ({ row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null, ...fixOf(written, row) })),
     };
-  }, [clearMany, jobId, recordMany, store]);
-  const decideGroup = useCallback((entry: CatalogueCheckEntry, kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
-    const { decidable, skipped } = catalogueCheckGroupMembers(entries ?? [], entry);
-    return decideEntries(decidable, skipped, kind);
-  }, [decideEntries, entries]);
-  /**
-   * The same records for the listed photos (the project grid's group buttons), one photo or many, all or nothing.
-   * Photos with no open check, or that cannot be decided here, are skipped and counted.
-   */
-  const decidePhotos = useCallback((refIds: readonly string[], kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
-    const wanted = new Set(refIds);
-    const listed = (entries ?? []).filter(item => wanted.has(item.row.documentRefId));
-    const decidable = listed.filter(item => item.decidable && Boolean(item.row.recordedHead));
-    return decideEntries(decidable, wanted.size - decidable.length, kind);
-  }, [decideEntries, entries]);
+  }, [clearMany, entries, jobId, recordMany, store]);
   /**
    * Review's Undo for one press's decisions plus the menu's Clear Recorded Fix: those photos need a check again.
    * Only a photo whose saved decision is still the one the press wrote is taken back; a photo decided again since
@@ -216,6 +203,6 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     live: Boolean(job) && !terminal,
     /** What the click-the-product rule reads beyond a row (`canPointCutoutFix`): the run's Look and the project's method photos. */
     pointCutout,
-    decide, decideGroup, decidePhotos, undo, beginAsk,
+    decide, decideGroup, undo, beginAsk,
   };
 }

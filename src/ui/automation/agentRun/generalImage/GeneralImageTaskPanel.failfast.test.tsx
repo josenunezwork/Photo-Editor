@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -25,10 +25,6 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const edited: GeneralImageAsset = { id: 'edited', name: 'Edited.png', role: 'source', width: 1, height: 1, rgbaBase64: '//8AAA==' };

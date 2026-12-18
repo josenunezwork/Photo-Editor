@@ -2,16 +2,13 @@ import { Suspense, useCallback, useRef, useState } from 'react';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
 import type { useAskSetController } from './useAskSetController';
 
 const AskSetRuntime = retryableSurface(async () => ({ default: (await import('./AskSetRuntime')).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
-/** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
-export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler }
-  & ({ readonly intent: AskSetCompiledIntent; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
+export interface AskSetRequest { readonly id: number; readonly intent: AskSetCompiledIntent; readonly onReply?: AskSetReplyHandler }
 
 /** Ordinary Ask owns only an inert door; the controller and photo pipeline mount on a set request. */
 export function useDeferredAskSet(options: {
@@ -24,31 +21,22 @@ export function useDeferredAskSet(options: {
 }) {
   const controllerRef = useRef<Controller | null>(null);
   const [request, setRequest] = useState<AskSetRequest | null>(null);
-  // `open`: a set is live, and Ask's words go to it. `onGrid`: it paints on the project grid, so its panel review stands aside.
-  const [{ open, onGrid }, setState] = useState({ open: false, onGrid: false });
-  const onOpenChange = useCallback((next: boolean, nextOnGrid: boolean) => { setState({ open: next, onGrid: next && nextOnGrid }); }, []);
+  const [open, setOpen] = useState(false);
   const [scopeLabel, setScopeLabel] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ status: string; preparing: boolean } | null>(null);
   const onStatusChange = useCallback((status: string, preparing: boolean) => { setProgress({ status, preparing }); }, []);
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler) => {
-    setState({ open: true, onGrid: false });
+    setOpen(true);
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply }));
-  }, []);
-  /** The person pressed the repeat offer under a kept project photo; an engine plan still waits at the set's own prompt. */
-  const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan) => {
-    setState({ open: true, onGrid: false });
-    setProgress(null);
-    setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan }));
   }, []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);
   const bind = useCallback((controller: Controller | null) => { controllerRef.current = controller; }, []);
   return {
-    askSet: { view: { open, onGrid }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      startSetDraft, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
-    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
+    askSet: { view: { open }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
+      startSetDraft, handleFollowUp, close: () => controllerRef.current?.close() },
+    surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={setOpen} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} /></Suspense> : null,
   };
 }

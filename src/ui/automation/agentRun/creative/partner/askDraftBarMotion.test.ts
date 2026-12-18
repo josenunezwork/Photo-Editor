@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOTION_MS } from '@/ui/primitives/motion';
-import { MOTION_EASE } from '@/ui/primitives/motion';
-import { ASK_DRAFT_BAR_KEPT_EXIT_MS, ASK_DRAFT_BAR_KEPT_HOLD_MS, askDraftBarKept, askDraftBarSettle, leaveAskDraftBar, playAskDraftBarSettle, playAskDraftStatusSwap } from './askDraftBarMotion';
+import { ASK_DRAFT_BAR_KEPT_EXIT_MS, ASK_DRAFT_BAR_KEPT_HOLD_MS, askDraftBarKept, leaveAskDraftBar, playAskDraftStatusSwap } from './askDraftBarMotion';
 
 type Listener = () => void;
 function fakeAnimation() {
@@ -155,57 +154,5 @@ describe('playAskDraftStatusSwap', () => {
     window.matchMedia = vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
     expect(playAskDraftStatusSwap(word)).toBeNull();
     expect(animate).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the settle from bar to pill', () => {
-  const bar = { width: 480, height: 40 };
-  const rest = { width: 132, height: 32 };
-  const reduce = () => {
-    window.matchMedia = vi.fn((query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
-  };
-  function mountPill(): HTMLElement {
-    const pill = document.createElement('div');
-    pill.innerHTML = '<span>Kept</span><button type="button">Undo</button>';
-    document.body.append(pill);
-    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(rest as DOMRect);
-    return pill;
-  }
-
-  it('shrinks one shell from the bar’s box to the pill’s, on a literal easing', () => {
-    const settle = askDraftBarSettle(bar, rest, false);
-    expect(settle.frames).toEqual([{ width: '480px', height: '40px' }, { width: '132px', height: '32px' }]);
-    expect(settle.duration).toBe(MOTION_MS.arrive);
-    expect(settle.easing).toBe(MOTION_EASE.settle);
-    expect(settle.easing).toMatch(/^cubic-bezier\(/);
-  });
-
-  it('reduced motion returns the final state, with no time to play', () => {
-    expect(askDraftBarSettle(bar, rest, true)).toMatchObject({ frames: [{ width: '132px', height: '32px' }], duration: 0 });
-  });
-
-  it('a bar no wider than the pill has nothing to shrink', () => {
-    expect(askDraftBarSettle({ width: 120, height: 40 }, rest, false).duration).toBe(0);
-  });
-
-  it('plays on the pill, brings its words in, and leaves no style behind', () => {
-    const pill = mountPill();
-    expect(playAskDraftBarSettle(pill, bar)).not.toBeNull();
-    expect(pill.style.overflow).toBe('hidden');
-    const [frames, options] = animate.mock.calls[0]! as [Keyframe[], KeyframeAnimationOptions];
-    expect(frames[0]).toEqual({ width: '480px', height: '40px' });
-    expect(options).toEqual({ duration: MOTION_MS.arrive, easing: MOTION_EASE.settle });
-    // The shell, then each of its two children.
-    expect(animate).toHaveBeenCalledTimes(3);
-    animations[0]!.fire('finish');
-    expect(pill.style.overflow).toBe('');
-  });
-
-  it('plays nothing under reduced motion: the pill is simply at rest', () => {
-    reduce();
-    const pill = mountPill();
-    expect(playAskDraftBarSettle(pill, bar)).toBeNull();
-    expect(animate).not.toHaveBeenCalled();
-    expect(pill.style.overflow).toBe('');
   });
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
@@ -8,11 +8,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
-import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
 
 let workspace: HTMLDivElement;
 let frames: FrameRequestCallback[] = [];
@@ -21,11 +16,7 @@ const ports = (): AskPhotoPorts => ({ audition: vi.fn(), endAudition: vi.fn(), a
 
 async function drafted(overrides: Partial<CreativeAssignmentViewV1> = {}): Promise<CreativeAssignmentViewV1> {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
-  const singleDraft = {
-    ...checked.currentDraft!,
-    graph: { ...checked.currentDraft!.graph, operations: checked.currentDraft!.graph.operations.slice(0, 1) },
-  };
-  return { ...checked, currentDraft: singleDraft, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
+  return { ...checked, reply: { kind: 'draft', text: 'Warmer, +48 %', parts: [{ quality: 'warmth', direction: 'more' }] },
     strength: { percent: 100 }, actions: { ...checked.actions, 'set-strength': { enabled: true } }, ...overrides };
 }
 function props(view: CreativeAssignmentViewV1, overrides: Partial<AskExperienceProps> = {}): AskExperienceProps {
@@ -49,7 +40,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); workspace.remove(); vi.restoreAllMocks(); act(() => useEditorStore.setState({ document: null })); });
 
 describe('MAGIC1 A2 item 1: strength on the bar', () => {
-  it('sits in the seat as the slider alone, readable as "Strength, 100 %", and Page Up sends the coordinator’s set-strength', async () => {
+  it('sits in the seat with − / slider / +, readable as "Strength, 100 %", and steps of 25 send the coordinator’s set-strength', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     render(<AskExperience {...props(view, { onInput })} />);
@@ -58,18 +49,12 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(within(seat as HTMLElement).getByRole('group', { name: ASK_COPY.strength })).not.toBeNull();
     expect(slider().getAttribute('aria-label')).toBe(ASK_COPY.strength);
     expect(slider().getAttribute('aria-valuetext')).toBe('100%');
-    // Before the Before control, so the bar always reads name, amount, Before, Discard, Keep.
-    expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.before })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // One amount, one control: no − / + buttons and no separate per-cent readout.
-    expect(within(seat as HTMLElement).queryAllByRole('button')).toEqual([]);
-    expect(bar().querySelector('[data-ask-strength-value]')).toBeNull();
-    // At "as asked" the thumb says nothing; off it, the thumb carries the value.
-    expect(bar().querySelector('[data-ask-dose-label]')).toBeNull();
-    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    // Before Hold to See Before, so Keep's place never moves.
+    expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
     expect(onInput).toHaveBeenLastCalledWith({ type: 'set-strength', percent: 125, context: view.inputContext });
-    expect(bar().querySelector('[data-ask-dose-label]')?.textContent).toBe('125%');
     // Keep waits for the value to land (the view still says 100 %).
-    expect(within(bar()).getByRole('button', { name: ASK_COPY.keep }).getAttribute('aria-disabled')).toBe('true');
+    expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('keys: arrows step by 5, Page by 25, Home and End go to 0 and 200, each sent at once', async () => {
@@ -91,7 +76,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
     // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
     expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
-    expect(bar().querySelector('[data-ask-keep="bar"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect((bar().querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(true);
     expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
     expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
     // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
@@ -107,8 +92,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     rendered.rerender(<AskExperience {...props(busy)} />);
     await screen.findByRole('slider');
     expect((slider() as HTMLElement).getAttribute('aria-disabled') ?? (slider().closest('[data-disabled]') ? 'true' : null)).toBe('true');
-    fireEvent.keyDown(slider(), { key: 'PageUp' });
-    expect(slider().getAttribute('aria-valuenow')).toBe('100');
+    expect((within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -185,25 +169,35 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(screen.getByRole('status').textContent).toBe(ASK_THREAD_COPY.cannot);
   });
 
-  it('an unkept draft has no next-words chips, with or without its slider; no Undo That while the draft is open', async () => {
-    // EXPERIENCE decision 4: under an unjudged draft there are no new-edit chips; the refine row on the photo steers it.
+  it('chips after an unkept draft send their words through the box’s path; no Undo That while the draft is open', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     const rendered = render(<AskExperience {...props(view, { onInput })} />);
+    // The strength slider is on the bar, so it alone says more or less, and Discard takes the draft back: no chips.
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
     rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
-    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
-    expect(onInput).not.toHaveBeenCalled();
+    const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
+    // Chips follow Ask's line directly.
+    const reply = document.querySelector('[data-ask-reply="true"]')!;
+    expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const noSlider = within(chips);
+    expect(noSlider.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    expect(noSlider.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(noSlider.getByRole('button', { name: 'A bit less' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
   });
 
-  it('a straighten after a look keeps the slider, named for that look, and no chips under the draft', async () => {
+  it('a straighten after a look keeps the slider, named for that look, and both chips', async () => {
     const view = await drafted({ strength: { percent: 100, earlierLook: 'Brighter, +0.35 EV.' }, reply: { kind: 'draft', text: 'Straightened.', parts: [] } });
-    render(<AskExperience {...props(view)} />);
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
     expect((await screen.findByRole('slider')).getAttribute('aria-label')).toBe('Strength: Brighter');
     expect(within(bar()).getByRole('group', { name: 'Strength: Brighter' })).not.toBeNull();
-    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
+    const chips = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
+    expect(chips.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(chips.getByRole('button', { name: 'A bit more' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit more', context: view.inputContext });
   });
 
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {
@@ -241,27 +235,12 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
     expect(screen.queryByText('What Changed')).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
-    // Undo is on the thread's kept row and on the photo's "✓ Kept · Undo" pill; both undo the same Keep.
-    expect(screen.getAllByRole('button', { name: ASK_COPY.undoKeep })).toHaveLength(2);
-    expect(document.querySelector('[data-ask-kept-pill-action="undo"]')).not.toBeNull();
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-kept-undo="true"]')!);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
     expect(onUndo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo } })} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo, undone: true } })} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
-  });
-
-  it('"Undone." carries Keep again, the Redo of that same Keep', async () => {
-    const view = await drafted();
-    const rendered = render(<AskExperience {...props(view)} />);
-    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
-      strength: null, announcement: { id: 'kept', code: 'committed' } };
-    const onRedo = vi.fn();
-    rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo: vi.fn(), undone: true, onRedo } })} />);
-    expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-kept-redo="true"]')!);
-    expect(onRedo).toHaveBeenCalledTimes(1);
   });
 
   it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
@@ -326,7 +305,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
 
 describe('ux-askstrengthdose: the dose track', () => {
   const dose = () => within(bar()).getByRole('slider');
-  const trackSvg = () => dose().querySelector<SVGSVGElement>(':scope > div > svg')!;
+  const trackSvg = () => dose().querySelector<SVGSVGElement>(':scope > svg')!;
   const pointer = (type: string, clientX: number) => act(() => { dose().dispatchEvent(new MouseEvent(type, { clientX, bubbles: true })); });
   const stillQuery = (reduce: boolean) => vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
     matches: reduce && query.includes('reduce'), media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(),
@@ -397,7 +376,7 @@ describe('ux-askstrengthdose: the dose track', () => {
     const view = await drafted();
     const rendered = render(<AskExperience {...props(view)} />);
     await screen.findByRole('slider');
-    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
     expect(dose().querySelector('[data-ask-dose-sheen]')).not.toBeNull();
     expect(dose().querySelector('animateTransform')).not.toBeNull();
     // Landed: the sheen goes.
@@ -407,7 +386,7 @@ describe('ux-askstrengthdose: the dose track', () => {
     stillQuery(true);
     render(<AskExperience {...props(view)} />);
     await screen.findByRole('slider');
-    fireEvent.keyDown(slider(), { key: 'PageUp' });
+    fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
     expect(dose().querySelector('[data-ask-dose-sheen]')).toBeNull();
     expect(dose().querySelector('animate, animateTransform')).toBeNull();
     const thumb = dose().querySelector<SVGGElement>('[data-ask-dose-thumb]')!;

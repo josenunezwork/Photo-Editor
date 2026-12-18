@@ -1,13 +1,13 @@
 import { ChevronRight } from 'lucide-react';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { generalImageEngineProblemResetAt } from '@/lib/automation/generalImage/engineProblem';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { EngineStateMark, engineStateMarkAbsent, engineStateMarkKind } from './EngineStateMark';
 import { downloadGeneralImageDiagnostic } from './generalImageDiagnostic';
-import { EngineFailureCard } from './EngineProblemFixRow';
-import { engineFailureForTask } from './engineFailureView';
+import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
 import { generalImageFailureReassurance, generalImageFailureTone } from './generalImageRecoveryContext';
 
@@ -20,11 +20,29 @@ const WARN_SURFACE_CLASS = 'rounded border border-warn-border bg-warn-surface p-
 const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
+ * Whether a usage limit that stopped the request has yet to lift: the sentence then says to try again at a time and the
+ * fix row beside the retry counts down to it, so the retry is disabled until that time passes (a pressable Try Again
+ * beside "Back in 47 min" said two things at once). One timer, set for the reset itself; a limit with no known reset
+ * never holds the retry.
+ */
+function useUsageLimitWaiting(view: GeneralImageTaskView): boolean {
+  const problem = view.terminalReason === 'provider-unavailable' && view.engineProblem?.kind === 'usage-limit' ? view.engineProblem : null;
+  const [now, setNow] = useState(() => Date.now());
+  const until = problem ? generalImageEngineProblemResetAt(problem, now) : null;
+  useEffect(() => {
+    if (until === null) return undefined;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  return until !== null;
+}
+
+/**
  * A failed or partial request: the sentence that says what happened, then the recovery actions. The result panel reads
  * what happened, what to check, then the actions, so it mounts the two halves apart with `part`; without it the card
  * is one block.
  */
-export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory, canTryOnDevice = false, onOpenEngineDoor }: Readonly<{
+export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory }: Readonly<{
   part?: 'sentence' | 'actions';
   view: GeneralImageTaskView;
   sentence: string;
@@ -39,14 +57,10 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   onNewRequest: () => void;
   onKeepAndFinish?: (tool: GeneralImageFinishTool) => void;
   checkHistory?: string;
-  /** The request's words can be done on this device, so a usage limit offers that as its quiet second action. */
-  canTryOnDevice?: boolean;
-  /** The engine door; without one Fix in Engine… falls back to desktop Accounts or a connection check. */
-  onOpenEngineDoor?: () => void;
 }>) {
   const retryDescriptionId = useId();
-  const engineFailure = onKeepAndFinish ? null : engineFailureForTask(view, help?.action === 'try-again');
   const retry = help?.action === 'try-again';
+  const waiting = useUsageLimitWaiting(view) && retry;
   const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
   // The reassurance is said only where the state guarantees it, and never twice when the sentence already says it.
   const reassurance = /unchanged|nothing was sent/iu.test(sentence) ? null : generalImageFailureReassurance(view);
@@ -70,8 +84,9 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     {/* One primary action, read last; it carries the accent only when it is the one way forward. Finishing by hand
         stays beside it as quiet text, and the support disclosure waits at the far end of the same row. */}
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
-      {help ? <button type="button" data-general-image-failure-action={help.action} data-general-image-failure-action-look={onKeepAndFinish ? 'quiet' : 'primary'} className={`${onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
-        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
+      {help ? <button type="button" data-general-image-failure-action={help.action} data-general-image-failure-action-look={onKeepAndFinish || waiting ? 'quiet' : 'primary'} className={`${onKeepAndFinish || waiting ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
+        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled) || waiting} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
+      {view.terminalReason === 'provider-unavailable' && view.engineProblem ? <EngineProblemFixRow problem={view.engineProblem} blocking={false} /> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>
@@ -85,15 +100,6 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
       </details>
     </div>
   </>;
-  // An engine failure is one whole card where the sentence goes; its actions live inside it, so the actions slot is empty.
-  if (engineFailure) {
-    if (part === 'actions') return null;
-    return <EngineFailureCard failure={engineFailure} className={surface}
-      mark={<EngineStateMark kind={engineStateMarkKind(view)} absent={engineStateMarkAbsent(view)} className={surface === WARN_SURFACE_CLASS ? 'text-warn' : 'text-secondary'} />}
-      reassurance={generalImageFailureReassurance(view)} busy={disabled || retryDisabled} onDevice={canTryOnDevice}
-      consent={retryHold || retryDisclosure || retryBlockedReason ? <>{retryHold}{retryDisclosure ? <p>{retryDisclosure}</p> : null}{retryBlockedReason ? <p>{retryBlockedReason}</p> : null}</> : null}
-      details={diagnostic} onTryAgain={onRetry} onSendAgain={onRetry} onReword={onNewRequest} onOnDevice={onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} />;
-  }
   if (part === 'sentence') return <div data-general-image-failure-sentence="true" data-general-image-failure-tone={generalImageFailureTone(view)} className={`grid gap-1 ${surface}`}>{said}</div>;
   return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2 px-3' : `grid gap-2 ${surface}`}>
     {part === 'actions' ? null : <div className="grid gap-1">{said}</div>}

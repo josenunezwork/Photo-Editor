@@ -21,17 +21,14 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { Tooltip } from '@/ui/primitives';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { GHOST, GHOST_TOGGLE, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { ProjectWaitingReviewMenu } from '@/ui/projects/ProjectWaitingNotice';
 import type { ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
-import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
-import {
-  catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
-  type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
-} from './catalogueStage';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { catalogueBandFillsPrimary, catalogueBandShown, type CatalogueDetail, type CatalogueStage } from './catalogueStage';
 
 const subscribeDelivery = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -214,48 +211,6 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
   </span>;
 }
 
-const SPLIT_PARTS = [
-  { key: 'ready', className: 'bg-success' },
-  { key: 'held', className: 'bg-warn' },
-  { key: 'settled', className: 'bg-accent-muted' },
-  { key: 'todo', className: '' },
-] as const;
-
-/**
- * A live run's one bar: ready, need you, otherwise finished, and still to come, each as wide as its share. All four
- * parts are always there so a share that starts at nothing grows in instead of appearing. Decoration only: the line
- * beside it says the counts in words. Under reduced motion the shares jump.
- */
-function RunSplitTrack({ split }: Readonly<{ split: CatalogueRunSplit }>) {
-  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
-  const counts = { ready: split.ready, held: split.held, settled: Math.max(0, split.done - split.ready - split.held), todo: Math.max(0, split.total - split.done) };
-  return <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded-full" data-catalogue-band-split="true"
-    style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
-    {SPLIT_PARTS.map(part => <span key={part.key} className={`h-full min-w-0 ${part.className}`} data-split-part={part.key} data-split-count={counts[part.key]}
-      style={{ flexGrow: counts[part.key], flexBasis: 0, background: part.key === 'todo' ? 'var(--border-control)' : undefined,
-        transition: still ? 'none' : 'flex-grow 240ms cubic-bezier(0.2, 0, 0, 1)' }} />)}
-  </span>;
-}
-
-/**
- * The pace beside a live run's count, measured from the counts the band is handed: empty until there is a number
- * (no sentence about working one out), and empty again once no run is live.
- */
-function useRunPaceLine(split: CatalogueRunSplit | undefined, stopping: boolean): string {
-  const done = split && split.total > 0 ? split.done : null;
-  const [pace, setPace] = useState<RunPace | null>(null);
-  const [stalled, setStalled] = useState(false);
-  useEffect(() => {
-    setStalled(false);
-    if (done === null) { setPace(null); return undefined; }
-    setPace(current => nextRunPace(current, done, Date.now()));
-    if (done === 0) return undefined;
-    const timer = window.setTimeout(() => { setStalled(true); }, RUNNING_STALL_MS);
-    return () => { window.clearTimeout(timer); };
-  }, [done]);
-  return split && done !== null && !stopping ? runPaceLine(pace, done, split.total, stalled) : '';
-}
-
 export interface CatalogueBandHandlers {
   readonly onOpenWaiting: (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => void;
   readonly onStopImport: () => void;
@@ -266,68 +221,10 @@ export interface CatalogueBandHandlers {
   /** Keep All Ready for one finished run, from the band. Absent where the page cannot keep. */
   readonly onKeepReady?: (jobId: string, opener: HTMLButtonElement) => void;
   readonly onStopKeep?: () => void;
-  /**
-   * Stops the live Look run the way Review's own control does. Without it the band keeps the old View button, which
-   * opens the run in Review.
-   */
-  readonly onStopRun?: (jobId: string, opener: HTMLButtonElement) => void;
   /** Brings back the suggested look after Not Now. */
   readonly onShowProposal?: () => void;
   /** Exports with the remembered settings, no dialog; offered only with `quickExport`. */
   readonly onQuickExport?: () => void;
-}
-
-/**
- * The grid-wide Before: while it is held the whole grid shows its originals, the same gesture as the result bar on one
- * photo. `held` is the page's state (the B key holds it too), so the button reads pressed either way.
- */
-export interface CatalogueBefore {
-  readonly held: boolean;
-  readonly onHold: (held: boolean) => void;
-}
-
-/** A press shorter than this is a click: Before stays on until the next click. Longer is a hold, released on lift. */
-export const BEFORE_CLICK_MS = 300;
-
-/**
- * Before answers both gestures. A click turns the originals on and the next click turns them off (a click used to
- * show them for the length of the click, which read as no response). A longer press is a hold: on while down, off
- * on lift, leave or cancel. Space and Enter do the same as the pointer.
- */
-export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBefore }>) {
-  const { held, onHold } = before;
-  // `latched` is a click's Before; it only counts while the page still holds Before (B's release or a blurred window ends it).
-  const press = useRef({ at: 0, latched: false, down: false });
-  const down = () => {
-    const state = press.current;
-    state.down = true;
-    if (state.latched && held) { state.latched = false; state.at = Number.NEGATIVE_INFINITY; onHold(false); return; }
-    state.latched = false;
-    state.at = performance.now();
-    onHold(true);
-  };
-  const up = () => {
-    const state = press.current;
-    if (!state.down) return;
-    state.down = false;
-    if (state.at === Number.NEGATIVE_INFINITY) return;
-    if (performance.now() - state.at < BEFORE_CLICK_MS) { state.latched = true; return; }
-    onHold(false);
-  };
-  const drop = () => {
-    const state = press.current;
-    if (!state.down) return;
-    state.down = false;
-    if (state.at !== Number.NEGATIVE_INFINITY) onHold(false);
-  };
-  return <Tooltip content={RESULT_GRID_COPY.beforeHint} side="top">
-    <button type="button" className={GHOST_TOGGLE} aria-pressed={held} data-catalogue-band-before="true"
-      onPointerDown={event => { if (event.button === 0) down(); }}
-      onPointerUp={up} onPointerLeave={drop} onPointerCancel={drop}
-      onBlur={drop}
-      onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); down(); } }}
-      onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') up(); }}>{RESULT_GRID_COPY.before}</button>
-  </Tooltip>;
 }
 
 /** The band's one-click export: how many photos one click exports and the remembered settings it uses. */
@@ -340,7 +237,7 @@ export interface CatalogueQuickExport {
  * The one band between a project's toolbar and its photos: a dot, one line saying where the catalogue stands,
  * and its one next step on the right. Everything the old stacked strips carried stays one click away in Details.
  */
-export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, before = null, handlers }: {
+export function CatalogueBand({ model, details, primaryDisabledReason = null, quickExport = null, batch: batchOverride, handlers }: {
   readonly model: CatalogueStage;
   /** The content for each Details section the model names; a section without content is left out. */
   readonly details: Partial<Record<CatalogueDetail, ReactNode>>;
@@ -353,39 +250,31 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   readonly quickExport?: CatalogueQuickExport | null;
   /** The batch to draw when the page knows more than the words (failed photos); else it is read from the band's own count. */
   readonly batch?: CatalogueBatch | null;
-  /** Set while a run's results are on the grid: the Before hold beside the band's Keep. */
-  readonly before?: CatalogueBefore | null;
   readonly handlers: CatalogueBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
   const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
   const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps -- batchKey stands for the override's values
-  // A live run draws its split instead of the plain count track.
-  const split = model.split && model.split.total > 0 ? model.split : null;
-  const paceLine = useRunPaceLine(model.split, model.primary?.kind === 'stop' && model.primary.disabled);
-  const track = useBatchTrack(split ? null : batch);
+  const track = useBatchTrack(batch);
   // The sweep after a batch outlives its model, so the tone is kept from the last live render.
   const trackTone = useRef('var(--accent)');
-  if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
+  if (batch) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   if (!catalogueBandShown(model)) return null;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
-  // A page that wires no stop keeps the way into Review the running band had.
-  const runView = primary?.kind === 'stop' && !handlers.onStopRun ? primary.view : null;
   const waitingDestination = primary?.kind === 'waiting' ? primary.waiting.destination
-    : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
+    : primary?.kind === 'keep-ready' ? primary.review.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
-  const disabled = primary?.kind === 'stop' ? primary.disabled && !runView
-    : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
+  const disabled = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep'
     ? primary.disabled : (exportKind || primary?.kind === 'keep-ready') && primaryDisabledReason !== null;
   const primaryDisabled = primaryDisabledReason !== null;
-  const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
+  const stopKind = primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
+  const review = primary?.kind === 'keep-ready' ? primary.review : null;
   const checks = model.secondaryChecks;
-  // Beside the suggested look the band has no headline, only a note or a follow-up.
-  const line = [model.headline, model.secondary].filter(Boolean).join(' · ');
+  const line = model.secondary ? `${model.headline} · ${model.secondary}` : model.headline;
   const quick = exportKind && quickExport && quickExport.count > 0 && model.stage !== 'export-problem' && handlers.onQuickExport
     ? quickExport : null;
   // The filled style follows the one rule the header shares, so the page never shows two filled primaries.
@@ -400,10 +289,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}
     onClick={() => handlers.onQuickExport?.()}>{quickLabel}</button></Tooltip>
-    : primary ? <Tooltip content={heldReason ?? (runView ? PROJECT_CARD_COPY.viewWaiting : primary.label)} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
-    data-catalogue-band-primary={runView ? 'waiting' : primary.kind}
-    data-project-method-review-open={(primary.kind === 'waiting' || runView) && waitingDestination?.kind === 'review' ? 'true' : undefined}
+    : primary ? <Tooltip content={heldReason ?? primary.label} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : primary.label, heldReason)}
+    data-catalogue-band-primary={primary.kind}
+    data-project-method-review-open={primary.kind === 'waiting' && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
@@ -417,13 +306,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         case 'export-changed': handlers.onExportChanged(); return;
         case 'keep-ready': handlers.onKeepReady?.(primary.jobId, event.currentTarget); return;
         case 'stop-keep': handlers.onStopKeep?.(); return;
-        case 'stop':
-          if (runView) handlers.onOpenWaiting(runView.destination, event.currentTarget);
-          else handlers.onStopRun?.(primary.jobId, event.currentTarget);
-          return;
         case 'show-proposal': handlers.onShowProposal?.(); return;
       }
-    }}>{runView ? PROJECT_CARD_COPY.viewWaiting : primary.label}</button></Tooltip> : null;
+    }}>{primary.label}</button></Tooltip> : null;
 
   return (
     <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
@@ -435,24 +320,20 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
-      {split ? <RunSplitTrack split={split} />
-        : track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
+      {track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
       <p aria-atomic="true" aria-live="polite" className={`min-w-0 truncate${checks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
-        {model.headline ? <span>{model.headline}</span> : null}
-        {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
+        <span>{model.headline}</span>
+        {model.secondary && !checks ? <span className="text-secondary"> · {model.secondary}</span> : null}
       </p>
       {/* Photos needing a check are one click from the line that names them; the strip opens under the band. */}
       {checks ? <>
-        {model.headline ? <span aria-hidden="true" className="-mx-1 text-secondary">·</span> : null}
+        <span aria-hidden="true" className="-mx-1 text-secondary">·</span>
         <button type="button" aria-label={COPY.openChecks(checks.label)} className={`${GHOST} px-1.5 underline underline-offset-4`}
           data-catalogue-band-checks="true"
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
         <span className="flex-1" />
       </> : null}
-      {/* Outside the announced line: a pace that changes every photo would be read out every photo. */}
-      {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
-        title={paceLine}>{paceLine}</span> : null}
       <span className="flex shrink-0 items-center gap-1">
         {sections.length > 0 ? <Popover.Root>
           <Popover.Trigger asChild>
@@ -486,7 +367,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
               onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
           </Tooltip>
         </> : null}
-        {before ? <CatalogueBeforeButton before={before} /> : null}
+        {review ? <button type="button" className={GHOST} data-catalogue-band-review="true" data-project-method-review-open="true"
+          onClick={event => handlers.onOpenWaiting(review.destination, event.currentTarget)}>{PROJECT_CARD_COPY.reviewWaiting}</button> : null}
         {button && primary?.kind === 'waiting' && primary.waiting.reviewBatches
           ? <ProjectWaitingReviewMenu batches={primary.waiting.reviewBatches} onOpen={handlers.onOpenWaiting}>{button}</ProjectWaitingReviewMenu>
           : button}

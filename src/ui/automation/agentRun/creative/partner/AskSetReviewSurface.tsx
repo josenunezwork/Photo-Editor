@@ -18,8 +18,7 @@ import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductCho
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
@@ -604,9 +603,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const engineState = engineCost?.connectionState;
   const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
   const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
-  // A set painted on the project grid is still live (`view.open`); only this review stands aside for the grid.
-  const shown = view.open && view.onGrid !== true;
-  const checkEngine = shown && Boolean(engineWords) && engineState === 'checking';
+  const checkEngine = view.open && Boolean(engineWords) && engineState === 'checking';
 
   useEffect(() => {
     if (checkEngine) void generalImageConnection.discover();
@@ -619,19 +616,19 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   }, [setupOpen, canReviewEngine]);
 
   useEffect(() => {
-    if (!shown || inline || typeof document === 'undefined') {
+    if (!view.open || inline || typeof document === 'undefined') {
       setPortalHost(null);
       return;
     }
     const host = document.getElementById('canvas-workspace');
     setPortalHost(host && !host.closest('[inert], [hidden], [aria-hidden="true"]') ? host : null);
-  }, [inline, shown]);
+  }, [inline, view.open]);
 
   useEffect(() => {
-    if (lookOffer && (!shown || !lookOffer.isCurrent())) setLookOffer(null);
-  }, [lookOffer, shown, view]);
+    if (lookOffer && (!view.open || !lookOffer.isCurrent())) setLookOffer(null);
+  }, [lookOffer, view]);
 
-  if (!shown || !view.intent) return null;
+  if (!view.open || !view.intent) return null;
 
   const counts = countAskSetOutcomes(view.tiles);
   const waitingForTiles = view.preparing && counts.total === 0;

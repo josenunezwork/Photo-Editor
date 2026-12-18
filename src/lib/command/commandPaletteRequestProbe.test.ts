@@ -9,7 +9,7 @@ const probe = createCommandPaletteRequestProbe({ interpret: interpretCreativeAss
 describe('MAGIC2 P1: the palette asks the on-device planner', () => {
   it.each([
     ['make it warmer', 'Warmer, +48 %'],
-    ['brighter', 'Brighter, a little'],
+    ['brighter', 'Brighter, +0.35 EV'],
     ['more contrast', 'More contrast, +15 %'],
     ['  make the whole photo warmer ', 'Warmer, +48 %'],
     ['make it pop', 'More pop'],

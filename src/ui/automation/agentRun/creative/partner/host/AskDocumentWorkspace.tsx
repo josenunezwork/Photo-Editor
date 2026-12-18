@@ -16,7 +16,6 @@ import {
   type AskReusablePhotoLook,
 } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
-import { AskReferenceDrop } from '@/ui/automation/agentRun/creative/partner/AskReferenceDrop';
 
 export interface AskDocumentPrepareOptions {
   readonly fallbackOperations?: readonly CreativeAssignmentOperationValueV1[];
@@ -285,7 +284,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     </div>
     {!working && visibleNotice ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => setNotice(null)}>{COPY.dismissNotice}</button> : null}
   </section> : null;
-  return <AskReferenceDrop documentId={id || null} className="relative h-full min-h-0 min-w-0">{children({
+  return <>{children({
     conversation,
     storageKey,
     currentLook: currentReusableLook,
@@ -295,5 +294,5 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     onMatchToOthers: text => runMatchToOthers(text),
     register: value => { const held = { id, value }; port.current = held; return () => { if (port.current === held) port.current = null; }; },
     batchControls: controls,
-  })}</AskReferenceDrop>;
+  })}</>;
 }

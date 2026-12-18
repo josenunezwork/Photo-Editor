@@ -1,6 +1,7 @@
 import { PanelsLeftRight, X } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
@@ -9,6 +10,7 @@ import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useActiveAskArea } from './area/askAreaState';
 import { AskTip } from './AskTip';
+import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { AskPresenceMark } from './AskPresenceMark';
 
 /**
@@ -88,8 +90,11 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     </header>;
   }
 
-  // No scope label beside "Ask" in any state (round 2): the photo's tab names the photo, the pinned project row names
-  // the project, and a set names itself in its own review. The photo's name and the scope stay for assistive technology.
+  // The name is always present: the host's photo name when it supplies one, the scope sentence otherwise. The scope
+  // stays in the accessibility tree beside a name. Each is one truncated Meta line; the full line is the tooltip. A
+  // set's line is already short ("8 photos · Project"), so its tooltip is the set-aware sentence.
+  const metaLine = 'min-w-0 truncate text-[12px] leading-4 text-secondary';
+  const scopeTitle = projectScopeLabel ? ASK_SET_HEADER_COPY.title(projectScopeLabel) : undefined;
   return <header data-ask-header="true" className="relative flex h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
     {/* Ask's one mark, the same spark as the top-bar entry; the heading text stays exactly "Ask". */}
     <span className="flex shrink-0 items-center gap-1.5">
@@ -97,10 +102,10 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
       <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
     </span>
     <div className="flex min-w-0 flex-1 items-baseline">
-        <p className="sr-only">{scopeLabel}</p>
+      <p className={sourceLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
       {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
           1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
-      {sourceLabel ? <p className="sr-only" aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
+      {sourceLabel ? <p className={metaLine} aria-label={ASK_COPY.source} role="group" title={sourceLabel}>{shortenName(sourceLabel, 28)}</p> : null}
     </div>
     {view.scope.kind === 'region' ? <button type="button" className={ASK_HEADER_TEXT_CLASS}
       disabled={!view.actions['set-scope'].enabled || view.inputContext === null}

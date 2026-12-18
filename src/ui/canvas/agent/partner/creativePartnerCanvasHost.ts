@@ -1,4 +1,4 @@
-import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
+import { isSizedProductFrameV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
@@ -1122,7 +1122,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const working = await preparation.prepareProductMatte(signal);
           if (signal.aborted) return refused('cancelled');
           if (!working) {
-            if ((preparation.subjectNeedsPick() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
+            if ((preparation.isSubjectLowConfidence() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
               return needsAreaInterpretation();
             }
             return refused('unsupported');
@@ -1230,7 +1230,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (target.recolor.namesPart && !confirmedTargetAlpha) return needsAreaInterpretation();
             const subject = confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
-            if (!subject) return preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
+            if (!subject) return preparation.isSubjectLowConfidence() ? needsAreaInterpretation() : refused('unsupported');
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
@@ -1300,7 +1300,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (!resolved) {
               if (signal.aborted) return refused('cancelled');
               if (
-                ((target.target === 'face' || preparation.subjectNeedsPick()) && !preparation.getFailure())
+                ((target.target === 'face' || preparation.isSubjectLowConfidence()) && !preparation.getFailure())
                 || preparation.getRefusalReason() === 'more-than-one-product'
               ) {
                 return needsAreaInterpretation();
@@ -1454,7 +1454,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         }
         let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
         // Subject placement only matters to a crop or a crop draft's follow-up; other requests skip the mask scan.
-        if (request.attempt.origin === 'local' && (editWords.some(words => readCropIntentV1(words) !== null || readProductCropIntentV1(words) !== null) || findWholePhotoCropV1(request.graph) !== null)) {
+        if (request.attempt.origin === 'local' && (editWords.some(words => readCropIntentV1(words) !== null) || findWholePhotoCropV1(request.graph) !== null)) {
           const cachedCutout = subjectBackground?.peekWorking() ?? null;
           if (cachedCutout) {
             subjectBounds = subjectBoundsFromAlphaMaskV1(

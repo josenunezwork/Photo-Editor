@@ -63,17 +63,28 @@ it('hides the step strip and Undo on a lone first step and keeps the paid-hold l
   expect(disclosure!.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it('draws no step strip of its own: the versions strip above the result bar holds the steps', () => {
-  const rendered = render(<GeneralImageFollowups session={steps(1, 1)} />);
+it('offers Step 1 back after an undo moves a lone first step to the original', () => {
+  const select = vi.fn();
+  const rendered = render(<GeneralImageFollowups session={steps(1, 1, { select })} />);
   expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
-  rendered.rerender(<GeneralImageFollowups session={steps(1, 0)} />);
-  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
+  rendered.rerender(<GeneralImageFollowups session={steps(1, 0, { select })} />);
+  const group = screen.getByRole('group', { name: COPY.steps });
+  expect(within(group).getByRole('button', { name: COPY.original }).getAttribute('aria-pressed')).toBe('true');
+  const step = within(group).getByRole('button', { name: COPY.step(1) });
+  expect(step.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(step);
+  expect(select).toHaveBeenCalledExactlyOnceWith(1);
 });
 
-it('keeps Undo once there are two steps', () => {
+it('keeps the step strip and Undo once there are two steps', () => {
+  const select = vi.fn();
   const send = vi.fn(async () => {});
-  render(<GeneralImageFollowups session={steps(2, 2, { send })} />);
-  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
+  render(<GeneralImageFollowups session={steps(2, 2, { select, send })} />);
+  const group = screen.getByRole('group', { name: COPY.steps });
+  expect(within(group).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.original, COPY.step(1), COPY.step(2)]);
+  expect(within(group).getByRole('button', { name: COPY.step(2) }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(group).getByRole('button', { name: COPY.step(1) }));
+  expect(select).toHaveBeenCalledExactlyOnceWith(1);
   fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
   expect(send).toHaveBeenCalledExactlyOnceWith(COPY.undo);
 });
@@ -102,6 +113,7 @@ it.each([
   for (const chip of [COPY.removal, COPY.less, COPY.retry, COPY.undo]) expect(screen.queryByRole('button', { name: chip })).toBeNull();
   expect(document.querySelector('[data-general-image-paid-hold="followup-chips"]')).toBeNull();
   expect(screen.queryByText(/If the image service runs/u)).toBeNull();
+  expect(screen.getByRole('group', { name: COPY.steps })).toBeTruthy();
 });
 
 it('offers the image-service fixes once the engine says the route is available', () => {

@@ -75,14 +75,3 @@ it('asks what a first request means without calling it a revision, and keeps "re
   const onDraft = { ...drafted, refusal: 'needs-clarification' as const, brief: { ...drafted.brief!, originalText: words, clauses: [] } };
   expect(askCanvasStatusLine(onDraft, true)).toBe(ASK_COPY.clarification(words, true));
 });
-
-describe('the cannot-do reply', () => {
-  it('says in one sentence what Ask cannot do, never quotes the request, and names one way to turn the engine on', () => {
-    const reply = ASK_COPY.enginePromptForRequest('remove the leaf');
-    expect(reply).not.toContain('remove the leaf');
-    expect(reply).not.toMatch(/[“”"]/u);
-    expect(reply.startsWith('Ask can’t make this change on this device.')).toBe(true);
-    expect(ASK_COPY.connectEngine).toBe('Turn On Image Engine…');
-    expect(ASK_COPY.connectEngine).not.toMatch(/\(/u);
-  });
-});

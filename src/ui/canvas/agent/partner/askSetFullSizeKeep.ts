@@ -26,7 +26,7 @@ import {
   renderSetTilePreviewInWorker,
 } from './askSetWorkerOps';
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 
 export interface AskSetWorkingCutoutSeed {
   readonly workingWidth: number;

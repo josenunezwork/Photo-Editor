@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,10 +12,6 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GENERAL_IMAGE_DISCARD_UNDO_MS, GeneralImageTaskPanel } from './GeneralImageTaskPanel';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadEngineDoorBody()]));
 
 // Cloned from the Discard/Undo fixture in GeneralImageTaskPanel.test.tsx (ASK3): Undo of a Discard brings back the view.
 
@@ -36,8 +32,7 @@ let workspace: HTMLElement;
 beforeEach(() => {
   workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:result'), revokeObjectURL: vi.fn() }));
-  // A 2×2 photo under a 1×1 draft: the draft is smaller than the photo, so the 1:1 loupe (offered only at a seam) shows.
-  act(() => useEditorStore.setState({ document: { ...createBlankDocument(2, 2, 'Photo'), id: 'doc' } }));
+  act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
 });
 afterEach(() => {
   cleanup(); workspace.remove(); vi.unstubAllGlobals(); vi.useRealTimers();
@@ -65,27 +60,27 @@ async function mountReady() {
 const layerFor = (id: string) => waitFor(() => {
   const found = workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${id}"]`);
   expect(found).not.toBeNull();
-  expect(within(found!).queryByRole('button', { name: CANVAS_COPY.discard })).not.toBeNull();
+  expect(within(found!).queryByRole('button', { name: CANVAS_COPY.compare })).not.toBeNull();
   return found!;
 });
-// One compare: the divider on the photo. "Compare on" is the divider moved off the photo's left edge (split > 0).
-const divider = (layer: HTMLElement) => within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
+const compare = (layer: HTMLElement) => within(layer).getByRole('button', { name: CANVAS_COPY.compare });
 const splitValue = (layer: HTMLElement) => within(layer).getByRole('slider', { name: CANVAS_COPY.slider }).getAttribute('aria-valuenow');
 const loupe = () => workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]');
 
-/** The divider at 34% and the loupe open on Before. */
+/** Compare on at 35% and the loupe open on Before. */
 function lookClosely(layer: HTMLElement) {
+  fireEvent.click(compare(layer));
   const slider = within(layer).getByRole('slider', { name: CANVAS_COPY.slider });
-  // The divider steps 10 with Shift and 2 without: 3 × 10 + 2 × 2 = 34.
-  for (let i = 0; i < 3; i += 1) fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true });
-  for (let i = 0; i < 2; i += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
+  for (let i = 0; i < 3; i += 1) fireEvent.keyDown(slider, { key: 'PageUp' });
+  for (let i = 0; i < 5; i += 1) fireEvent.keyDown(slider, { key: 'ArrowRight' });
   // The loupe is not reset by a draft swap (as before this change), so open it only if it is closed.
   if (!loupe()) fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.loupeOpen }));
   fireEvent.click(within(loupe()!).getByRole('button', { name: CANVAS_COPY.loupeBefore }));
 }
 
 function expectRestored(layer: HTMLElement) {
-  expect(splitValue(layer)).toBe('34');
+  expect(compare(layer).getAttribute('aria-pressed')).toBe('true');
+  expect(splitValue(layer)).toBe('35');
   expect(within(layer).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
   expect(within(loupe()!).getByRole('img', { name: CANVAS_COPY.loupeBeforeAlt })).toBeTruthy();
   expect(layer.querySelector('[data-general-image-reveal="settled"]')).not.toBeNull();
@@ -105,7 +100,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(loupe()).toBeNull();
     expect(document.querySelector('[data-general-image-discard-pending]')).toBeNull();
-    expect(splitValue(restored)).not.toBe('0');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
     expect(task.controller.stop).not.toHaveBeenCalled();
   });
 
@@ -120,10 +115,10 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     // Another draft selected after the Undo starts clean, as it always has.
     act(() => task.setView({ ...ready, selectedCandidateId: second.id }));
     const other = await layerFor(second.id);
-    expect(splitValue(other)).toBe('0');
+    expect(compare(other).getAttribute('aria-pressed')).toBe('false');
     act(() => task.setView(ready));
     const back = await layerFor(draft.id);
-    expect(splitValue(back)).toBe('0');
+    expect(compare(back).getAttribute('aria-pressed')).toBe('false');
     lookClosely(back);
     // Discard runs out its wait: the request stops and nothing is held for a new draft.
     fireEvent.click(within(back).getByRole('button', { name: CANVAS_COPY.discard }));
@@ -133,7 +128,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     cleanup();
     const fresh = await mountReady();
     const freshLayer = await layerFor(draft.id);
-    expect(splitValue(freshLayer)).toBe('0');
+    expect(compare(freshLayer).getAttribute('aria-pressed')).toBe('false');
     expect(loupe()).toBeNull();
     expect(fresh.controller.stop).not.toHaveBeenCalled();
   });
@@ -178,7 +173,8 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     await waitFor(() => expect(finishers.length).toBe(2));
     await act(async () => { finishers[0]!(); finishers[1]!(); });
     const restoredSecond = await layerFor(second.id);
-    expect(splitValue(restoredSecond)).toBe('0');
+    expect(compare(restoredSecond).getAttribute('aria-pressed')).toBe('false');
+    expect(within(restoredSecond).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
   });
 
   it('a restored view superseded by another draft before its first paint opens no loupe on that draft', async () => {
@@ -193,7 +189,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     await waitFor(() => expect(finishers.length).toBe(2));
     await act(async () => { finishers[0]!(); finishers[1]!(); });
     const other = await layerFor(second.id);
-    expect(splitValue(other)).toBe('0');
+    expect(compare(other).getAttribute('aria-pressed')).toBe('false');
     expect(loupe()).toBeNull();
   });
 
@@ -202,7 +198,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     const layer = await layerFor(draft.id);
     lookClosely(layer);
     expect(loupe()).not.toBeNull();
-    const target = divider(layer);
+    const target = compare(layer);
     act(() => {
       target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -210,8 +206,8 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
     const restored = await layerFor(draft.id);
-    expect(splitValue(restored)).not.toBe('0');
-    expect(splitValue(restored)).toBe('34');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
+    expect(splitValue(restored)).toBe('35');
     expect(loupe()).toBeNull();
   });
   // Fix round 3: the view snapshot is synchronous and single-sourced (reviewer reproductions, agy-neon round 3).
@@ -238,8 +234,8 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
     const restored = await layerFor(draft.id);
-    expect(splitValue(restored)).not.toBe('0');
-    expect(splitValue(restored)).toBe('34');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
+    expect(splitValue(restored)).toBe('35');
     expect(loupe()).toBeNull();
   });
 
@@ -256,7 +252,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
     const restored = await layerFor(draft.id);
-    expect(splitValue(restored)).not.toBe('0');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
     expect(loupe()).toBeNull();
   });
 
@@ -288,7 +284,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     await waitFor(() => expect(workspace.querySelector(`[data-general-image-canvas-result="${second.id}"]`)).not.toBeNull());
     resize(true);
     const restored = await layerFor(second.id);
-    expect(splitValue(restored)).toBe('0');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
     expect(loupe()).toBeNull();
   });
   it('round 4: Undo with no result layer on the photo restores nothing stale', async () => {
@@ -302,7 +298,7 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
     act(() => task.setView({ ...ready }));
     const back = await layerFor(draft.id);
-    expect(splitValue(back)).toBe('0');
+    expect(compare(back).getAttribute('aria-pressed')).toBe('false');
     expect(loupe()).toBeNull();
   });
 
@@ -343,16 +339,20 @@ describe('Undo of a Discard restores what was on the photo while a draft decodes
     const layer = await layerFor(draft.id);
     lookClosely(layer);
     const finishers = holdDecodes();
-    // Same draft, new pixels: the split is not drawn while the new picture decodes.
+    // Same draft, new pixels: the split is hidden while the new picture decodes.
     act(() => task.setView({ ...ready, candidates: [{ ...draft, pixels: { ...source } }, second] }));
     await waitFor(() => expect(finishers.length).toBe(1));
-    expect(screen.getAllByAltText(CANVAS_COPY.resultAlt).every(image => image.style.clipPath === 'inset(0 0 0 0%)')).toBe(true);
+    expect(within(layer).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
+    // Compare toggled during the swap changes nothing on the photo either.
+    fireEvent.click(compare(layer));
+    fireEvent.click(compare(layer));
     fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
     fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
     await waitFor(() => expect(finishers.length).toBe(2));
     await act(async () => { finishers.forEach(finish => finish()); });
     const restored = await layerFor(draft.id);
-    expect(splitValue(restored)).toBe('0');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
+    expect(within(restored).queryByRole('slider', { name: CANVAS_COPY.slider })).toBeNull();
     // The loupe was on the photo through the repaint, so it comes back.
     expect(within(restored).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
   });
@@ -371,7 +371,7 @@ describe('Undo of a Discard restores what was on the photo while a draft decodes
     await waitFor(() => expect(finishers.length).toBe(2));
     await act(async () => { finishers.forEach(finish => finish()); });
     const restored = await layerFor(second.id);
-    expect(splitValue(restored)).toBe('0');
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('false');
     expect(within(restored).getByRole('button', { name: CANVAS_COPY.loupeOpen }).getAttribute('aria-pressed')).toBe('true');
     expect(within(loupe()!).getByRole('img', { name: CANVAS_COPY.loupeBeforeAlt })).toBeTruthy();
   });

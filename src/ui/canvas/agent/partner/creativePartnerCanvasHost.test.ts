@@ -278,8 +278,7 @@ describe('source-bound subject proposals through the canvas host', () => {
   );
 
   // After a crop the one photo layer is larger than the canvas, which the adapter reports as S4, like a layered photo.
-  // A layered photo (one kept Ask edit adds a layer) is found from what it shows, so the next ordinary request works.
-  it.each([1, 2])('finds the product for "make the background white" on an S4 photo of %i layer(s)', async layers => {
+  it.each([1, 2])('finds the product for "make the background white" on an S4 photo of %i layer(s) only when it is one photo', async layers => {
     const width = 64, height = 64, f = fixture(width, height);
     const product = (i: number) => i % width >= 14 && i % width < 50 && i >= 15 * width && i < 49 * width;
     const data = new Uint8Array(width * height * 4);
@@ -294,7 +293,8 @@ describe('source-bound subject proposals through the canvas host', () => {
     await f.session.admitSource(f.environment.document!);
     f.session.client.dispatch({ type: 'submit', text: 'make the background white', context: f.session.client.getView().inputContext });
     await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-    await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    if (layers === 1) await vi.waitFor(() => expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalled());
+    else expect(f.adapter.adoptLocalSubjectBackground).not.toHaveBeenCalled();
   });
 
   it.each(['make the background white', 'remove the background', 'make the product red', 'remove the logo'])('refuses "%s" on a photo whose mask hides part of it, without looking for a subject', async text => {
@@ -927,7 +927,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
       expect(adoptedTarget).toBe('face');
       expect(adoptedAlpha![24 * 40 + 20]).toBe(0); // Torso inside subjectAlpha stays 0 in face mask
-      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
 
       expect(f.session.client.dispatch({
         type: 'steer',
@@ -942,7 +942,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         context: f.session.client.getView().inputContext!,
       }).code).toBe('accepted');
       await vi.waitFor(() => expect(f.session.client.getView().execution).toBe('idle'));
-      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
+      expect(f.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
 
       // 2. Photo with no clear face on-device: asks for one drag over the face without setting a refusal banner, then reuses the dragged area.
       const fNoFace = fixture(40, 30);
@@ -984,7 +984,7 @@ describe('source-bound subject proposals through the canvas host', () => {
       expect(fNoFace.session.client.getView().reply).toEqual({
         kind: 'hint',
         reason: 'needs-area',
-        text: 'No clear face found. Drag over the face, then ask again.',
+        text: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
       });
 
       const dragged = new Float32Array(1200);
@@ -996,7 +996,7 @@ describe('source-bound subject proposals through the canvas host', () => {
         context: fNoFace.session.client.getView().inputContext,
       }).code).toBe('accepted');
       await vi.waitFor(() => expect(fNoFace.session.client.getView().currentDraft).not.toBeNull());
-      expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, a little.');
+      expect(fNoFace.session.client.getView().reply?.text).toBe('Made the face brighter, +0.35 EV.');
     } finally {
       resetAskAreaState();
     }

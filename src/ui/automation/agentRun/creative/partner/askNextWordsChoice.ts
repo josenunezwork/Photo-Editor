@@ -1,7 +1,6 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from './askCopy';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
-import { ASK_SUGGESTION_LIMIT, filterAskSuggestions, type AskSuggestionStack } from './askSuggestionFilter';
 
 /** The family's kind names; a later lane draws one glyph per name, this module only carries it. */
 export type AskNextGlyph = 'remove' | 'add' | 'relight' | 'recolour' | 'background' | 'cleanUp' | 'reframe' | 'tone' | 'retry';
@@ -59,54 +58,32 @@ const NEXT_BY_KIND: Readonly<Partial<Record<OperationKind, readonly SuggestionId
   'mark-removal': ['brighter', 'sharper', 'contrast'],
 });
 
-export const ASK_NEXT_WORDS_LIMIT = ASK_SUGGESTION_LIMIT;
+export const ASK_NEXT_WORDS_LIMIT = 3;
 
 /**
- * Next steps after Keep or Discard, filtered against the photo's stack. An unkept draft gets no new-edit chips
- * (corrections live on the photo's refine row). A discarded turn with its own words offers Try Again and Edit Words;
- * otherwise after Keep or Discard the candidate steps pass through `filterAskSuggestions`.
+ * Up to three next steps after a result. A discarded turn offers its own words again (Try Again sends them, Edit Words
+ * writes them into the box); otherwise the steps follow from the kinds of change in `graph` and nothing else, so the
+ * same graph always offers the same steps, kept or not.
  */
-export function askNextWords({
-  graph,
-  kept,
-  discardedWords = null,
-  discarded = false,
-  stack = null,
-  limit = ASK_NEXT_WORDS_LIMIT,
-}: Readonly<{
+export function askNextWords({ graph, discardedWords = null }: Readonly<{
   graph: Pick<CreativeAssignmentGraphV1, 'operations'> | null;
   kept: boolean;
   discardedWords?: string | null;
-  /** True after Discard when asking for filtered next-step suggestions rather than retry controls. */
-  discarded?: boolean;
-  /** Thread history (kept, draft, discarded, refused) used to drop repeated or turned-down steps. */
-  stack?: AskSuggestionStack | null;
-  limit?: number;
 }>): readonly AskNextWord[] {
-  if (!kept) {
-    const words = discardedWords?.trim();
-    if (words) {
-      const retry: readonly AskNextWord[] = [
-        { id: 'try-again', label: ASK_COPY.tryAgain, text: words, glyph: 'retry' },
-        { id: 'edit-words', label: ASK_COPY.editWords, text: words, glyph: null },
-      ];
-      return retry.slice(0, Math.max(0, limit));
-    }
-    if (!discarded) return [];
-  }
+  const words = discardedWords?.trim();
+  if (words) return [
+    { id: 'try-again', label: ASK_COPY.tryAgain, text: words, glyph: 'retry' },
+    { id: 'edit-words', label: ASK_COPY.editWords, text: words, glyph: null },
+  ];
   if (!graph) return [];
   const present = new Set<OperationKind>(graph.operations.map(operation => operation.kind));
-  const candidates: Suggestion[] = [];
+  const chosen: AskNextWord[] = [];
   for (const kind of present) {
     for (const id of NEXT_BY_KIND[kind] ?? []) {
       const next = ASK_NEXT_SUGGESTIONS[id];
-      if (candidates.some(entry => entry.id === id)) continue;
-      candidates.push(next);
+      if (next.kinds.some(drafted => present.has(drafted)) || chosen.some(entry => entry.id === id)) continue;
+      chosen.push({ id: next.id, label: next.label, text: next.text, glyph: next.glyph });
     }
   }
-  const effectiveStack: AskSuggestionStack = kept
-    ? { ...stack, keptKinds: [...present, ...(stack?.keptKinds ?? [])] }
-    : { ...stack, discardedKinds: [...present, ...(stack?.discardedKinds ?? [])] };
-  return filterAskSuggestions(candidates, effectiveStack, limit)
-    .map(({ id, label, text, glyph }) => ({ id, label, text, glyph }));
+  return chosen.slice(0, ASK_NEXT_WORDS_LIMIT);
 }

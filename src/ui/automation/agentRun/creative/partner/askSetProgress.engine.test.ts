@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { askSetProgress, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 

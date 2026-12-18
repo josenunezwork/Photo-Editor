@@ -11,7 +11,6 @@ import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creat
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { Command } from '@/state/history';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -163,16 +162,6 @@ export function bindAskPhotoLook(
   };
 }
 
-/**
- * The turns (`askTurnKey`) read back from storage. Only their words were stored and the History that held their
- * Keeps is gone, so the thread says once that they are an earlier session and never marks one Kept.
- */
-const askRestoredTurns = new Set<string>();
-
-export function isAskRestoredTurn(message: Pick<AskMessage, 'id' | 'text'>): boolean {
-  return askRestoredTurns.has(askTurnKey(message));
-}
-
 /** Only words and control values survive paging. Native frames, reviews and provider grants belong to the active photo. */
 export class AskDocumentConversations {
   private readonly documents = new Map<string, AskDocumentConversation>();
@@ -197,10 +186,7 @@ export class AskDocumentConversations {
       this.documents.set(id, conversation);
     }
     if (storageKey && this.restoredKeys.get(id) !== storageKey) {
-      if (!conversation.messages.length) {
-        conversation.messages = readAskPhotoConversation(storageKey);
-        for (const message of conversation.messages) askRestoredTurns.add(askTurnKey(message));
-      }
+      if (!conversation.messages.length) conversation.messages = readAskPhotoConversation(storageKey);
       this.restoredKeys.set(id, storageKey);
     }
     return conversation;

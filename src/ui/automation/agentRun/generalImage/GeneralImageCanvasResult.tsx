@@ -1,8 +1,8 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
-import { generalImageResultPresentation, type GeneralImageResultLineInput } from './generalImageResultLine';
+import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -12,14 +12,9 @@ import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixel
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
+import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { AskResultBar, type AskResultBarStatus } from '@/ui/automation/agentRun/creative/partner/AskResultBar';
-import { AskVersionsStrip, type AskVersion } from '@/ui/automation/agentRun/creative/partner/AskVersionsStrip';
-import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
-import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPill';
-import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
-import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import {
   generalImageAreaClipPath,
   generalImageAreaCropFrame,
@@ -34,6 +29,7 @@ import {
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { Slider } from '@/ui/primitives/Slider';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
@@ -108,7 +104,6 @@ export interface GeneralImageCanvasRepair {
 }
 
 export interface GeneralImageCanvasResultProps {
-  /** No longer drawn: alternatives are `versions` tiles above the bar. Accepted so older mounts still compile. */
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
   readonly candidateId: string;
@@ -119,13 +114,13 @@ export interface GeneralImageCanvasResultProps {
   readonly sourceCapture?: GeneralImageCapture | null;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
-  /** No longer drawn: Keep is always filled, and the words beside the name say when it is checking. */
+  /** False while the draft's check or a repair round is running, or the check flagged it: Keep stays, without the accent. */
   readonly keepPrimary?: boolean;
-  /** No longer drawn: Keep is always "Keep"; a draft still improving is a version tile with a clock. */
+  /** The draft's 1-based number, named on Keep while the engine is still improving it ("Keep draft 1 now"). */
   readonly draftNumber?: number | null;
   /** False when the run ended by Stop (or never finished), so Keep's one ready cue does not claim a finished run. */
   readonly readyCue?: boolean;
-  /** No longer drawn: every draft is a `versions` tile, and the photo stays on the one the person chose. */
+  /** Another draft that passed its check, offered as the accent action when the one in view has not. */
   readonly checkedAlternative?: GeneralImageCheckedAlternative | null;
   readonly keepDescriptionId?: string;
   readonly busy: boolean;
@@ -134,14 +129,14 @@ export interface GeneralImageCanvasResultProps {
   readonly advice?: string;
   /** Shown beside Keep when the critic rejected or requested revisions on this candidate; Keep stays available. */
   readonly criticWarning?: string | null;
-  /** The engine's fix for its first doubt; offered as the first chip of the refine row above the bar. */
+  /** The engine's fix for that warning; shown as the accent beside Keep only together with a warning. */
   readonly repair?: GeneralImageCanvasRepair | null;
   readonly keepBlockedReason?: string | null;
   readonly correctionHoldSummary?: string | null;
   readonly correctionBlockedReason?: string | null;
-  /** No longer drawn: the local and enhanced drafts are `versions` tiles, each captioned with its own price. */
+  /** Non-disruptive Local ($0) | Enhanced ($0.04) version switch when both drafts exist for this turn. */
   readonly draftComparison?: GeneralImageDraftComparisonControl | null;
-  /** The settled spend, said at the right end of the result's one line ("$0.13 · 1 try"). */
+  /** Compact settled spend counter (for example "$0.04 of $0.50") shown calmly above Keep. */
   readonly settledSpendLabel?: string | null;
   /** Post-verifier outside-pixel guarantee; true ONLY when `generalImageResultScopeSentence` returned `kind === 'locked'`. */
   readonly outsidePreservedVerified?: boolean;
@@ -168,30 +163,6 @@ export interface GeneralImageCanvasResultProps {
   readonly onViewChange?: (view: GeneralImageCanvasView) => void;
   /** A view to start from; used only when its candidate is the one shown, and then the arrival wipe does not replay. */
   readonly initialView?: GeneralImageCanvasView | null;
-  /** What changed, in one line, for the bar's name. */
-  readonly resultName?: string | null;
-  /**
-   * What the engine did and did not do, for the one line above the bar (`generalImageResultLine`). Without it the line
-   * is built from `keepBlockedReason`, `criticWarning` and `advice`. Zoom and draft size are this layer's own.
-   */
-  readonly resultLineInput?: GeneralImageResultLineInput | null;
-  /** Stop for a draft the engine is still improving, at the right end of that line. */
-  readonly onStop?: () => void;
-  /** Every version of this result; with two or more a strip sits above the bar. The Original tile is Before. */
-  readonly versions?: GeneralImageCanvasVersions | null;
-  /** Enter in the empty request box keeps this result: Keep carries the ↵ cap. */
-  readonly enterKeeps?: boolean;
-  /** The refine row's Try again, when this result has its own way to make another version (on-device alternatives). */
-  readonly onNewTry?: () => void;
-}
-
-/** The versions strip's input: the panel owns which version is selected (`askVersionsSelection`). */
-export interface GeneralImageCanvasVersions {
-  readonly original: Readonly<{ thumbnail?: ReactNode; thumbnailUrl?: string | null }>;
-  readonly items: readonly AskVersion[];
-  readonly selectedId: string | null;
-  readonly newIds?: readonly string[];
-  readonly onSelect: (id: string) => void;
 }
 
 export type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
@@ -708,6 +679,8 @@ const DOUBT_SCAN_MS = 2_400;
 
 /** How strongly a draft shows while its keep check is pending: present, but not yet the answer. */
 const DRAFT_PENDING_OPACITY = 0.82;
+/** The one cue on Keep when a run settles and its draft becomes the one to keep. */
+const READY_CUE_MS = 600;
 
 const LOUPE_MAX_SIDE_PX = 192;
 
@@ -1000,13 +973,31 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, readyCue = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
+  const id = useId();
   const layerRef = useRef<HTMLElement>(null);
-  const barRef = useRef<HTMLElement | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const barRowRef = useRef<HTMLDivElement>(null);
   const closeLoupeRef = useRef<(() => boolean) | null>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
+  const keepHoverRef = useRef(false);
+  const keepFocusRef = useRef(false);
+  const keepInteractionCallbackRef = useRef(onKeepInteractionChange);
+  keepInteractionCallbackRef.current = onKeepInteractionChange;
+  const reportKeepInteraction = () => {
+    keepInteractionCallbackRef.current?.(keepHoverRef.current || keepFocusRef.current);
+  };
+  useEffect(() => () => {
+    if (keepHoverRef.current || keepFocusRef.current) {
+      keepHoverRef.current = false;
+      keepFocusRef.current = false;
+      keepInteractionCallbackRef.current?.(false);
+    }
+  }, []);
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -1019,6 +1010,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   const keepCheckPending = keepBlockedReason === COPY.checkingKeep;
   const provingDraft = keepCheckPending && !workActive && !keeping;
   const keepTones = useMemo(() => showKeepProgress || provingDraft ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showKeepProgress, provingDraft, sourceCapture]);
+  const keepButtonRef = useRef<HTMLButtonElement>(null);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
   const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
@@ -1032,9 +1024,8 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
-  // One compare: the divider on the photo. It rests on the photo's left edge (split 0); a restored view brings its split
-  // back only if Compare was open, as the old toggle's view did.
-  const [split, setSplit] = useState(seed?.comparing ? seed.split : 0);
+  const [split, setSplit] = useState(seed?.split ?? 0);
+  const [comparing, setComparing] = useState(seed?.comparing ?? false);
   // A live loupe stays open across drafts (the local-to-enhanced upgrade, the filmstrip), as it always did. A loupe restored
   // by Undo is tagged with its seed's draft until that draft paints, so it is never drawn open over another one.
   const [loupe, setLoupe] = useState<LoupeState & Readonly<{ seedFor: string | null }>>(() => seed
@@ -1080,13 +1071,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       setBeforeHold(current => current === input ? null : current);
     }
   };
-  // The bar's Before is a toggle as well as a peek: putting the result back ends Before whichever input began it.
-  const showBefore = (showing: boolean) => {
-    if (showing) holdBefore('button', true);
-    else setBeforeHold(null);
-  };
-  // Keep's ready beat: one tick and sheen when the run settles and this draft becomes the one to keep.
-  const [keepBeat, setKeepBeat] = useState(0);
+  const [choosingReason, setChoosingReason] = useState(false);
   // A partial or an attempt that was just on the photo is where the draft continues from: no iris, so the edit never
   // seems to undo itself before its reveal; the progress layer crossfades its last frame away over the draft.
   const [revealFrom] = useState(() => !seed && !holdReveal && revealFromLiveFrame(documentId) ? 'live' : null);
@@ -1120,7 +1105,9 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       return;
     }
     setSplit(0);
+    setComparing(false);
     setBeforeHold(null);
+    setChoosingReason(false);
     if (displayed.candidateId === viewRef.current.candidateId) {
       updateView({ comparing: false, split: 0 });
       return;
@@ -1164,18 +1151,24 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   const canPrepare = host !== null && matches(requested);
   const presented = host !== null && shown !== null;
   const swapPending = (canPrepare || presented) && shown !== requested;
-  // The engine's own fix for what its check doubted: the first chip of the refine row, never a second filled button.
-  const doubt = repair && repair.count > 0 ? repair : null;
+  // One accent at a time: a checked alternative takes it, and an unsettled or flagged draft never holds it.
+  const keepAccent = keepPrimary && !criticWarning && !checkedAlternative;
+  // The engine's own fix takes the accent a warning leaves free; a checked alternative keeps it when there is one.
+  const repairOffer = repair && criticWarning && !checkedAlternative && repair.count > 0 ? repair : null;
   const shownId = shown?.candidateId ?? null;
   useLayoutEffect(() => { if (shownId !== null) publishResultPainted(); }, [shownId]);
+  // While the engine still improves this draft, Keep says what it would keep, and stays secondary.
+  const keepNow = workActive && !keepAccent && !keepBlockedReason && !criticWarning && !checkedAlternative;
   // One cue when the run settles and this draft becomes the one to keep; never under reduced motion.
-  const keepable = keepLabel !== null && !keepBlockedReason;
   const workWasActive = useRef(workActive);
   useEffect(() => {
     const settled = workWasActive.current && !workActive;
     workWasActive.current = workActive;
-    if (settled && readyCue && keepable && !reducedMotion) setKeepBeat(beat => beat + 1);
-  }, [workActive, keepable, readyCue, reducedMotion]);
+    const button = keepButtonRef.current;
+    if (!settled || !readyCue || !keepAccent || reducedMotion || !button || typeof button.animate !== 'function') return undefined;
+    const animation = button.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: READY_CUE_MS, easing: motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)') });
+    return () => animation.cancel();
+  }, [workActive, keepAccent, readyCue, reducedMotion]);
   const decodeFailure = useRef(onDraftDecodeFailed);
   decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
@@ -1220,8 +1213,11 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
     const measure = () => {
       const bar = barRef.current;
       if (!bar) return;
-      // The bar never changes height for its status or its stack (AskResultBar floats both), so its own box is the row.
-      const next = { width: host.clientWidth, height: host.clientHeight, barWidth: bar.offsetWidth, barHeight: bar.offsetHeight };
+      // Placement reads the button row's height only (generalImageResultPlacement), so a status line cannot move the bar.
+      const style = getComputedStyle(bar);
+      const chrome = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'] as const;
+      const rowHeight = barRowRef.current ? barRowRef.current.offsetHeight + chrome.reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0) : bar.offsetHeight;
+      const next = { width: host.clientWidth, height: host.clientHeight, barWidth: bar.offsetWidth, barHeight: rowHeight };
       setBounds(previous => Object.keys(next).every(key => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next);
     };
     measure();
@@ -1238,65 +1234,38 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       ? areaEdit.requestWidth < areaEdit.cropRect.width || areaEdit.requestHeight < areaEdit.cropRect.height
       : pixels.width < openDocument.width || pixels.height < openDocument.height);
   const reveal = askEnergyReveal(areaFrame, frame);
-  const activeSplit = controlsOnPhoto && !swapPending ? split : 0;
-  const activeReveal = before || activeSplit > 0 || swapPending || (shown && revealedId.current !== null && revealedId.current !== shown.candidateId) ? 'settled' : revealState;
+  const activeReveal = before || comparing || swapPending || (shown && revealedId.current !== null && revealedId.current !== shown.candidateId) ? 'settled' : revealState;
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
+  const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
   // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
   const pictures = shown ? (swapPending && canPrepare && failed !== requested ? [shown, requested] : [shown])
     : canPrepare && failed !== requested ? [requested] : [];
-  // One line at most above the bar. While the keep check runs the bar says "Checking…" beside the name, so the line
-  // does not say it again. The draft-resolution note belongs in Keep's tooltip; AskResultBar has no seat for one yet,
-  // so it is the line when nothing else needs saying.
-  const presentation = generalImageResultPresentation({
-    ...(resultLineInput ?? { source: 'engine', criticWarning, advice: advice ?? null }),
-    keepBlockedReason: keepCheckPending ? null : keepBlockedReason ?? null,
-    isDownscaledDraft,
-    zoom: viewport.zoom,
-  });
-  const line = presentation.line;
-  const lineText = line?.text ?? presentation.keepTooltip ?? '';
-  const lineStop = line?.stop === true && onStop !== undefined;
-  const lineEnd = lineStop || settledSpendLabel || outsidePreservedVerified ? <>
-    {lineStop ? <button type="button" data-general-image-line-stop="true" className="focus-ring rounded px-1.5 font-medium text-primary hover:bg-hover" onClick={onStop}>{COPY.stop}</button> : null}
-    {settledSpendLabel ? <span data-general-image-settled-spend="true" className="numeric">{settledSpendLabel}</span> : null}
-    {outsidePreservedVerified ? <Tooltip content={outsidePreservedTitle} side="top"><span data-general-image-zero-outside-badge="true" className="inline-flex items-center gap-1">
-      {/* A verified zero is reassurance, not a warning: a neutral word with a check. */}
-      <svg aria-hidden="true" data-general-image-zero-outside-check="true" viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-primary" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.6 9.5 3.6" /></svg>
-      {COPY.zeroOutsideBadge}
-    </span></Tooltip> : null}
-  </> : null;
-  const checkLine = lineText || lineEnd ? { text: lineText, ...(lineEnd ? { end: lineEnd } : {}) } : null;
-  const status: AskResultBarStatus | null = keeping || (busy && keepable) ? { kind: 'keeping', text: COPY.keeping }
-    : keepCheckPending ? { kind: 'checking', text: COPY.checkingStatus } : null;
-  // The 1:1 loupe inspects where edited meets untouched pixels at full size: offered only when there is such a seam
-  // (a marked or cropped area) or the draft is smaller than the photo.
-  const seam = areaEdit !== null || sourceCapture?.selectionMask !== undefined || isDownscaledDraft;
-  const loupeGlyph = loupeSource && seam ? <GeneralImageCanvasLoupe
-    source={loupeSource}
-    candidate={pixels}
-    localPixels={loupeLocalPixels}
-    enhancedPixels={loupeEnhancedPixels}
-    beforeHeld={before}
-    popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
-    closeRef={closeLoupeRef}
-    open={loupe.open && loupeOnShown}
-    mode={loupeOnShown ? loupe.mode : CLOSED_LOUPE.mode}
-    onChange={changeLoupe}
-  /> : null;
-  // The Original tile is Before: choosing it shows the photo, and choosing a version puts a result back.
-  const strip = versions && versions.items.length > 1 ? <AskVersionsStrip original={versions.original} versions={versions.items}
-    selectedId={before ? ASK_VERSION_ORIGINAL_ID : versions.selectedId} newIds={versions.newIds ?? []} busy={busy || keeping}
-    onPreview={() => undefined}
-    onSelect={selectedVersion => {
-      if (selectedVersion === ASK_VERSION_ORIGINAL_ID) { showBefore(true); return; }
-      showBefore(false);
-      if (selectedVersion !== versions.selectedId) versions.onSelect(selectedVersion);
-    }} /> : null;
-  const notDoneParts = line?.chips.filter(chip => chip.kind === 'try').map(chip => ({ id: chip.id, text: chip.words })) ?? null;
-  const refine = <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
-    onCorrection={onTryAgain} draftKey={shown?.candidateId ?? null} notDoneParts={notDoneParts}
-    doubt={doubt ? { note: doubt.note, label: doubt.label, count: doubt.count, disabled: doubt.disabled || swapPending, paid: false } : null}
-    {...(doubt ? { onRepair: doubt.onRepair } : {})} {...(onNewTry ? { onTryAgain: onNewTry } : {})} />;
+  // What to check, most pressing first: why Keep is held, the engine's own warning, the checked draft, the review's
+  // advice, then the draft-resolution label. Only the first two are shown (the panel's budget).
+  const checks: { key: string; node: ReactNode }[] = [];
+  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p id={`${id}-keep-blocked`} role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
+  if (criticWarning) checks.push({ key: 'critic', node: <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> });
+  if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
+  if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
+  if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
+  // Discard has no tooltip: an open (or still animating out) Radix tooltip spends the first Escape on closing itself,
+  // which is the very key its hint names. The key is shown beside the button instead, and described for a screen reader.
+  // The key sits next to the button, not in it, so the button's text stays exactly its label for anything that reads it.
+  // A click on the key is a click on Discard: it keeps focus on the button (inside the result) and never lands on nothing.
+  const discardButton = <span className="inline-flex items-center gap-1">
+    <button ref={discardButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>
+    <kbd aria-hidden="true" data-general-image-discard-key="true" className={`rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted ${busy ? '' : 'cursor-pointer'}`}
+      onMouseDown={event => { event.preventDefault(); if (!busy) discardButtonRef.current?.focus(); }}
+      onClick={() => { if (!busy) discardButtonRef.current?.click(); }}>Esc</kbd></span>;
+  // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
+  const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
+  const keepButton = keepLabel ? <button ref={keepButtonRef} type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} data-keep-now={keepNow ? 'true' : undefined} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+    onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
+    onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
+    onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
+    onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
+    aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepNow ? draftNumber !== null ? COPY.keepDraftNow(draftNumber) : COPY.keepThisDraftNow : keepLabel}</button> : null;
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} data-general-image-reveal-from={revealFrom ?? undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown} muted={keepCheckPending && !before}
@@ -1317,7 +1286,15 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
           height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
         }}
       >{reducedMotion ? null : <DoubtScan />}</div> : null}
-      {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
+      {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
+      <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
+      <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
+      {/* The old range input kept every editor key local; this wrapper keeps the kit Slider's keys local too, Undo and Redo included, so a preview never writes History. */}
+      <div data-editor-control-shortcuts="true" onKeyDownCapture={event => {
+        if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) event.preventDefault();
+      }} className="pointer-events-auto absolute inset-x-0 bottom-0 flex min-h-11 w-full items-center">
+        <Slider label={COPY.slider} min={0} max={100} step={1} value={split} valueText={`${String(split)}%`} onChange={next => { setSplit(next); updateView({ split: next }); }} />
+      </div></> : null}
     </div>
     {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
@@ -1328,85 +1305,120 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
-    {/* The device's bar: what changed, Before, Discard, Keep, with versions, corrections and one line stacked beside it.
-        Keep, Discard and Before call this layer's own handlers; Keep is refused unless the panel's keep rule allows it. */}
-    {showControls ? <AskResultBar label={COPY.bar} name={resultName?.trim() || COPY.resultName} status={status}
-      before={{ showing: before, available: true, onChange: showBefore, inspect: loupeGlyph }}
-      discard={{ onDiscard, disabled: busy }}
-      keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat,
-        ...(onKeepInteractionChange ? { onInteractionChange: onKeepInteractionChange } : {}) }}
-      above={<>{strip}{refine}</>}
-      checkLine={checkLine}
-      enterKeeps={enterKeeps}
-      stackSide={placement.grow === 'down' ? 'below' : 'above'}
-      className="absolute z-[12] w-max max-w-[calc(100%-1rem)]"
+    {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" data-general-image-result-grow={placement.grow}
       style={placement.grow === 'down' ? { left: placement.left, top: placement.top } : { left: placement.left, bottom: Math.max(0, bounds.height - placement.top - bounds.barHeight) }}
-      rootRef={barRef}
-      rootProps={{ 'data-general-image-canvas-result-bar': 'true', 'data-general-image-result-grow': placement.grow }} /> : null}
-  </section>, host);
-}
-
-/**
- * The one compare on the photo: a divider that rests on the photo's left edge and drags (or steps by arrow keys) to show
- * the photo left of it and the result right of it. It only clips the preview; nothing here writes pixels or History, and
- * Undo / Redo pressed on it stay here instead of reaching the editor.
- */
-function ResultDivider({ split, onChange }: Readonly<{ split: number; onChange: (split: number) => void }>) {
-  const area = useRef<HTMLDivElement>(null);
-  const dragging = useRef<number | null>(null);
-  const at = (clientX: number) => {
-    const rect = area.current?.getBoundingClientRect();
-    return rect && rect.width > 0 ? Math.round(Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * 100) : null;
-  };
-  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragging.current !== event.pointerId) return;
-    const next = at(event.clientX);
-    if (next !== null) onChange(next);
-  };
-  const end = (event: ReactPointerEvent<HTMLDivElement>) => { if (dragging.current === event.pointerId) dragging.current = null; };
-  return <div ref={area} aria-hidden={false} data-general-image-split="true" className="pointer-events-none absolute inset-0">
-    {split > 0 ? <>
-      <div aria-hidden="true" className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
-      <ComparePills percent={split} before={COPY.before} after={COPY.after} />
-    </> : null}
-    <div role="slider" tabIndex={0} aria-label={COPY.slider} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={split} aria-valuetext={`${String(split)}%`}
-      data-editor-control-shortcuts="true" data-general-image-split-handle="true"
-      className="group focus-ring pointer-events-auto absolute top-1/2 grid -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none place-items-center rounded-full"
-      style={{ left: `${String(split)}%` }}
-      onPointerDown={event => {
-        if (event.button > 0) return;
-        event.preventDefault();
-        dragging.current = event.pointerId;
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the drag. */ }
-      }}
-      onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
-      onKeyDown={event => {
-        if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) { event.preventDefault(); return; }
-        const next = splitCompareKeyFraction(split / 100, event.key, event.shiftKey);
-        if (next === null) return;
-        event.preventDefault();
+      className="floating-material pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] flex-col gap-1 rounded-floating border border-border p-1 shadow-xl shadow-black/30">
+      {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
+        <div
+          data-general-image-draft-meta="true"
+          className={`absolute left-1/2 z-[13] flex w-max max-w-[min(calc(100vw-2rem),42rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border floating-material px-2 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30 ${placement.top < 56 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}
+        >
+          {draftComparison ? (
+            <div
+              role="group"
+              aria-label={COPY.draftVersionGroup}
+              data-general-image-draft-toggle="true"
+              className="inline-flex items-center rounded-full border border-border bg-panel p-0.5"
+              onKeyDown={event => {
+                if (event.ctrlKey || event.metaKey || event.altKey) return;
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                event.stopPropagation();
+                const next = draftComparison.active === 'local' ? 'enhanced' : 'local';
+                draftComparison.onSelect(next);
+                event.currentTarget.querySelector<HTMLButtonElement>(`[data-general-image-draft-choice="${next}"]`)?.focus();
+              }}
+            >
+              <button
+                type="button"
+                data-general-image-draft-choice="local"
+                aria-pressed={draftComparison.active === 'local'}
+                disabled={busy}
+                className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                onClick={() => draftComparison.onSelect('local')}
+              >
+                {draftComparison.localLabel}
+              </button>
+              <button
+                type="button"
+                data-general-image-draft-choice="enhanced"
+                aria-pressed={draftComparison.active === 'enhanced'}
+                data-general-image-enhanced-pending={draftComparison.enhancedPending ? 'true' : undefined}
+                disabled={busy}
+                className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : draftComparison.enhancedPending ? 'border border-ask text-primary' : 'text-secondary hover:text-primary'}`}
+                onClick={() => draftComparison.onSelect('enhanced')}
+              >
+                {draftComparison.enhancedLabel}
+              </button>
+            </div>
+          ) : null}
+          {settledSpendLabel ? (
+            <span data-general-image-settled-spend="true" className="numeric whitespace-nowrap rounded-full border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary">
+              {settledSpendLabel}
+            </span>
+          ) : null}
+          {outsidePreservedVerified ? (
+            <Tooltip content={outsidePreservedTitle} side="top"><span
+              data-general-image-zero-outside-badge="true"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary"
+            >
+              {/* A verified zero is reassurance, not a warning: a neutral chip with a check. */}
+              <svg aria-hidden="true" data-general-image-zero-outside-check="true" viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-primary" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.6 9.5 3.6" /></svg>
+              {COPY.zeroOutsideBadge}
+            </span></Tooltip>
+          ) : null}
+        </div>
+      ) : null}
+      {/* Read in order: at most two things to check, then the actions. The button row keeps the anchored edge of the bar
+          (generalImageResultPlacement), so a check coming or going cannot move it: pinned by its top the checks hang
+          under the row, pinned by its lower edge they sit over it. */}
+      {checks.length > 0 ? <div data-general-image-result-part="check" className="order-2 grid gap-1">
+        {checks.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map(line => <div key={line.key} data-general-image-check-line="true" className="contents">{line.node}</div>)}
+      </div> : null}
+      <div ref={barRowRef} data-general-image-result-part="actions" className={`flex items-center gap-1 ${placement.grow === 'down' ? 'order-1' : 'order-3'}`}>
+        <Tooltip content={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} side="top"><button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-label={COPY.holdBefore} aria-pressed={before} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+          onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
+          onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
+          onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
+          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button></Tooltip>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { const next = !viewRef.current.comparing; setRevealState('settled'); setComparing(next); setSplit(0); updateView({ comparing: next, split: 0 }); }}>{COPY.compare}</button>
+        {loupeSource ? <GeneralImageCanvasLoupe
+          source={loupeSource}
+          candidate={pixels}
+          localPixels={loupeLocalPixels}
+          enhancedPixels={loupeEnhancedPixels}
+          beforeHeld={before}
+          popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
+          closeRef={closeLoupeRef}
+          open={loupe.open && loupeOnShown}
+          mode={loupeOnShown ? loupe.mode : CLOSED_LOUPE.mode}
+          onChange={changeLoupe}
+        /> : null}
+        {options}
+        {/* The row reads from the ways out to the primary action, which is last. */}
+        {/* A disabled button takes no pointer or focus, so a span carries Keep's tooltip and the button never remounts when
+            it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
+            inline-flex, not display: contents, so it has a box the tooltip can be placed against. Discard shows its key
+            beside itself, and a hidden line describes it. */}
+        {discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.fixSomething}</button>
+        {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
+        {/* One line, however long the finding: the button keeps a fixed width and its full words ride the accessible name. */}
+        {repairOffer ? <button type="button" data-general-image-canvas-repair="true" aria-label={COPY.repairName(repairOffer.label, repairOffer.note, repairOffer.count)}
+          className={`${compactResultClass(ASK_PRIMARY_CLASS)} max-w-64`} disabled={busy || swapPending || repairOffer.disabled} onClick={repairOffer.onRepair}>
+          <span className="min-w-0 truncate">{repairOffer.count > 1 ? COPY.repairMany(repairOffer.count) : COPY.repairOne(repairOffer.note)}</span></button> : null}
+        {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
+      </div>
+      {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {
         event.stopPropagation();
-        onChange(Math.round(next * 100));
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        setChoosingReason(false);
+        retryButtonRef.current?.focus();
       }}>
-      <CompareGrip hook="data-general-image-split-grip" />
-    </div>
-  </div>;
-}
-
-/**
- * The bar's seat after an engine result is judged: "Kept · Undo" or "Discarded · Bring back" on the photo, where the
- * bar stood. The pill is AskKeptPill; this only portals it into the canvas, since the engine's bar has unmounted by then.
- */
-export function GeneralImageCanvasSettled({ kind, onUndo, onBringBack, onLeave }: Readonly<{
-  kind: 'kept' | 'discarded';
-  onUndo?: () => void;
-  onBringBack?: () => void;
-  onLeave?: () => void;
-}>) {
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
-  if (!host) return null;
-  return createPortal(<div data-automation-workspace-host="true" data-general-image-settled={kind} className="pointer-events-none absolute inset-0 z-[12]">
-    <AskKeptPill kind={kind} {...(onUndo ? { onUndo } : {})} {...(onBringBack ? { onBringBack } : {})} {...(onLeave ? { onLeave } : {})} />
-  </div>, host);
+        <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
+          onCorrection={text => { setChoosingReason(false); onTryAgain(text); }} />
+      </div> : null}
+    </div> : null}
+  </section>, host);
 }

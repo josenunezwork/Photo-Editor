@@ -1,7 +1,9 @@
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 
-/** The device draft's own words on the result bar; its name, Before, Discard and Keep stay in `askCopy.ts`. */
+/** The floating draft bar's own words; its name, Before, Discard and Keep stay in `askCopy.ts`. */
 export const ASK_DRAFT_BAR_COPY = Object.freeze({
+  /** The Meta label beside the draft's name while nothing else is happening. */
+  draft: 'Draft',
   /** Beside the name while a Keep settles; short so the name keeps its room (the panel says it in full). */
   keeping: 'Keeping…',
   /** A Keep the host refused; read beside the name on the bar and in the panel's Keep row, for that draft only. */

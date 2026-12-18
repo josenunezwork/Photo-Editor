@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useEffect } from 'react';
 import type { GeneralImageTaskHostProps } from './GeneralImageTaskHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -10,13 +10,9 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
-import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
-import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
-
-// The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
-beforeAll(() => Promise.all([preloadEngineDoorBody()]));
+import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 
 const connection = vi.hoisted(() => ({
   state: { phase: 'checking', worker: null } as EngineConnection,
@@ -79,12 +75,12 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     rerender(<GeneralImageTaskEntry {...props} projects={[{ ...alpha, createdAt: alphaCreated }, beta]} projectId={projectId} onOpenChange={onOpenChange} openRequest={openRequest} />);
     expect(screen.queryByTestId('task-host')).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.refineKept })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     expect((await screen.findByTestId('task-host')).querySelector('textarea')?.value).toBe(base.initialGoal);
   });
 
   it('tries reconnect once and opens explicit Send review while keeping the request words', async () => {
-    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
     connection.connect.mockImplementation(async () => {
@@ -95,13 +91,12 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     const capture = vi.fn();
     render(<GeneralImageTaskEntry {...base} actions={{ generalImage: { capture } } as unknown as CanvasActions} />);
     const reconnect = screen.getByRole('button', { name: SETUP_COPY.engineReconnect });
-    // The engine door's one button: no Terminal command beside a lost pairing.
-    expect(document.querySelector('[data-engine-command]')).toBeNull();
+    expect(screen.getByText(SETUP_COPY.engineStart.command)).toBeTruthy();
     expect(connection.connect).not.toHaveBeenCalled();
     fireEvent.click(reconnect);
     fireEvent.click(reconnect);
     expect(connection.connect).toHaveBeenCalledOnce();
-    expect(screen.getByText(ENGINE_DOOR_COPY.sentence.reconnecting)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(SETUP_COPY.engineReconnecting);
     expect(screen.queryByTestId('task-host')).toBeNull();
     await act(async () => finish());
     const host = await screen.findByTestId('task-host');
@@ -144,7 +139,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
   });
 
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
-    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
     connection.connect.mockImplementation(async () => {
@@ -167,16 +162,16 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(screen.queryByTestId('task-host')).toBeNull();
   });
 
-  it('shows the one fix for a refused page after reconnect is blocked', async () => {
-    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+  it('shows the origin-specific restart command after reconnect is blocked', async () => {
+    setConnection({ phase: 'absent', worker: null, needsReconnect: true });
     connection.connect.mockImplementation(async () => {
       setConnection({ phase: 'origin-refused', worker: null, needsReconnect: true });
     });
     render(<GeneralImageTaskEntry {...base} />);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.engineReconnect }));
-    // This test page is on localhost, which the engine never pairs with: the door's one fix opens it on 127.0.0.1.
-    expect(await screen.findByRole('link', { name: /^Open this page on / })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: SETUP_COPY.engineReconnect })).toBeNull();
+    expect(await screen.findByText(ENGINE_CONNECTION_COPY.originRefused)).toBeTruthy();
+    expect(screen.getByText(ENGINE_CONNECTION_COPY.command)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: SETUP_COPY.engineReconnect })).toHaveLength(1);
     expect(screen.queryByTestId('task-host')).toBeNull();
   });
 
@@ -205,7 +200,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
   it('says whether the engine is connected and lets the person disconnect', () => {
     const view = render(<GeneralImageTaskEntry {...base} />);
     expect(view.container.querySelector('[data-general-image-engine]')).toBeNull();
-    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
+    expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.launch })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.engineDisconnect })).toBeNull();
     act(() => generalImageSessionSetup.set(setup));
@@ -222,7 +217,7 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     expect(screen.getByRole('button', { name: COPY.engineOptions })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.engineDisconnect }));
     expect(generalImageSessionSetup.get()).toBeNull();
-    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
+    expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
   });
 
   it('offers to set up the first request when the engine’s own link offered a connection (ADR 0097)', () => {
@@ -230,16 +225,16 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
     render(<GeneralImageTaskEntry {...base} />);
     expect(screen.getByRole('button', { name: COPY.launch })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeNull();
+    expect(screen.queryByRole('button', { name: SETUP_COPY.enterAddress })).toBeNull();
   });
 
   it('opens the ordinary panel from its button and an express one for each new request from Ask', async () => {
     const onOpenChange = vi.fn();
     const view = render(<GeneralImageTaskEntry {...base} onOpenChange={onOpenChange} />);
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     const manual = await screen.findByTestId('task-host');
     expect(manual.dataset.express).toBe('false');
-    expect(manual.dataset.revealAddress).toBe('false');
+    expect(manual.dataset.revealAddress).toBe('true');
     expect(manual.dataset.confirm).toBe('false');
     expect(manual.querySelector('textarea')!.value).toBe('Draft words');
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
@@ -301,7 +296,7 @@ describe('returning to the Ask conversation', () => {
     const layers = useEditorStore.getState().document!.layers.length;
     expect(screen.queryByText(RESULT_COPY.discarded)).toBeNull();
     expect(screen.queryByText(RESULT_COPY.kept)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     await screen.findByTestId('task-host');
     fireEvent.click(screen.getByRole('button', { name: outcome }));
     await waitFor(() => expect(document.querySelector('[data-general-image-completion]')).not.toBeNull());

@@ -93,9 +93,7 @@ it('makes no next attempt and shows no failure line when the hub opened mid-save
   await waitFor(() => expect(mocks.save).toHaveBeenCalled());
   act(() => useEditorStore.setState({ hubOpen: true }));
   await act(async () => finish());
-  // The save finishes, and its line stays with the photo: nothing of it shows on the project page.
-  await waitFor(() => expect(container.querySelector('[data-ask-project-save]')).toBeNull());
-  expect(screen.queryByText(PROJECT_LINKED_COPY.saved)).toBeNull();
+  await screen.findByText(PROJECT_LINKED_COPY.saved);
   expect(open).not.toHaveBeenCalled();
   expect(container.querySelector('[data-ask-save-next-failed]')).toBeNull();
 });

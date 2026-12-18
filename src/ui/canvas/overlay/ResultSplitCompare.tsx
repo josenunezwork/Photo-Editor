@@ -77,7 +77,7 @@ function useCanvasArea(): Readonly<{ host: HTMLElement | null; width: number; he
  * and then only re-placed and clipped in CSS, so dragging, zooming and panning read nothing back from the GPU. Only
  * the handle takes the pointer; everywhere else the photo stays the active tool's.
  */
-export function ResultSplitCompare({ before, paused = false, peek = false, onPeek, labelsWhenOpen = false }: Readonly<{
+export function ResultSplitCompare({ before, paused = false, peek = false, onPeek }: Readonly<{
   before: ResultSplitCompareBefore | null;
   /** Another before view owns the photo for now (Before is held, or the arrival wipe is playing). */
   paused?: boolean;
@@ -85,8 +85,6 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   peek?: boolean;
   /** The peek has started; the caller records that it was shown. */
   onPeek?: () => void;
-  /** Show the Before and After pills only while the divider is off the edge; at rest the photo carries no badge. */
-  labelsWhenOpen?: boolean;
 }>) {
   const area = useCanvasArea();
   const document = useEditorStore(state => state.document);
@@ -230,14 +228,14 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
         imageRendering: viewport.zoom > 1 ? 'pixelated' : undefined, ...glide('clip-path') }} />
     {open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
       style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
-    {labelsWhenOpen && !open ? null : <><span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
+    <span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
       style={{ left: span.left + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{COPY.before}</span>
     <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
       style={{ right: area.width - (span.left + span.width) + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((span.left + span.width - PILL_INSET_PX - PILL_WIDTH_PX.after - x) / PILL_FADE_PX), ...glide('opacity') }}>
       <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: 'var(--ask)' }} />{COPY.after}
-    </span></>}
+    </span>
     {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
       className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
       style={{ left: handleLeft + SPLIT_COMPARE_HANDLE.width / 2 - 1, top: span.top, height: span.height }} />}

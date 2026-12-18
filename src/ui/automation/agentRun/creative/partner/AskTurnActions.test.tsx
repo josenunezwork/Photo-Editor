@@ -1,61 +1,72 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskConversation } from './AskConversation';
 import { AskTurnAgain } from './AskTurnActions';
-import { ASK_STEP_COPY } from './askStepCopy';
+import { ASK_TURN_ACTIONS_COPY } from './askTurnActionsCopy';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+const nativeAnimate = Element.prototype.animate;
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); Element.prototype.animate = nativeAnimate; });
 
 function stubReducedMotion(reduce: boolean): void {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query,
     addEventListener: () => undefined, removeEventListener: () => undefined }));
 }
 
+/** A request row as the conversation draws it: the bubble and the action inside one row. */
+function Row({ children }: Readonly<{ children: ReactNode }>) {
+  return <div data-ask-turn-row="true"><p data-ask-turn-bubble="true">Make it warmer</p>{children}</div>;
+}
+
 describe('AskTurnAgain', () => {
-  it('reads Ask Again, always visible, and calls the reuse path with the message id and itself as the owner', () => {
+  it('calls the reuse path with the message id and itself as the owner', () => {
     const onUseRequestAsDraft = vi.fn();
-    render(<AskTurnAgain messageId="r1" onUseRequestAsDraft={onUseRequestAsDraft} />);
-    const button = screen.getByRole('button', { name: ASK_STEP_COPY.askAgain });
-    expect(button.className).not.toMatch(/opacity-0/u);
+    render(<Row><AskTurnAgain messageId="r1" onUseRequestAsDraft={onUseRequestAsDraft} /></Row>);
+    const button = screen.getByRole('button', { name: ASK_TURN_ACTIONS_COPY.again });
+    expect(button.getAttribute('title')).toBe(ASK_TURN_ACTIONS_COPY.again);
     fireEvent.click(button);
     expect(onUseRequestAsDraft).toHaveBeenCalledWith('r1', button);
   });
 
-  it('stays focusable, says why and does nothing while reuse is refused', () => {
+  it('is disabled and described by the existing reason while reuse is refused', () => {
     const onUseRequestAsDraft = vi.fn();
-    render(<><p id="reuse-reason">Finish typing first.</p>
-      <AskTurnAgain messageId="r1" onUseRequestAsDraft={onUseRequestAsDraft} disabledReason="Finish typing first." reasonId="reuse-reason" /></>);
-    const button = screen.getByRole('button', { name: ASK_STEP_COPY.askAgain }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
+    render(<><p id="reuse-reason">Finish typing first.</p><Row>
+      <AskTurnAgain messageId="r1" onUseRequestAsDraft={onUseRequestAsDraft} disabledReason="Finish typing first." reasonId="reuse-reason" /></Row></>);
+    const button = screen.getByRole('button', { name: ASK_TURN_ACTIONS_COPY.again });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(button.getAttribute('aria-describedby')).toBe('reuse-reason');
-    expect(button.title).toBe('Finish typing first.');
     fireEvent.click(button);
     expect(onUseRequestAsDraft).not.toHaveBeenCalled();
   });
 
-  it('is not described by a reason while reuse is allowed, and names the review path when given it', () => {
-    render(<AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} reasonId="reuse-reason" label={ASK_STEP_COPY.askAgainReview} />);
-    const button = screen.getByRole('button', { name: ASK_STEP_COPY.askAgainReview });
-    expect(button.hasAttribute('aria-describedby')).toBe(false);
-    expect(button.hasAttribute('aria-disabled')).toBe(false);
+  it('is not described by a reason while reuse is allowed', () => {
+    render(<Row><AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} reasonId="reuse-reason" /></Row>);
+    expect(screen.getByRole('button', { name: ASK_TURN_ACTIONS_COPY.again }).hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('twinkles its spark on hover, and under reduced motion the spark stays still', () => {
+  it('dips the bubble once on press, and under reduced motion the spark stays still and nothing moves', () => {
     stubReducedMotion(false);
-    const moving = render(<AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} />);
+    const animate = vi.fn();
+    Element.prototype.animate = animate as never;
+    const moving = render(<Row><AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} /></Row>);
     expect(document.querySelector('[data-ask-turn-action="again"] path:last-child')!.getAttribute('class')).toContain('rotate-45');
+    fireEvent.click(screen.getByRole('button'));
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.instances[0]).toBe(document.querySelector('[data-ask-turn-bubble]'));
     moving.unmount();
+    animate.mockClear();
     stubReducedMotion(true);
-    render(<AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} />);
+    render(<Row><AskTurnAgain messageId="r1" onUseRequestAsDraft={vi.fn()} /></Row>);
     expect(document.querySelector('[data-ask-turn-action="again"] path:last-child')!.hasAttribute('class')).toBe(false);
+    fireEvent.click(screen.getByRole('button'));
+    expect(animate).not.toHaveBeenCalled();
   });
 
-  it('is never on the turn in progress: no hover control hangs off the request bubble', () => {
-    render(<AskConversation view={creativeAssignmentViewFixtureV1()} onUseRequestAsDraft={vi.fn()}
-      messages={[{ id: 'r1', role: 'user', text: 'Make it warmer', reply: 'Warmer', replyDrafted: true, unkept: true }]} />);
-    expect(document.querySelector('[data-ask-turn-again]')).toBeNull();
+  it('is absent on the latest request while it runs', () => {
+    render(<AskConversation view={creativeAssignmentViewFixtureV1()} onUseRequestAsDraft={vi.fn()} working={{ line: 'Reading…', action: null }}
+      messages={[{ id: 'r1', role: 'user', text: 'Make it warmer' }]} />);
+    expect(screen.queryByRole('button', { name: ASK_TURN_ACTIONS_COPY.again })).toBeNull();
   });
 });

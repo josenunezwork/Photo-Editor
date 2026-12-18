@@ -145,9 +145,9 @@ describe('refusals name what works where the request was asked', () => {
     const inArea = describeCreativeAssignmentFallbackHintV1(unserved(interpret('teleport it').brief.clauses));
     expect(inArea).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea });
     expect(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea).toBe(
-      'Not possible in this area yet. Try “Make it brighter”, “Blur it” or “Make it black and white”.');
+      'I can’t make that change in this area yet; here I can do “Make it brighter”, “Blur it” or “Make it black and white”.');
     expect(describeCreativeAssignmentFallbackHintV1(unserved(whole))).toEqual({ kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood });
-    expect(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood).toBe('Not possible here yet. Try “Make it warmer” or “More contrast”.');
+    expect(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood).toBe('I can’t make that change here yet; try “Make it warmer” or “More contrast”.');
     expect(describeCreativeAssignmentHintV1({ conversation: null, unserved: unserved(interpret('teleport it').brief.clauses) })?.text)
       .toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstoodInArea);
     expect(area.every(clause => clause.scope.kind === 'region')).toBe(true);

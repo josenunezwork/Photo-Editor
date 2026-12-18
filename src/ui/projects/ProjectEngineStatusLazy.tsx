@@ -6,7 +6,5 @@ const Status = __AGENTIC_PROVIDERS__ ? lazy(() => import('@/ui/automation/agentR
   .then(({ GeneralImageConnectionStatus }) => ({ default: GeneralImageConnectionStatus }))) : null;
 
 export function ProjectEngineStatusLazy({ header, ...props }: Omit<GeneralImageConnectionStatusProps, 'variant'> & { readonly header?: boolean; readonly inline?: boolean }) {
-  // A project toolbar never wears an engine badge; the engine is named only at the step that needs it.
-  if (header) return null;
-  return Status ? <Suspense fallback={null}><Status {...props} variant="project" /></Suspense> : null;
+  return Status ? <Suspense fallback={null}><Status {...props} variant={header ? 'header' : 'project'} /></Suspense> : null;
 }

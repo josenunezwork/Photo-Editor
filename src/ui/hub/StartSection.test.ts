@@ -12,7 +12,6 @@ import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { START_MORE_OPTIONS_STORAGE_KEY, StartSection, type StartSectionProps } from './StartSection';
 import { folderImportMeta } from './StartSection';
-import { FIRST_RUN_COPY } from './firstRunCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { clearPendingDropProjects, getPendingDropProjectCount, subscribeDropProjectRequest, takeDropProjectRequest } from './hubDropProject';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
@@ -75,7 +74,7 @@ function moreOptions(container: HTMLElement): HTMLElement {
 }
 
 function disclosure(): HTMLElement {
-  return screen.getByRole('button', { name: FIRST_RUN_COPY.more });
+  return screen.getByRole('button', { name: START_SECTION_COPY.moreStartingOptions });
 }
 
 function renderHub() {
@@ -122,30 +121,28 @@ describe('StartSection', () => {
     const button = projectFolderButton();
     expect(disclosure().getAttribute('aria-expanded')).toBe('false');
     expect(moreOptions(container).contains(button)).toBe(false);
-    const samples = screen.getByRole('region', { name: FIRST_RUN_COPY.sampleRow });
+    const samples = screen.getByRole('region', { name: START_SECTION_COPY.sampleHeading });
     expect(button.compareDocumentPosition(samples) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.setup().click(button);
     expect(input.onImportFolderAsProject).toHaveBeenCalledOnce();
     expect(input.onImportFolder).not.toHaveBeenCalled();
   });
 
-  it('leads with Choose… as the only primary action, the folder import quiet beside it, and New Project, Paste and Canvas under More', async () => {
+  it('leads with the folder as the only primary action and keeps Open File, New Project, Paste and Canvas one click away', async () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     const { input, container } = renderStart();
-    expect(screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: START_SECTION_COPY.folderHeadline })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+    expect([...container.querySelectorAll('.bg-action')]).toEqual([projectFolderButton()]);
     const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     const user = userEvent.setup();
-    const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
-    expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
-    expect(entry.contains(projectFolderButton())).toBe(true);
-    expect(choose.compareDocumentPosition(projectFolderButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('button', { name: START_SECTION_COPY.newProject })).toBeNull();
-    await user.click(choose);
-    await user.click(disclosure());
-    const more = moreOptions(container);
-    await user.click(within(more).getByRole('button', { name: START_SECTION_COPY.newProject }));
-    await user.click(within(more).getByRole('button', { name: input.pasteMeta.ariaLabel }));
-    await user.click(within(more).getByRole('button', { name: input.newMeta.ariaLabel }));
+    const open = within(entry).getByRole('button', { name: input.openMeta.label });
+    expect(open.className).not.toContain('bg-action');
+    expect(projectFolderButton().compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(open);
+    await user.click(within(entry).getByRole('button', { name: START_SECTION_COPY.newProject }));
+    await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));
+    await user.click(within(entry).getByRole('button', { name: input.newMeta.ariaLabel }));
     expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
     expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
     expect(input.onPasteImage).toHaveBeenCalledTimes(1);
@@ -157,8 +154,6 @@ describe('StartSection', () => {
     const { input } = renderStart();
     const button = projectFolderButton();
     const user = userEvent.setup();
-    await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }));
     await user.tab();
     expect(document.activeElement).toBe(button);
     await user.keyboard('{Enter}');
@@ -237,35 +232,39 @@ describe('StartSection', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('puts the drop target first, with one prominent Choose… and no folder import when no folder picker exists', async () => {
+  it('puts the photo entry first, with one prominent Open File and working paste and blank actions when no folder picker exists', async () => {
     vi.stubGlobal('showDirectoryPicker', undefined);
     const { container, input } = renderStart();
-    expect(screen.getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
     const entry = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect([...container.querySelectorAll('h2 ~ *')][0].contains(entry)).toBe(true);
-    expect(entry.textContent).toContain(FIRST_RUN_COPY.dropDetail);
-    const choose = within(entry).getByRole('button', { name: FIRST_RUN_COPY.choose });
-    expect(choose.className).toContain('bg-action');
+    expect([...container.querySelectorAll('h2 ~ *')][0]).toBe(entry);
+    expect(entry.textContent).toContain(START_SECTION_COPY.description);
+    expect(entry.textContent).toContain(START_SECTION_COPY.dropFormats);
+    const open = within(entry).getByRole('button', { name: input.openMeta.label });
+    expect(open.className).toContain('bg-action');
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
-    expect(within(entry).getAllByRole('button')).toEqual([choose]);
-    await userEvent.setup().click(choose);
+    const user = userEvent.setup();
+    await user.click(open);
+    await user.click(within(entry).getByRole('button', { name: START_SECTION_COPY.newProject }));
+    await user.click(within(entry).getByRole('button', { name: input.pasteMeta.ariaLabel }));
+    await user.click(within(entry).getByRole('button', { name: input.newMeta.ariaLabel }));
     expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
+    expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
+    expect(input.onPasteImage).toHaveBeenCalledTimes(1);
+    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
   });
 
-  it('offers one sample row, a photo and a project, and keeps the layered sample under More', async () => {
-    const { input, container } = renderStart(props({ onSampleProject: vi.fn() }));
-    const samples = screen.getAllByRole('region', { name: FIRST_RUN_COPY.sampleRow });
-    expect(samples).toHaveLength(1);
-    expect(within(samples[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
-    expect(samples[0].querySelectorAll('img')).toHaveLength(1);
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
-    expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
-    expect(screen.queryByRole('button', { name: input.sampleMeta.ariaLabel })).toBeNull();
-    const user = userEvent.setup();
-    await user.click(disclosure());
-    const layered = within(moreOptions(container)).getByRole('button', { name: input.sampleMeta.ariaLabel });
+  it('offers two illustrated images immediately while keeping the layered sample reachable', async () => {
+    const { input } = renderStart();
+    const samples = screen.getByRole('region', { name: START_SECTION_COPY.sampleHeading });
+    expect(within(samples).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleCitrus), START_SECTION_COPY.sampleOpen(START_SECTION_COPY.sampleLandscape),
+    ]);
+    expect(samples.querySelectorAll('img')).toHaveLength(2);
+    expect(samples.textContent).toContain(START_SECTION_COPY.sampleDescription);
+    const layered = screen.getByRole('button', { name: input.sampleMeta.ariaLabel });
     expect(visibleLabel(layered)).toBe(SAMPLE_QUICK_OPEN_LABEL);
-    await user.click(layered);
+    await userEvent.setup().click(layered);
     expect(input.onCreateSample).toHaveBeenCalledTimes(1);
   });
 
@@ -369,12 +368,10 @@ describe('StartSection', () => {
     expect(await screen.findByRole('dialog', { name: START_SECTION_COPY.marketplace })).toBeTruthy();
   });
 
-  it('uses the single New Project action under More to open project creation', async () => {
+  it('uses the single promoted New Project action to open project creation', async () => {
     const { container, input } = renderStart();
     expect(container.querySelector('[data-start-projects-cta]')).toBeNull();
-    const user = userEvent.setup();
-    await user.click(disclosure());
-    await user.click(screen.getByRole('button', { name: START_SECTION_COPY.newProject }));
+    await userEvent.setup().click(screen.getByRole('button', { name: START_SECTION_COPY.newProject }));
     expect(input.onOpenProjects).toHaveBeenCalledTimes(1);
   });
 });

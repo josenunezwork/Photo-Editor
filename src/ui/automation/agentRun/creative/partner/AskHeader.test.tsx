@@ -66,13 +66,13 @@ describe('AskHeader escapes', () => {
 });
 
 describe('AskHeader before a first request', () => {
-  it('reads just "Ask": a supplied photo name and the scope are kept for assistive technology only', () => {
+  it('shows a supplied photo name even before the first request, with scope kept for assistive technology', () => {
     const onShowEditorPanels = vi.fn();
     render(<AskHeader {...props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png', onShowEditorPanels })} />);
 
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
-    expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
+    expect(screen.getByLabelText(ASK_COPY.source).className).not.toContain('sr-only');
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(document.querySelector('[data-ask-header-secondary="true"]')).toBeNull();
     expect(header().querySelectorAll('button')).toHaveLength(1);
@@ -116,8 +116,8 @@ describe('AskHeader task workspace', () => {
 
     expect(header().getAttribute('data-ask-header-task')).toBeNull();
     expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
-    // No scope label beside the title: the photo's name and the scope sentence stay for assistive technology.
-    expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
+    // The photo's name is the Meta line beside the title; the scope sentence stays for assistive technology.
+    expect(screen.getByLabelText(ASK_COPY.source).className).not.toContain('sr-only');
     expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
     // UX10 A1: after a first request too, they live in More Options below the box.
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
@@ -127,9 +127,9 @@ describe('AskHeader task workspace', () => {
 });
 
 describe('AskHeader options', () => {
-  it('draws no "This Photo" line when the host supplies no name, in the same 44 px row', () => {
+  it('shows a Meta line when the host supplies no name, in the same 44 px row', () => {
     render(<AskHeader {...props({ simplifiedEmpty: true })} />);
-    expect(screen.getByText(ASK_COPY.wholePhoto).className).toBe('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
     expect(header().className).toContain('h-11');
   });
 
@@ -191,14 +191,15 @@ describe('Ask shared-row dock control', () => {
   });
 });
 
-it('keeps the same title, with no visible name beside it, before and after the first request', () => {
+it('keeps the title and the name on one Meta line before and after the first request', () => {
   const input = props({ simplifiedEmpty: true, sourceLabel: 'Portrait.png' });
   const mounted = render(<AskHeader {...input} />);
   const title = screen.getByRole('heading', { name: ASK_COPY.title });
   expect(title.className).toContain('text-[15px]');
   mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
   expect(screen.getByRole('heading', { name: ASK_COPY.title })).toBe(title);
-  expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
+  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('truncate');
+  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('text-[12px]');
   expect(header().className).toContain('h-11');
 });
 
@@ -215,8 +216,7 @@ describe('Ask area has one name', () => {
     expect(screen.getByText(ASK_COPY.wholePhoto)).toBeTruthy();
     const mask = new Float32Array(8); mask.fill(1, 0, 4);
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 4, height: 2 }, mask));
-    // The tag on the photo names the mark; the header keeps the words for assistive technology only.
-    expect(screen.getByText(ASK_COPY.selectedArea).className).toBe('sr-only');
+    expect(screen.getByText(ASK_COPY.selectedArea)).toBeTruthy();
     expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
   });
 });
@@ -231,13 +231,14 @@ describe('AskHeader identity', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(ASK_COPY.title);
   });
 
-  it('draws no set line in a project either: the set-aware sentence is kept for assistive technology', () => {
+  it('shows a set as its short count-first line with the set-aware sentence on hover', () => {
     const line = ASK_SET_HEADER_COPY.project('Spring catalogue', 8);
-    render(<AskHeader {...props({ projectScopeLabel: line, sourceLabel: 'Honey jar' })} />);
+    render(<AskHeader {...props({ projectScopeLabel: line })} />);
     expect(line).toBe('8 photos · Spring catalogue');
     const scope = within(header()).getByText(line);
-    expect(scope.className).toBe('sr-only');
-    expect(screen.getByLabelText(ASK_COPY.source).className).toBe('sr-only');
+    expect(scope.className).toContain('truncate');
+    expect(scope.getAttribute('title')).toBe(ASK_SET_HEADER_COPY.title(line));
+    expect(scope.getAttribute('title')).toContain('your photos');
     expect(within(header()).queryByText(ASK_COPY.noPhoto)).toBeNull();
   });
 

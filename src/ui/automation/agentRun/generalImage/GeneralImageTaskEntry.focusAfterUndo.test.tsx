@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
-import { ENGINE_DOOR_COPY } from './engineDoorCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
 
@@ -44,7 +44,7 @@ describe('GeneralImageTaskEntry focus and load failure', () => {
     act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
     render(askShell(<GeneralImageTaskEntry {...base} />));
     const layers = useEditorStore.getState().document!.layers.length;
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     await screen.findByTestId('task-host');
     fireEvent.click(screen.getByRole('button', { name: 'keep' }));
     const undo = await screen.findByRole('button', { name: RESULT_COPY.undo });
@@ -61,18 +61,18 @@ describe('GeneralImageTaskEntry focus and load failure', () => {
   it('says the panel did not load (not an engine fault) and clears it after a later successful open', async () => {
     vi.doMock('./GeneralImageTaskHost', () => { throw new Error('Failed to fetch dynamically imported module'); });
     render(askShell(<GeneralImageTaskEntry {...base} />));
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     expect(await screen.findByText(COPY.panelLoadFailed)).toBeTruthy();
     expect(screen.queryByText(COPY.unavailable)).toBeNull();
     expect(screen.queryByTestId('task-host')).toBeNull();
 
     vi.doUnmock('./GeneralImageTaskHost');
     vi.doMock('./GeneralImageTaskHost', () => ({ GeneralImageTaskHost: FakeHost }));
-    fireEvent.click(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
     await screen.findByTestId('task-host');
     fireEvent.click(screen.getByRole('button', { name: 'discard' }));
     await waitFor(() => expect(screen.queryByTestId('task-host')).toBeNull());
-    expect(screen.getByRole('button', { name: ENGINE_DOOR_COPY.entry })).toBeTruthy();
+    expect(screen.getByRole('button', { name: SETUP_COPY.enterAddress })).toBeTruthy();
     expect(screen.queryByText(COPY.panelLoadFailed)).toBeNull();
   });
 });

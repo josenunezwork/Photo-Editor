@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
-import { clearProjectAskFixNote, projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
@@ -14,8 +13,6 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
 import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
-import type { NeedYouReasonKind } from './needYouCopy';
-import { NeedYouRow } from './NeedYouRow';
 import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
@@ -369,61 +366,4 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       {body}
     </section>
   );
-}
-
-export interface CatalogueNeedYouProps {
-  readonly project: LibraryProject;
-  /** The run whose results the grid shows (the newest Look run). */
-  readonly jobId: string;
-  /** The photos pinned as needing the person, in the grid's order. */
-  readonly held: readonly LibraryDocumentRef[];
-  /** Each photo's place in the run, so groups keep run order. */
-  readonly runOrdinal: (photoId: string) => number | undefined;
-  readonly renderTile: (ref: LibraryDocumentRef) => ReactNode;
-  /** Opens Ask on one photo; false when Ask could not open. Absent where this build has no Ask. */
-  readonly onOpenInAsk?: (documentRefId: string) => boolean;
-}
-
-/**
- * The project grid's pinned "need you" row, grouped by reason, with the group decisions Review records (the same
- * store, ledger and Undo as the strip above used). Fix with Ask opens the group's first photo in Ask with the reason
- * as its opening line. No keys: every decision is a button on its group.
- */
-export function CatalogueNeedYou({ project, jobId, held, runOrdinal, renderTile, onOpenInAsk }: CatalogueNeedYouProps) {
-  const queue = useCatalogueCheckQueue(project, jobId);
-  const { entries } = queue;
-  const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  const [last, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
-  const byRef = useMemo(() => new Map((entries ?? []).map(entry => [entry.row.documentRefId, entry])), [entries]);
-  const photos = useMemo(() => held.map(ref => {
-    const ordinal = runOrdinal(ref.id);
-    return { ref, reason: byRef.get(ref.id)?.group.kind ?? null, ...(ordinal === undefined ? {} : { ordinal }) };
-  }), [byRef, held, runOrdinal]);
-  const decide = (refs: readonly LibraryDocumentRef[], kind: 'original' | 'left-out') => {
-    const result = queue.decidePhotos(refs.map(ref => ref.id), kind);
-    if (!result.ok) { setMessage({ text: entries === null || queue.unavailable ? COPY.needYouNothingDecided : COPY.notSaved, alert: true }); return; }
-    setLast(result.decisions);
-    setMessage({ text: COPY.needYouDecided(result.decisions.length, kind, result.skipped) });
-  };
-  const undo = () => {
-    if (!last?.length) return;
-    const taken = queue.undo(last);
-    setLast(null);
-    setMessage(taken === 0 ? { text: COPY.undoChanged, alert: true } : { text: COPY.groupUndone(taken, last.length - taken) });
-  };
-  const fixWithAsk = (photo: LibraryDocumentRef, reason: NeedYouReasonKind) => {
-    if (!onOpenInAsk) { setMessage({ text: COPY.needYouAskUnavailable, alert: true }); return; }
-    const entry = byRef.get(photo.id);
-    if (entry) queue.beginAsk(entry);
-    rememberProjectAskFixNote({ projectId: project.id, documentRefId: photo.id, kind: reason, head: projectAskFixHeadKey(photo), jobId });
-    if (!onOpenInAsk(photo.id)) clearProjectAskFixNote(project.id);
-  };
-  return <div data-catalogue-need-you={jobId}>
-    <NeedYouRow held={photos} renderTile={renderTile} onFixWithAsk={fixWithAsk}
-      onUseOriginals={refs => decide(refs, 'original')} onLeaveOut={refs => decide(refs, 'left-out')} />
-    {message ? <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
-      <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
-      {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
-    </div> : null}
-  </div>;
 }

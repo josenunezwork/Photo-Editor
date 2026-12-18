@@ -207,7 +207,7 @@ describe('clauseLedger and indefinite steering conversations', () => {
     });
     expect(reply).toMatchObject({ kind: 'draft' });
     expect(reply?.text).toContain('Applied ');
-    expect(reply?.text).toContain('One part was left out.');
+    expect(reply?.text).toContain('left out “blur it slightly”.');
 
     expect(describeCreativeAssignmentClauseBudgetHintV1('Warmer, +48 %')).toEqual({
       kind: 'hint',

@@ -6213,12 +6213,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
-    const pickLayer = () => setLayerPicker({ x: point.x, y: point.y, layerIds });
-    // Ask, while open, marks what is under the pointer and shows that mark's menu; it cancels the event when it does.
-    if (!window.dispatchEvent(new CustomEvent('gimpshop:ask-area-context', { cancelable: true, detail: { documentId: document.id, x: docPoint.x, y: docPoint.y, layerIds, pickLayer } }))) {
-      return;
-    }
-    pickLayer();
+    setLayerPicker({ x: point.x, y: point.y, layerIds });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
