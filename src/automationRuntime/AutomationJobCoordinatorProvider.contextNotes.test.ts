@@ -114,6 +114,10 @@ describe('context notes store', () => {
     storage.setItem.mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError'); });
     expect(recordContextNote('p1', note('job-later', 0), 301, () => storage)).toBe(false);
     expect(map).toEqual(before);
+    // A drop that fails after the note is saved still reports the note saved.
+    storage.removeItem.mockImplementationOnce(() => { throw new Error('denied'); });
+    expect(recordContextNote('p1', note('job-later', 0), 302, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toContain('job-later');
     // Only corrupt values left to drop: the new job is refused and nothing is written or removed.
     const only = memoryStorage(Object.fromEntries(Array.from({ length: MAX_CONTEXT_NOTE_JOBS }, (_, j) => [contextNotesKey('p1', `bad-${j}`), 'x'])));
     expect(recordContextNote('p1', note('job-new', 0), 400, () => only.storage)).toBe(false);

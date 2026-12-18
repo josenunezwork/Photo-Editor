@@ -6,6 +6,7 @@
  * At the job cap the project's oldest job is dropped for the new one, so the notes follow the newest runs; at the note
  * cap a new note is refused. A value that does not read back whole is reported as corrupt and left byte for byte as it
  * is (no write goes over it, and it is never the job dropped). A missing or refusing storage writes nothing.
+ * Notes decide no output, so a paused job in another tab may be the one dropped; its next note starts it again as new.
  */
 import {
   CONTEXT_HOLD_REASONS, isContextOutcomeKind, isPhotoScene, type ContextHoldReason, type ContextNoteV1,
@@ -166,7 +167,10 @@ export function recordContextNote(projectId: string, note: ContextNoteV1, now: n
     const dropped = current ? [] : jobsToDrop(local, projectId);
     if (dropped === null) return false;
     local.setItem(key, JSON.stringify(next));
-    for (const jobId of dropped) local.removeItem(contextNotesKey(projectId, jobId));
+    // The note is saved: a drop that fails leaves one job over the cap (the reader keeps every job), not a refusal.
+    for (const jobId of dropped) {
+      try { local.removeItem(contextNotesKey(projectId, jobId)); } catch { /* dropped at the next new job */ }
+    }
     return true;
   } catch {
     return false;
