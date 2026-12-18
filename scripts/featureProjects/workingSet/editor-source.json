@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "09990bc5eb62b690ef0d703cc77c759a6304d07f",
-  "editorRevision": "09990bc5eb62b690ef0d703cc77c759a6304d07f",
+  "qualifiedBase": "35d86004ef9fef6257720fdbf0bb3a69e001344f",
+  "editorRevision": "35d86004ef9fef6257720fdbf0bb3a69e001344f",
   "files": [
     {
       "path": "index.html",
@@ -21341,8 +21341,8 @@
     },
     {
       "path": "src/ui/projects/useLostFocusLanding.ts",
-      "sha256": "dc279b5c7063efaf40ef07ead890b0f2a3abc944e7013a314306159ec05207e9",
-      "bytes": 3969
+      "sha256": "e6c0b332f912db85ca9017a83e3098227b773778f4ac02f51ee81a5441218c50",
+      "bytes": 4593
     },
     {
       "path": "src/ui/projects/useProjectArchiveWorkflow.ts",
