@@ -52,6 +52,21 @@ function mount(view: GroupEngineCardView, extra: Partial<Omit<GroupEngineCardPro
 
 const primaries = () => screen.queryAllByRole('button').filter(button => button.className === ASK_PRIMARY_CLASS);
 
+describe('GroupEngineCard: the stand-in engine', () => {
+  const PHASES: readonly GroupRunPhase[] = ['offered', 'first-sending', 'first-shown', 'rest-sending', 'done', 'stopped'];
+  it.each(PHASES)('says nothing is made or charged in the %s phase when the engine is the stand-in', phase => {
+    mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: true });
+    expect(screen.getByText('Stand-in engine: nothing is made or charged.')).toBeTruthy();
+  });
+  it.each(PHASES)('shows no stand-in line in the %s phase for a real engine, by default or when false', phase => {
+    mount(makeView({ phase, cameBack: 1, notSent: 3 }));
+    cleanup();
+    mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: false });
+    expect(document.querySelector('[data-group-engine-stand-in]')).toBeNull();
+    expect(document.body.textContent).not.toContain('Stand-in');
+  });
+});
+
 describe('GroupEngineCard: the offer', () => {
   it('names the photos, who receives them, what is sent, the most it can cost and the first-before-the-rest promise', () => {
     const { handlers } = mount(makeView());

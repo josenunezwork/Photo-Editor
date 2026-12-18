@@ -20,6 +20,7 @@ const CARD_SAMPLES: { readonly [K in keyof typeof GROUP_ENGINE_COPY]: readonly s
   hideNames: [GROUP_ENGINE_COPY.hideNames],
   goesTo: [GROUP_ENGINE_COPY.goesTo('openai')],
   sharing: [true, false].flatMap(previews => [true, false].flatMap(whole => GROUP_ENGINE_COPY.sharing(previews, whole))),
+  standIn: [GROUP_ENGINE_COPY.standIn],
   upTo: COUNTS.map(count => GROUP_ENGINE_COPY.upTo(MONEY, count)),
   firstBeforeRest: [GROUP_ENGINE_COPY.firstBeforeRest],
   approve: COUNTS.map(GROUP_ENGINE_COPY.approve),
@@ -96,6 +97,8 @@ describe('the group engine’s words', () => {
   it('always names the image engine in full', () => {
     for (const [key, text] of ALL) {
       if (key === 'card.openEngine') continue;
+      // The stand-in line names the replay engine by its own on-screen label, which is exactly what it must not blur into "the image engine".
+      if (key === 'card.standIn') { expect(text).toBe('Stand-in engine: nothing is made or charged.'); continue; }
       expect(/\bengine\b/iu.test(text.replace(/the image engine/giu, '')), `${key}: ${text}`).toBe(false);
     }
   });

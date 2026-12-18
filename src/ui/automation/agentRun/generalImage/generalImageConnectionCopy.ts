@@ -120,11 +120,11 @@ export function engineConnectionState(connection: EngineConnection, working: boo
 }
 
 /**
- * The few words a status label may use, shared with Ask's engine chip: on, working, off, or needs a look. Which
+ * The few words a status label may use, shared with Ask's engine chip: on, working, off, or needs a look. `standIn` is the replay engine's own word, so a stand-in is never labelled as a real engine that is on. Which
  * problem it is belongs in the state's sentence and its fix, not in the label. `unknown` is the bare name while a
  * check runs.
  */
-export const ENGINE_STATE_WORDS = Object.freeze({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look' });
+export const ENGINE_STATE_WORDS = Object.freeze({ unknown: 'Engine', on: 'Engine on', working: 'Engine working', off: 'Engine off', attention: 'Engine needs a look', standIn: 'Stand-in engine' });
 
 export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Readonly<{ label: string; sentence: string; next: EngineNextStep; live: boolean }>>> = Object.freeze({
   checking: { label: ENGINE_STATE_WORDS.unknown, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
@@ -139,7 +139,7 @@ export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Re
   working: { label: ENGINE_STATE_WORDS.working, sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
   interrupted: { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.interrupted, next: 'check', live: false },
   capacity: { label: ENGINE_STATE_WORDS.attention, sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
-  replay: { label: ENGINE_STATE_WORDS.on, sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
+  replay: { label: ENGINE_STATE_WORDS.standIn, sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
 });
 
 /** The one copyable command that fixes each state that isn't ready: start it, restart it, or run the doctor. */

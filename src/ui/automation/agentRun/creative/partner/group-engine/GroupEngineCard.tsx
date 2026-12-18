@@ -20,6 +20,8 @@ export interface GroupEngineCardProps {
   readonly onOpenEngine: () => void;
   /** True while the set's own spend line is shown directly below, so this card does not print a second spent figure with a different meaning. */
   readonly hideSpent?: boolean;
+  /** True while the connected engine is the replay stand-in; the card then says nothing is made or charged. */
+  readonly standIn?: boolean;
 }
 
 const THUMBNAILS = 6;
@@ -160,7 +162,7 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
  * A mark turns only while the image engine is working (`first-sending`, `rest-sending`), and it fills only by results
  * that came back; a finished or stopped card shows none.
  */
-export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, hideSpent = false }: GroupEngineCardProps): ReactElement | null {
+export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onStop, onNotNow, onOpenFirst, onOpenEngine, hideSpent = false, standIn = false }: GroupEngineCardProps): ReactElement | null {
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const count = view.members.length;
@@ -170,7 +172,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
   useEffect(handFocus, [handFocus, view.phase]);
   // The card stays one element; only the phase's content is keyed, so each phase arrives once and the card does not.
   const card = (children: ReactNode) => <div role="group" aria-labelledby={nameId} data-group-engine-card={view.phase} className={CARD} {...focus.props}>
-    <div key={view.phase} data-group-engine-phase={view.phase} className={PHASE} style={NO_STAGGER}>{children}</div>
+    <div key={view.phase} data-group-engine-phase={view.phase} className={PHASE} style={NO_STAGGER}>{children}{standIn ? <p data-group-engine-stand-in="true" className="text-secondary">{COPY.standIn}</p> : null}</div>
   </div>;
   const openFirst = view.cameBack > 0
     ? <div className={ROW}><button type="button" {...HOLD} className={ASK_PRIMARY_CLASS} onClick={onOpenFirst}>{COPY.openFirst}</button></div>

@@ -42,6 +42,8 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     sharePreviews ? ASK_SET_REVIEW_COPY.enginePreviewSharing : ASK_SET_REVIEW_COPY.engineNoPreviewSharing,
     ...(wholePhotos ? [ASK_SET_REVIEW_COPY.engineImageSharing] : []),
   ],
+  /** Said on the card while the engine is the replay stand-in, so a run against it is never read as real work or real spend. */
+  standIn: 'Stand-in engine: nothing is made or charged.',
   upTo: (money: string, count: number) => count === 1 ? `Up to ${money}.` : `Up to ${money} for all ${count.toString()}.`,
   firstBeforeRest: 'You see the first one before the rest.',
   approve: (count: number) => count === 1 ? 'Try It' : `Try It on ${count.toString()}`,
