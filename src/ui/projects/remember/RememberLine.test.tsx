@@ -52,7 +52,7 @@ it('shows the tick and refuses the box while it saves, without taking it out of 
 
 it('says it is remembered and offers Forget in place of the box', () => {
   const { props, view } = line({ state: 'on' });
-  expect(sentence()).toBe('Remembered. Used from the next run on photos that are too small.');
+  expect(sentence()).toBe('Remembered. Used on photos that are too small, in runs you start here on this device.');
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Forget']);
   fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
