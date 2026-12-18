@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { KEEP_JOIN_LOADING, NO_KEEP_JOIN_RECORD, type KeepJoinRead } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { subscribeSetAsideRecorded } from '@/ui/projects/first-row/setAside';
 
 /**
  * The record catches up a run at most every `PROJECT_RECORD_MIN_GAP_MS` after the jobs list changes, so the read that
@@ -29,6 +30,9 @@ export function useKeepJoin(project: LibraryProject, jobId: string | null): Keep
   const [answer, setAnswer] = useState<{ readonly jobId: string; readonly read: KeepJoinRead } | null>(null);
   // A new job object arrives on every jobs refresh: after a Keep, an Undo, a run step or the run's end.
   const job = useAutomationJobsStore(state => (jobId ? state.jobs.find(row => row.id === jobId) ?? null : null));
+  // Not This One and Put Back change the jobs list in nothing, so their record rows are a reason to read again of their own.
+  const [asideRevision, setAsideRevision] = useState(0);
+  useEffect(() => subscribeSetAsideRecorded(() => setAsideRevision(value => value + 1)), []);
 
   useEffect(() => {
     if (!jobId) return undefined;
@@ -44,7 +48,7 @@ export function useKeepJoin(project: LibraryProject, jobId: string | null): Keep
     read();
     const again = setTimeout(read, KEEP_JOIN_REREAD_MS);
     return () => { live = false; clearTimeout(again); };
-  }, [job, jobId, project.id, project.createdAt]);
+  }, [job, jobId, project.id, project.createdAt, asideRevision]);
 
   if (!jobId) return NO_KEEP_JOIN_RECORD;
   return answer?.jobId === jobId ? answer.read : KEEP_JOIN_LOADING;
