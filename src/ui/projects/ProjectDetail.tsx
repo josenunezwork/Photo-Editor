@@ -2957,7 +2957,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
-  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size) => {
+  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size, compact = false) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
@@ -2993,7 +2993,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
-        showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
+        showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
           onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
         lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
@@ -3995,7 +3995,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         })() : null}
         {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
           // The lazy seat drops the row's photo type; the view holds this page's photos.
-          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) })}
+          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) }, true)}
           onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
         <div
           className="mt-1.5 grid items-start gap-2"
