@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 /** The Original tile's id. It can be selected like a version; it is never in `ids` and never arrives. */
 export const ASK_VERSION_ORIGINAL_ID = 'ask-version:original';
 
@@ -73,30 +71,4 @@ export function askVersionsVisibleIds(ids: readonly string[], pinned: readonly (
     shown.add(id);
   }
   return ids.filter(id => shown.has(id));
-}
-
-/** The tile one step left (-1) or right (+1) of `currentId`, Original first, wrapping; for `[` / `]` wherever they are bound. */
-export function askVersionsNeighbour(ids: readonly string[], currentId: string | null, step: -1 | 1): string {
-  const tiles = [ASK_VERSION_ORIGINAL_ID, ...ids];
-  const index = currentId === null ? -1 : tiles.indexOf(currentId);
-  if (index < 0) return step > 0 ? (tiles[1] ?? ASK_VERSION_ORIGINAL_ID) : tiles[tiles.length - 1]!;
-  return tiles[(index + step + tiles.length) % tiles.length]!;
-}
-
-/**
- * Selection for a strip whose caller only knows which versions exist. The list is reconciled during render, not in
- * an effect, so the frame a version arrives in already has the right `selectedId` and the photo never flashes it.
- */
-export function useAskVersionsSelection(ids: readonly string[]): Readonly<{
-  selectedId: string | null; newIds: readonly string[]; select: (id: string) => void; seen: (id: string) => void;
-}> {
-  const [state, setState] = useState<AskVersionsSelection>(() => askVersionsReducer(ASK_VERSIONS_EMPTY, { type: 'sync', ids }));
-  const synced = askVersionsReducer(state, { type: 'sync', ids });
-  if (synced !== state) setState(synced);
-  return {
-    selectedId: synced.selectedId,
-    newIds: synced.newIds,
-    select: id => setState(current => askVersionsReducer(current, { type: 'select', id })),
-    seen: id => setState(current => askVersionsReducer(current, { type: 'seen', id })),
-  };
 }
