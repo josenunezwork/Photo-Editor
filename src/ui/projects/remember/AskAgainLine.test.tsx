@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BAND_LINE } from '@/ui/projects/projectButtonStyles';
 import { AskAgainLine, type AskAgainLineProps } from './AskAgainLine';
 
 afterEach(cleanup);
@@ -54,6 +55,8 @@ it('renders nothing with no photo to act on', () => {
 it('is one row that never wraps: the question gives way, the button does not', () => {
   const { view } = line({ photos: 9999 });
   const row = view.container.querySelector<HTMLElement>('[data-ask-again-line]')!;
+  // The band line recipe, packed from the left: the same line box as the remember line it alternates with.
+  expect(row.className).toBe(BAND_LINE.replace(' justify-between', ''));
   expect(row.className).toContain('min-h-7');
   expect(row.className).not.toContain('flex-wrap');
   expect(view.container.querySelector('p')!.className).toContain('truncate');

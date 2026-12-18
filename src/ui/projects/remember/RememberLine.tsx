@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { ROW_HOVER_CLASS } from '@/ui/primitives/Checkbox';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
 import { REMEMBER_COPY as COPY, type RememberChoice } from './rememberCopy';
 
 export interface RememberLineProps {
@@ -14,6 +15,9 @@ export interface RememberLineProps {
   readonly onRemember: () => void;
   readonly onForget: () => void;
 }
+
+/** `BAND_LINE` without `justify-between`: the line is packed from the left, its control right after the sentence. */
+const LINE = 'flex min-h-7 min-w-0 items-center gap-x-3 text-[12px] leading-4 text-secondary';
 
 /**
  * The offer to repeat a choice the person keeps making, as one 28 px row: a sentence that counts their own choices and
@@ -33,20 +37,27 @@ export function RememberLine({ choice, photos, runs, state, onRemember, onForget
   }, [state]);
   const saving = state === 'saving';
   const text = state === 'on' ? COPY.remembered : state === 'failed' ? COPY.failed : COPY.offer(choice, photos, runs);
-  return <div className="flex min-h-7 items-center gap-x-3 text-[12px] text-secondary" data-remember-line={state}>
+  return <div className={LINE} data-remember-line={state}>
     {/* Only the sentence gives way in a narrow row; the box and Forget keep their width. */}
-    <p className="min-w-0 truncate tabular-nums" id={sentence} role="status">{text}</p>
-    {state === 'on'
-      // Not described by the sentence: it has just been announced, and focus arriving here would read it a second time.
-      ? <button className={GHOST} data-remember-control="forget" onClick={onForget} ref={forget} type="button">{COPY.forget}</button>
-      // The shared Checkbox remounts its input when a refusal reason arrives, which drops focus at the tick; this row is
-      // its markup with one input that stays. `aria-disabled`, not `disabled`: ticked while it saves, clear again if it
-      // could not be saved, and the keyboard keeps its place either way.
-      : <label className={`inline-flex min-h-7 shrink-0 items-center gap-2 text-primary [@media(pointer:coarse)]:min-h-11 ${saving ? 'cursor-not-allowed' : `cursor-pointer ${ROW_HOVER_CLASS}`}`}>
-        <input aria-describedby={sentence} aria-disabled={saving ? 'true' : undefined} checked={saving} data-remember-control="remember"
-          onBlur={() => { boxHasFocus.current = false; }} onChange={() => { if (!saving) onRemember(); }}
-          onFocus={() => { boxHasFocus.current = true; }} type="checkbox" />
-        <span className={saving ? 'leading-tight opacity-40' : 'leading-tight'}>{COPY.rememberThis}</span>
-      </label>}
+    <div className="flex min-w-0 items-center gap-1.5">
+      {state === 'on' ? <ProjectLineGlyph className="text-success" enter kind="tick" />
+        : state === 'failed' ? <ProjectLineGlyph className="text-danger" kind="alert" /> : null}
+      <p className="min-w-0 truncate tabular-nums" id={sentence} role="status">{text}</p>
+    </div>
+    {/* One seat with a floor as wide as the box and its label: Forget lands on the right edge the box had, not to its left. */}
+    <div className="flex min-w-[8.5rem] shrink-0 justify-end">
+      {state === 'on'
+        // Not described by the sentence: it has just been announced, and focus arriving here would read it a second time.
+        ? <button className={`${GHOST} mo-reveal`} data-remember-control="forget" onClick={onForget} ref={forget} type="button">{COPY.forget}</button>
+        // The shared Checkbox remounts its input when a refusal reason arrives, which drops focus at the tick; this row is
+        // its markup with one input that stays. `aria-disabled`, not `disabled`: ticked while it saves, clear again if it
+        // could not be saved, and the keyboard keeps its place either way.
+        : <label className={`inline-flex min-h-7 shrink-0 items-center gap-2 text-primary [@media(pointer:coarse)]:min-h-11 ${saving ? 'cursor-not-allowed' : `cursor-pointer ${ROW_HOVER_CLASS}`}`}>
+          <input aria-describedby={sentence} aria-disabled={saving ? 'true' : undefined} checked={saving} data-remember-control="remember"
+            onBlur={() => { boxHasFocus.current = false; }} onChange={() => { if (!saving) onRemember(); }}
+            onFocus={() => { boxHasFocus.current = true; }} type="checkbox" />
+          <span className={saving ? 'leading-tight opacity-40' : 'leading-tight'}>{COPY.rememberThis}</span>
+        </label>}
+    </div>
   </div>;
 }

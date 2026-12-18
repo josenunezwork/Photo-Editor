@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BAND_LINE } from '@/ui/projects/projectButtonStyles';
 import { RememberLine, type RememberLineProps } from './RememberLine';
 
 afterEach(cleanup);
@@ -96,6 +97,41 @@ it('does not take focus for a line that arrives already remembered, or when focu
   box().blur();
   show({ state: 'on' });
   expect(document.activeElement).toBe(document.body);
+});
+
+const glyphs = (view: ReturnType<typeof line>['view']) =>
+  [...view.container.querySelectorAll('[data-project-line-glyph]')].map(glyph => glyph.getAttribute('data-project-line-glyph'));
+
+it('draws one tick in the success colour before the sentence once it is remembered, and Forget arrives', () => {
+  const { view, show } = line();
+  expect(glyphs(view)).toEqual([]);
+  show({ state: 'saving' });
+  expect(glyphs(view)).toEqual([]);
+  show({ state: 'on' });
+  expect(glyphs(view)).toEqual(['tick']);
+  const tick = view.container.querySelector('[data-project-line-glyph="tick"]')!;
+  expect(tick.getAttribute('class')).toContain('text-success');
+  // Beside the sentence, never inside it: the status text stays the sentence alone.
+  expect(tick.nextElementSibling).toBe(screen.getByRole('status'));
+  expect(screen.getByRole('button', { name: 'Forget' }).className).toContain('mo-reveal');
+});
+
+it('marks the failed line with one alert glyph and leaves the sentence in its quiet colour', () => {
+  const { view } = line({ state: 'failed' });
+  expect(glyphs(view)).toEqual(['alert']);
+  expect(view.container.querySelector('[data-project-line-glyph="alert"]')!.getAttribute('class')).toContain('text-danger');
+  expect(screen.getByRole('status').className).not.toContain('text-danger');
+});
+
+it('wears the band line recipe packed from the left, and seats the box and Forget in one slot with a floor', () => {
+  const { view, show } = line();
+  const row = view.container.querySelector<HTMLElement>('[data-remember-line]')!;
+  expect(row.className).toBe(BAND_LINE.replace(' justify-between', ''));
+  const seat = box().closest('label')!.parentElement!;
+  expect(seat.className).toContain('min-w-[8.5rem]');
+  expect(seat.className).toContain('shrink-0');
+  show({ state: 'on' });
+  expect(screen.getByRole('button', { name: 'Forget' }).parentElement).toBe(seat);
 });
 
 it('is one row that never wraps: the sentence gives way, the controls do not', () => {
