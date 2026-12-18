@@ -101,7 +101,7 @@ describe('useProjectRecord', () => {
     await waitFor(async () => expect((await projectRecord().readEventsOfPhoto(key, 'ref-0')).rows.map(e => e.type)).toEqual(['result-kept']), { timeout: 4_000 });
   });
 
-  it('records a full-size result handed over by Keep, off Keep\'s path', async () => {
+  it('records a full-size result handed over by Keep, off Keep\'s path, once Keep has kept it', async () => {
     const { result } = renderHook(() => useProjectRecord(project, jobId));
     await waitFor(() => expect(result.current.evidence).toHaveLength(2));
     await waitFor(() => expect(host.listeners.size).toBe(1));
@@ -109,11 +109,29 @@ describe('useProjectRecord', () => {
     // The listener returns at once; the work happens on a later task.
     expect(listener!({ jobId, ordinal: 0, receipt: fullReceipt })).toBeUndefined();
     listener!({ jobId: 'another-job', ordinal: 1, receipt: fullReceipt });
+    // Keep has not decided yet: nothing is written for its measurement.
+    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    expect(result.current.evidence.filter(row => row.stage === 'full-size')).toEqual([]);
+    items = [item(0, { methodKeep: { operationId: 'op-1', state: 'kept' } } as Partial<AutomationJobItem>), item(1)];
+    act(() => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job })) })); });
     await waitFor(() => expect(result.current.evidence).toHaveLength(3), { timeout: 4_000 });
     const full = result.current.evidence.find(row => row.stage === 'full-size')!;
     expect(full.refId).toBe('ref-0');
     expect(readinessOf(full.verifiers)).toBe('ready');
-  });
+    const key = { projectId: project.id, projectCreatedAt: project.createdAt };
+    expect((await projectRecord().readEventsOfPhoto(key, 'ref-0')).rows).toMatchObject([{ type: 'result-kept', outputDigest: H('f') }]);
+  }, 10_000);
+
+  it('writes no full-size row for a result Keep then refused', async () => {
+    const { result } = renderHook(() => useProjectRecord(project, jobId));
+    await waitFor(() => expect(host.listeners.size).toBe(1));
+    await waitFor(() => expect(result.current.evidence).toHaveLength(2));
+    [...host.listeners][0]!({ jobId, ordinal: 1, receipt: fullReceipt });
+    // Keep refused: its journal never says kept, while the jobs list still refreshes.
+    act(() => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job })) })); });
+    await new Promise(resolve => setTimeout(resolve, 2 * PROJECT_RECORD_MIN_GAP_MS + 300));
+    expect(result.current.evidence.filter(row => row.stage === 'full-size')).toEqual([]);
+  }, 10_000);
 });
 
 describe('useProjectRecord: what it reads', () => {
@@ -122,6 +140,7 @@ describe('useProjectRecord: what it reads', () => {
     await waitFor(() => expect(result.current.evidence).toHaveLength(2));
     await waitFor(() => expect(host.listeners.size).toBe(1));
     vi.mocked(automationJobsDatabase.listItems).mockClear();
+    items = items.map(row => ({ ...row, methodKeep: { operationId: `op-${row.ordinal}`, state: 'kept' } }) as AutomationJobItem);
     const [listener] = [...host.listeners];
     listener!({ jobId, ordinal: 1, receipt: fullReceipt });
     listener!({ jobId, ordinal: 0, receipt: fullReceipt });

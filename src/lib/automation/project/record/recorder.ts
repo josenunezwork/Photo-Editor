@@ -216,6 +216,11 @@ async function catchUpInTurn(db: ProjectRecordDb, source: LookRunSource, project
 export interface ItemFullSize {
   readonly receipt: LookReceiptLike;
   readonly override?: ProjectAdjustmentOutcome | null;
+  /**
+   * Keep hands its measurement over before it decides. Set, the row is written only once the photo's keep journal
+   * says kept; until then the answer carries `waiting` and nothing is written for it.
+   */
+  readonly onlyWhenKept?: boolean;
 }
 
 /**
@@ -223,9 +228,9 @@ export interface ItemFullSize {
  * picture), then its kept and undone events. Reads only that item, not the whole run. Resolves with counts; never throws.
  */
 export function catchUpLookRunItem(db: ProjectRecordDb, source: LookRunSource, project: ProjectKeyV1, jobId: string, ordinal: number,
-  fullSize?: ItemFullSize): Promise<CatchUpCounts> {
+  fullSize?: ItemFullSize): Promise<CatchUpCounts & { readonly waiting?: true }> {
   return inTurn(db, async () => {
-    const counts = { wrote: 0, skipped: 0, failed: 0 };
+    const counts: { wrote: number; skipped: number; failed: number; waiting?: true } = { wrote: 0, skipped: 0, failed: 0 };
     try {
       const [facts, item] = await Promise.all([source.readRun(jobId), source.readItem(jobId, ordinal)]);
       if (!facts || !item || item.ordinal !== ordinal) return counts;
@@ -233,9 +238,11 @@ export function catchUpLookRunItem(db: ProjectRecordDb, source: LookRunSource, p
       if (epoch === null) { counts.skipped += 1; return counts; }
       const existing = await db.readResultEvidence(project, item.documentRefId, lookResultId(jobId, ordinal));
       const written = new Set([existing.draft, existing.fullSize].flatMap(row => (row ? [`${row.ordinal}:${row.stage}`] : [])));
-      await catchUpItem(db, project, jobId, facts, item, epoch, source.resultIsCurrent(item), written, counts, fullSize && (() => fullSizeInTurn(db, {
-        project, refId: item.documentRefId, jobId, ordinal, receipt: fullSize.receipt, checks: facts.checks, parameters: facts.parameters,
-        replacementEpoch: epoch, ...(fullSize.override !== undefined ? { override: fullSize.override } : {}),
+      if (fullSize?.onlyWhenKept && item.methodKeep?.state !== 'kept') counts.waiting = true;
+      const measured = counts.waiting ? undefined : fullSize;
+      await catchUpItem(db, project, jobId, facts, item, epoch, source.resultIsCurrent(item), written, counts, measured && (() => fullSizeInTurn(db, {
+        project, refId: item.documentRefId, jobId, ordinal, receipt: measured.receipt, checks: facts.checks, parameters: facts.parameters,
+        replacementEpoch: epoch, ...(measured.override !== undefined ? { override: measured.override } : {}),
       })));
     } catch { counts.failed += 1; }
     return counts;

@@ -61,6 +61,8 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
   let offFullSize: (() => void) | null = null;
   /** By ordinal; a later measurement of the same result replaces an earlier one. */
   const fullSizes = new Map<number, ProjectMethodFullSizeResult>();
+  /** Handed over by Keep before it decided: tried again after each jobs refresh, dropped when the session stops. */
+  const notYetKept = new Map<number, ProjectMethodFullSizeResult>();
   const pieces = load().catch(() => null);
 
   function context(p: Pieces) {
@@ -92,13 +94,14 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
 
   async function step(p: Pieces): Promise<boolean> {
     const ctx = context(p);
-    if (!ctx) { fullSizes.clear(); catchUpWanted = false; readWanted = false; return false; }
+    if (!ctx) { fullSizes.clear(); notYetKept.clear(); catchUpWanted = false; readWanted = false; return false; }
     const next = fullSizes.entries().next();
     if (!next.done) {
       const [ordinal, result] = next.value;
       fullSizes.delete(ordinal);
-      await p.record.catchUpLookRunItem(ctx.db, ctx.source, ctx.key, jobId, ordinal,
-        { receipt: result.receipt, override: overrideOf(result.reviewOverride) });
+      const done = await p.record.catchUpLookRunItem(ctx.db, ctx.source, ctx.key, jobId, ordinal,
+        { receipt: result.receipt, override: overrideOf(result.reviewOverride), onlyWhenKept: true });
+      if (done.waiting && !fullSizes.has(ordinal)) notYetKept.set(ordinal, result);
       readWanted = true;
       lastWork = now();
       return true;
@@ -139,16 +142,24 @@ export function startProjectRecordSession(getProject: () => LibraryProject, jobI
     offFullSize = host.onFullSizeResult(result => {
       if (result.jobId !== jobId) return;
       // Off Keep's path: the listener returns at once and the record work starts on a later task.
+      notYetKept.delete(result.ordinal);
       fullSizes.set(result.ordinal, result);
       setTimeout(() => { void drain(); }, 0);
     });
   }).catch(() => undefined);
 
   return {
-    refresh() { catchUpWanted = true; readWanted = true; void drain(); },
+    refresh() {
+      for (const [ordinal, result] of notYetKept) if (!fullSizes.has(ordinal)) fullSizes.set(ordinal, result);
+      notYetKept.clear();
+      catchUpWanted = true;
+      readWanted = true;
+      void drain();
+    },
     stop() {
       stopped = true;
       fullSizes.clear();
+      notYetKept.clear();
       if (timer) clearTimeout(timer);
       offFullSize?.();
     },

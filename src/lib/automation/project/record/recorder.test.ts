@@ -142,6 +142,16 @@ describe('look run recorder', () => {
     expect((await db.readResultEvidenceOfJob('job-1')).rows.map(r => r.refId)).toEqual(['ref-1']);
   });
 
+  it('holds Keep\'s measurement until the photo is kept, and writes nothing for it before', async () => {
+    const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson } }]);
+    const measured = { receipt: fullReceipt, onlyWhenKept: true };
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 0, measured)).toEqual({ wrote: 1, skipped: 0, failed: 0, waiting: true });
+    expect((await db.readResultEvidenceOfJob('job-1')).rows.map(r => r.stage)).toEqual(['draft']);
+    run.items = [{ ...run.items[0]!, methodKeep: { operationId: 'op-1', state: 'kept' } }];
+    expect(await catchUpLookRunItem(db, run, PROJECT, 'job-1', 0, measured)).toEqual({ wrote: 1, skipped: 1, failed: 0 });
+    expect((await db.readResultEvidenceOfJob('job-1')).rows.map(r => r.stage)).toEqual(['draft', 'full-size']);
+  });
+
   it('writes the missing kept event before the undone one when only the undo was seen', async () => {
     const run = source([{ ordinal: 0, documentRefId: 'ref-0', methodResult: { executionJson: draftJson }, methodKeep: { operationId: 'op-9', state: 'undone' } }]);
     await catchUpLookRun(db, run, PROJECT, 'job-1');
