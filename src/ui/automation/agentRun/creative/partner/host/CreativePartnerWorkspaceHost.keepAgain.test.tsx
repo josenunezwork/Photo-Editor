@@ -8,6 +8,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_KEPT_PILL_COPY } from '@/ui/automation/agentRun/creative/partner/askKeptPillCopy';
+import { ASK_STEP_COPY } from '@/ui/automation/agentRun/creative/partner/askStepCopy';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -59,9 +60,10 @@ function commitKeepCommand() {
  * A session that answers as the real canvas does: any change to the photo it did not publish itself (an Undo, a Redo)
  * leaves its source changed, and only an admission of the photo makes it current again, with an empty graph.
  */
-async function liveSession() {
+async function liveSession(drafted = true) {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
-  let view: CreativeAssignmentViewV1 = checked;
+  let view: CreativeAssignmentViewV1 = drafted ? checked : { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null,
+    reply: null, presentation: 'live-document' };
   const listeners = new Set<() => void>();
   const publish = (next: CreativeAssignmentViewV1) => { view = { ...next, viewRevision: view.viewRevision + 1 }; for (const listener of [...listeners]) listener(); };
   let publishing = false;
@@ -70,7 +72,16 @@ async function liveSession() {
     publish({ ...view, sourceStatus: 'changed', publication: 'none', currentDraft: null, displayedFrame: null, publicationReview: null,
       presentation: 'live-document', refusal: 'stale-source', announcement: { id: `changed-${view.viewRevision}`, code: 'source-changed' } });
   });
-  const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
+  // Words sent draft on the next task, as the device's quick edits answer.
+  const dispatch = vi.fn((input: { type: string; text?: string }) => {
+    const words = input.text;
+    if ((input.type === 'submit' || input.type === 'steer') && words) {
+      publish({ ...view, execution: 'interpreting' });
+      setTimeout(() => publish({ ...checked, publication: 'none', reply: { kind: 'draft', text: `${words[0]!.toUpperCase()}${words.slice(1)}.`, parts: [] },
+        announcement: { id: `drafted-${view.viewRevision}`, code: 'draft-ready' } }));
+    }
+    return { code: 'accepted' as const };
+  });
   const client = { getView: () => view, subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getReviewedRegions: () => null, dispatch };
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => {
@@ -153,5 +164,59 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     // And that Undo is the editor's Undo of the same Keep.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep })); });
     expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
+  });
+
+  /** Keep, then a second request whose draft is on the photo when a step row's Undo or Redo is pressed. */
+  async function keptThenDrafted(live: Awaited<ReturnType<typeof liveSession>>) {
+    await mount();
+    const ask = async (words: string) => {
+      const box = await screen.findByRole('textbox');
+      fireEvent.change(box, { target: { value: words } });
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+      await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: words })));
+      await screen.findByRole('button', { name: ASK_COPY.keep });
+    };
+    await ask('warmer');
+    const keepButton = await screen.findByRole('button', { name: ASK_COPY.keep });
+    await act(async () => { fireEvent.click(keepButton); });
+    await screen.findByRole('button', { name: ASK_COPY.undoKeep });
+    await ask('brighter');
+    await waitFor(() => expect(document.querySelector('[data-ask-step-undo]')).not.toBeNull());
+    live.dispatch.mockClear();
+  }
+
+  it('a step row\'s Undo while a draft is up keeps that draft: its words draft again on the photo the Undo restored', async () => {
+    const live = await liveSession(false);
+    await keptThenDrafted(live);
+    const keep = useEditorStore.getState().history.undoStack.at(-1);
+    await act(async () => { fireEvent.click(document.querySelector('[data-ask-step-undo]')!); });
+    expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(keep);
+    // The draft's turn was never kept: it never reads "Undone." or offers Keep again.
+    expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain })).toBeNull();
+    await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
+    expect(screen.queryByText(ASK_COPY.replyUndone)).toBeNull();
+    expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain })).toBeNull();
+    // The undone row still offers its Redo.
+    expect(screen.getByRole('button', { name: ASK_STEP_COPY.redo })).toBeTruthy();
+  });
+
+  it('a step row\'s Redo while a draft is up puts the Keep back and drafts the words again, and the draft\'s turn stays a draft', async () => {
+    const live = await liveSession(false);
+    await keptThenDrafted(live);
+    const keep = useEditorStore.getState().history.undoStack.at(-1);
+    await act(async () => { fireEvent.click(document.querySelector('[data-ask-step-undo]')!); });
+    await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
+    // The words drafted again on the restored photo; then the undone row's Redo.
+    await screen.findByRole('button', { name: ASK_COPY.keep });
+    live.dispatch.mockClear();
+    const redo = await screen.findByRole('button', { name: ASK_STEP_COPY.redo });
+    await act(async () => { fireEvent.click(redo); });
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+    // The draft's turn is not the Keep's: no kept line under it, and its words draft again on the redone photo.
+    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+    await waitFor(() => expect(live.dispatch).toHaveBeenCalledWith(expect.objectContaining({ text: 'brighter' })));
+    expect(screen.queryByText(ASK_COPY.keptReceipt)).toBeNull();
+    expect(screen.queryAllByText(ASK_COPY.sourceChanged)).toHaveLength(0);
   });
 });

@@ -195,8 +195,12 @@ type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: tru
  * host routed it), so the held line is its whole reply and Ask shows no earlier draft as its answer.
  */
 type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsReply: boolean }>;
-/** What Bring back needs to stage a discarded device draft again: the requests that made it, its Strength and its turns. */
-type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[] }>>;
+/**
+ * What stages a device draft again: the requests that made it, its Strength and its turns. Bring back stages a
+ * discarded one; a step row's Undo or Redo stages the one it took off the photo.
+ */
+type AskHeldDraft = Readonly<{ requests: readonly string[]; strength: number | null; turns: readonly string[] }>;
+type AskDiscardedDeviceDraft = AskDiscardedDraft<null, undefined, undefined, AskHeldDraft>;
 type GeneralImageKeptUndoSettledFor = import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>;
 /** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
 const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
@@ -1445,6 +1449,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     fromButton: boolean,
     hadSubmittedWords: boolean,
     followUpText: string | null = null,
+    held: AskHeldDraft | null = null,
   ): void => {
     if (settled.code === 'refused') {
       if (!mounted.current) return;
@@ -1498,9 +1503,33 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           }
           return;
         }
+        if (held) { restageHeldDraft(live, held); return; }
         restoreUndoneDraft(live, receipt, fromButton);
       });
     }, UNDO_ADMISSION_DELAY_MS);
+  };
+  /**
+   * The draft on the photo when a step row's Undo or Redo changed the photo under it: the Undo or Redo takes it off,
+   * and once Ask has read the new photo its requests draft again there, as Bring back does (no History, nothing spent).
+   */
+  const holdPendingDraft = (live: CreativePartnerCanvasSessionV1 | null): AskHeldDraft | null => {
+    if (!live?.client.getView().currentDraft || conversation.pending.length === 0) return null;
+    return { requests: [...conversation.pending], strength: conversation.strength, turns: messages.filter(message => message.unkept).map(message => message.id) };
+  };
+  const restageHeldDraft = (live: CreativePartnerCanvasSessionV1 | null, held: AskHeldDraft): void => {
+    if (!mounted.current || sessionRef.current !== live) return;
+    setUndone(false);
+    // The requests are the draft's from the start, so a second Undo or Redo while they draft again holds them too.
+    conversation.strength = held.strength;
+    conversation.pending = [...held.requests]; conversation.candidate = [...held.requests]; conversation.sequence = [...held.requests];
+    const restoredTurns = new Set(held.turns);
+    void preparePhotoRequests(held.requests, false).then(restored => {
+      if (!mounted.current || sessionRef.current !== live || restored) return;
+      conversation.pending = []; conversation.candidate = []; conversation.sequence = [];
+      conversation.strength = null;
+      setMessages(current => current.map(message => restoredTurns.has(message.id) && message.unkept ? { ...message, unkept: false, discarded: true } : message));
+      setFailure(ASK_HOST_WIRE_COPY.bringBackUnavailable);
+    });
   };
   /**
    * The kept edit comes back as the draft only when the Keep alone was undone: anything done after it, now waiting
@@ -1573,6 +1602,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (submitted) setMessages(current => retainAskReply(current, COPY.actionFailed, false));
     };
     let outcome: ReturnType<typeof keptUndo.undoOutcome> | null = null;
+    const held = fromButton && !submitted ? holdPendingDraft(live) : null;
     setEngineKeepState(null);
     // The offer stands only while its command is the top of History, so the top is the Keep this Undo may move to Redo.
     const before = useEditorStore.getState(), keepCommand = before.history.undoStack.at(-1) ?? null, keepDocumentId = before.document?.id ?? null;
@@ -1591,10 +1621,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const followUpText = submitted?.followUpText ?? null;
     if (outcome.code === 'hydrating') {
       setFailure(null);
-      void outcome.settled.then(settled => settleUndoneKeep(live, rememberRedoable(settled), fromButton, Boolean(submitted), followUpText), replayFailed);
+      void outcome.settled.then(settled => settleUndoneKeep(live, rememberRedoable(settled), fromButton, Boolean(submitted), followUpText, held), replayFailed);
       return;
     }
-    settleUndoneKeep(live, rememberRedoable(outcome), fromButton, Boolean(submitted), followUpText);
+    settleUndoneKeep(live, rememberRedoable(outcome), fromButton, Boolean(submitted), followUpText, held);
   };
   /**
    * Undo's twin, "Keep again": the editor's own Redo of the one command that Keep added, refused unless that command is
@@ -1606,6 +1636,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const refuse = () => { redoableKeep.current = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
     if (!target || state.document?.id !== target.documentId || state.history.redoStack.at(-1) !== target.command
       || state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive || state.automationIsolationQuarantine) return refuse();
+    const held = holdPendingDraft(live);
     if (live?.client.getView().currentDraft) live.client.dispatch({ type: 'dismiss-preview' });
     state.redo();
     const after = useEditorStore.getState();
@@ -1622,13 +1653,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setUndone(false);
     const receipt = askKeepReceipt(target.command);
     keptUndo.admitCommand(target.command, after.document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined, true);
-    setMessages(current => settleAskMessages(current, 'keep'));
+    // Only the Keep's own turns read Kept again; a draft held across the Redo stays a draft.
+    const heldTurns = new Set(held?.turns ?? []);
+    setMessages(current => current.map(message => message.unkept && !heldTurns.has(message.id) ? { ...message, unkept: false } : message));
     setRedoneKeep({ command: target.command, requestSeq });
     // The Redo changed the photo under the session as Undo did, so Ask reads the photo again itself, as after Undo.
     // Without it the session saw an outside change: "The photo changed" and Continue From This Photo, and no Kept.
     const redoneDocument = after.document;
     window.setTimeout(() => {
-      if (mounted.current && sessionRef.current === live && useEditorStore.getState().document === redoneDocument) void admitSource(undefined, redoneDocument);
+      if (!mounted.current || sessionRef.current !== live || useEditorStore.getState().document !== redoneDocument) return;
+      void admitSource(undefined, redoneDocument).then(admitted => {
+        if (admitted && held && useEditorStore.getState().document === redoneDocument) restageHeldDraft(live, held);
+      });
     }, UNDO_ADMISSION_DELAY_MS);
     return true;
   };
@@ -1641,20 +1677,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || !current || current.currentDraft || current.execution !== 'idle' || checkingRef.current) return null;
     const held = discardedDraft.bringBack();
     if (!held?.payload) return null;
-    const { requests, strength, turns } = held.payload;
-    const restoredTurns = new Set(turns);
+    const restoredTurns = new Set(held.payload.turns);
     setMessages(messages => messages.map(message => restoredTurns.has(message.id) ? { ...message, discarded: undefined, unkept: true } : message));
-    conversation.strength = strength;
-    void preparePhotoRequests(requests, false).then(restored => {
-      if (!mounted.current || sessionRef.current !== live) return;
-      if (restored) {
-        conversation.pending = [...requests]; conversation.candidate = [...requests]; conversation.sequence = [...requests];
-        return;
-      }
-      conversation.strength = null;
-      setMessages(messages => messages.map(message => restoredTurns.has(message.id) && message.unkept ? { ...message, unkept: false, discarded: true } : message));
-      setFailure(ASK_HOST_WIRE_COPY.bringBackUnavailable);
-    });
+    restageHeldDraft(live, held.payload);
     return held.draftId;
   };
   // The set's review in the panel. A set painted on the project grid stays live for routing (`askSet.view.open`) but

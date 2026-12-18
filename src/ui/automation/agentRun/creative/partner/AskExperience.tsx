@@ -863,10 +863,14 @@ export function AskExperience(props: AskExperienceProps) {
     && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
   const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? (draftRequestWords || ASK_COPY.draftBar);
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
-  const retainedKeep = keptUndo?.available === true && (view.brief === null || keptUndo.redone === true) && !draftOnPhoto && photoQuiet;
+  // Never under a turn that is still a draft (one a step row's Undo or Redo holds while its words draft again).
+  const retainedKeep = keptUndo?.available === true && (view.brief === null || keptUndo.redone === true) && !draftOnPhoto && photoQuiet
+    && latestMessage?.unkept !== true;
   const kept = !taskWorkspaceActive && (retainedKeep || view.publication === 'committed' && view.sourceStatus === 'current'
     && (view.decision === null || view.decision.kind === 'partial')) && !showProgressive;
-  const undone = keptUndo?.undone === true && !draftOnPhoto;
+  // "Undone." answers the turn whose Keep was undone; a turn never kept (a draft, a discarded or refused one) never says it.
+  const undone = keptUndo?.undone === true && !draftOnPhoto && latestMessage?.unkept !== true && latestMessage?.discarded !== true
+    && latestMessage?.replyDrafted !== false;
   const keptActionFailure = kept ? currentLocalFailure : null;
   // Next steps after a result, Keep or Discard. The graph is held past Keep, which may clear the draft it came from.
   const nextGraph = useRef<NonNullable<typeof view.currentDraft>['graph'] | null>(null);
