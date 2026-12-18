@@ -38,8 +38,8 @@ const noSubscription = () => () => undefined;
 /**
  * Runs the full-size pass for a finished review-draft run while the page is mounted. The pass and its ports load
  * with `import()` (a static edge here would put the first-use project-methods chunk on the page's boot path), and
- * only once a finished run has ready drafts. A new ready draft restarts the walk; one leaving the ready list
- * (kept, or moved to "need you") does not.
+ * only once a finished run has ready drafts. A new ready draft restarts the walk over the drafts ready then; one
+ * leaving the ready list (kept, or moved to "need you") does not restart it.
  */
 export function useProjectFullSizePass(project: LibraryProject, job: AutomationJobRecord | null, readyOrdinals: readonly number[],
   ports: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>, options: ProjectFullSizePassOptions = {}): ProjectFullSizePass {
@@ -71,8 +71,8 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
       if (!jobId) return current.jobId === null ? current : { jobId: null, ordinals: [] };
       const known = current.jobId === jobId ? new Set(current.ordinals) : new Set<number>();
       if (current.jobId === jobId && readyOrdinals.every(ordinal => known.has(ordinal))) return current;
-      for (const ordinal of readyOrdinals) known.add(ordinal);
-      return { jobId, ordinals: [...known].sort((a, b) => a - b) };
+      // A restart walks only what is ready now: a draft kept or moved to "need you" since is not measured again.
+      return { jobId, ordinals: [...new Set(readyOrdinals)].sort((a, b) => a - b) };
     });
   }, [jobId, readyOrdinals]);
 

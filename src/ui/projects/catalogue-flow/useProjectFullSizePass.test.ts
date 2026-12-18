@@ -69,6 +69,18 @@ describe('useProjectFullSizePass', () => {
     expect(fake.start).toHaveBeenCalledTimes(1);
   });
 
+  it('restarts over the drafts ready now, leaving out one that left the ready list since', async () => {
+    let ready = [0, 1, 2];
+    const { rerender } = renderHook(() => useProjectFullSizePass(project, job(), ready, recordPorts));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    ready = [0, 2];
+    rerender();
+    ready = [0, 2, 3];
+    rerender();
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(2));
+    expect(fake.start.mock.calls[1]![1]).toEqual([0, 2, 3]);
+  });
+
   it('stops calling a draft it could not measure working once the pass ends, and lets Keep All offer it to Keep', async () => {
     const { result } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1, 2, 3], recordPorts));
     await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));

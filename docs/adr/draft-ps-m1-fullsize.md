@@ -24,6 +24,8 @@ After such a run finishes, the project page runs a full-size pass in the backgro
 - A draft whose full-size checks fail is moved to "need you" through the same storage write a refused Keep makes
   (`recordMethodRasterFailure`, same reason text), under the same photo write lock and after the same
   "photo unchanged" check. Any answer but `updated` means another writer won and the pass counts nothing.
+  A draft the pass moved to "need you" is not measured again when the walk restarts; one made again (a new
+  payload digest, after a Review choice) is.
 - An unavailable result, a thrown error, a refused lock or a changed photo counts nothing; the draft is tried
   again on the next start. Once the walk has ended, such a draft no longer reads as still working: the hook names
   it as not measured, and Keep All offers it, because Keep measures every photo for itself. It is never called

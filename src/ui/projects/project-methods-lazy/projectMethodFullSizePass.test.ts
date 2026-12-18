@@ -141,6 +141,28 @@ describe('startFullSizePass', () => {
     expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1, 2, 3]), unmeasured: new Set() });
   });
 
+  it('does not measure again on a restart a draft it moved to "need you", unless the draft was made again', async () => {
+    const job = fakeJob(3);
+    const first = ports(job, { materialize: vi.fn(async (_plan, record) => record.ordinal === 1 ? needsCheck(1) : full(record)) });
+    startFullSizePass(job, ordinals(3), first);
+    await finished(job.id);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 2]), failed: 1 });
+
+    const second = ports(job);
+    startFullSizePass(job, ordinals(3), second);
+    await finished(job.id);
+    expect(second.readDraft.mock.calls.map(call => call[1])).toEqual([1]);
+    expect(second.materialize).not.toHaveBeenCalled();
+    expect(second.recordFailed).not.toHaveBeenCalled();
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 2]), failed: 1, left: 0, unmeasured: new Set() });
+
+    const remade = ports(job, { readDraft: vi.fn(async (jobId: string, ordinal: number) => ({ ...draft(jobId, ordinal), payloadDigest: 'digest-1-again' })) });
+    startFullSizePass(job, ordinals(3), remade);
+    await finished(job.id);
+    expect(remade.materialize.mock.calls.map(call => call[1].ordinal)).toEqual([1]);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1, 2]), failed: 0 });
+  });
+
   it('does not count a full result with another plan digest or one that fails validation', async () => {
     const job = fakeJob(3);
     validate.mockImplementation(async (_plan, record) => (record as ProjectMethodCandidateRecord).ordinal !== 1);

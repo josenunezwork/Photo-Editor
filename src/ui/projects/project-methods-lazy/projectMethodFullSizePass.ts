@@ -53,6 +53,8 @@ export const FULL_SIZE_PASS_WAIT_MS = 1_000;
 const states = new Map<string, FullSizePassState>();
 const running = new Map<string, AbortController>();
 const listeners = new Set<() => void>();
+/** Per run, the drafts this pass moved to "need you", by payload digest: a restart does not measure them again. */
+const failedDrafts = new Map<string, Map<number, string>>();
 
 export function subscribeFullSizePass(listener: () => void): () => void {
   listeners.add(listener);
@@ -104,12 +106,17 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
   const measureOne = async (ordinal: number, photo: AbortSignal): Promise<'passed' | 'failed' | null> => {
     const draft = await ports.readDraft(jobId, ordinal);
     if (photo.aborted || !draft || draft.jobId !== jobId || draft.ordinal !== ordinal) return null;
+    // Keyed by digest, so a draft made again (a Review choice) is measured afresh.
+    if (failedDrafts.get(jobId)?.get(ordinal) === draft.payloadDigest) return 'failed';
     // A draft made at full size already passed every full-size check when it was made.
     if (!draft.candidate.deferredRaster) return draft.nativePixels ? 'passed' : null;
     const result = await ports.materialize(job.plan, draft, photo);
     if (photo.aborted) return null;
     if (result.kind === 'needs-check') {
-      return await ports.recordFailed(job.plan, jobId, ordinal, draft.payloadDigest, result.receipt) ? 'failed' : null;
+      if (!await ports.recordFailed(job.plan, jobId, ordinal, draft.payloadDigest, result.receipt)) return null;
+      if (!failedDrafts.has(jobId)) failedDrafts.set(jobId, new Map());
+      failedDrafts.get(jobId)!.set(ordinal, draft.payloadDigest);
+      return 'failed';
     }
     if (result.kind !== 'full') return null;
     // The same acceptance Keep applies before publishing; the record is not kept past this check.
