@@ -27,7 +27,8 @@ describe('ForgetDialog', () => {
     expect(dialog.textContent).toContain('2 are kept. They go back to how they were, as Undo does.');
     expect(dialog.textContent).toContain('1 of those was exported: mug-014.jpg. That file is not touched.');
     expect(screen.getByRole('button', { name: 'Forget and Put Back 5' }).className).toBe(CONFIRM_DANGER_BUTTON_CLASS);
-    expect(screen.getByRole('button', { name: 'Forget Only' }).className).toBe(CONFIRM_CANCEL_BUTTON_CLASS);
+    expect(screen.getByRole('button', { name: 'Forget Only' }).className).toBe(`${CONFIRM_CANCEL_BUTTON_CLASS} mr-auto`);
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toBe(CONFIRM_CANCEL_BUTTON_CLASS);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
   });
 
@@ -40,6 +41,14 @@ describe('ForgetDialog', () => {
     cleanup();
     render(<ForgetDialog {...props({ kept: 0, drafts: 1, exportedNames: ['a.jpg'] })} />);
     expect(screen.getByRole('alertdialog').textContent).not.toMatch(/kept|exported/);
+  });
+
+  it('orders the footer as the house does: Forget Only far left, Cancel, then the red button right-most', async () => {
+    render(<ForgetDialog {...props()} />);
+    const footer = screen.getByRole('button', { name: 'Cancel' }).parentElement!;
+    expect([...footer.children].map(child => child.textContent)).toEqual(['Forget Only', 'Cancel', 'Forget and Put Back 5']);
+    expect(footer.children[0]!.className).toContain('mr-auto');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
   });
 
   it('calls each button once', () => {
@@ -62,7 +71,14 @@ describe('ForgetDialog', () => {
   it('while working shows progress, and no button nor Escape does anything', () => {
     const p = props({ progress: { done: 3, total: 5 } });
     render(<ForgetDialog {...p} />);
-    expect(screen.getByRole('status').textContent).toBe('Putting back 3 of 5…');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Putting back 3 of 5…');
+    // The progress line is the body's, so the footer holds the same three buttons in the same places as when idle.
+    const footer = screen.getByRole('button', { name: 'Cancel' }).parentElement!;
+    expect(footer.contains(status)).toBe(false);
+    expect([...footer.children].map(child => child.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON']);
+    expect(screen.getByRole('alertdialog').contains(status)).toBe(true);
+    expect(status.querySelector('[data-busy-mark="known"]')).not.toBeNull();
     const buttons = ['Forget and Put Back 5', 'Forget Only', 'Cancel'].map(name => screen.getByRole('button', { name }));
     for (const button of buttons) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
