@@ -1,6 +1,0 @@
-{
-  "lane": "ps-m4-look-change",
-  "files": ["src/lib/automation/generalImage/methodTypes.ts", "src/lib/automation/generalImage/methodLibrary.ts"],
-  "kind": "equivalent",
-  "reason": "A look may keep twelve saved versions instead of three, and saving never drops a version by itself unless the caller said which versions are in use: with no list at the limit the save is refused and nothing is dropped. No look runs differently, no draft or proof is recomputed, and no saved look's output, holds or recorded proof can change; the only new behaviour on stored looks is that refusal."
-}
