@@ -7,6 +7,7 @@ import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { CatalogueBand, catalogueBatchFromModel, type CatalogueBandHandlers } from './CatalogueBand';
 import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
 import { catalogueStage, type CatalogueStageInputs } from './catalogueStage';
+import { NotLookedAfter, RunSummary, type RunDetailsInput } from './RunDetails';
 
 afterEach(cleanup);
 
@@ -94,6 +95,51 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
     const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
     expect(within(panel).getByText('Full Review…')).toBeTruthy();
+  });
+
+  it('leads Details with what the run did and what is not looked after, above Full Review, and Keep stays on the band', async () => {
+    const details: RunDetailsInput = { photos: 14, ready: 8, measured: null, needYou: 3, kept: 0, decided: 0, leftAlone: 3, results: 11, evidence: [] };
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3, runSummary: true })} handlers={handlers()}
+      details={{ 'this-run': <RunSummary input={details} />, 'not-looked-after': <NotLookedAfter input={details} />, 'full-review': <p>Full Review…</p> }} />);
+    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
+    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
+    expect([...panel.querySelectorAll<HTMLElement>('[data-catalogue-band-detail]')].map(row => row.dataset.catalogueBandDetail))
+      .toEqual(['this-run', 'not-looked-after', 'full-review']);
+    expect(within(panel).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([COPY.runSection, COPY.notLookedAfterSection]);
+    expect(within(panel).getByText('14 photos · 8 ready · 3 need you · 3 left alone')).toBeTruthy();
+    // No stored rows: nothing is said about where the results were made.
+    expect(panel.textContent).not.toContain('Nothing was sent');
+    await userEvent.tab();
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Show' }));
+    expect(document.querySelector('[data-catalogue-band-primary="keep-ready"]')?.textContent).toBe(COPY.keepReady(8));
+  });
+
+  it('names neither run section in Details until the page says the run has results', async () => {
+    const details: RunDetailsInput = { photos: 14, ready: 8, measured: null, needYou: 3, kept: 0, decided: 0, leftAlone: 3, results: 11, evidence: [] };
+    render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3 })} handlers={handlers()}
+      details={{ 'this-run': <RunSummary input={details} />, 'not-looked-after': <NotLookedAfter input={details} />, 'full-review': <p>Full Review…</p> }} />);
+    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
+    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
+    expect(panel.querySelectorAll('[data-catalogue-band-detail]')).toHaveLength(1);
+    expect(within(panel).queryByRole('heading')).toBeNull();
+  });
+
+  it('counts drafts and measured on the band and offers no Keep while nothing is measured', () => {
+    const run = { ready: 8, held: 3, stopping: false };
+    const view = render(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3, run: { ...run, measured: 5 } })}
+      details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('region', { name: `${COPY.region}: 8 drafts · 5 measured at full size · 3 need you · ${COPY.nothingChangedYet}` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.keepReady(5) })).toBeTruthy();
+    view.rerender(<CatalogueBand model={catalogueStage({ ...base, waiting: { ...ready, readyCount: 8 }, needYou: 3, run: { ...run, measured: 0 } })}
+      details={{}} handlers={handlers()} />);
+    expect(document.querySelector('[data-catalogue-band-primary]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Keep/ })).toBeNull();
+  });
+
+  it('says photos have no look on the line beside an export', () => {
+    render(<CatalogueBand model={catalogueStage({ ...base, withLook: 11, leftAlone: 3 })} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(14)} · 3 photos have no look.` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
   });
 
   it('renders nothing for an empty project with nothing to report', () => {
