@@ -246,6 +246,7 @@ it('round 15: changeScope while a follow-up renders is refused; the follow-up fi
 // controller's teardown runs through; a file with another name is listed by hand when code moves into it.
 const ASK_SET_SOURCE_FILES = [
   'useAskSetController.ts', 'useAskSetScope.ts', 'useDeferredAskSet.tsx', 'scope/askScopeFacts.ts', 'scope/askSetScope.ts',
+  'askSetTypes.ts', 'askSetTilePure.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 

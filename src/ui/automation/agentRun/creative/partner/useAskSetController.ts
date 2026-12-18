@@ -1,6 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
-import type { AskSetInspectionRegion } from './askSetInspectionRegions';
-import { regionMaskIsAdmittedV1, type SubjectCutoutMethod } from '@/lib/selection/subjectMask';
+import { type SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { acquireHubAskTransientLease, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { readAskScopeFacts, readAskSetBindingFacts } from './scope/askScopeFacts';
 import { askActiveScope, bindAskSet, type AskSetBinding, type AskSetVia } from './scope/askSetScope';
@@ -8,7 +7,6 @@ import { useAskSetBinding, useAskSetScopeWatcher } from './useAskSetScope';
 import { useRealUnmount } from '@/ui/hooks/useRealUnmount';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
   deriveReferenceLookProfile,
   type ReferenceLookProfile,
@@ -27,19 +25,13 @@ import {
   type SetFollowUpConversationState,
   type SetFollowUpLog,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
-import {
-  appendSetPhotoFollowUpWords,
-  compileSetPhotoOperations,
-} from '@/lib/automation/agent/creativePartner/setPhotoOperations';
-import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
-import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
-import { TONE_KEPT_NO_PEERS, type ImageToneAdjustment, type ProductToneSample, type ToneTarget } from '@/lib/marketplace/toneMatch';
+import { type ImageToneAdjustment, type ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
@@ -53,16 +45,13 @@ import type { Command } from '@/state/history';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink, recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
-import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
-import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
+import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
@@ -78,14 +67,63 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import {
-  askSetProjectLookCandidates, askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
-  type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
+  askSetProjectLookCandidates,
+  askSetProjectLookSamples,
+  askSetProjectLookSettings,
+  sameAskSetProjectLookSettings,
+  type AskSetProjectLookOffer,
+  type AskSetProjectLookSample,
 } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
+import type {
+  AskSetResolvedScope,
+  AskSetUndoReceipt,
+  AskSetTileView,
+  AskSetInspectionView,
+  AskSetSessionView,
+  InternalTileData,
+  AskSetPrepTarget,
+  AskSetTonePool,
+  AskSetPrepInputs,
+  AskSetPrepContext,
+  AskSetPrepOutcome,
+  AskSetSettledJudgement,
+  AskSetUnskipResult,
+  PreservedKeptRecord,
+  AskSetReplanTileData,
+} from './askSetTypes';
+import {
+  isBlurryAgainstSet,
+  setSharpnessMedian,
+  sameWords,
+  engineTaskIdleOnQuestion,
+  engineTaskWorking,
+  abortEngineRuns,
+  showsOwnState,
+  includedTileNote,
+  photoWriteRefusalNote,
+  isPhotoWriteRefusalNote,
+  hasRegionalTone,
+  photoRecordKey,
+  WORKING_DECODE_MAX_EDGE,
+  PREVIEW_THUMB_MAX_EDGE,
+  cutoutFromSourceAlpha,
+  cutTileSubject,
+  clickFaceIsProductPrint,
+  compileTileOperations,
+  tilePreviewInput,
+  replanSetToneAdjustments,
+  toneAgainstFrozenSet,
+  decodeFileWorkingPixels,
+  downsampleBuffer,
+  isEngineOnlySetIntent,
+  describeDefaultTileNote,
+  deliveredTileTone,
+} from './askSetTilePure';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Types and Pure Helpers       — Tile/session views, working-pixel decode and tile notes.
+//   1. Types and Pure Helpers       — Re-exports of the tile/session views and helpers now in askSetTypes.ts and askSetTilePure.ts.
 //   2. Set Controller Hook          — Tile state, preview URLs and working-pixel reads for one set session.
 //   3. Draft Preparation            — Worker-bound previews, mattes, set tone matching and reference looks.
 //   4. Keep and Per-Photo Undo      — One History command or one saved version per photo; non-destructive Undo.
@@ -96,823 +134,8 @@ import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 
 // ── 1. Types and Pure Helpers ────────────────────────────────────────────────
 
-export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
-
-export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';
-
-interface AskSetUndoReceipt {
-  readonly tabUndo?: {
-    readonly tabId: string;
-    /** The History command the Keep added; Undo refuses once another command sits above it. */
-    readonly command: Command | null;
-  };
-  readonly projectRestore?: AskSetProjectRevertReceipt;
-}
-
-export type AskSetSubjectReview = 'choose-product' | 'check-edges' | 'scene-photo';
-
-export interface AskSetTileView {
-  readonly id: string;
-  readonly ordinal: number;
-  readonly name: string;
-  readonly projectId: string | null;
-  readonly projectRefId: string | null;
-  readonly tabId: string | null;
-  readonly status: AskSetTileStatus;
-  readonly beforeUrl: string | null;
-  readonly afterUrl: string | null;
-  readonly checked: boolean;
-  readonly skipped: boolean;
-  readonly isReferenceSource: boolean;
-  readonly hasFace: boolean;
-  readonly isBlurry: boolean;
-  readonly matteConfidence: 'high' | 'low' | 'none';
-  readonly subjectReview?: AskSetSubjectReview | null;
-  readonly productChosen?: boolean;
-  readonly noChange?: boolean;
-  readonly toneOutcome?: { readonly matched: boolean; readonly noPeers: boolean; readonly matchedGroup: string | null };
-  /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
-  readonly pointRepairable?: boolean;
-  readonly warmthScore: number;
-  readonly brightnessScore: number;
-  readonly colorRangeFractions?: readonly number[];
-  readonly note: string;
-  readonly busyAction: 'keeping' | 'undoing' | 'fixing' | null;
-  readonly canUndo: boolean;
-  readonly smallerVersionAvailable?: boolean;
-  readonly engineWholePhotoQuestion?: Readonly<{ taskId: string; intentRevision: number }>;
-  readonly engineQuestion?: { readonly text: string; readonly intentRevision: number };
-  readonly engineDraft?: boolean;
-  readonly enginePreviewCandidateId?: string;
-  /** The engine stopped on this photo; the tile offers Retry. */
-  readonly engineRetry?: boolean;
-  /** This device could not prepare the photo; the tile offers Retry, which prepares it again on device. */
-  readonly prepRetry?: boolean;
-  /** An engine task is open on this photo (drafting or asking); a new run leaves it alone. */
-  readonly engineTaskOpen?: boolean;
-}
-
-export interface AskSetInspectionView {
-  readonly beforeRegion?: AskSetInspectionRegion;
-  readonly afterRegion?: AskSetInspectionRegion;
-  readonly sourceStamp?: string | null;
-  readonly tileId: string;
-  readonly ordinal: number;
-  readonly name: string;
-  readonly loading: boolean;
-  readonly width: number;
-  readonly height: number;
-  readonly beforeWidth?: number;
-  readonly beforeHeight?: number;
-  readonly beforeUrl: string | null;
-  readonly afterUrl: string | null;
-  readonly error: string | null;
-}
-
-export interface AskSetSessionView {
-  /** A set is live. Routing reads this: while it is true, Ask's words are the set's follow-ups, never a new set. */
-  readonly open: boolean;
-  /**
-   * The live set paints on the project grid, so only Ask's in-panel review hides; `open` stays true. Absent means false.
-   * Do not fold this back into `open`: a set "closed" for the panel lets follow-up words start a new set over it.
-   */
-  readonly onGrid?: boolean;
-  /**
-   * The review is not drawn: no set is bound, or the scope watcher (useAskSetScope) retires this set in this commit.
-   * Absent means in scope. The runtime hides on it and decides nothing about scope itself.
-   */
-  readonly outOfScope?: boolean;
-  readonly intent: AskSetCompiledIntent | null;
-  readonly scope: AskActiveScope;
-  readonly projectId: string | null;
-  readonly projectName: string | null;
-  readonly hasProject: boolean;
-  readonly hasSelection: boolean;
-  readonly hasMultipleTabs: boolean;
-  readonly fidelity: SnapshotFidelity;
-  readonly preparing: boolean;
-  readonly preparedCount: number;
-  readonly storageNotice?: string | null;
-  readonly keepingAll: boolean;
-  readonly keepProgress: { readonly done: number; readonly total: number } | null;
-  readonly firstPreviewMs: number | null;
-  readonly allPreviewsMs: number | null;
-  readonly toneReviewLine?: string | null;
-  readonly tiles: readonly AskSetTileView[];
-  readonly inspection: AskSetInspectionView | null;
-  readonly engineRunning?: boolean;
-  readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
-  readonly engineSpendUnavailable?: boolean;
-  readonly engineStarted?: boolean;
-  readonly projectLook?: AskSetProjectLookOffer;
-}
-
-interface InternalTileData {
-  readonly id: string;
-  readonly ordinal: number;
-  readonly name: string;
-  readonly projectId: string | null;
-  readonly projectRefId: string | null;
-  readonly tabId: string | null;
-  revision: number;
-  sourceStamp: string | null;
-  workingWidth: number;
-  workingHeight: number;
-  workingRgba: Uint8Array | null;
-  statsSample: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
-  statistics: PhotoStatistics | null;
-  cutout: AskSetWorkingCutoutSeed | null;
-  toneSample: ProductToneSample | null;
-  toneAdjustment: ImageToneAdjustment | null;
-  sharpnessScore: number;
-  operations: readonly CreativeAssignmentOperationValueV1[];
-  /** The operations before each effective word of `steerWords`; relative words ("a bit less") read it. */
-  undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[];
-  /**
-   * The follow-up words this photo's current draft was compiled with: `wordsFor(ordinal, log)` at that render. It
-   * is never a source of truth; a photo whose `steerWords` differ from `wordsFor` is redrafted.
-   */
-  steerWords: string[];
-  /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
-  drafted?: boolean;
-  undoReceipt: AskSetUndoReceipt | null;
-  originalProjectPhoto?: AskSetProjectLookSample;
-  keptProjectLook?: AskSetProjectLookSettings;
-  /**
-   * The person's own Keep All choice for this photo, set only by their click on its box (toggleChecked). `false` means
-   * they unticked it: no other path (Retry, the set's settle pass, Undo, a follow-up, a point fix, the engine) may tick
-   * it again; commitTiles holds every tile to it. Only a fresh set (new internals) clears it.
-   */
-  personChecked?: boolean;
-  engineController?: GeneralImageTaskController;
-  refreshEngineTile?: () => void;
-  engineDispatchCurrent?: () => Promise<boolean>;
-  enginePresentedCandidateId?: string;
-  enginePreviewPixels?: string;
-  enginePresentedPixels?: string;
-  engineEverReady?: boolean;
-  engineExpectedTarget?: Readonly<{ documentId: string; revision: number }>;
-  engineKeepWrite?: {
-    readonly mutation?: DocumentMutationOptions;
-    readonly persist: (document: Document, signal?: AbortSignal) => Promise<void>;
-    failure?: { readonly error: unknown };
-  };
-  engineDocumentId?: string;
-  /** The engine stopped on this photo; Retry sends it again. */
-  engineFailed?: boolean;
-  /** Preparing this photo on device failed; Retry prepares it again. */
-  prepFailed?: boolean;
-  /** The run this photo's open engine task belongs to; its questions are answered under this signal. */
-  engineAbort?: AbortController;
-  /** The note a photo queued for the engine showed before the person skipped it. */
-  queuedNote?: string;
-  /** Why this photo has no draft, shown again when a skipped error photo is included. */
-  errorNote?: string;
-  /**
-   * The point the person chose the product with, stored when the point fix lands: a Retry cuts the photo again
-   * from it, so the retried draft is the photo the person made, not the automatic cutout.
-   */
-  chosenPoint?: {
-    readonly point: { readonly x: number; readonly y: number };
-    /** The click overrode the photo's person-or-pet flag (a "Choose the Product" photo). */
-    readonly faceOverridden: boolean;
-    /** The face flag the point fix stored on its cutout. */
-    readonly hasFace: boolean;
-    /** The photo the person clicked: a Retry of a changed photo never reuses the click. */
-    readonly sourceStamp: InternalTileData['sourceStamp'];
-  };
-  /**
-   * The Keep that kept this photo, in the follow-up log's order (one Keep All shares one place). "undo that" names
-   * the newest Keep's photos still kept when that Keep is newer than the newest words in effect.
-   */
-  keptSeq?: number;
-  defaultNote: string;
-}
-
-interface AskSetPrepTarget {
-  readonly id: string;
-  readonly name: string;
-  readonly projectId: string | null;
-  readonly projectRefId: string | null;
-  readonly tabId: string | null;
-  readonly initialThumb: string | null;
-}
-
-/** The set's tone samples keyed by photo id, in the order the run reached the photos. */
-type AskSetTonePool = Map<string, ProductToneSample>;
-
-/** The set's blur rule: very soft, or much softer than the set's median sharpness. */
-function isBlurryAgainstSet(sharpness: number, median: number): boolean {
-  return sharpness < 16 || (sharpness < median * 0.18 && sharpness < 34);
-}
-
-function setSharpnessMedian(internals: Iterable<{ readonly sharpnessScore: number }>): number {
-  const scores = [...internals].map(item => item.sharpnessScore).filter(Number.isFinite).sort((a, b) => a - b);
-  return scores.length > 0 ? scores[Math.floor(scores.length / 2)]! : 100;
-}
-
-/** What a set run loads before its first photo: the cutout runtime, the tone planner and the reference look. */
-interface AskSetPrepInputs {
-  readonly segmentationMod: typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout') | null;
-  readonly toneMatchMod: typeof import('@/lib/marketplace/toneMatch') | null;
-  readonly referenceProfile: ReferenceLookProfile | null;
-  readonly unchangedReferenceTileId: string | null;
-}
-
-/**
- * One set preparation run's shared inputs; a preparation Retry reuses it for one photo. It exists before any tile
- * shows as preparing, so every photo Stop leaves unprepared can be retried: `inputs` is filled once the run has
- * loaded them, and a Retry that comes first loads them itself with `loadInputs`.
- */
-interface AskSetPrepContext {
-  /** The run this context belongs to; a newer run (or Stop) aborts it. */
-  readonly abort: AbortController;
-  readonly compiled: AskSetCompiledIntent;
-  readonly project: LibraryProject | null;
-  readonly targets: readonly AskSetPrepTarget[];
-  readonly toneBounds: { readonly matchWhiteBalance: boolean; readonly scope: AskSetCompiledIntent['toneScope'] };
-  inputs: AskSetPrepInputs | null;
-  readonly loadInputs: (signal: AbortSignal) => Promise<AskSetPrepInputs | null>;
-  /**
-   * The set's lifecycle generation: each preparation run's context takes the next one. The set's settled judgement
-   * (setJudgementRef) is keyed by it, and every "is this still the set on screen" check compares it, never the
-   * context object, so a Retry's copy of the context (retryCtx) reads the same judgement.
-   */
-  readonly generation: number;
-  /** The set's tone pool, one sample per photo id: whatever path measures a photo, it never counts twice. */
-  readonly collectedToneSamples: AskSetTonePool;
-  /** Photos whose place in the tone pool is decided (measured, set aside, failed, or kept), in the run's order. */
-  readonly reached: Set<string>;
-  /**
-   * The sharpness of each placeholder photo a Retry measured (read only, settleRetryJudgement) before the set's
-   * median was settled. It lives with the context, as `reached` does, so a Stop part-way through that settle loses
-   * nothing: the next Retry pools what was measured and measures only the rest.
-   */
-  readonly measuredSharpness: Map<string, number>;
-  readonly provisionalAdjustments: Map<string, ImageToneAdjustment>;
-  readonly patchTile: (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => void;
-  readonly noteFirstPreview: () => void;
-}
-
-/**
- * How one photo's preparation ended: 'dropped' has no draft and is not counted, 'choose' asks the person to pick
- * the product, 'set-aside' is filtered out or the reference, 'failed' shows the preview error with Retry.
- */
-type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
-
-/** The set's settled judgement for one generation (setJudgementRef). */
-interface AskSetSettledJudgement {
-  readonly generation: number;
-  /** The sharpness median the set's blur check is judged on; null until a photo could be measured. */
-  readonly median: number | null;
-  /** The whole-set tone target (final plan): a Retry is matched to it, not to a new median. */
-  readonly toneTarget: ToneTarget | null;
-  /** The tone target is final: every reached sibling was rendered with it, so every Retry is matched to it. */
-  readonly toneSettled: boolean;
-}
-
-const sameWords = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word, i) => word === b[i]);
-
-/**
- * An engine task waiting on the person's question with nothing in flight: no request out, no transition pending.
- * Stop leaves it as it is (stopEngineWork); its answer is the next paid call.
- */
-function engineTaskIdleOnQuestion(controller: GeneralImageTaskController): boolean {
-  const task = controller.getSnapshot();
-  return task.phase === 'needs-input' && task.question !== null && task.activeRequest === null && !task.transitionPending;
-}
-
-/**
- * An engine task with work of its own under way: a call out, a transition pending, or a phase that leads to the next
- * call. The spend line keeps reading the ledger while any task is working (engineSpendLive).
- */
-function engineTaskWorking(controller: GeneralImageTaskController): boolean {
-  const task = controller.getSnapshot();
-  return task.activeRequest !== null || task.transitionPending
-    || task.phase === 'planning' || task.phase === 'experimenting' || task.phase === 'reviewing' || task.phase === 'publishing';
-}
-
-function abortEngineRuns(runs: Set<AbortController>): void {
-  for (const run of runs) run.abort();
-  runs.clear();
-}
-
-/**
- * Whether a photo shows a state of its own (a draft, even one a failed change left with Retry; a product choice; the
- * engine queue or an engine error) rather than the stopped run's unprepared placeholder or a Retry preparing it.
- */
-function showsOwnState(tile: AskSetTileView, internal: InternalTileData): boolean {
-  if (tile.status === 'preparing') return false;
-  return !(tile.status === 'error' && tile.prepRetry && !internal.drafted);
-}
-
-/** What bringing skipped photos back into the set did, by ordinal. */
-interface AskSetUnskipResult {
-  /** Back in the set, as a draft, a product choice or an error with Retry. */
-  readonly included: readonly number[];
-  /** Back in the paid engine queue: the bar offers Run again. */
-  readonly requeued: readonly number[];
-  /** Left as they are: kept (or keeping, undoing), or queued while a run dispatches or their task is open. */
-  readonly held: readonly number[];
-  /** Waiting for the image engine and skipped: words never put them back in the paid queue. */
-  readonly engineSkipped: readonly number[];
-}
-
-/** The note a photo shows when the person includes it again: its error cause, its queue note, or its draft note. */
-function includedTileNote(tile: AskSetTileView, internal: InternalTileData | undefined): string {
-  if (tile.status === 'error') return internal?.errorNote ?? tile.note;
-  // An engine draft's note is the engine's own (its summary or question), never the device draft's default, and
-  // read from its task: the skip overwrote the tile's note, so a re-included draft never stays labelled skipped.
-  if (tile.engineDraft) {
-    const task = internal?.engineController?.getSnapshot();
-    return (task && (task.question?.text ?? task.error ?? task.summary)) || tile.note;
-  }
-  if (tile.status === 'needs-engine') return internal?.queuedNote ?? tile.note;
-  return internal?.defaultNote ?? tile.note;
-}
-
-/** A busy write lock is this photo's own work in progress, so it keeps the caller's generic note. */
-function photoWriteRefusalNote(refusal: ProjectPhotoWriteRefusal, busy: string): string {
-  return refusal === 'editor-busy' ? busy : PROJECT_PHOTO_TAB_COPY[refusal];
-}
-
-function isPhotoWriteRefusalNote(message: string): boolean {
-  return Object.values(PROJECT_PHOTO_TAB_COPY).some(note => note === message);
-}
-
-function hasRegionalTone(adjustment: ImageToneAdjustment | null | undefined): boolean {
-  return Boolean(adjustment && (!adjustment.identity || (adjustment.backdrop && !adjustment.backdrop.identity)));
-}
-
-interface PreservedKeptRecord {
-  readonly internal: InternalTileData;
-  readonly view: AskSetTileView;
-}
-
-function photoRecordKey(entry: {
-  readonly id: string;
-  readonly projectId: string | null;
-  readonly projectRefId: string | null;
-  readonly tabId: string | null;
-}): string {
-  if (entry.projectId && entry.projectRefId) return `project:${entry.projectId}:${entry.projectRefId}`;
-  if (entry.tabId) return `tab:${entry.tabId}`;
-  return `tile:${entry.id}`;
-}
-
-const WORKING_DECODE_MAX_EDGE = 768;
-const PREVIEW_THUMB_MAX_EDGE = 320;
-
-type SubjectCutoutModule = typeof import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-type WorkingPixels = { readonly width: number; readonly height: number; readonly data: Uint8Array };
-
-function cutoutFromSourceAlpha({ width, height, data }: WorkingPixels): AskSetWorkingCutoutSeed | null {
-  const pixels = width * height;
-  let clear = 0;
-  let solid = 0;
-  for (let i = 3; i < data.length; i += 4) {
-    if (data[i] === 0) clear += 1;
-    if (data[i]! >= 240) solid += 1;
-  }
-  // A stray transparent pixel or a uniformly translucent layer is not a cutout.
-  if (clear < pixels * 0.01 || solid < pixels * 0.01) return null;
-  const workingAlpha = Uint8Array.from({ length: pixels }, (_, i) => data[i * 4 + 3]!);
-  if (!regionMaskIsAdmittedV1(workingAlpha, width, height)) return null;
-  return {
-    workingWidth: width, workingHeight: height, workingAlpha, seed: null, seedGrid: null,
-    details: null, hasFace: false, matteConfidence: 'high', sourceBorderContact: 0, sourceAlphaCutout: true,
-  };
-}
-
-/** What a click cut's face check reads: the faces the cut found, its own cut-out and the selfie model's person matte. */
-type ClickFaceEvidence = {
-  readonly faces: readonly FaceConfidenceGridV1[];
-  readonly clicked: Uint8Array | null;
-  readonly personMatte: Uint8Array | null;
-};
-
-/**
- * Runs the on-device cutout and builds the seed full-size Keep refines; a point guides it to one product. Only a
- * caller that may release a face on the click (`withPersonMatte`) asks for the selfie model's matte and gets the
- * face evidence back.
- */
-async function cutTileSubject(
-  segmentation: SubjectCutoutModule,
-  working: WorkingPixels,
-  documentId: string,
-  signal: AbortSignal,
-  point?: { readonly x: number; readonly y: number },
-  withPersonMatte = false,
-): Promise<{
-  readonly seed: AskSetWorkingCutoutSeed | null;
-  readonly method: SubjectCutoutMethod | null;
-  readonly refusal: 'more-than-one-product' | null;
-  readonly hasFace: boolean;
-  readonly faceEvidence?: ClickFaceEvidence;
-}> {
-  let reportedFace = null as FaceConfidenceGridV1 | null;
-  let personMatte = null as Uint8Array | null;
-  let refusal: 'more-than-one-product' | null = null;
-  const outcome = await segmentation.computeSubjectCutout(
-    { width: working.width, height: working.height, rgba: working.data, documentId, ...(point ? { hint: { point } } : {}) },
-    signal,
-    undefined,
-    {
-      retainRuntime: true,
-      onFaceGrid: face => { reportedFace = face; },
-      onRefusalReason: reason => { refusal = reason; },
-      ...(withPersonMatte ? { onPersonMatte: (matte: Uint8Array | null) => { personMatte = matte; } } : {}),
-    },
-  );
-  const hasFace = reportedFace !== null || Boolean(outcome?.faceGrid);
-  const faceEvidence: ClickFaceEvidence | undefined = withPersonMatte
-    ? {
-      faces: [outcome?.faceGrid ?? null, reportedFace].filter((face): face is FaceConfidenceGridV1 => face !== null),
-      clicked: outcome?.alpha ?? null,
-      personMatte,
-    }
-    : undefined;
-  if (!outcome?.alpha) return { seed: null, method: null, refusal, hasFace, ...(faceEvidence ? { faceEvidence } : {}) };
-  const rawSeed = outcome.seedAlpha;
-  const seedMatchesWorking = outcome.method === 'plain-background' || rawSeed?.length === working.width * working.height;
-  const { subjectCutoutGrid } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutGrid');
-  const grid = seedMatchesWorking
-    ? { width: working.width, height: working.height }
-    : subjectCutoutGrid(working.width, working.height);
-  let seedBuf: Uint8Array;
-  if (seedMatchesWorking) {
-    seedBuf = rawSeed && rawSeed.length === working.width * working.height ? rawSeed.slice() : outcome.alpha.slice();
-  } else if (rawSeed && rawSeed.length === grid.width * grid.height) {
-    seedBuf = rawSeed.slice();
-  } else {
-    seedBuf = new Uint8Array(grid.width * grid.height);
-    for (let y = 0; y < grid.height; y += 1) {
-      for (let x = 0; x < grid.width; x += 1) {
-        const px = Math.min(working.width - 1, Math.floor(((x + 0.5) * working.width) / grid.width));
-        const py = Math.min(working.height - 1, Math.floor(((y + 0.5) * working.height) / grid.height));
-        seedBuf[y * grid.width + x] = outcome.alpha[py * working.width + px]!;
-      }
-    }
-  }
-  return {
-    seed: {
-      workingWidth: working.width,
-      workingHeight: working.height,
-      workingAlpha: outcome.alpha,
-      seed: seedBuf,
-      seedGrid: grid,
-      details: outcome.details ?? null,
-      hasFace,
-      matteConfidence: 'high',
-      sourceBorderContact: 0,
-    },
-    method: outcome.method,
-    refusal,
-    hasFace,
-    ...(faceEvidence ? { faceEvidence } : {}),
-  };
-}
-
-/**
- * True when every face the click cut found is print on the clicked product, by the project screens' rule
- * (`clickedFaceIsProductPrint` on the selfie model's person matte). No matte, no cut-out or no face refuses.
- */
-async function clickFaceIsProductPrint(evidence: ClickFaceEvidence | undefined, working: WorkingPixels): Promise<boolean> {
-  if (!evidence?.clicked || !evidence.personMatte || evidence.faces.length === 0) return false;
-  const { clickedFaceIsProductPrint } = await import('@/ui/projects/project-methods-lazy/projectMethodReviewResolve');
-  const { clicked, personMatte } = evidence;
-  return evidence.faces.every(face => clickedFaceIsProductPrint(face, working.width, working.height, clicked, personMatte));
-}
-
-export type AskSetReplanTileData = Pick<
-  InternalTileData,
-  | 'workingWidth'
-  | 'workingHeight'
-  | 'workingRgba'
-  | 'statsSample'
-  | 'statistics'
-  | 'cutout'
-  | 'toneAdjustment'
-  | 'operations'
-  | 'undoDraftStack'
-  | 'steerWords'
->;
-
-/** Compiles a tile's draft from its measurements, then replays the person's follow-ups so a recompile never drops them. */
-function compileTileOperations(
-  internal: AskSetReplanTileData,
-  intent: AskSetCompiledIntent,
-  referenceProfile: ReferenceLookProfile | null,
-): string[] {
-  const size = { width: internal.workingWidth, height: internal.workingHeight };
-  let operations = compileSetPhotoOperations({
-    intent,
-    size,
-    statistics: internal.statistics,
-    sample: internal.statsSample,
-    toneAdjustment: internal.toneAdjustment?.regional ? null : internal.toneAdjustment,
-    toneHandledInBackgroundFill: Boolean(intent.backgroundFill && internal.cutout),
-    referenceProfile,
-  });
-  const undoDraftStack: (readonly CreativeAssignmentOperationValueV1[])[] = [];
-  // Words that change nothing on this photo are passed over, as a follow-up that changed nothing never landed.
-  const effective: string[] = [];
-  for (const words of internal.steerWords) {
-    const steered = appendSetPhotoFollowUpWords(operations, words, size, internal.statistics, {
-      words: effective, undo: undoDraftStack,
-    });
-    if (steered === operations) continue;
-    undoDraftStack.push(operations);
-    effective.push(words);
-    operations = steered;
-  }
-  internal.operations = operations;
-  internal.undoDraftStack = undoDraftStack;
-  return effective;
-}
-
-function tilePreviewInput(internal: AskSetReplanTileData, intent: AskSetCompiledIntent, rgba: Uint8Array) {
-  return {
-    width: internal.workingWidth,
-    height: internal.workingHeight,
-    rgba,
-    cutoutAlpha: internal.cutout?.workingAlpha ?? null,
-    cutoutWidth: internal.cutout?.workingWidth,
-    cutoutHeight: internal.cutout?.workingHeight,
-    sourceAlphaCutout: internal.cutout?.sourceAlphaCutout,
-    hasFace: internal.cutout?.hasFace ?? false,
-    matteConfidence: internal.cutout?.matteConfidence ?? 'none',
-    sourceBorderContact: internal.cutout?.sourceBorderContact ?? 0,
-    backgroundFill: intent.backgroundFill,
-    toneAdjustment: internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
-    operations: internal.operations,
-    previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
-  } as const;
-}
-
-/**
- * Applies the frozen whole-set tone plan to unkept tiles only. Any tile already kept (or mid-Keep/Undo)
- * retains the exact operations, tone adjustment and preview it was kept with.
- */
-export async function replanSetToneAdjustments(input: {
-  readonly adjustments: ReadonlyMap<string, ImageToneAdjustment>;
-  readonly provisionalAdjustments: ReadonlyMap<string, ImageToneAdjustment>;
-  readonly internalMap: ReadonlyMap<string, AskSetReplanTileData>;
-  readonly isTileFrozen: (tileId: string) => boolean;
-  readonly compiled: AskSetCompiledIntent;
-  readonly referenceProfile: ReferenceLookProfile | null;
-  readonly signal: AbortSignal;
-  readonly renderPreview: (
-    previewInput: ReturnType<typeof tilePreviewInput>,
-    signal: AbortSignal,
-  ) => Promise<{ readonly afterPng: Uint8Array; readonly warmthScore: number; readonly brightnessScore: number } | null>;
-  readonly makePngUrl: (pngBytes: Uint8Array) => string;
-  readonly patchTile: (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => void;
-  /** The settle render failed (the worker's ok:false, or a throw): the photo goes to its error with Retry. */
-  readonly onRenderFailed?: (tileId: string) => void;
-}): Promise<void> {
-  for (const [id, finalAdj] of input.adjustments) {
-    if (input.signal.aborted) return;
-    const internal = input.internalMap.get(id);
-    if (!internal || !internal.workingRgba || input.isTileFrozen(id)) continue;
-    const prevAdj = input.provisionalAdjustments.get(id);
-    const unchanged = (prevAdj?.exposureEv ?? 0) === finalAdj.exposureEv
-      && finalAdj.wbGains.every((gain, i) => (prevAdj?.wbGains[i] ?? 1) === gain)
-      && (prevAdj?.backdrop?.exposureEv ?? 0) === (finalAdj.backdrop?.exposureEv ?? 0)
-      && (finalAdj.backdrop?.wbGains.every((gain, i) => (prevAdj?.backdrop?.wbGains[i] ?? 1) === gain) ?? !prevAdj?.backdrop)
-      && prevAdj?.regional === finalAdj.regional;
-    if (unchanged) {
-      internal.toneAdjustment = finalAdj;
-      continue;
-    }
-
-    const candidate: AskSetReplanTileData = {
-      ...internal,
-      toneAdjustment: finalAdj,
-      steerWords: [...internal.steerWords],
-    };
-    compileTileOperations(candidate, input.compiled, input.referenceProfile);
-    let rerendered: Awaited<ReturnType<typeof input.renderPreview>> = null;
-    try {
-      rerendered = await input.renderPreview(tilePreviewInput(candidate, input.compiled, internal.workingRgba), input.signal);
-    } catch {
-      rerendered = null;
-    }
-    if (input.signal.aborted || input.isTileFrozen(id)) continue;
-    // A failed settle render is the same failure as a failed first render: never a provisional draft passed off
-    // as matched to the set.
-    if (!rerendered) {
-      input.onRenderFailed?.(id);
-      continue;
-    }
-    internal.toneAdjustment = finalAdj;
-    internal.operations = candidate.operations;
-    internal.undoDraftStack = candidate.undoDraftStack;
-    if ('revision' in internal && typeof internal.revision === 'number') {
-      internal.revision += 1;
-    }
-    const nextAfterUrl = input.makePngUrl(rerendered.afterPng);
-    input.patchTile(id, prev => ({
-      ...prev,
-      afterUrl: nextAfterUrl,
-      warmthScore: rerendered.warmthScore,
-      brightnessScore: rerendered.brightnessScore,
-    }));
-  }
-}
-
-/**
- * Plans one tile's tone against the set target already frozen at the end of preparation. The tile is measured from
- * outside that target, so the target every other draft (and every kept photo) used stays put: a fresh sample never
- * joins it. `keepOwnInMedian` (a Retry) matches the photo to the stored whole-set target itself; without it (a point
- * fix) the photo's own earlier sample is left out, as the fix planned it.
- */
-function toneAgainstFrozenSet(
-  planSetToneMatch: typeof import('@/lib/marketplace/toneMatch').planSetToneMatch,
-  frozen: readonly ProductToneSample[],
-  sample: ProductToneSample,
-  intent: AskSetCompiledIntent,
-  keepOwnInMedian = false,
-  frozenTarget: ToneTarget | null = null,
-): ImageToneAdjustment | null {
-  const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
-  if (intent.toneScope !== 'whole-set') {
-    // Product groups: the frozen samples are the stored group targets. The photo is measured against its group
-    // there, excluded from every target; a photo with no frozen sample (it failed before analysis) uses its own
-    // group, and a group with no frozen peer stays unmatched, as its siblings were drafted.
-    const reference = frozen.find(item => item.id === sample.id);
-    const replacementId = sample.id + ':repair';
-    const tagged = { ...sample, id: replacementId, productGroup: reference ? reference.productGroup : sample.productGroup, excludeFromTargets: true };
-    const adjusted = planSetToneMatch([...frozen, tagged], bounds).adjustments.get(replacementId);
-    return adjusted ? { ...adjusted, id: sample.id } : null;
-  }
-  if (keepOwnInMedian && frozenTarget) {
-    // The stored whole-set target the set was settled to: the fresh sample is matched to it, never to a median
-    // taken again. A one-sample reference at the target gives back the target itself.
-    if (frozenTarget.targetLuminance === null) return { id: sample.id, exposureEv: 0, wbGains: [1, 1, 1], identity: true };
-    const anchorId = sample.id + ':set-target';
-    const anchor: ProductToneSample = {
-      id: anchorId,
-      subjectLuminance: frozenTarget.targetLuminance,
-      neutralPoint: frozenTarget.targetNeutralPoint,
-      neutralSource: 'identity',
-      p99ChannelLinear: 1,
-      sampledPixels: Number.MAX_SAFE_INTEGER,
-      includeInSetMedian: true,
-    };
-    return planSetToneMatch([anchor, { ...sample, includeInSetMedian: false }], bounds).adjustments.get(sample.id) ?? null;
-  }
-  const others = frozen.filter(item => item.id !== sample.id);
-  const anyClean = others.some(item => item.includeInSetMedian !== false && item.subjectLuminance !== null && item.sampledPixels >= 32);
-  const reference = anyClean ? others : others.map(item => ({ ...item, includeInSetMedian: true }));
-  return planSetToneMatch([...reference, { ...sample, includeInSetMedian: false }], bounds).adjustments.get(sample.id) ?? null;
-}
-
-async function decodeFileWorkingPixels(
-  file: File,
-  maxEdge: number,
-): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array }> {
-  if (file.type === 'image/png' || /\.png$/iu.test(file.name)) {
-    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (canDecodePngWithoutColorConversion(bytes)) {
-      const pixels = await decodePngPixels(bytes);
-      return downsampleBuffer(pixels.data, pixels.width, pixels.height, maxEdge);
-    }
-  }
-  if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file);
-    try {
-      const longest = Math.max(bitmap.width, bitmap.height);
-      const scale = longest > maxEdge ? maxEdge / longest : 1;
-      const width = Math.max(1, Math.round(bitmap.width * scale));
-      const height = Math.max(1, Math.round(bitmap.height * scale));
-      if (typeof OffscreenCanvas !== 'undefined') {
-        const canvas = new OffscreenCanvas(width, height);
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(bitmap, 0, 0, width, height);
-          const img = ctx.getImageData(0, 0, width, height);
-          return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
-        }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error(COPY.noteSaveFailed);
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      const img = ctx.getImageData(0, 0, width, height);
-      return { width, height, data: new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength) };
-    } finally {
-      bitmap.close();
-    }
-  }
-  const { openImageFile } = await import('@/lib/image/open');
-  const opened = await openImageFile(file, { maxTextureSize: maxEdge });
-  try {
-    if (opened.pixels) {
-      return { width: opened.pixels.width, height: opened.pixels.height, data: opened.pixels.data };
-    }
-    throw new Error('Could not decode image preview.');
-  } finally {
-    if ('close' in opened.bitmap && typeof opened.bitmap.close === 'function') {
-      opened.bitmap.close();
-    }
-  }
-}
-
-function downsampleBuffer(
-  rgba: Uint8Array | Uint8ClampedArray,
-  srcW: number,
-  srcH: number,
-  maxEdge: number,
-): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
-  const longest = Math.max(srcW, srcH);
-  if (longest <= maxEdge) {
-    return {
-      width: srcW,
-      height: srcH,
-      data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-    };
-  }
-  const scale = maxEdge / longest;
-  const width = Math.max(1, Math.round(srcW * scale));
-  const height = Math.max(1, Math.round(srcH * scale));
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / height));
-    for (let x = 0; x < width; x += 1) {
-      const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / width));
-      const sp = (sy * srcW + sx) * 4;
-      const dp = (y * width + x) * 4;
-      data[dp] = rgba[sp]!;
-      data[dp + 1] = rgba[sp + 1]!;
-      data[dp + 2] = rgba[sp + 2]!;
-      data[dp + 3] = rgba[sp + 3]!;
-    }
-  }
-  return { width, height, data };
-}
-
-function isEngineOnlySetIntent(compiled: AskSetCompiledIntent): boolean {
-  return Boolean(
-    compiled.engineStepWords
-      && !compiled.backgroundFill
-      && compiled.toneMatch === 'none'
-      && !compiled.referenceLook
-      && !compiled.directAdjustmentWords
-      && !compiled.reusedOperations?.length,
-  );
-}
-
-function describeDefaultTileNote(
-  intent: AskSetCompiledIntent,
-  matteConfidence: 'high' | 'low' | 'none',
-): string {
-  if (intent.backgroundFill) {
-    if (matteConfidence === 'low') return COPY.noteMatteUncertain;
-    if (intent.backgroundFill.preserveBackground) return SET_FRAMING_COPY.framed;
-    return COPY.noteBackgroundReplaced(intent.backgroundFill.label);
-  }
-  if (intent.referenceLook) return COPY.noteLookMatched;
-  if (intent.toneMatch !== 'none' && !intent.directAdjustmentWords) return '';
-  return COPY.noteAdjusted(intent.summaryLabel);
-}
-
-function deliveredTileTone(
-  internal: InternalTileData,
-  intent: AskSetCompiledIntent,
-  reference: ReferenceLookProfile | null,
-) {
-  const adjustment = internal.toneAdjustment;
-  const productChanged = Boolean(adjustment && !adjustment.identity && (
-    adjustment.regional || intent.backgroundFill
-    || JSON.stringify(internal.operations) !== JSON.stringify(compileSetPhotoOperations({
-      intent,
-      size: { width: internal.workingWidth, height: internal.workingHeight },
-      statistics: internal.statistics,
-      sample: internal.statsSample,
-      referenceProfile: reference,
-    }))
-  ));
-  const backdropChanged = Boolean(adjustment?.backdrop && !adjustment.backdrop.identity
-    && (!intent.backgroundFill || (intent.backgroundFill.preserveBackground && !intent.backgroundFill.transparent)));
-  const noPeers = adjustment?.notes?.includes(TONE_KEPT_NO_PEERS) ?? false;
-  const note = productChanged ? (adjustment?.regional ? COPY.noteProductToneMatched : COPY.noteToneMatched)
-    : noPeers ? TONE_KEPT_NO_PEERS : intent.backgroundFill ? null : COPY.noteNoToneChange;
-  return {
-    notes: [...(adjustment?.notes ?? []).filter(item => item !== TONE_KEPT_NO_PEERS), note,
-      backdropChanged ? COPY.noteBackdropToneMatched : null].filter(Boolean),
-    outcome: {
-      matched: productChanged || backdropChanged,
-      noPeers,
-      matchedGroup: productChanged && intent.toneScope !== 'whole-set' ? internal.toneSample?.productGroup ?? null : null,
-    },
-    hasChanges: Boolean(intent.backgroundFill && internal.cutout) || internal.operations.length > 0
-      || productChanged || backdropChanged,
-  };
-}
+export type { AskSetResolvedScope, AskSetTileStatus, AskSetSubjectReview, AskSetTileView, AskSetInspectionView, AskSetSessionView, AskSetReplanTileData } from './askSetTypes';
+export { replanSetToneAdjustments } from './askSetTilePure';
 
 // ── 2. Set Controller Hook ───────────────────────────────────────────────────
 
