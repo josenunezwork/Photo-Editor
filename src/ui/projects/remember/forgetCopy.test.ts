@@ -53,7 +53,10 @@ describe('the result sentence', () => {
 
   it('asks the person to press Forget again when the choice could not be turned off', () => {
     expect(forgetResultSentence(outcome(5, [], false), true))
-      .toBe('The photos were put back, but this choice could not be forgotten. Press Forget again.');
+      .toBe('5 photos were put back, but this choice could not be forgotten. Press Forget again.');
+    // Only some went back: the sentence counts those, never "the photos".
+    expect(forgetResultSentence(outcome(1, [['edited', 'kept']], false), true))
+      .toBe('1 photo was put back, but this choice could not be forgotten. Press Forget again.');
     expect(forgetResultSentence(outcome(0, [], false), false)).toBe('This choice could not be forgotten. Press Forget again.');
   });
 });
@@ -65,7 +68,7 @@ describe('the words on screen', () => {
 
   it('never uses a word from the list, a per cent sign or a date, for counts 0, 1, 2 and 12', () => {
     const sentences: string[] = [FORGET_COPY.cancel, FORGET_COPY.forgetOnly, FORGET_COPY.forgottenNow, FORGET_COPY.notForgotten,
-      FORGET_COPY.putBackNotForgotten, FORGET_COPY.title('keep-size'), FORGET_COPY.title('smaller-result')];
+      FORGET_COPY.putBackNotForgotten(1), FORGET_COPY.putBackNotForgotten(12), FORGET_COPY.title('keep-size'), FORGET_COPY.title('smaller-result')];
     for (const count of [0, 1, 2, 12]) {
       const names = Array.from({ length: count }, (_, index) => `photo-${index}.jpg`);
       sentences.push(FORGET_COPY.changed(count), FORGET_COPY.putBack(count), FORGET_COPY.working(count, 12));
