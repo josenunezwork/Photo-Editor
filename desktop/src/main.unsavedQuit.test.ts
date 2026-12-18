@@ -6,16 +6,19 @@ vi.mock('electron', () => ({
     requestSingleInstanceLock: () => false, quit: vi.fn(), on: vi.fn(),
   },
   protocol: { registerSchemesAsPrivileged: vi.fn() },
-  BrowserWindow: {}, ipcMain: {}, session: {}, shell: {}, Menu: {}, dialog: {},
+  BrowserWindow: {}, ipcMain: {}, session: {}, shell: {}, Menu: {}, dialog: {}, Notification: {},
 }));
 
 import { stopSections, type LoadedSections } from './ipcRouter';
 import { ENGINE_DRAIN_WAIT_MS } from './engineSupervisor';
+import { createSection as createAwakeSection } from './sections/awake';
+import { aliveReason, quitSheet, type AliveReason } from './stayAlive';
 import {
   ENGINE_STOP_SETTLE_MS,
   SECTION_STOP_SETTLE_MS,
   createStopThenQuitHandler,
   createUnloadGuard,
+  createWindowCloseHandler,
   showHiddenWindow,
   stopSectionsWithin,
   unsavedChangesMessage,
@@ -278,5 +281,114 @@ describe('Dock icon', () => {
     showHiddenWindow(gone);
     expect(gone.show).not.toHaveBeenCalled();
     expect(() => showHiddenWindow(null)).not.toThrow();
+  });
+});
+
+/**
+ * The app kept alive by a run: a real awake section (fake power blocker) answers why, wired as main.ts
+ * wires it. A quit runs `before-quit`, then the window's `close`, then the page's `beforeunload`, which
+ * refuses while a run works; `close` alone is the red button or Cmd+W.
+ */
+function aliveApp(options: { answer: boolean; pageRefuses?: boolean }) {
+  const awake = createAwakeSection({} as never, { blocker: { start: () => 1, stop: () => undefined }, onWindowClosed: () => undefined });
+  const hold = () => (awake.handlers['awake.hold'] as unknown as () => { id: string })();
+  const release = (id: string) => (awake.handlers['awake.release'] as unknown as (r: { id: string }) => null)({ id });
+  const reason = (): AliveReason | null => aliveReason([awake]);
+  const sheets: Array<ReturnType<typeof quitSheet>> = [];
+  const log: string[] = [];
+  const guard = createUnloadGuard({ reason, confirm: (kind, why) => { sheets.push(quitSheet({ reason: why, kind })); return options.answer; } });
+  const onClose = createWindowCloseHandler({
+    reason,
+    isQuitting: guard.isQuitting,
+    hide: () => { log.push('hide'); },
+    notify: (why) => { log.push(`notice ${why}`); },
+    windowClose: () => { log.push('close'); guard.windowClose(); },
+  });
+  const unload = (): boolean => {
+    if (options.pageRefuses !== true) return true;
+    const refusal = event();
+    guard.willPreventUnload(refusal);
+    return refusal.preventDefault.mock.calls.length > 0;
+  };
+  return {
+    hold, release, sheets, log, awake,
+    /** Returns whether the window really closed. */
+    close(): boolean {
+      const closing = event();
+      onClose(closing);
+      if (closing.preventDefault.mock.calls.length > 0) return false;
+      return unload();
+    },
+    /** Cmd+Q. Returns whether the quit reached `will-quit`. */
+    quit(): boolean {
+      const beforeQuit = event();
+      guard.beforeQuit(beforeQuit);
+      if (beforeQuit.preventDefault.mock.calls.length > 0) { log.push('quit-cancelled'); return false; }
+      const closing = event();
+      onClose(closing);
+      if (closing.preventDefault.mock.calls.length > 0) { log.push('quit-turned-into-hide'); return false; }
+      if (!unload()) { log.push('quit-cancelled'); return false; }
+      log.push('quit');
+      return true;
+    },
+  };
+}
+
+describe('the app stays alive while a run works', () => {
+  it('a close with a live hold is prevented and hides the window; the notice shows once a launch', () => {
+    const app = aliveApp({ answer: false, pageRefuses: true });
+    app.hold();
+    expect(app.close()).toBe(false);
+    expect(app.close()).toBe(false);
+    expect(app.log).toEqual(['hide', 'notice work', 'hide']);
+    expect(app.sheets).toEqual([]);
+  });
+
+  it('a close with nothing on goes through as before', () => {
+    const app = aliveApp({ answer: false });
+    const { id } = app.hold();
+    app.release(id);
+    expect(app.close()).toBe(true);
+    expect(app.log).toEqual(['close']);
+  });
+
+  it('Cmd+Q with a live hold shows the work sheet and quits on Quit Anyway, with no second sheet from the page', () => {
+    const app = aliveApp({ answer: true, pageRefuses: true });
+    app.hold();
+    expect(app.quit()).toBe(true);
+    expect(app.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' })]);
+    expect(app.sheets[0]!.message).toBe('Photos are still being worked on');
+    expect(app.log).toEqual(['close', 'quit']);
+  });
+
+  it('Cmd+Q with a live hold asks even when the page does not refuse unload', () => {
+    const app = aliveApp({ answer: false, pageRefuses: false });
+    app.hold();
+    expect(app.quit()).toBe(false);
+    expect(app.sheets.map(sheet => sheet.message)).toEqual(['Photos are still being worked on']);
+  });
+
+  it('Cancel leaves the run and the window alone, and a later close still hides', () => {
+    const app = aliveApp({ answer: false, pageRefuses: true });
+    app.hold();
+    expect(app.quit()).toBe(false);
+    expect(app.log).toEqual(['quit-cancelled']);
+    expect(app.awake.keepsAppAlive?.()).toBe('work');
+    expect(app.close()).toBe(false);
+    expect(app.log).toEqual(['quit-cancelled', 'hide', 'notice work']);
+  });
+
+  it('a quit is never turned into a hide', () => {
+    const app = aliveApp({ answer: true, pageRefuses: false });
+    app.hold();
+    expect(app.quit()).toBe(true);
+    expect(app.log).not.toContain('quit-turned-into-hide');
+    expect(app.log).not.toContain('hide');
+  });
+
+  it('with unsaved edits and no work on, the quit sheet is the unsaved-changes sheet', () => {
+    const app = aliveApp({ answer: false, pageRefuses: true });
+    expect(app.quit()).toBe(false);
+    expect(app.sheets).toEqual([unsavedChangesMessage('quit')]);
   });
 });
