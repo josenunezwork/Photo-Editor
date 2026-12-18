@@ -250,8 +250,8 @@ describe('Ask controlled continuity and admission', () => {
     render(<AskExperience {...props({ view, sourceLabel: 'Portrait', onDraftChange, onInput, onShowEditorPanels, 
       photoPreviewUrl: 'data:image/png;base64,AAAA', slots: { legacySwitch: <section aria-label="Older workspace">Agent Run offer</section>,
         workspaceSwitch: <section aria-label="Engine entry"><button type="button">Set Up</button></section>, advanced: <p>Advanced Ask</p> } })} />);
-    // A supplied name identifies the current photo when multiple documents are open.
-    expect(screen.getByText('Portrait').className).not.toContain('sr-only');
+    // A supplied name is kept for assistive technology; the photo's tab names it on screen (no header scope label).
+    expect(screen.getByText('Portrait').className).toBe('sr-only');
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;

@@ -3115,7 +3115,7 @@ describe('Ask entered from a project', () => {
       const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       const header = rendered.container.querySelector('[data-ask-header]')!;
-      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2)).className).not.toContain('sr-only');
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2)).className).toBe('sr-only');
       expect(within(header as HTMLElement).queryByText(ASK_COPY.wholePhoto)).toBeNull();
       act(() => {
         rememberProjectPhotoSelection(project.id, []);
