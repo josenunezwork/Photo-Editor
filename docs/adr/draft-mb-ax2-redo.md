@@ -3,7 +3,7 @@
 ## Status
 
 Proposed by the mb-ax2-redo lane, decided under the owner's delegation on 2026-12-17. Amends
-[draft-mb-ax2-round](draft-mb-ax2-round.md) (Keep, Undo and Redo on the photo and the step rows).
+[ADR 0292](0292-ask-is-one-panel-beside-the-photo-it-offers-it-keeps-one.md) (Keep, Undo and Redo on the photo and the step rows).
 
 ## Context
 
@@ -15,8 +15,10 @@ way back, and the draft's turn read "Undone. Keep again" though it was never kep
 ## Decision
 
 - **Keep again is Ask's own change.** After the editor's Redo of the Keep, Ask reads the redone photo again itself
-  (as it already did after Undo); while it does, the photo change is never called an outside one. The turn reads
-  "Kept." with the name it was kept under and Undo beside it.
+  (as it already did after Undo); while that read of that very photo runs, the photo change is never called an
+  outside one and both the stage and the box say Ask is checking the photo. When the read ends unadmitted, or any other
+  edit replaces that photo first, the change reads as ever: "The photo changed" with Continue From This Photo. The
+  turn reads "Kept." with the name it was kept under (or its usual name if another route kept it) and Undo beside it.
 - **Undo after Keep again is the editor's Undo of that top command.** The editor's expected-command Undo proves a
   command by the photo it first published, which the photo a Redo publishes never is, so the kept Undo offer used to
   retire for good on Redo ("a Redo never brings it back"). Now only the caller's own Redo of that command, verified as
@@ -24,8 +26,9 @@ way back, and the draft's turn read "Undone. Keep again" though it was never kep
   command, refused if anything (a pending stroke) lands on top first. Cmd+Shift+Z or the History panel's Redo still
   offers nothing new.
 - **A draft survives a step row's Undo or Redo.** The draft on the photo is held, and once Ask has read the new photo
-  its requests draft again there, as Bring back does: no History, no engine, nothing spent. If it cannot, the turn
-  reads as discarded and Ask says so. Redo marks only the Keep's own turns kept.
+  its requests draft again there, as Bring back does: no History, no engine, nothing spent. If Ask cannot read the new
+  photo, or cannot draft there, the turn reads as discarded and Ask says so; when the read failed, the draft's words go
+  back in the box. Redo marks only the Keep's own turns kept.
 - **"Undone." and "Kept." answer only a kept turn.** A draft, a discarded or a refused turn never reads "Undone. Keep
   again", and the kept line is never drawn under a turn that is still a draft.
 - **A geometry Keep says itself.** A geometry step whose caller names it (only Ask's Keep does) shows no "Crop
