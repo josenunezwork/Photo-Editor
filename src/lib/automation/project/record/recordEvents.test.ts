@@ -108,6 +108,13 @@ describe('decodeRecordEvent: who may write what', () => {
     expect(decodes(example('look-scope-set', { predicate: null }))).toBe(true);
     expect(decodes(example('left-alone-decided', { count: 5_001 }))).toBe(false);
   });
+  it('left-alone-decided: one photo per row, and the person can take a choice back', () => {
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'use-the-look' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'leave' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'suggest-a-look' }))).toBe(true);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'skip' }))).toBe(false);
+    expect(decodes(example('left-alone-decided', { refId: 'ref-1', decision: 'use-the-look', actor: 'run' }))).toBe(false);
+  });
   it('autonomy-set: a person only', () => {
     expect(decodes(example('autonomy-set', { actor: 'run' }))).toBe(false);
     expect(decodes(example('autonomy-set', { refId: 'ref-1' }))).toBe(false);

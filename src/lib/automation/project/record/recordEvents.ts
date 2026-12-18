@@ -88,7 +88,11 @@ export type RecordEventV1 =
   | (RecordEventBase<'fix-lapsed'> & { readonly fixId: string; readonly cause: 'reshoot' | 'look-removed' })
   | (RecordEventBase<'look-changed'> & { readonly lookMethodId: string; readonly fromContentDigest: Sha256Hex | null; readonly toContentDigest: Sha256Hex })
   | (RecordEventBase<'look-scope-set'> & { readonly lookMethodId: string; readonly predicate: PhotoFeaturePredicateV1 | null })
-  | (RecordEventBase<'left-alone-decided'> & { readonly lookMethodId: string; readonly count: number; readonly decision: 'leave' | 'suggest-a-look' })
+  /**
+   * One row per photo for a person's choice (`refId` set, `count` = photos in that one choice); the newest row for a
+   * photo and look decides. `use-the-look` is the way back from `leave`.
+   */
+  | (RecordEventBase<'left-alone-decided'> & { readonly lookMethodId: string; readonly count: number; readonly decision: 'leave' | 'suggest-a-look' | 'use-the-look' })
   /** `folderDigest` is `recordDigest('folder', …)` of the watched folder's identity, never a path: a tick is per folder. */
   | (RecordEventBase<'autonomy-set'> & { readonly what: 'run-look-on-new-photos'; readonly folderDigest: Sha256Hex; readonly on: boolean })
   | (RecordEventBase<'draft-evicted'> & { readonly resultId: string; readonly outputDigest: Sha256Hex; readonly maskDigest: Sha256Hex | null; readonly bytesFreed: number })
@@ -211,8 +215,8 @@ const EVENT_RULES: Readonly<Record<RecordEventType, EventRule>> = {
     valid: r => text(r.lookMethodId) && (r.predicate === null || decodePhotoFeaturePredicate(r.predicate) !== null),
   },
   'left-alone-decided': {
-    keys: ['lookMethodId', 'count', 'decision'], actors: PERSON, refId: 'null', jobId: 'null',
-    valid: r => text(r.lookMethodId) && isRecordCount(r.count, MAX_TARGETS) && oneOf(r.decision, 'leave', 'suggest-a-look'),
+    keys: ['lookMethodId', 'count', 'decision'], actors: PERSON, refId: 'any', jobId: 'null',
+    valid: r => text(r.lookMethodId) && isRecordCount(r.count, MAX_TARGETS) && oneOf(r.decision, 'leave', 'suggest-a-look', 'use-the-look'),
   },
   'autonomy-set': {
     keys: ['what', 'folderDigest', 'on'], actors: PERSON, refId: 'null', jobId: 'null',
