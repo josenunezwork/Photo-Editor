@@ -206,7 +206,8 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const [controls, setControls] = useState<HTMLElement | null>(null);
   const [nameSqueezed, setNameSqueezed] = useState(false);
   const settling = useRef(false);
-  settling.current = keep.pending === true || before.showing;
+  const settlingNow = keep.pending === true || before.showing;
+  settling.current = settlingNow;
   // The look's name beside the slider takes its room from the slider, so it seldom costs the name its row.
   const layout = { ...widthLayout, stacked: nameSqueezed || widthLayout.stacked, slider: amountOf ? 88 : widthLayout.slider };
   const statusId = useId();
@@ -262,7 +263,9 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
     observer?.observe(section);
     observer?.observe(controls);
     return () => observer?.disconnect();
-  }, [section, controls, hasInspect, hasAmount, shownName, widthLayout.slider]);
+    // `settlingNow`: a resize while the rows were held was skipped, and nothing resizes again once the hold ends (a bar
+    // brought back stayed two rows after its "Finding edges…" label had gone), so the hold's end measures once more.
+  }, [section, controls, hasInspect, hasAmount, shownName, widthLayout.slider, settlingNow]);
   // The status words fade in when the bar's state changes, so checking to keeping does not blink.
   // Before shown is the bar's own state to say, whoever mounts it; only a check or a Keep in flight outranks it.
   const said: AskResultBarStatus | null = before.showing && keep.pending !== true && keep.checking !== true

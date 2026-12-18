@@ -254,3 +254,28 @@ describe('status, slots and refusals', () => {
     expect(onDiscard).not.toHaveBeenCalled();
   });
 });
+
+describe('the bar\'s rows follow its controls', () => {
+  it('stacks only while the controls leave the name no room, measured again once Before or a Keep stops holding the rows', () => {
+    // A 600 px bar whose controls are wide (a "Finding edges…" label) and then narrow again.
+    let controlsWide = true;
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-ask-draft-controls') ? (controlsWide ? 560 : 120) : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { width: this.hasAttribute('data-ask-result-bar') ? 600 : 0, height: 40, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const stacked = () => bar().className.includes(' grid-cols-1 ');
+    const props = (showing: boolean) => engineProps({ checkLine: null, before: { showing, available: true, onChange: vi.fn() } });
+    const rendered = render(<AskResultBar {...props(false)} />);
+    expect(stacked()).toBe(true);
+    // Before is held while the controls narrow: the bar keeps the rows it had, as it must while the photo is compared.
+    controlsWide = false;
+    rendered.rerender(<AskResultBar {...props(true)} />);
+    expect(stacked()).toBe(true);
+    // Before let go: the bar measures again and the name has its row back.
+    rendered.rerender(<AskResultBar {...props(false)} />);
+    expect(stacked()).toBe(false);
+  });
+});
+
