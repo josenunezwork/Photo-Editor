@@ -38,6 +38,26 @@ describe('CommandLineCard', () => {
     expect(screen.getByText(COMMAND_LINE_RUN_TEXT).tagName).toBe('CODE');
   });
 
+  it('has one filled Done in the footer and Copy right under the well', () => {
+    renderCard(vi.fn().mockResolvedValue(undefined));
+    const footerButtons = document.querySelectorAll('[data-command-line-footer] button');
+    expect(footerButtons).toHaveLength(1);
+    expect(footerButtons[0].textContent).toBe(COPY.done);
+    const well = document.querySelector('[data-command-line-text]')!;
+    expect(well.nextElementSibling?.querySelector('[data-command-line-copy]')).toBeTruthy();
+    expect(well.className).toContain('bg-inset');
+    expect(well.className).toContain('select-all');
+  });
+
+  it('keeps the idle label reserved after a copy', async () => {
+    renderCard(vi.fn().mockResolvedValue(undefined));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: COPY.copy }));
+    });
+    const label = screen.getByRole('button', { name: COPY.copied }).querySelector('[data-reserve]')!;
+    expect(label.getAttribute('data-reserve')).toBe(COPY.copy);
+  });
+
   it('copies exactly the command once and reads Copied for two seconds', async () => {
     vi.useFakeTimers();
     const writeClipboard = vi.fn().mockResolvedValue(undefined);

@@ -71,10 +71,23 @@ describe('CommandLineResultsCard', () => {
   it('cannot open a file when the canvas is not ready, and says so', () => {
     const { onClose } = renderCard({ onOpenFile: null });
     const button = screen.getByRole('button', { name: 'Open File…' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('disabled')).toBe(false);
     fireEvent.click(button);
     expect(onClose).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-describedby')).toBe(screen.getByText('Open File is not ready yet.').id);
     expect(screen.getByText('Open File is not ready yet.')).toBeTruthy();
+  });
+
+  it('keeps the Copy label width reserved and the well selectable', async () => {
+    renderCard();
+    const label = screen.getByRole('button', { name: 'Copy the Command' }).querySelector('[data-reserve]')!;
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the Command' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy());
+    expect(label.getAttribute('data-reserve')).toBe(COPY.copy);
+    const well = document.querySelector('[data-project-command-line-results-command]')!;
+    expect(well.className).toContain('bg-inset');
+    expect(well.className).toContain('select-all');
   });
 
   it('never shows or copies anything from a project', async () => {
