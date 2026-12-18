@@ -34,6 +34,11 @@ import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel'
 const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn(), unsavedEdit: vi.fn() }));
+// This device already has the object model: Run is not held for the model question (proven in its own test).
+vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
+  ...(await original<typeof import('@/ui/projects/away/objectModelAsk')>()),
+  objectModelReady: async () => true,
+}));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
