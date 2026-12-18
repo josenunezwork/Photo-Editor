@@ -7,7 +7,7 @@ import { GROUP_ENGINE_COPY } from './groupEngineCopy';
 const COUNTS = [0, 1, 2, 12, 256] as const;
 const NAMES = [null, 'Dark mug'] as const;
 const MONEY = '$1.40';
-const CAUSES: readonly GroupStopCause[] = ['person', 'not-right', 'two-failures', 'first-failed', 'approval-void'];
+const CAUSES: readonly GroupStopCause[] = ['person', 'not-right', 'two-failures', 'first-failed', 'approval-void', 'refused'];
 const VOIDS: readonly (GroupApprovalVoid | undefined)[] = [undefined, 'members-changed', 'recipients-changed', 'sent-changed',
   'limit-changed', 'connection-changed', 'words-changed', 'run-changed'];
 

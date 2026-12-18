@@ -38,6 +38,8 @@ class MadeSet {
   stops = 0;
   heads = new Map<string, string>();
   auto: (refId: string) => Settle = () => 'hold';
+  /** How the next startEngine refuses, as the controller can: silently, or with its allowance-spent error tiles. */
+  refuse: 'silent' | 'allowance' | null = null;
   private open = new Set<string>();
   private finish: (() => void) | null = null;
   private listeners = new Set<() => void>();
@@ -84,6 +86,13 @@ class MadeSet {
     const targets = this.tiles.filter(item => item.status === 'needs-engine' && !item.skipped && !item.engineTaskOpen);
     this.starts.push({ key: consentKey, sent: targets.map(item => item.projectRefId!) });
     if (this.engineRunning || consentKey !== KEY || targets.length === 0) return Promise.resolve();
+    const refuse = this.refuse;
+    this.refuse = null;
+    if (refuse === 'allowance') {
+      for (const target of targets) this.patch(target.projectRefId!, { status: 'error', engineRetry: false, note: 'Spent' });
+      this.emit();
+    }
+    if (refuse) return Promise.resolve();
     for (const target of targets) {
       this.open.add(target.projectRefId!);
       this.patch(target.projectRefId!, { engineTaskOpen: true });
@@ -421,6 +430,32 @@ describe('useGroupEngineRun', () => {
     expect(sent[0]).toBe(first);
     expect(spent).toEqual([expect.objectContaining({ settledMicros: 52_000, limitMicros: 1_400_000, photos: 5, ended: 'done', jobId: 'job-1' })]);
     expect(hook.result.current.card?.mostMicros).toBe(1_348_000);
+  });
+
+  it.each(['silent', 'allowance'] as const)('a first send the set refuses (%s) writes no sent row and says it was not taken', async refuse => {
+    const made = new MadeSet(refs(12));
+    made.refuse = refuse;
+    const sent: string[] = [];
+    const hook = mount(made, consentPlan(refs(12)), { sent: input => { sent.push(input.refId); }, spent: () => undefined });
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(made.startCount()).toBe(1);
+    expect(sent).toEqual([]);
+    expect(hook.result.current.card).toMatchObject({ stop: { cause: 'refused' }, notSent: 12, cameBack: 0, failed: 0 });
+  });
+
+  it('a rest batch the set refuses stops the run; only what really went has a sent row', async () => {
+    const made = new MadeSet(refs(6));
+    const sent: string[] = [];
+    const hook = mount(made, consentPlan(refs(6)), { sent: input => { sent.push(input.refId); }, spent: () => undefined });
+    const first = await approveAndShowFirst(made, hook);
+    made.refuse = 'silent';
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    expect(made.startCount()).toBe(2);
+    expect(sent).toEqual([first]);
+    expect(hook.result.current.card).toMatchObject({ stop: { cause: 'refused' }, notSent: 5 });
   });
 
   it('unmounting in first-shown drops the run; a new plan object starts at offered with nothing sent', async () => {
