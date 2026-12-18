@@ -30,6 +30,7 @@ import { askProjectRestState } from '@/ui/automation/agentRun/creative/partner/a
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   waiting: null as ProjectWaiting | null,
+  secondary: null as ProjectWaiting | null,
   states: new Map<string, ProjectPhotoResolvedLookState>(),
   /** Ordinals the full-size pass has passed; null when the pass does not measure the run. */
   passed: null as ReadonlySet<number> | null,
@@ -59,7 +60,7 @@ vi.mock('./catalogue-flow/catalogueKeepAllReady', () => ({
 }));
 vi.mock('./useProjectWaiting', async (original) => ({
   ...(await original<typeof import('./useProjectWaiting')>()),
-  useProjectWaiting: () => ({ waiting: mocks.waiting, secondaryWaiting: null, dismissNewPhotos: () => undefined }),
+  useProjectWaiting: () => ({ waiting: mocks.waiting, secondaryWaiting: mocks.secondary, dismissNewPhotos: () => undefined }),
 }));
 vi.mock('./useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('./useProjectPhotoLookStates')>()),
@@ -170,6 +171,7 @@ const bandButton = (name: RegExp) => [...(bandEl()?.querySelectorAll('button') ?
 beforeEach(() => {
   mocks.showToast.mockClear();
   mocks.waiting = null;
+  mocks.secondary = null;
   mocks.states = new Map();
   mocks.passed = null;
   mocks.keepCalls = [];
@@ -291,5 +293,28 @@ describe('after Keep with photos that need you left', () => {
     await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
     expect(band()).not.toContain('need a check');
     expect(document.querySelector('[data-project-detail] [data-catalogue-band-details]')).not.toBeNull();
+  });
+});
+
+describe('the band keeps the kept count while photos need you (re-look medium 3)', () => {
+  const checks = (count: number, jobId = 'job-1'): ProjectWaiting => ({ label: `${count.toString()} need a check`,
+    destination: { kind: 'review', jobId, section: 'checks' } });
+  it('checks left after a Keep, with the checks follow-up the page also holds: kept count, not the checks twice', async () => {
+    const keptIds = ids(10, 'k'), heldIds = ids(2, 'h');
+    project = projectOf([...keptIds, ...heldIds]);
+    mocks.states = new Map<string, ProjectPhotoResolvedLookState>([...keptIds.map(id => [id, 'kept'] as const), ...heldIds.map(id => [id, 'needs-check'] as const)]);
+    mocks.waiting = checks(2);
+    mocks.secondary = checks(2, 'job-0');
+    useAutomationJobsStore.setState({ jobs: [finishedRun([...keptIds, ...heldIds])] });
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('2 need you · 10 photos kept, not exported yet'));
+    expect(band()).not.toContain('need a check');
+  });
+  it('a finished run with nothing ready left: the need-you count and the kept count', async () => {
+    await mountBoard(0, 7, new Set(), 34);
+    mocks.secondary = { label: '7 need a check', destination: { kind: 'review', jobId: 'job-1', section: 'checks' } };
+    act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun([...mocks.states.keys()]), updatedAt: 8 }] }); });
+    await waitFor(() => expect(band()).toContain('7 need you · 34 photos kept, not exported yet'));
+    expect(band()).not.toContain('need a check');
   });
 });

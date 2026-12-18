@@ -29,6 +29,8 @@ export const CATALOGUE_BAND_COPY = {
   noLookNext: 'Next: open Looks… to give these photos one look.',
   showProposal: 'Suggest a Look',
   noLookDetail: 'Try it on a few first; nothing changes until you keep it.',
+  /** Results the person set aside, beside the band's other counts; the results line says it the same way. */
+  setAside: (count: number) => `${count.toString()} set aside`,
   /** Photos kept with a look, in Details' own word for them. */
   settled: (kept: number) => `${countNoun(kept, 'photo')} kept, not exported yet`,
   exportPhotos: 'Export Photos…',

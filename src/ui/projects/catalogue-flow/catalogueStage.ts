@@ -301,13 +301,19 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     const exported = exportRun && !exportRun.problem;
     // Checks left after a Keep, pinned on the grid: the line names them as the row's heading does, and keeps the kept count.
     const pinnedChecks = waitingStage(waiting) === 'checking' && (inputs.needYou ?? 0) > 0 ? inputs.needYou! : 0;
-    return exported
-      ? result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label)
-      : pinnedChecks > 0
-        ? result('checking', RESULT_GRID_COPY.needYou(pinnedChecks), waitingTone(waiting), primary,
-          secondaryWaiting?.label ?? left ?? importNote ?? (withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)), checks)
-        : result(waitingStage(waiting), pageCounts && ready === 0 ? RESULT_GRID_COPY.needYou(inputs.needYou ?? run.held) : waiting.label, waitingTone(waiting), primary,
-          secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    if (exported) return result(waitingStage(waiting), exportRun.label || COPY.exportFinished, waitingTone(waiting), primary, waiting.label);
+    if (pinnedChecks > 0 || (pageCounts && ready === 0)) {
+      // The headline is the grid's own need-you count, which already holds every photo a checks follow-up would name,
+      // so that follow-up would only repeat it ("2 need you · 2 need a check"). The line says what else is true: the
+      // results set aside and the photos kept, which a person with checks left must still see.
+      const setAside = inputs.setAside ?? 0;
+      const note = [(checks ? undefined : secondaryWaiting?.label) ?? left ?? importNote, setAside > 0 ? COPY.setAside(setAside) : null,
+        withLook > 0 ? COPY.settled(withLook) : deliveryNote(delivery)].filter(Boolean).join(' · ');
+      return result(pinnedChecks > 0 ? 'checking' : waitingStage(waiting), RESULT_GRID_COPY.needYou(pinnedChecks > 0 ? pinnedChecks : inputs.needYou ?? run!.held),
+        waitingTone(waiting), primary, note || undefined);
+    }
+    return result(waitingStage(waiting), waiting.label, waitingTone(waiting), primary,
+      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
   }
   if (exportRun?.problem) {
     return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
