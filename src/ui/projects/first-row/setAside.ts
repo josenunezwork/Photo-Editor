@@ -5,10 +5,12 @@
  * stays out of Keep, which is the safe side.
  */
 import type { Sha256Hex } from '@/lib/automation/core/digest';
-import { lookResultId } from '@/lib/automation/project/record/lookEvidenceAdapter';
 import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
 import type { LibraryProject } from '@/lib/library/types';
 import type { setHold } from '@/ui/projects/projectMethodReviewHolds';
+
+/** The id a look result has in the jobs database, as `lookResultId` writes it; spelled here so the page's static path holds no record code. */
+const lookResultId = (jobId: string, ordinal: number): string => `method:${jobId}:${ordinal}`;
 
 /** The project as both the holds store and the record key it: its id and the time it was made. */
 export type ProjectRecordHolder = Pick<LibraryProject, 'id' | 'createdAt'>;

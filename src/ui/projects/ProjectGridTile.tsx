@@ -95,6 +95,10 @@ export interface ProjectGridTileProps {
    * run, and carries no ready label until the draft has passed.
    */
   measuring?: boolean;
+  /** A control at the thumbnail's top-left (the run's "Not This One"), shown on hover, focus or selection like the details button. */
+  corner?: ReactNode;
+  /** The state word in place of the plain one (a set-aside result reads "Set aside", not "Held"). */
+  lookStateWord?: string;
 }
 
 /** Each look state's glyph hue (the glyph draws in `currentColor`): yellow needs a check, blue is a draft, grey is kept, fixed or held. */
@@ -225,8 +229,8 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  * the reason instead, cut to one line, with the full sentence on hover, and draws that reason in place of the dot (the
  * yellow already means "needs a check").
  */
-export function ProjectGridLookState({ state, reason, finished = false }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean }) {
-  const word = PROJECT_GRID_COPY.lookStates[state];
+export function ProjectGridLookState({ state, reason, finished = false, word: shownWord }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string }) {
+  const word = shownWord ?? PROJECT_GRID_COPY.lookStates[state];
   const held = state === 'needs-check' && reason ? reason : null;
   // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
   const [sawDot] = useState(!held);
@@ -240,9 +244,11 @@ export function ProjectGridLookState({ state, reason, finished = false }: { stat
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', holdReason = null, runState = 'none', finished = false, tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, holdReason = null, runState = 'none', finished = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
+  /** The state word in place of the plain one. */
+  lookStateWord?: string;
   /** Why a held photo needs a check, once read; the caption says "Needs a check" until then. */
   holdReason?: ProjectGridHoldReason | null;
   /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
@@ -284,7 +290,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
             </span>
           </span>
           {PROJECT_GRID_COPY.runStates[runState]}
-        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} /> : null}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} reason={holdReason} finished={finished} word={lookStateWord} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -329,7 +335,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false,
+  measuring = false, corner, lookStateWord,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -476,13 +482,15 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
+      {corner && !selectionMode ? <div className="absolute left-2 top-2 z-10 opacity-0 transition-opacity duration-150 ease-pro focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+        data-project-doc-corner={ref.id} style={selected ? { opacity: 1 } : undefined}>{corner}</div> : null}
       {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} holdReason={holdReason} runState={runState} finished={finished}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} holdReason={holdReason} runState={runState} finished={finished}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
