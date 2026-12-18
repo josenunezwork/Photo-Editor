@@ -78,6 +78,11 @@ export const CATALOGUE_BAND_COPY = {
    * Details' "This run" counts them in the same words.
    */
   leftAlone: (count: number) => `${count.toString()} left alone`,
+  /** The same, when the Export beside it sends them unchanged: the line then adds up to the Export's count. */
+  leftAloneExported: (count: number) => count === 1 ? '1 left alone goes out as the original' : `${count.toString()} left alone go out as originals`,
+  /** What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words. */
+  exportSplit: (kept: number, originals: number) =>
+    `${countNoun(kept, 'kept photo')} and ${countNoun(originals, 'original')}, as ${originals === 1 ? 'it is' : 'they are'}`,
   /** Muted beside the results line: the results are drafts until Keep. */
   nothingChangedYet: 'nothing in the project has changed yet',
   /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */

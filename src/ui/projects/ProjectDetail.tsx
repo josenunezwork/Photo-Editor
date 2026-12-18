@@ -2595,6 +2595,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     exportCount: deliverableExport.documents.length,
+    exportOriginals: deliverableExport.documents.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
+    ...(leftAloneCount > 0 ? { leftAloneInExport: deliverableExport.documents.filter(ref => leftAloneIds.has(ref.id)).length } : {}),
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2714,6 +2716,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
     summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+    originals: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
   } : null;
   const runQuickExport = () => {
     const kind = quickExportKind;

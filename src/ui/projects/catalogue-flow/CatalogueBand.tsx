@@ -396,6 +396,8 @@ export function CatalogueBeforeButton({ before }: Readonly<{ before: CatalogueBe
 export interface CatalogueQuickExport {
   readonly count: number;
   readonly summary: string;
+  /** Of `count`, the photos with no kept look, sent as they are: the button's hint and name say the split. */
+  readonly originals?: number;
 }
 
 /**
@@ -462,8 +464,11 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const quickLabel = !quick ? null : primary?.kind === 'export-changed' ? COPY.exportChangedNow(quick.count)
     : quickAgain ? COPY.exportAgainNow : COPY.exportNow(quick.count);
 
-  const button = primary && quick && quickLabel ? <Tooltip content={primaryDisabledReason} open={primaryDisabledReason === null ? false : undefined} side="top"><button type="button" className={fill}
-    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quick.summary), primaryDisabledReason)}
+  // An Export that sends originals beside the kept photos says so in its hint and name ("5 kept photos and 1 original").
+  const quickSplit = quick && quick.originals && quick.originals > 0 && quick.originals < quick.count ? COPY.exportSplit(quick.count - quick.originals, quick.originals) : null;
+  const quickHint = primaryDisabledReason ?? quickSplit;
+  const button = primary && quick && quickLabel ? <Tooltip content={quickHint} open={quickHint === null ? false : undefined} side="top"><button type="button" className={fill}
+    aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
     disabled={primaryDisabled}

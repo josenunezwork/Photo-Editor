@@ -135,6 +135,10 @@ export interface CatalogueStageInputs {
     readonly checkedWhenKept?: boolean } | null;
   /** Photos the look does not cover. Above 0, every stage whose button is an export says so on its second line. */
   readonly leftAlone?: number;
+  /** How many of `leftAlone` the band's Export sends (as the originals); when it is all of them the line says so. */
+  readonly leftAloneInExport?: number;
+  /** Photos the band's Export sends without a kept look (as they are); Ask says the split beside its Export. */
+  readonly exportOriginals?: number;
   /** The newest run still has results on this device: Details leads with what the run did and what the app does not look after. */
   readonly runSummary?: true;
   /**
@@ -225,7 +229,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     primary?: CataloguePrimary, note?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => {
     // No photo left alone goes out without the band saying so: the sentence leads the second line of every export.
     const noLook = leftAlone > 0 && (primary?.kind === 'export' || primary?.kind === 'export-changed')
-      ? COPY.leftAlone(leftAlone) : undefined;
+      ? inputs.leftAloneInExport === leftAlone ? COPY.leftAloneExported(leftAlone) : COPY.leftAlone(leftAlone) : undefined;
     const secondary = noLook && note ? `${noLook} · ${note}` : noLook ?? note;
     return {
       stage, headline, tone,

@@ -247,6 +247,21 @@ describe('the band and Ask name one Export count', () => {
     expect(ask.steps.find(step => step.kind === 'export')).toMatchObject({ count: 6, label: 'Export 6' });
     expect(ask.sentence).toContain('5 photos');
   });
+  it('says in words what Export 6 sends beside "5 photos kept": the line, the button\'s name and Ask (re-look medium 5)', async () => {
+    const runIds = ids(5, 'r');
+    project = projectOf([...runIds, 'a0']);
+    mocks.states = new Map(runIds.map(id => [id, 'kept']));
+    useAutomationJobsStore.setState({ jobs: [finishedRun(runIds)] });
+    const record = await import('@/lib/automation/project/record/index');
+    const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
+    await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone goes out as the original'));
+    const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
+    expect(exportButton.getAttribute('aria-label')).toContain('5 kept photos and 1 original, as it is');
+    const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
+    expect(ask.sentence).toBe('5 photos have this look. Export 6 is 5 kept photos and 1 original, as it is.');
+  });
 });
 
 describe('the band claims nothing changed only while nothing was kept', () => {
