@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { GHOST, RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
 import { SINCE_COPY as COPY } from './sinceCopy';
 
 // The need-you heading on the same grid sets the size and weight; these two read as its siblings.
@@ -44,7 +44,7 @@ export function KeptEarlierCaption({ count, exported, open, onToggle, controls }
     </h3>
     <button aria-controls={controls} aria-describedby={heading} aria-expanded={open} className={ACTION} data-away-action="kept-earlier"
       onClick={onToggle} type="button">
-      {open ? COPY.hide : COPY.show}
+      <span className={RESERVE_LABEL} data-reserve={open ? COPY.show : COPY.hide}>{open ? COPY.hide : COPY.show}</span>
     </button>
   </div>;
 }

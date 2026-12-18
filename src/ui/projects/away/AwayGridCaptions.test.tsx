@@ -51,6 +51,13 @@ it('says whether the kept photos are folded, and which part of the page the butt
   expect(screen.getByRole('button', { name: 'Hide' }).getAttribute('aria-expanded')).toBe('true');
 });
 
+it('reserves the other word, so Show and Hide take the same width', () => {
+  const view = render(<KeptEarlierCaption count={12} onToggle={vi.fn()} open={false} />);
+  expect(screen.getByRole('button', { name: 'Show' }).querySelector('[data-reserve]')?.getAttribute('data-reserve')).toBe('Hide');
+  view.rerender(<KeptEarlierCaption count={12} onToggle={vi.fn()} open />);
+  expect(screen.getByRole('button', { name: 'Hide' }).querySelector('[data-reserve]')?.getAttribute('data-reserve')).toBe('Show');
+});
+
 it('reaches both actions from the keyboard, as real buttons', async () => {
   const onLookThrough = vi.fn();
   const onToggle = vi.fn();
