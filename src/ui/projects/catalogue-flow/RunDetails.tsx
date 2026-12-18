@@ -52,7 +52,7 @@ export function NotLookedAfter({ input }: Readonly<{ input: RunDetailsInput }>) 
         </ul> : <p data-run-details-short="true">{[...phrases.slice(0, NAMED).map((phrase, index) => index === 0 ? sentenceCase(phrase) : phrase),
           COPY.andMore(more)].join(' · ')}</p>}
       </div>
-      {more > 0 ? <button type="button" className={`${GHOST} -mt-1.5`} aria-expanded={open} aria-controls={body} aria-describedby={heading}
+      {more > 0 ? <button type="button" className={`${GHOST} -mt-1`} aria-expanded={open} aria-controls={body} aria-describedby={heading}
         data-run-details-show="true" onClick={() => { setOpen(value => !value); }}>{open ? COPY.showLess : COPY.show}</button> : null}
     </div>
   </section>;
