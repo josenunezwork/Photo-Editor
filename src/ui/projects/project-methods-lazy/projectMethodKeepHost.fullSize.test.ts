@@ -4,8 +4,10 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
-import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
+import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { startProjectRecordSession } from '@/ui/projects/useProjectRecord';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { ProjectMethodKeepWork } from './projectMethodKeep.worker';
 import { onFullSizeResult, projectMethodKeepPorts, type ProjectMethodFullSizeResult } from './projectMethodKeepHost';
@@ -75,4 +77,33 @@ it('stops telling a listener once it is removed', async () => {
   off();
   await reviewRasterWith(null);
   expect(told).toEqual([]);
+});
+
+it('gives Keep the same raster at once while the page\'s record session listens and its work never ends (bar G)', async () => {
+  const quiet = await reviewRasterWith(null);
+  const s = await methodJobTestSetup();
+  const job = (await s.database.loadItemWithJob('method-job', 0)).job!;
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'succeeded' } as AutomationJobRecord] });
+  const never = new Promise<never>(() => undefined);
+  const record = { lookRunFactsFromScope: () => ({}), projectRecord: () => ({}), catchUpLookRunItem: vi.fn(() => never), catchUpLookRun: vi.fn(() => never) };
+  const pieces = { record, jobs: {}, catalog: { LOCAL_METHOD_IMPLEMENTATION_DIGEST: 'x' }, head: {}, plan: {} };
+  const session = startProjectRecordSession(() => s.project, 'method-job', () => undefined,
+    (async () => pieces) as unknown as Parameters<typeof startProjectRecordSession>[3]);
+  try {
+    // The session registers itself with the keep host on a later task; its first record work then never ends.
+    await vi.waitFor(async () => {
+      await reviewRasterWith(null);
+      expect(record.catchUpLookRunItem).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 'method-job', 0,
+        expect.objectContaining({ onlyWhenKept: true }));
+    });
+    // Keep after Keep still has its raster at once, the same as with no listener.
+    for (let i = 0; i < 3; i += 1) {
+      const started = performance.now();
+      expect(await reviewRasterWith(null)).toEqual(quiet);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    }
+  } finally {
+    session.stop();
+    useAutomationJobsStore.setState({ jobs: [] });
+  }
 });
