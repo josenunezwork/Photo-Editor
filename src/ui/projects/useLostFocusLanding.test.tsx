@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LOST_FOCUS_WAIT_MS, useLostFocusLanding } from './useLostFocusLanding';
+import { LOST_FOCUS_SETTLE_MS, LOST_FOCUS_WAIT_MS, useLostFocusLanding } from './useLostFocusLanding';
 
 afterEach(() => { cleanup(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
@@ -27,8 +27,10 @@ function page() {
   const get = (selector: string) => root.querySelector<HTMLElement>(selector)!;
   return { root, outside, get, band: get('[data-catalogue-band]') };
 }
-/** Mutation records are delivered after the current task's microtasks. */
-const settle = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
+/** Mutation records are delivered after the current task's microtasks, and the landing looks a moment after them. */
+const settle = () => new Promise<void>(resolve => { setTimeout(resolve, LOST_FOCUS_SETTLE_MS + 20); });
+/** Long enough for the change to be seen, too short for the landing to have looked. */
+const seen = () => new Promise<void>(resolve => { setTimeout(resolve, 0); });
 
 describe('useLostFocusLanding', () => {
   it('lands on the band when the pressed control takes its own line away', async () => {
@@ -68,16 +70,28 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).toBe(redrawn);
 
     // Lost again, and this time nothing returns in time.
-    const now = vi.spyOn(Date, 'now');
-    const start = Date.now();
     redrawn.remove();
     await settle();
-    now.mockReturnValue(start + LOST_FOCUS_WAIT_MS + 1);
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(Date.now() + LOST_FOCUS_WAIT_MS + 1);
     const late = redrawn.cloneNode() as HTMLElement;
     root.prepend(late);
     await settle();
     expect(document.activeElement).toBe(document.body);
     now.mockRestore();
+  });
+
+  it('leaves the first turn to a control that places focus itself when it goes', async () => {
+    const { get, band } = page();
+    get('[data-put-back]').focus();
+    get('[data-line]').remove();
+    await seen();
+    // Not yet: an Undo that goes hands focus to a photo in this moment, and must not find it already moved.
+    expect(document.activeElement).toBe(document.body);
+    get('[data-project-photo-target="d"]').focus();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-project-photo-target="d"]'));
+    expect(document.activeElement).not.toBe(band);
   });
 
   it('lands after a dialog closes only when the control that opened it has gone', async () => {
