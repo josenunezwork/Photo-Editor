@@ -1401,6 +1401,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const row = rows.find(candidate => candidate.ordinal === activeInspectorOrdinal);
     if (row) lastInspectorRefId.current = row.documentRefId;
   }, [activeInspectorOrdinal, markReadySeen, rows]);
+  // Keep All Ready names the count it would keep: the passing results not held that the record lets join, by the same
+  // read the press makes (which reads again, so a later change still wins). Until this read answers, it names the unheld.
+  const unheldPassingKey = passing.filter(ordinal => !held.has(ordinal)).join(',');
+  const joinReadKey = `${jobId}|${unheldPassingKey}|${seenReady.size.toString()}`;
+  const [joinablePassing, setJoinablePassing] = useState<{ readonly key: string; readonly count: number } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const ordinals = unheldPassingKey ? unheldPassingKey.split(',').map(Number) : [];
+    void import('@/lib/automation/project/keepJoin/keepJoin')
+      .then(({ keepJoinOrdinals }) => keepJoinOrdinals({ id: project.id, createdAt: project.createdAt }, jobId, ordinals))
+      .then(joined => { if (current) setJoinablePassing({ key: joinReadKey, count: joined.length }); }, () => undefined);
+    return () => { current = false; };
+  }, [jobId, joinReadKey, project.createdAt, project.id, unheldPassingKey]);
+  const keepPassingCount = joinablePassing?.key === joinReadKey ? joinablePassing.count
+    : unheldPassingKey ? unheldPassingKey.split(',').length : 0;
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];
@@ -2189,9 +2204,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button>
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-            disabled={busy || bandKeeping !== null || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
             onClick={event => keepAllReady(event.currentTarget)} type="button">
-            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(passing.length)}
+            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
