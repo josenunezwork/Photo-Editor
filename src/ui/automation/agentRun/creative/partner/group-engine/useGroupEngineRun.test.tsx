@@ -22,7 +22,7 @@ function tile(refId: string, ordinal: number): AskSetTileView {
   };
 }
 
-type Settle = 'ok' | 'fail' | 'question' | 'hold';
+type Settle = 'ok' | 'fail' | 'question' | 'draft-only' | 'hold';
 
 /**
  * A made set with the controller's rules that matter here: startEngine sends every queued, un-skipped tile with no
@@ -101,6 +101,8 @@ class MadeSet {
   settle(refId: string, how: Exclude<Settle, 'hold'>): void {
     if (!this.open.delete(refId)) return;
     if (how === 'ok') this.patch(refId, { engineDraft: true, afterUrl: `blob:result-${refId}` });
+    // As the controller does: the draft lands with no picture; the picture comes later, from an async preview.
+    else if (how === 'draft-only') this.patch(refId, { engineDraft: true, afterUrl: null });
     else if (how === 'fail') this.patch(refId, { status: 'error', engineTaskOpen: false, engineRetry: true });
     else this.patch(refId, { engineQuestion: { text: 'Which one?', intentRevision: 1 } });
     if (this.open.size === 0) this.end();
@@ -164,6 +166,12 @@ async function approveAndShowFirst(made: MadeSet, hook: Mounted, how: Exclude<Se
   await waitFor(() => expect(made.startCount()).toBe(1));
   const first = made.starts[0]!.sent[0]!;
   await act(async () => { made.settle(first, how); });
+  if (how === 'ok') {
+    // The card's picture of the first result loaded: what lets the rest go.
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
+    act(() => { hook.result.current.firstShown(`blob:result-${first}`); });
+    expect(hook.result.current.card?.first?.shown).toBe(true);
+  }
   return first;
 }
 
@@ -227,6 +235,50 @@ describe('useGroupEngineRun', () => {
     expect(made.tiles.filter(item => item.status === 'needs-engine' && !item.skipped && !item.engineTaskOpen)).toEqual([]);
     expect(hook.result.current.card?.phase).toBe(how === 'ok' ? 'first-shown' : how === 'fail' ? 'stopped' : 'first-sending');
     if (how === 'fail') expect(made.stops).toBe(1);
+  });
+
+  it('a first result whose picture arrives late: no release until the picture exists and was reported shown', async () => {
+    const made = new MadeSet(refs(6));
+    const hook = mount(made, consentPlan(refs(6)));
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    const first = made.starts[0]!.sent[0]!;
+    await act(async () => { made.settle(first, 'draft-only'); });
+    // The result exists: the run is at first-shown, but nothing is on screen yet.
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
+    expect(hook.result.current.card?.first).toMatchObject({ resultUrl: null, shown: false });
+    act(() => { hook.result.current.firstShown('blob:anything'); });
+    act(() => { hook.result.current.release(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(made.startCount()).toBe(1);
+    expect(hook.result.current.card?.phase).toBe('first-shown');
+    // The picture arrives; a report for another picture is not this one.
+    await act(async () => { made.patch(first, { afterUrl: `blob:result-${first}` }); made.emit(); });
+    expect(hook.result.current.card?.first).toMatchObject({ resultUrl: `blob:result-${first}`, shown: false });
+    act(() => { hook.result.current.firstShown('blob:other'); });
+    act(() => { hook.result.current.release(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(made.startCount()).toBe(1);
+    // Shown: now, and only now, the rest may go.
+    act(() => { hook.result.current.firstShown(`blob:result-${first}`); });
+    expect(hook.result.current.card?.first?.shown).toBe(true);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    expect(hook.result.current.card?.phase).toBe('rest-sending');
+  });
+
+  it('a draft while the first is still out is not yet back', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+    const first = made.starts[0]!.sent[0]!;
+    // An in-between candidate with its picture, while the engine is still working on it.
+    await act(async () => { made.patch(first, { engineDraft: true, afterUrl: `blob:middle-${first}` }); made.emit(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(hook.result.current.card?.phase).toBe('first-sending');
+    await act(async () => { made.settle(first, 'ok'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
   });
 
   it('release sends the rest two at a time on the same key; every call finds at most two queued members', async () => {
@@ -306,6 +358,7 @@ describe('useGroupEngineRun', () => {
     await waitFor(() => expect(made.startCount()).toBe(1));
     act(() => { made.add('photo-13'); });
     await waitFor(() => expect(hook.result.current.card?.phase).toBe('first-shown'));
+    act(() => { hook.result.current.firstShown(hook.result.current.card!.first!.resultUrl!); });
     act(() => { hook.result.current.release(); });
     await waitFor(() => expect(made.startCount()).toBeGreaterThan(2));
     act(() => { made.add('photo-14'); });

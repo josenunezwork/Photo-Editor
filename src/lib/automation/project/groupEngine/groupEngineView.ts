@@ -20,7 +20,11 @@ export interface GroupEngineCardView {
   readonly mostMicros: number | null;
   /** Why Approve is not offered. */
   readonly refusal: GroupApprovalRefusal | null;
-  readonly first: (GroupEngineMemberView & { readonly resultUrl: string | null }) | null;
+  /**
+   * `resultUrl` is the first result's picture once it exists; `shown` is true only after the card reported that this
+   * exact picture loaded on screen. "Send the Other N" waits for `shown`, never for the result alone.
+   */
+  readonly first: (GroupEngineMemberView & { readonly resultUrl: string | null; readonly shown: boolean }) | null;
   readonly cameBack: number;
   readonly failed: number;
   readonly notSent: number;

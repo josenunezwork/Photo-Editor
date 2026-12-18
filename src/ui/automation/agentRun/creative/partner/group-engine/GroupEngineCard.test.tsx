@@ -32,7 +32,7 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
     wholePhotos: true,
     mostMicros: 1_400_000,
     refusal: null,
-    first: list[0] ? { ...list[0], resultUrl: 'blob:first-result' } : null,
+    first: list[0] ? { ...list[0], resultUrl: 'blob:first-result', shown: true } : null,
     cameBack: 0,
     failed: 0,
     notSent: list.length,
@@ -43,7 +43,8 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
 }
 
 function mount(view: GroupEngineCardView) {
-  const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view'>;
+  const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(),
+    onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view'>;
   const mounted = render(<GroupEngineCard view={view} {...handlers} />);
   return { ...mounted, handlers };
 }
@@ -201,6 +202,46 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     expect(handlers.onApprove).not.toHaveBeenCalled();
   });
 
+  it('a result that exists is not a picture shown: no Send the Other N until the picture loaded and the driver took it', () => {
+    const first = members(12)[0]!;
+    const { handlers, rerender } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11,
+      first: { ...first, resultUrl: 'blob:first-result', shown: false } }));
+    expect(screen.queryByRole('button', { name: /^Send the Other/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open at Full Size' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Showing it…');
+    fireEvent.load(screen.getByRole('img', { name: 'Dark mug' }));
+    expect(handlers.onFirstShown.mock.calls).toEqual([['blob:first-result']]);
+    // Loaded, but until the driver has taken the report the rest still cannot be released from here.
+    expect(screen.queryByRole('button', { name: /^Send the Other/ })).toBeNull();
+    rerender(<GroupEngineCard view={makeView({ phase: 'first-shown', cameBack: 1, notSent: 11,
+      first: { ...first, resultUrl: 'blob:first-result', shown: true } })} {...handlers} />);
+    expect(screen.getByRole('button', { name: 'Send the Other 11' })).toBeTruthy();
+  });
+
+  it('a picture that fails to load says so and offers only to show it again or to stop', () => {
+    const first = members(12)[0]!;
+    const { handlers } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11,
+      first: { ...first, resultUrl: 'blob:first-result', shown: false } }));
+    fireEvent.error(screen.getByRole('img', { name: 'Dark mug' }));
+    expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture could not be shown.');
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Try Showing It Again', 'Stop Here']);
+    fireEvent.click(screen.getByRole('button', { name: 'Try Showing It Again' }));
+    const again = screen.getByRole('img', { name: 'Dark mug' });
+    expect(again.getAttribute('src')).toBe('blob:first-result');
+    fireEvent.load(again);
+    expect(handlers.onFirstShown.mock.calls).toEqual([['blob:first-result']]);
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+  });
+
+  it('a result with no picture yet says so and offers only Stop Here, even if a stale shown flag came with it', () => {
+    const first = members(12)[0]!;
+    const { handlers } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: null, shown: true } }));
+    expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture is not ready to show yet.');
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Stop Here']);
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+  });
+
   it('uses the singular when one other photo is left', () => {
     mount(makeView({ phase: 'first-shown', members: members(2), cameBack: 1, notSent: 1 }));
     expect(screen.getByText('The other one has not been sent.')).toBeTruthy();
@@ -212,6 +253,8 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     ['offered', { recipients: null }],
     ['offered', { refusal: 'too-many-members' }],
     ['first-sending', { notSent: 11 }],
+    ['first-shown', { cameBack: 1, notSent: 11, first: { ...members(12)[0]!, resultUrl: 'blob:first-result', shown: false } }],
+    ['first-shown', { cameBack: 1, notSent: 11, first: { ...members(12)[0]!, resultUrl: null, shown: false } }],
     ['rest-sending', { cameBack: 5, notSent: 5, spentMicros: 420_000 }],
     ['done', { cameBack: 12, notSent: 0, spentMicros: 840_000 }],
     ['stopped', { cameBack: 3, notSent: 9, stop: { cause: 'not-right' } }],

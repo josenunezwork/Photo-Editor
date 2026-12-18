@@ -39,8 +39,10 @@ export interface GroupEngineRun {
   readonly board: GroupEngineBoardView | null;
   /** Call only from the card's button handler. */
   readonly approve: () => void;
-  /** "Send the Other N". Call only from the card's button handler. */
+  /** "Send the Other N". Call only from the card's button handler; refused until `firstShown` reported the picture. */
   readonly release: () => void;
+  /** The card's picture of the first result loaded on screen. Call only from that image's load handler. */
+  readonly firstShown: (url: string) => void;
   readonly stopHere: (cause: 'person' | 'not-right') => void;
   /** Leaves the photos queued and unsent; the card closes. Acts before approval and after the run ended. */
   readonly notNow: () => void;
@@ -64,16 +66,19 @@ interface Box {
   readonly run: GroupRunState;
   readonly refusal: GroupApprovalRefusal | null;
   readonly closed: boolean;
+  /** The first result's picture the card reported loaded, for this run. */
+  readonly shownUrl: string | null;
 }
 
 type BoxEvent =
   | { readonly type: 'reset'; readonly plan: AskProjectRepeatPlan | null }
   | { readonly type: 'run'; readonly event: GroupRunEvent }
   | { readonly type: 'refused'; readonly refusal: GroupApprovalRefusal }
+  | { readonly type: 'shown'; readonly url: string }
   | { readonly type: 'close' };
 
 function startBox(plan: AskProjectRepeatPlan | null): Box {
-  return { plan, run: GROUP_RUN_START, refusal: null, closed: false };
+  return { plan, run: GROUP_RUN_START, refusal: null, closed: false, shownUrl: null };
 }
 
 function boxReducer(box: Box, event: BoxEvent): Box {
@@ -86,6 +91,8 @@ function boxReducer(box: Box, event: BoxEvent): Box {
     }
     case 'refused':
       return box.run.phase === 'offered' ? { ...box, refusal: event.refusal } : box;
+    case 'shown':
+      return box.run.phase === 'first-shown' ? { ...box, shownUrl: event.url } : box;
     case 'close':
       return { ...box, closed: true };
   }
@@ -134,14 +141,18 @@ function offeredMembers(
   return members;
 }
 
-/** A member's outcome from its tile; null while it is out or waits on the person's answer to the engine. */
+/**
+ * A member's outcome from its tile; null while it is out or waits on the person's answer to the engine. A draft
+ * while the run is still out may be an in-between candidate, so it counts only once the run has ended (or the set
+ * presented it as ready). Coming back says a result exists, not that its picture was shown: see `firstShown`.
+ */
 function outcomeOf(tile: AskSetTileView | undefined, runEnded: boolean): 'came-back' | 'failed' | null {
-  if (tile && (tile.status === 'kept' || tile.engineDraft)) return 'came-back';
+  if (tile && (tile.status === 'kept' || tile.status === 'ready')) return 'came-back';
   if (tile?.status === 'error') return 'failed';
   if (!runEnded) return null;
   // The engine asked the person something: only their answer moves this photo on.
   if (tile?.engineQuestion || tile?.engineWholePhotoQuestion) return null;
-  return 'failed';
+  return tile?.engineDraft ? 'came-back' : 'failed';
 }
 
 function sentSoFar(run: GroupRunState): ReadonlySet<string> {
@@ -182,8 +193,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const governing = plan?.needsConsent === true;
   const [tick, setTick] = useState(0);
 
-  const latest = useRef({ input, run, tick });
-  useLayoutEffect(() => { latest.current = { input, run, tick }; });
+  const latest = useRef({ input, run, tick, shownUrl: box.shownUrl });
+  useLayoutEffect(() => { latest.current = { input, run, tick, shownUrl: box.shownUrl }; });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -224,16 +235,26 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     })();
   }, [stillOffered]);
 
-  const release = useCallback(() => {
+  const firstShown = useCallback((url: string) => {
     const { input: now, run: current } = latest.current;
+    if (current.phase !== 'first-shown' || !current.first || !current.approval || !url) return;
+    if (tileOf(now.set.view.tiles, current.approval.facts.projectId, current.first)?.afterUrl === url) dispatch({ type: 'shown', url });
+  }, []);
+
+  const release = useCallback(() => {
+    const { input: now, run: current, shownUrl } = latest.current;
     const approval = current.approval;
-    if (current.phase !== 'first-shown' || !approval || busy.current) return;
+    if (current.phase !== 'first-shown' || !approval || !current.first || busy.current) return;
+    // The rest go only after the person saw the first: its picture as it is now, reported loaded by the card.
+    const firstUrl = tileOf(now.set.view.tiles, approval.facts.projectId, current.first)?.afterUrl ?? null;
+    if (firstUrl === null || shownUrl !== firstUrl) return;
     busy.current = true;
     void (async () => {
       try {
         const holds = await approvalStillHolds(approval, factsNow(approval, current, now.set.view.tiles, now.engineCost, now.headKeyOf),
           sentSoFar(current));
-        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown') return;
+        if (!mounted.current || latest.current.run.approval !== approval || latest.current.run.phase !== 'first-shown'
+          || latest.current.shownUrl !== firstUrl) return;
         dispatch({ type: 'run', event: holds.ok ? { type: 'release' } : { type: 'stop', cause: 'approval-void', why: holds.why } });
       } finally {
         busy.current = false;
@@ -373,7 +394,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const outcomes = [...run.outcomes.values()];
   // Results that arrive after a stop are not run outcomes, but the person still sees them come back.
   const lateBack = run.phase === 'stopped'
-    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), false) === 'came-back').length : 0;
+    ? run.inFlight.filter(refId => outcomeOf(tileOf(tiles, cardProject, refId), !engineRunning) === 'came-back').length : 0;
   const cameBack = outcomes.filter(outcome => outcome === 'came-back').length + lateBack;
   const firstTile = run.first ? tileOf(tiles, cardProject, run.first) : undefined;
   const spend = set.view.engineSpend;
@@ -387,7 +408,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     wholePhotos: approval ? approval.facts.wholePhotos : engineCost?.imageServiceEnabled === true,
     mostMicros: mostMicros(limit, spend),
     refusal: approval ? null : box.refusal ?? (members.length === 0 ? 'no-members' : missingGroupEngineFact(engineCost)),
-    first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null } : null,
+    first: run.first ? { ...memberView(tiles, cardProject, run.first), resultUrl: firstTile?.afterUrl ?? null,
+      shown: Boolean(firstTile?.afterUrl) && box.shownUrl === firstTile?.afterUrl } : null,
     cameBack,
     failed: outcomes.filter(outcome => outcome === 'failed').length,
     notSent: approval ? notSent(run).length : members.length,
@@ -397,5 +419,5 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const board: GroupEngineBoardView | null = !governing || !plan ? null
     : { projectId: plan.projectId, jobId: plan.jobId, phase: run.phase, count: members.length, cameBack };
   const locked = governing && (run.phase === 'first-sending' || run.phase === 'first-shown' || run.phase === 'rest-sending');
-  return { governing, locked, card, board, approve, release, stopHere, notNow, openFirst };
+  return { governing, locked, card, board, approve, release, firstShown, stopHere, notNow, openFirst };
 }
