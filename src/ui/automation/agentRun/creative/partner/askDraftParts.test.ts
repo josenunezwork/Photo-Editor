@@ -29,6 +29,14 @@ describe('askDraftParts', () => {
     ]);
   });
 
+  it('names a brightening with its small contrast headroom as one part, not two', () => {
+    const brighter = graph([{ kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: 280, contrastPermille: -10 }]);
+    expect(askDraftParts(brighter).map(part => part.name)).toEqual(['Brighter +28%']);
+    // A contrast change of its own beside the brightening is still its own part.
+    const both = graph([{ kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: 280, contrastPermille: -120 }]);
+    expect(askDraftParts(both).map(part => part.name)).toEqual(['Brighter +28%', 'Contrast −12%']);
+  });
+
   it('preserves request order when operations arrive in a different sequence', () => {
     const draft = graph([
       { kind: 'vignette', instanceId: 'op-vig', scope: whole, vignettePermille: -200 },
