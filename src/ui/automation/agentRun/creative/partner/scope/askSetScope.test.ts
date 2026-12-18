@@ -1,0 +1,507 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  askActiveScope,
+  askPlace,
+  bindAskSet,
+  judgeAskSet,
+  type AskScopeFacts,
+  type AskSetBinding,
+  type AskSetCloseReason,
+  type AskSetKeepReason,
+  type AskSetRequest,
+  type AskSetVia,
+  type AskShownPhoto,
+} from './askSetScope';
+
+// Two projects and four photos: the photo a beside set was started on, another photo of its project, a photo of the
+// other project, and a photo of no project.
+const P = 'project-p';
+const Q = 'project-q';
+type PhotoName = 'd1' | 'd2' | 'q1' | 'u1';
+const PHOTO_PROJECT: Readonly<Record<PhotoName, string | null>> = { d1: P, d2: P, q1: Q, u1: null };
+const link = (documentId: string | null): { readonly projectId: string } | undefined => {
+  const projectId = documentId === null ? null : PHOTO_PROJECT[documentId as PhotoName] ?? null;
+  return projectId === null ? undefined : { projectId };
+};
+const shownOf = (name: PhotoName | null): AskShownPhoto =>
+  name === null ? { kind: 'none' } : { kind: 'photo', documentId: name, projectId: PHOTO_PROJECT[name] };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The oracle: the shipped decisions, copied from `resolveLiveSetProjectId` (askSetProjectScope), `resolveAskScope` (askSetProjectScope), the scope watcher and
+// the binding lines of `runPreparation` (useAskSetController), and `targetMatches` (AskSetRuntime). Inputs keep the
+// shipped names. Deleted with the last known-wrong row, once a target rule set replaces `as-shipped`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+function oracleResolveLiveSetProjectId(input: {
+  readonly hubOpen: boolean; readonly hasOpenPhoto: boolean; readonly explicitProjectScopeId: string | null;
+  readonly linkedProjectId: string | null; readonly hubProjectId: string | null; readonly startedInProjectScope: boolean;
+}): string | null {
+  if (input.hasOpenPhoto && !input.hubOpen) {
+    if (input.startedInProjectScope) return null;
+    return input.explicitProjectScopeId ?? input.linkedProjectId;
+  }
+  return input.explicitProjectScopeId ?? input.linkedProjectId ?? input.hubProjectId;
+}
+
+function oracleResolveAskScope(input: {
+  readonly hasOpenPhoto: boolean; readonly hubOpen?: boolean; readonly projectScopeId?: string | null;
+  readonly hubProjectId?: string | null; readonly lastProjectScope?: 'tabs' | 'project' | 'selection' | null;
+}): 'photo' | 'tabs' | 'project' | 'selection' {
+  if (input.hasOpenPhoto && !input.hubOpen) return 'photo';
+  if (input.projectScopeId || input.hubProjectId) return input.lastProjectScope ?? 'project';
+  return 'photo';
+}
+
+interface OracleWorld {
+  // Stores, as the hooks observe them.
+  readonly observedScopeId: string | null;
+  readonly observedDocId: string | null;
+  readonly observedHubOpen: boolean;
+  readonly observedIsolated: boolean;
+  readonly observedHubAskTransient: boolean;
+  readonly observedHubProjectId: string | null;
+  readonly liveProjectIds: ReadonlySet<string>;
+  // The controller's refs.
+  readonly transientLeaseDepth: number;
+  readonly stableLinkedProjectId: string | null;
+  readonly sessionProjectId: string | null;
+  readonly sessionStartedInProject: boolean;
+  readonly repeatBesideDocId: string | null;
+  readonly scopeRef: 'tabs' | 'project' | 'selection';
+  // The runtime's view state ("any tile busy, Keep All, a 100% view loading").
+  readonly viewBusy: boolean;
+}
+
+/** The controller's scope layout effect; the idle branch only relabels, so it never retires. */
+function oracleControllerRetires(w: OracleWorld): boolean {
+  const intent = 'live';
+  const transient = w.transientLeaseDepth > 0 || w.observedIsolated || w.observedHubAskTransient;
+  let stableLinked = w.stableLinkedProjectId;
+  if (!transient) {
+    stableLinked = w.observedDocId ? link(w.observedDocId)?.projectId ?? null : null;
+  }
+  const boundProjectId = w.sessionProjectId;
+  const besideDocId = w.repeatBesideDocId;
+  if (boundProjectId !== null && !transient && besideDocId !== null && !w.observedHubOpen && w.observedDocId !== null
+    && w.observedDocId !== besideDocId && link(w.observedDocId)?.projectId !== boundProjectId) {
+    return true;
+  } else if (boundProjectId !== null) {
+    const targetId = oracleResolveLiveSetProjectId({
+      hubOpen: transient ? true : w.observedHubOpen,
+      hasOpenPhoto: !transient && w.observedDocId !== null,
+      explicitProjectScopeId: w.observedScopeId,
+      linkedProjectId: stableLinked,
+      hubProjectId: w.observedHubProjectId,
+      startedInProjectScope: w.sessionStartedInProject,
+    });
+    const exists = w.liveProjectIds.has(boundProjectId);
+    if (targetId !== boundProjectId || !exists) return true;
+  } else if (w.scopeRef === 'tabs' && intent !== null && w.observedScopeId !== null) {
+    return true;
+  }
+  return false;
+}
+
+/** The runtime's `targetMatches`, for a live set (`view.open`). */
+function oracleRuntimeRetires(w: OracleWorld): boolean {
+  const view = { scope: w.scopeRef, projectId: w.sessionProjectId };
+  const effectiveScopeId = w.observedScopeId;
+  const hubProjectId = w.observedHubProjectId;
+  const transientWork = w.viewBusy || w.observedHubAskTransient || w.observedIsolated;
+  const linkedProjectId = w.observedDocId ? link(w.observedDocId)?.projectId ?? null : null;
+  const liveTargetProjectId = effectiveScopeId ?? linkedProjectId ?? hubProjectId;
+  const targetMatches = view.scope === 'tabs'
+    ? effectiveScopeId === null
+    : view.projectId !== null && (transientWork
+      ? (effectiveScopeId === null || effectiveScopeId === view.projectId) && (hubProjectId === null || hubProjectId === view.projectId)
+      : liveTargetProjectId === view.projectId);
+  return !targetMatches;
+}
+
+/** The binding lines of `runPreparation`. The chosen scope is the request's, or the tabs with no project. */
+function oracleBind(w: OracleWorld, request: AskSetRequest) {
+  const openDoc = w.observedDocId === null ? null : { id: w.observedDocId };
+  const editorState = { hubOpen: w.observedHubOpen };
+  const projectScopeId = w.observedScopeId;
+  const linkedProjectId = openDoc ? link(openDoc.id)?.projectId ?? null : null;
+  const only = request.offerProjectId === undefined ? null : { projectId: request.offerProjectId };
+  const activeProjectId = only ? only.projectId : oracleResolveLiveSetProjectId({
+    hubOpen: editorState.hubOpen,
+    hasOpenPhoto: openDoc !== null,
+    explicitProjectScopeId: projectScopeId,
+    linkedProjectId,
+    hubProjectId: w.observedHubProjectId,
+    startedInProjectScope: false,
+  });
+  const project = activeProjectId && w.liveProjectIds.has(activeProjectId) ? { id: activeProjectId } : null;
+  const chosenScope = request.scope === 'tabs' || project === null ? 'tabs' : request.scope;
+  const startedBesideOpenPhoto = openDoc !== null && !editorState.hubOpen && chosenScope !== 'tabs'
+    && (Boolean(only) || (project !== null && linkedProjectId === project.id));
+  const startedInProjectScope = chosenScope !== 'tabs'
+    && Boolean((projectScopeId && !startedBesideOpenPhoto) || editorState.hubOpen || openDoc === null);
+  const besideDocId = startedBesideOpenPhoto ? openDoc.id : null;
+  return {
+    scope: chosenScope,
+    sessionProjectId: chosenScope === 'tabs' ? null : (project?.id ?? null),
+    sessionStartedInProject: startedInProjectScope,
+    repeatBesideDocId: besideDocId,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The product of facts. The three holds are kept apart because the two watchers combine them differently:
+// the controller's own lease depth, a store lease or isolation (both watchers), and the runtime's view state.
+// ---------------------------------------------------------------------------------------------------------------------
+
+interface World {
+  readonly hubOpen: boolean;
+  readonly hubPage: string | null;
+  readonly remembered: string | null;
+  readonly shown: PhotoName | null;
+  readonly seated: string | null;
+  readonly ownLease: boolean;
+  readonly storeHold: boolean;
+  readonly viewBusy: boolean;
+  readonly settledLinked: string | null | 'none-recorded';
+  readonly pLive: boolean;
+}
+
+function factsOf(w: World): AskScopeFacts {
+  const transient = w.ownLease || w.storeHold;
+  return {
+    hubOpen: w.hubOpen,
+    hubPageProjectId: w.hubPage,
+    hubRememberedProjectId: w.remembered,
+    shown: shownOf(w.shown),
+    seatedProjectId: w.seated,
+    transient,
+    runtimeTransient: w.viewBusy || w.storeHold,
+    settled: w.settledLinked === 'none-recorded' ? null : {
+      hubOpen: false, hubPageProjectId: null, hubRememberedProjectId: w.remembered, seatedProjectId: w.seated,
+      shown: w.settledLinked === null ? { kind: 'photo', documentId: 'u1', projectId: null }
+        : { kind: 'photo', documentId: w.settledLinked === P ? 'd1' : 'q1', projectId: w.settledLinked },
+    },
+    liveProjectIds: new Set(w.pLive ? [P, Q] : [Q]),
+  };
+}
+
+function oracleWorldOf(w: World, binding: AskSetBinding): OracleWorld {
+  return {
+    observedScopeId: w.seated,
+    observedDocId: w.shown,
+    observedHubOpen: w.hubOpen,
+    observedIsolated: w.storeHold,
+    observedHubAskTransient: false,
+    observedHubProjectId: w.remembered,
+    liveProjectIds: new Set(w.pLive ? [P, Q] : [Q]),
+    transientLeaseDepth: w.ownLease ? 1 : 0,
+    stableLinkedProjectId: w.settledLinked === 'none-recorded' ? null : w.settledLinked,
+    sessionProjectId: binding.kind === 'tabs' ? null : binding.projectId,
+    sessionStartedInProject: binding.kind === 'project' && binding.origin === 'hub',
+    repeatBesideDocId: binding.kind === 'project' ? binding.besideDocumentId : null,
+    scopeRef: binding.kind === 'tabs' ? 'tabs' : 'project',
+    viewBusy: w.viewBusy,
+  };
+}
+
+function* worlds(): Generator<World> {
+  const hubs: { hubOpen: boolean; hubPage: string | null; remembered: string | null }[] = [];
+  for (const remembered of [null, P, Q]) {
+    hubs.push({ hubOpen: false, hubPage: null, remembered }, { hubOpen: true, hubPage: null, remembered });
+    if (remembered !== null) hubs.push({ hubOpen: true, hubPage: remembered, remembered });
+  }
+  const flags = [false, true];
+  for (const hub of hubs) for (const shown of [null, 'd1', 'd2', 'q1', 'u1'] as const) for (const seated of [null, P, Q])
+    for (const ownLease of flags) for (const storeHold of flags) for (const viewBusy of flags) for (const pLive of flags) {
+      const settled: World['settledLinked'][] = ownLease || storeHold ? ['none-recorded', null, P, Q] : ['none-recorded'];
+      for (const settledLinked of settled) yield { ...hub, shown, seated, ownLease, storeHold, viewBusy, settledLinked, pLive };
+    }
+}
+
+const LIVE_BINDINGS: readonly AskSetBinding[] = [
+  { kind: 'tabs' },
+  { kind: 'project', projectId: P, origin: 'hub', besideDocumentId: null, via: 'typed' },
+  { kind: 'project', projectId: P, origin: 'beside-photo', besideDocumentId: 'd1', via: 'offer' },
+];
+
+const REQUESTS: readonly AskSetRequest[] = [
+  { via: 'typed', scope: 'project' },
+  { via: 'typed', scope: 'selection' },
+  { via: 'typed', scope: 'tabs' },
+  { via: 'scope-change', scope: 'project' },
+  { via: 'offer', scope: 'project', offerProjectId: P },
+  { via: 'offer', scope: 'selection', offerProjectId: Q },
+];
+
+const describeWorld = (w: World) => JSON.stringify(w);
+
+describe('as-shipped rules agree with the shipped watchers on every combination of facts', () => {
+  it('closes a live set exactly when either watcher would retire it', () => {
+    let cells = 0;
+    const disagreements: string[] = [];
+    for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
+      cells += 1;
+      const oracle = oracleWorldOf(w, binding);
+      const expected = oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle);
+      const verdict = judgeAskSet(binding, factsOf(w), 'as-shipped');
+      if ((verdict.action === 'close') !== expected) disagreements.push(`${binding.kind}/${binding.kind === 'project' ? binding.origin : ''} ${describeWorld(w)}`);
+    }
+    expect(cells).toBeGreaterThan(6000);
+    expect(disagreements.slice(0, 5)).toEqual([]);
+  });
+
+  it('binds a new set exactly as runPreparation does', () => {
+    const disagreements: string[] = [];
+    for (const w of worlds()) for (const request of REQUESTS) {
+      const shipped = oracleBind(oracleWorldOf(w, { kind: 'tabs' }), request);
+      const binding = bindAskSet(factsOf(w), request, 'as-shipped');
+      const got = binding.kind === 'tabs'
+        ? { scope: 'tabs', sessionProjectId: null, sessionStartedInProject: false, repeatBesideDocId: null }
+        : { scope: request.scope, sessionProjectId: binding.projectId, sessionStartedInProject: binding.origin === 'hub', repeatBesideDocId: binding.besideDocumentId };
+      if (JSON.stringify(got) !== JSON.stringify(shipped)) disagreements.push(`${JSON.stringify(request)} ${describeWorld(w)}`);
+    }
+    expect(disagreements.slice(0, 5)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Properties.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Where binding a set and judging it in the same state closes it at once, under the as-shipped rules:
+ * - a project request typed beside a photo that is not of Ask's seated project (the stale seat binds, the photo shown
+ *   then closes it as a hub set);
+ * - a tabs set while Ask is seated on a project (its own watcher closes it on the next render);
+ * - an offer under a photo of its project while Ask is seated on another project (the seat outranks the photo; the
+ *   host hides the photo under any seat, so by reading no offer renders there);
+ * - and, under a hold, the watchers reading a frozen or a different set of facts than the binding did.
+ */
+function expectedSelfClose(w: World, request: AskSetRequest): string | null {
+  const transient = w.ownLease || w.storeHold;
+  const binding = bindAskSet(factsOf(w), request);
+  if (binding.kind === 'tabs') return w.seated !== null ? 'tabs-under-a-seat' : null;
+  if (!transient && !w.viewBusy && w.shown !== null && !w.hubOpen && request.offerProjectId === undefined
+    && w.seated !== null && PHOTO_PROJECT[w.shown] !== w.seated) return 'stale-seat-beside-other-photo';
+  if (!transient && !w.viewBusy && request.offerProjectId !== undefined && w.seated !== null && w.seated !== request.offerProjectId) {
+    return 'offer-under-a-foreign-seat';
+  }
+  if (transient || w.viewBusy) return 'bound-outside-the-hold';
+  return null;
+}
+
+/** The offer renders only under a kept photo of its project, shown in the editor; typed requests come from anywhere. */
+function requestReachable(w: World, request: AskSetRequest): boolean {
+  if (request.offerProjectId === undefined) return true;
+  return !w.hubOpen && w.shown !== null && PHOTO_PROJECT[w.shown] === request.offerProjectId;
+}
+
+describe('binding and judging in the same state', () => {
+  it('keeps the new set, except in the listed known-wrong families', () => {
+    const unexpected: string[] = [];
+    const families = new Map<string, number>();
+    for (const w of worlds()) for (const request of REQUESTS) {
+      if (!requestReachable(w, request)) continue;
+      const facts = factsOf(w);
+      const verdict = judgeAskSet(bindAskSet(facts, request), facts);
+      const family = expectedSelfClose(w, request);
+      if (verdict.action === 'close') {
+        if (family === null) unexpected.push(`${JSON.stringify(request)} ${describeWorld(w)} ${verdict.reason}`);
+        else families.set(family, (families.get(family) ?? 0) + 1);
+      } else if (family !== null && family !== 'bound-outside-the-hold') {
+        unexpected.push(`kept but listed ${family}: ${JSON.stringify(request)} ${describeWorld(w)}`);
+      }
+    }
+    expect(unexpected.slice(0, 5)).toEqual([]);
+    // Rows 5 and 6 of the state table, and three families the design's table does not list.
+    expect([...families.keys()].sort()).toEqual(['bound-outside-the-hold', 'offer-under-a-foreign-seat', 'stale-seat-beside-other-photo', 'tabs-under-a-seat']);
+  });
+
+  it('never closes a new set bound outside a hold in any other state', () => {
+    for (const w of worlds()) {
+      if (w.ownLease || w.storeHold || w.viewBusy || w.seated !== null || !w.pLive) continue;
+      for (const request of REQUESTS) {
+        if (!requestReachable(w, request)) continue;
+        const facts = factsOf(w);
+        expect(judgeAskSet(bindAskSet(facts, request), facts).action, `${JSON.stringify(request)} ${describeWorld(w)}`).toBe('keep');
+      }
+    }
+  });
+});
+
+describe('the verdict does not read how a set was asked for', () => {
+  it('gives the same verdict for typed, offer and scope-change bindings', () => {
+    for (const w of worlds()) for (const binding of LIVE_BINDINGS) {
+      if (binding.kind !== 'project') continue;
+      const verdicts = (['typed', 'offer', 'scope-change'] as const).map(via => judgeAskSet({ ...binding, via }, factsOf(w)));
+      expect(verdicts[1]).toEqual(verdicts[0]);
+      expect(verdicts[2]).toEqual(verdicts[0]);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The state table: one row per cell the pure rule decides, with today's outcome. A known-wrong row also records the
+// intended action, which differs from today's; fixing a cell under a new rule set flips it.
+// ---------------------------------------------------------------------------------------------------------------------
+
+type Status = 'ok' | 'untested' | 'known-wrong' | 'undefined' | 'inconsistent' | 'host-unreachable';
+type Expect = { readonly action: 'keep'; readonly reason: AskSetKeepReason } | { readonly action: 'close'; readonly reason: AskSetCloseReason };
+
+const BASE: World = {
+  hubOpen: false, hubPage: null, remembered: null, shown: null, seated: null,
+  ownLease: false, storeHold: false, viewBusy: false, settledLinked: 'none-recorded', pLive: true,
+};
+const at = (patch: Partial<World>): World => ({ ...BASE, ...patch });
+const HUB_SET: AskSetBinding = LIVE_BINDINGS[1]!;
+const BESIDE_SET: AskSetBinding = LIVE_BINDINGS[2]!;
+
+interface Row {
+  /** `row<N>-<column>`: N is the row of the design's state table, the column is typed, offer, hub or beside. */
+  readonly id: string;
+  readonly world: World;
+  /** A cell that starts a set: the request, the binding it makes, and the verdict in the same state. */
+  readonly start?: { readonly request: AskSetRequest; readonly binding: AskSetBinding };
+  /** A cell where a live set arrives: the set. */
+  readonly live?: AskSetBinding;
+  readonly expect: Expect;
+  readonly status: Status;
+  /** Known-wrong and undefined rows: the action the design's target rules intend. */
+  readonly intended?: 'keep' | 'close';
+}
+
+const typed: AskSetRequest = { via: 'typed', scope: 'project' };
+const besideOn = (documentId: PhotoName, projectId: string, via: AskSetVia): AskSetBinding =>
+  ({ kind: 'project', projectId, origin: 'beside-photo', besideDocumentId: documentId, via });
+const hubOn = (projectId: string): AskSetBinding => ({ kind: 'project', projectId, origin: 'hub', besideDocumentId: null, via: 'typed' });
+
+const ROW1 = at({ hubOpen: true, hubPage: P, remembered: P, seated: P });
+const ROW2 = at({ shown: 'd1' });
+const ROW3 = at({ shown: 'd1', seated: P });
+const ROW4 = at({ shown: 'u1' });
+const ROW5 = at({ shown: 'u1', seated: P });
+const ROW6 = at({ shown: 'q1', seated: P });
+const ROW7 = at({ shown: 'q1' });
+const ROW8 = at({ hubOpen: true, remembered: P, seated: P });
+const ROW9 = at({ hubOpen: true, remembered: P });
+const ROW11 = at({ hubOpen: true, hubPage: Q, remembered: Q });
+const ROW12 = at({ hubOpen: true, hubPage: Q, remembered: Q, shown: 'd1' });
+const ROW15 = at({ shown: 'd1', seated: P, remembered: P, storeHold: true, viewBusy: true, settledLinked: P });
+
+const ROWS: readonly Row[] = [
+  { id: 'row1-typed', world: ROW1, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
+  { id: 'row1-hub', world: ROW1, live: HUB_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'ok' },
+  { id: 'row1-beside', world: { ...ROW1, shown: 'd1' }, live: BESIDE_SET, expect: { action: 'keep', reason: 'project-page' }, status: 'untested' },
+
+  { id: 'row2-typed', world: ROW2, start: { request: typed, binding: besideOn('d1', P, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
+  { id: 'row2-offer', world: ROW2, start: { request: { via: 'offer', scope: 'project', offerProjectId: P }, binding: besideOn('d1', P, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
+  { id: 'row2-hub', world: ROW2, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  { id: 'row2-beside', world: at({ shown: 'd2' }), live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
+
+  { id: 'row3-typed', world: ROW3, start: { request: typed, binding: besideOn('d1', P, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
+  { id: 'row3-offer', world: ROW3, start: { request: { via: 'offer', scope: 'project', offerProjectId: P }, binding: besideOn('d1', P, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'host-unreachable' },
+  { id: 'row3-hub', world: ROW3, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  { id: 'row3-beside', world: at({ shown: 'd2', seated: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
+
+  { id: 'row4-typed', world: ROW4, start: { request: typed, binding: { kind: 'tabs' } }, expect: { action: 'keep', reason: 'tabs' }, status: 'untested' },
+  { id: 'row4-hub', world: ROW4, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row4-beside', world: ROW4, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
+
+  { id: 'row5-typed', world: ROW5, start: { request: typed, binding: hubOn(P) }, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'known-wrong', intended: 'keep' },
+  { id: 'row5-hub', world: ROW5, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row5-beside', world: ROW5, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-no-project' }, status: 'ok' },
+
+  { id: 'row6-typed', world: ROW6, start: { request: typed, binding: hubOn(P) }, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'known-wrong', intended: 'keep' },
+  { id: 'row6-hub', world: ROW6, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row6-beside', world: ROW6, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'ok' },
+
+  { id: 'row7-typed', world: ROW7, start: { request: typed, binding: besideOn('q1', Q, 'typed') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
+  { id: 'row7-offer', world: ROW7, start: { request: { via: 'offer', scope: 'project', offerProjectId: Q }, binding: besideOn('q1', Q, 'offer') }, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'untested' },
+  { id: 'row7-hub', world: ROW7, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'ok' },
+  { id: 'row7-beside', world: ROW7, live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'untested' },
+
+  { id: 'row8-typed', world: ROW8, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined', intended: 'keep' },
+  { id: 'row8-hub', world: ROW8, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+  { id: 'row8-beside', world: ROW8, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+
+  { id: 'row9-typed', world: ROW9, start: { request: typed, binding: hubOn(P) }, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'undefined' },
+  { id: 'row9-tabs', world: ROW9, live: { kind: 'tabs' }, expect: { action: 'keep', reason: 'tabs' }, status: 'undefined' },
+
+  { id: 'row10-hub-remembered-p', world: at({ remembered: P }), live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+  { id: 'row10-hub-nothing', world: BASE, live: HUB_SET, expect: { action: 'close', reason: 'nothing-names-project' }, status: 'undefined', intended: 'keep' },
+  { id: 'row10-beside-remembered-p', world: at({ remembered: P }), live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'ok' },
+  { id: 'row10-beside-nothing', world: BASE, live: BESIDE_SET, expect: { action: 'close', reason: 'nothing-names-project' }, status: 'undefined', intended: 'keep' },
+  { id: 'row10-beside-remembered-q', world: at({ remembered: Q }), live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
+
+  { id: 'row11-hub', world: ROW11, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },
+  { id: 'row11-beside', world: ROW11, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'ok' },
+
+  { id: 'row12-hub', world: ROW12, live: HUB_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'known-wrong', intended: 'close' },
+  { id: 'row12-beside', world: ROW12, live: BESIDE_SET, expect: { action: 'keep', reason: 'nothing-shown' }, status: 'known-wrong', intended: 'close' },
+
+  { id: 'row13-hub', world: at({ hubOpen: true, hubPage: P, remembered: P, pLive: false }), live: HUB_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
+  { id: 'row13-beside', world: at({ shown: 'd1', pLive: false }), live: BESIDE_SET, expect: { action: 'close', reason: 'project-gone' }, status: 'ok' },
+
+  { id: 'row14-hub', world: ROW3, live: HUB_SET, expect: { action: 'close', reason: 'photo-opened-over-hub-set' }, status: 'inconsistent', intended: 'keep' },
+  { id: 'row14-beside', world: ROW3, live: BESIDE_SET, expect: { action: 'keep', reason: 'photo-of-project' }, status: 'ok' },
+
+  { id: 'row15-hub', world: ROW15, live: HUB_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok' },
+  { id: 'row15-beside', world: ROW15, live: BESIDE_SET, expect: { action: 'keep', reason: 'own-work' }, status: 'ok' },
+  { id: 'row15-hub-remembered-q', world: { ...ROW15, remembered: Q }, live: HUB_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
+  { id: 'row15-beside-remembered-q', world: { ...ROW15, remembered: Q }, live: BESIDE_SET, expect: { action: 'close', reason: 'other-project-page' }, status: 'undefined', intended: 'keep' },
+  // The controller alone holds (its own lease); the runtime, not holding, reads the live facts and closes.
+  { id: 'row15-beside-own-lease-q-photo', world: at({ shown: 'q1', ownLease: true, settledLinked: P }), live: BESIDE_SET, expect: { action: 'close', reason: 'photo-of-other-project' }, status: 'undefined', intended: 'keep' },
+
+  // Not in the design's table: a tabs request ("all open photos") while Ask is seated on a project.
+  { id: 'extra-tabs-under-a-seat', world: ROW3, start: { request: { via: 'typed', scope: 'tabs' }, binding: { kind: 'tabs' } }, expect: { action: 'close', reason: 'seated-on-project' }, status: 'known-wrong', intended: 'keep' },
+];
+
+/** Cells of the design's table the pure rule does not decide: the host, the remount or the group run decides them. */
+const CELLS_OUTSIDE_THE_RULE: Readonly<Record<string, string>> = {
+  'row1-offer': 'the host hides the open photo under a scope, so no offer renders',
+  'row4-typed-one-tab': 'the host offers no set for a single tab',
+  'row9-visibility': 'the host hides the review with the hub open and no scope',
+  'row16': 'what the group card and the board show after a retire',
+  'row17': 'a real remount of the runtime restarts its request',
+  'row18': 'a hot reload runs the controller teardown at once',
+};
+
+describe('the state table, under the as-shipped rules', () => {
+  it.each(ROWS)('$id ($status)', row => {
+    const facts = factsOf(row.world);
+    let binding: AskSetBinding;
+    if (row.start) {
+      binding = bindAskSet(facts, row.start.request);
+      expect(binding).toEqual(row.start.binding);
+    } else {
+      binding = row.live!;
+    }
+    expect(judgeAskSet(binding, facts)).toEqual(row.expect);
+    // The oracle says the same for the row.
+    const oracle = oracleWorldOf(row.world, binding);
+    expect(oracleControllerRetires(oracle) || oracleRuntimeRetires(oracle)).toBe(row.expect.action === 'close');
+    if (row.status === 'known-wrong') expect(row.intended).not.toBe(row.expect.action);
+  });
+
+  it('names every row of the design table once, here or outside the rule', () => {
+    const rowsCovered = new Set([...ROWS.map(row => row.id), ...Object.keys(CELLS_OUTSIDE_THE_RULE)].map(id => /^row(\d+)/.exec(id)?.[1]));
+    for (let n = 1; n <= 18; n += 1) expect(rowsCovered.has(String(n)), `row ${n}`).toBe(true);
+    expect(new Set(ROWS.map(row => row.id)).size).toBe(ROWS.length);
+  });
+});
+
+describe('askPlace and askActiveScope', () => {
+  it('reads the hub page first, then the photo in the editor, else nowhere', () => {
+    expect(askPlace(factsOf(ROW12))).toEqual({ kind: 'project-page', projectId: Q });
+    expect(askPlace(factsOf(ROW6))).toEqual({ kind: 'photo', documentId: 'q1', projectId: Q });
+    expect(askPlace(factsOf(ROW8))).toEqual({ kind: 'nowhere', seatedProjectId: P });
+  });
+
+  it('says what resolveAskScope says in every state', () => {
+    for (const w of worlds()) for (const last of [null, 'tabs', 'project', 'selection'] as const) {
+      const shipped = oracleResolveAskScope({ hasOpenPhoto: w.shown !== null, hubOpen: w.hubOpen, projectScopeId: w.seated, hubProjectId: w.remembered, lastProjectScope: last });
+      expect(askActiveScope(factsOf(w), last), describeWorld(w)).toBe(shipped);
+    }
+  });
+});

@@ -474,6 +474,14 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
   });
 
+  it('keeps the pure Ask set scope rule in the host chunk, not the set chunk', () => {
+    // The host and the set controller will both read it; pinned to `agent-ask-set`, opening Ask would load the set.
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askSetScope.ts', mode))
+        .toBe('agent-run');
+    }
+  });
+
   it('defers the series review screens until a series opens while Activity keeps the controller registry', () => {
     const series = '/project/src/ui/automation/agentRun/creative/partner/series';
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
