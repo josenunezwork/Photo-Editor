@@ -31,12 +31,6 @@ vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports,
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
-// The record's "Keep N" answer, read at the press; by default every passing photo may join.
-const everyOrdinal = async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals;
-const joined = vi.hoisted(() => vi.fn(async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals));
-// The record's answer the page keeps up to date (`useKeepJoin`); by default it cannot tell, which keeps as before.
-const readJoin = vi.hoisted(() => vi.fn(async (): Promise<unknown> => { throw new Error('no record'); }));
-vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined, readKeepJoin: readJoin }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const IDS = ['a', 'b', 'c'];
@@ -65,7 +59,7 @@ beforeEach(async () => {
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
     plan: { projectMethod: { versionJson, targets: IDS.map(documentRefId => ({ documentRefId })) } } } as unknown as AutomationJobRecord] });
 });
-afterEach(() => { cleanup(); document.querySelectorAll('footer').forEach(footer => footer.remove()); vi.restoreAllMocks(); keep.mockReset(); joined.mockReset().mockImplementation(everyOrdinal); localStorage.removeItem(HOLD_KEY); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { cleanup(); document.querySelectorAll('footer').forEach(footer => footer.remove()); vi.restoreAllMocks(); keep.mockReset(); localStorage.removeItem(HOLD_KEY); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('does not count a held photo as ready, before or after Keep All Ready', async () => {
   const footer = renderReview();
@@ -100,42 +94,4 @@ it('does not count a held photo as ready, before or after Keep All Ready', async
   expect(nav.queryByRole('link', { name: 'Ready (1)' })).toBeNull();
   expect(card('a').getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem(HOLD_KEY)!)).toEqual({ v: 1, jobs: { job: [{ ordinal: 0, documentRefId: 'a' }] } });
-});
-
-it('Keep Passing names and keeps only the passing photos the record lets join, read again at the press', async () => {
-  // The record says photo b was set aside on the page (or waits for a look): it stays out of the bulk keep and its count.
-  joined.mockImplementation(async (_project, _jobId, ordinals) => ordinals.filter(ordinal => ordinal !== 1));
-  const footer = renderReview();
-  await screen.findByRole('region', { name: COPY.readySection(3) });
-  keep.mockImplementationOnce(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
-  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(2) });
-  expect(footer.queryByRole('button', { name: COPY.keepPassing(3) })).toBeNull();
-  await waitFor(() => expect((keepAll as HTMLButtonElement).disabled).toBe(false));
-  joined.mockClear();
-  fireEvent.click(keepAll);
-  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
-  expect(joined).toHaveBeenCalledWith(project, 'job', [0, 1, 2]);
-  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
-});
-
-it('Keep Passing is refused when the record lets none of the passing photos join', async () => {
-  joined.mockImplementation(async () => []);
-  const footer = renderReview();
-  await screen.findByRole('region', { name: COPY.readySection(3) });
-  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(0) });
-  expect((keepAll as HTMLButtonElement).disabled).toBe(true);
-});
-
-it('Keep Passing reads its count again when the record answers anew (a set-aside made on the page)', async () => {
-  let answer: (value: unknown) => void = () => undefined;
-  readJoin.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
-  const footer = renderReview();
-  await screen.findByRole('region', { name: COPY.readySection(3) });
-  expect(await footer.findByRole('button', { name: COPY.keepPassing(3) })).toBeTruthy();
-  // Photo b is set aside on the page; the record's next answer makes the button read again and name 2.
-  joined.mockImplementation(async (_project, _jobId, ordinals) => ordinals.filter(ordinal => ordinal !== 1));
-  await waitFor(() => expect(readJoin).toHaveBeenCalled());
-  answer({ status: 'ready', join: new Set([0, 2]), openEach: new Set(), held: new Set([1]) });
-  expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
-  readJoin.mockReset().mockImplementation(async () => { throw new Error('no record'); });
 });

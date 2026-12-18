@@ -45,6 +45,9 @@ export const SCHEDULE_RUN_COPY = {
   detailLocalValue: 'Nothing uploaded',
   detailOpenLabel: 'App stays open at run time',
   detailOpenValue: 'Or use catch-up',
+  detailScopeLabel: 'Applies to every photo',
+  detailScopeValue: (photoCount: number): string =>
+    photoCount > 0 ? countNoun(photoCount, 'photo') : 'Current project',
   supportIdsHeading: 'Schedule references',
   row: (look: string, when: string, state: ScheduledRunState): string => `${look} · ${when} · ${SCHEDULE_RUN_COPY.state(state)}`,
   state: (state: ScheduledRunState): string => {

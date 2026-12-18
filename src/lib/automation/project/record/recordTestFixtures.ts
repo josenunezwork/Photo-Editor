@@ -67,11 +67,4 @@ export const EVENT_EXAMPLES: { readonly [T in RecordEventV1['type']]: Extract<Re
   'draft-evicted': { ...base, actor: 'run', refId: 'ref-1', jobId: null, type: 'draft-evicted', resultId: 'r', outputDigest: H('d'), maskDigest: null, bytesFreed: 1024 },
   'draft-rebuilt': { ...base, actor: 'run', refId: 'ref-1', jobId: null, type: 'draft-rebuilt', resultId: 'r', same: true },
   'legacy-copied': { ...base, actor: 'import', refId: null, jobId: null, type: 'legacy-copied', from: 'fix-ledger', rows: 12 },
-  sent: { ...base, actor: 'person', refId: 'ref-1', jobId: 'job-1', type: 'sent', approvalDigest: H('a'), sentTo: 'Image engine', whole: false, first: true },
-  spent: { ...base, actor: 'person', refId: null, jobId: 'job-1', type: 'spent', approvalDigest: H('a'), settledMicros: 840_000, limitMicros: 2_000_000, photos: 12, ended: 'done' },
-  exported: { ...base, actor: 'person', refId: 'ref-1', jobId: null, type: 'exported', receiptId: 'receipt-1', fileName: 'one.png', fileDigest: H('a'), fileByteLength: 10, contentKey: null },
-  'export-finished': {
-    ...base, actor: 'person', refId: null, jobId: null, type: 'export-finished', receiptId: 'receipt-1', destination: 'folder', outcome: 'completed',
-    inProject: 2, asked: 1, written: 1, failed: 0, notReached: 0, leftOut: 1, unhashed: 0,
-  },
 };

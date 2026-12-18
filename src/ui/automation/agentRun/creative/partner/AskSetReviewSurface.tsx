@@ -1,5 +1,5 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { createPortal } from 'react-dom';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -14,7 +14,6 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
@@ -67,8 +66,6 @@ export interface AskSetReviewSurfaceProps {
   readonly onAnswerEngineQuestion?: (tileId: string, question: NonNullable<AskSetTileView['engineQuestion']>, answer: string) => void;
   readonly onEnginePreviewPresented?: (tileId: string, url: string, candidateId: string) => void;
   readonly onClose: () => void;
-  /** A group sent to the image engine: while set, it is the set's only engine approval and its own prompt is not drawn. */
-  readonly groupCard?: ReactNode;
 }
 
 type PhotoPoint = { readonly x: number; readonly y: number };
@@ -594,7 +591,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onAnswerEngineQuestion,
     onEnginePreviewPresented,
     onClose,
-    groupCard,
   } = props;
   const headingId = useId();
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
@@ -795,7 +791,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
 
       {!awaitingEngineDrafts && view.scope !== 'tabs' ? <p id={`${headingId}-fidelity`} className={view.fidelity === 'flattened' ? 'shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'}>{ASK_SET_COPY.renderedMeaning}</p> : null}
 
-      {view.tiles.some(tile => tile.engineDraft && tile.status === 'ready') ? <p data-ask-set-engine-keep="true" className="shrink-0 border-b border-border bg-panel px-3 py-1.5 text-[11px] leading-4 text-secondary">{KEEP_JOIN_COPY.engineOpenEach}</p> : null}
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
       {savedLook?.intent === view.intent ? <p role="status" className="px-3 py-2 text-[12px] text-primary">{LOOK_COPY.saved(savedLook.name)}</p> : null}
 
@@ -808,15 +803,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
       ) : null}
 
-      {/* The group card is its own strip (border, fill and padding), so it sits here bare rather than inside the cost strip. */}
-      {groupCard ?? null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
-      {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
+      {(engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
           data-ask-set-engine-cost="true"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2 text-[12px]"
         >
-          {!groupCard && engineWords && !view.engineStarted ? <div className="grid gap-0.5">
+          {engineWords && !view.engineStarted ? <div className="grid gap-0.5">
             <p className="text-primary">{engineStatus ? <>
               {COPY.engineNotice(engineWords)}{' '}
               {!setupOpen || canReviewEngine ? <>{engineState === 'origin-refused' ? engineStatus.label : engineStatus.sentence}{' '}</> : null}
@@ -833,7 +826,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               ) : null}
             </> : null}
           </div> : null}
-          {groupCard || !engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
+          {!engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : engineCost && canReviewEngine ? (
             <button
@@ -852,7 +845,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
-          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
+          {confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
             <p>{COPY.engineRecipient(engineCost.recipients)}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}

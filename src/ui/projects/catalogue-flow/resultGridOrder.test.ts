@@ -4,8 +4,9 @@ import { resultBeforeKey, resultGridOrder, resultGridShown, resultNeedsYou } fro
 
 const run = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const ordinal = (id: string) => { const at = run.indexOf(id); return at < 0 ? undefined : at; };
-const order = (photos: string[], states: Record<string, ProjectPhotoResolvedLookState>) =>
-  resultGridOrder({ photos, idOf: id => id, states: new Map(Object.entries(states)), runOrdinal: ordinal });
+const order = (photos: string[], states: Record<string, ProjectPhotoResolvedLookState>, difference?: Record<string, number>) =>
+  resultGridOrder({ photos, idOf: id => id, states: new Map(Object.entries(states)), runOrdinal: ordinal,
+    difference: difference ? new Map(Object.entries(difference)) : undefined });
 
 describe('resultGridOrder', () => {
   it('pins the photos that need the person first, in run order, whatever the grid sort', () => {
@@ -14,18 +15,12 @@ describe('resultGridOrder', () => {
     expect(result.order.slice(0, 3)).toEqual(['a', 'f', 'h']);
   });
 
-  it('has no "most changed first" order and no divider: ready photos come out as given, and a measured difference is not read', () => {
-    const photos = ['c', 'b', 'a', 'd'];
-    const states = new Map<string, ProjectPhotoResolvedLookState>(photos.map(id => [id, 'ready']));
-    // What the retired order read. Handed in through a widened input, it must change nothing.
-    const input = { photos, idOf: (id: string) => id, states, runOrdinal: ordinal, difference: new Map([['a', 0.2], ['b', 1.4], ['c', 0.2], ['d', 3]]), threshold: 1 };
-    const result = resultGridOrder<string>(input);
-    expect(result.ready).toEqual(photos);
-    expect(Object.keys(result).sort()).toEqual(['order', 'pinned', 'ready', 'rest']);
-    expect('dividerIndex' in result).toBe(false);
+  it('orders ready photos most changed first when a difference was measured, ties in the grid\'s order', () => {
+    const result = order(['c', 'b', 'a', 'd'], { a: 'ready', b: 'ready', c: 'ready', d: 'ready' }, { a: 0.2, b: 1.4, c: 0.2, d: 3 });
+    expect(result.ready).toEqual(['d', 'b', 'c', 'a']);
   });
 
-  it('keeps the person\'s sort for ready photos: results never shuffle the grid into run order', () => {
+  it('keeps the person\'s sort for ready photos when nothing was measured: results never shuffle the grid into run order', () => {
     // Newest first on the page (h … a); the run listed them a … h.
     const sorted = ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
     const allReady = order(sorted, Object.fromEntries(sorted.map(id => [id, 'ready' as const])));
@@ -35,6 +30,17 @@ describe('resultGridOrder', () => {
     // Only the photos that need the person move, to the front.
     expect(order(sorted, { ...Object.fromEntries(sorted.map(id => [id, 'ready' as const])), c: 'needs-check', f: 'held' }).order)
       .toEqual(['c', 'f', 'h', 'g', 'e', 'd', 'b', 'a']);
+  });
+
+  it('puts the divider at the first ready photo under the threshold, counting the pinned row', () => {
+    const result = order(['a', 'b', 'c', 'd', 'e'], { a: 'needs-check', b: 'ready', c: 'ready', d: 'ready', e: 'kept' }, { b: 2, c: 0, d: 0.5 });
+    expect(result.order).toEqual(['a', 'b', 'd', 'c', 'e']);
+    expect(result.dividerIndex).toBe(3);
+  });
+
+  it('draws no divider when every ready photo is big or every one is small', () => {
+    expect(order(['a', 'b'], { a: 'ready', b: 'ready' }, { a: 1, b: 2 }).dividerIndex).toBeNull();
+    expect(order(['a', 'b'], { a: 'ready', b: 'ready' }).dividerIndex).toBeNull();
   });
 
   it('puts kept, fixed, left-out and untouched photos last in their given order', () => {

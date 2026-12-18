@@ -12,8 +12,6 @@ export const PROJECT_GRID_COPY = {
     held: 'Held',
   },
   runStates: { waiting: 'Waiting', working: 'Working' },
-  /** After the state word on a result a remembered choice made (the same words as `USUAL_CHOICE_CAPTION`). */
-  usualChoice: 'Your usual choice',
   /** The caption of a held photo whose reason the grid can't name in a few words. */
   openToCheck: 'Open to check',
   openToCheckTooltip: 'Open this photo to see what needs a check.',

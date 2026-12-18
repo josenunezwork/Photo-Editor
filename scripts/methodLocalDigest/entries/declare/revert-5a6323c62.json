@@ -1,0 +1,13 @@
+{
+  "lane": "revert-5a6323c62",
+  "files": [
+    "src/lib/automation/generalImage/methodLibrary.ts",
+    "src/lib/automation/generalImage/methodTypes.ts",
+    "src/lib/automation/project/jobs/database.ts",
+    "src/lib/automation/project/jobs/projectMethodKeep.ts",
+    "src/lib/segmentation/salientObjectModel.ts",
+    "src/lib/segmentation/salientObjectModelFacts.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 5a6323c62 (Merge branch cx/mb-ps-program) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}

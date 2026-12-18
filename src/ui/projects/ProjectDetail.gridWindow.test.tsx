@@ -242,9 +242,6 @@ describe('project grid windowing with 2,000 photos', () => {
     renderLargeProject();
     await user.click(target('ref-1')!);
     expect(document.activeElement).toBe(target('ref-1'));
-    // The selection's lazy line (Leave Alone) arrives a moment later beside the grid; let it settle before tabbing, or a
-    // Tab can land on its button instead of re-entering the grid.
-    await screen.findByRole('button', { name: /^Leave Alone/u });
 
     // Row 0 sits in the overscan two rows above the viewport; leaving and Tabbing back must enter on visible row 2.
     scrollPaneTo(GRID_OFFSET + STRIDE * 2);

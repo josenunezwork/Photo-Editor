@@ -11,7 +11,7 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
-import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
@@ -28,7 +28,7 @@ import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
-import { requestProjectMethodReview, subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
+import { subscribeProjectMethodReview, subscribeProjectRunAutomation, takeProjectMethodReview, takeProjectRunAutomation } from './projectMethodsRequest';
 import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAutomationCopy';
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -127,40 +127,6 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectRecord } from './useProjectRecord';
-import { useKeepJoin } from './keep-join/useKeepJoin';
-import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
-import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
-import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
-import { COMMAND_LINE_MENU_COPY } from './command-line/commandLineMenuCopy';
-import { COMMAND_LINE_RESULTS_MENU_COPY } from './command-line-results/commandLineResultsMenuCopy';
-import { useRememberedChoices } from './useRememberedChoices';
-import { usualChoiceFirst } from './usualChoiceOrder';
-import type { ForgetOpening } from './remember/forgetRuntime';
-import type { RememberOfferV1, RememberedOverride } from '@/lib/automation/project/record/rememberLedger';
-import { KeptFilesLine } from './away/KeptFilesLine';
-import { keepAndSave } from './away/keptFiles';
-import { KEPT_FILES_COPY } from './away/keptFilesCopy';
-import { useObjectModelAsk } from './away/objectModelAsk';
-import { ReshotQuestion } from './away/ReshotQuestion';
-import { useReshotOutcome, useReshots } from './away/reshot';
-import { RoomLine, useRoom } from './away/RoomLine';
-import { awaySummary, newSince, sinceWords, useAwayStamp } from './away/since';
-import { SINCE_COPY } from './away/sinceCopy';
-import { settleUnattendedRuns, watchedFolderIdentity } from './away/unattended';
-import { UNATTENDED_COPY } from './away/unattendedCopy';
-import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { recheckWatchedFolder, useWatchedFolder } from './away/watchRuntime';
-import { openProjectHub } from '@/lib/shell/projectHub';
-import { NotThisOne } from './first-row/NotThisOne';
-import { SET_ASIDE_COPY } from './first-row/setAsideCopy';
-import { useFirstRow } from './first-row/useFirstRow';
-import { useSetAside } from './first-row/useSetAside';
-import { useSpotCheckCounts } from './first-row/useSpotCheckCounts';
-import { restStops, walkStops, type WalkStop } from './first-row/walkOrder';
-import { useLookScope } from './catalogue-flow/useLookScope';
-import { projectMethodReviewIsLive } from './projectMethodReviewModel';
-import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
@@ -205,7 +171,6 @@ import { useProjectOpenSessionWorkflow } from './useProjectOpenSessionWorkflow';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
-import { useLostFocusLanding } from './useLostFocusLanding';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
@@ -310,27 +275,7 @@ const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (awa
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
-/** Details' two sections about the newest run, and the left-alone line: each loads with the project-methods chunk. */
-const RunSummary = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).RunSummary }), CATALOGUE_BAND_COPY.runSection, 'inline');
-const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).NotLookedAfter }), CATALOGUE_BAND_COPY.notLookedAfterSection, 'inline');
-const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
-// The first row after a run, the look-through at full size and Details' spot-check counts: each on demand with the Looks chunk.
-const NeedYouThumb = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/NeedYouRow')).NeedYouThumb }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
-// The model question loads with the line it asks on; the page holds the one state it shares with the look proposal.
-const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@/ui/projects/away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
-// Remember this, its band lines, the Remembered list and Forget: region names are literals, never an import from the
-// pinned folder, so the page carries none of it until a line is drawn.
-const RememberLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberLine')).RememberLine }), 'Remember this', 'inline');
-const AskAgainLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/AskAgainLine')).AskAgainLine }), 'Remember this', 'inline');
-const RememberedBandLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedBandLine')).RememberedBandLine }), 'Remembered', 'inline');
-const RememberedList = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedList')).RememberedList }), 'Remembered', 'inline');
-const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/ForgetDialog')).ForgetDialog }), 'Forget');
-// The two command-line cards under Project options. They know nothing of the project: no names, photos or looks.
-const CommandLineCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line/CommandLineCard')).CommandLineCard }), 'Copy the Command');
-const CommandLineResultsCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line-results/CommandLineResultsCard')).CommandLineResultsCard }), 'Command-Line Results');
-const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
-const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
-const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
+const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
 // ── 2. Project Constants and Visibility ───────────────────────────────────────
@@ -493,31 +438,6 @@ function backTipWanted(button: HTMLElement | null): boolean {
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
 const NO_DOCUMENTS: readonly LibraryDocumentRef[] = [];
-const NO_ORDINALS: readonly number[] = [];
-/** Forget could not start (the plan or its code did not load); nothing changed. */
-const REMEMBER_FORGET_FAILED = 'This choice could not be forgotten. Press Forget again.';
-/** Every Forget refuses while remembered drafts are being made, so its count names every photo the choice touched. */
-export const REMEMBER_FORGET_WAIT = 'Drafts with your remembered choices are still being made. Press Forget when they finish.';
-const NO_TARGET_IDS: readonly string[] = [];
-const NO_LOOKED: ReadonlySet<string> = new Set();
-/** The first row's tiles are this wide whatever the grid's View size, so the row and its policy never depend on the window. */
-const FIRST_ROW_TILE = 104;
-/** What the band's Keep names: Keep N first, or Keep N beside Look Through the Rest; nothing else keeps. */
-const bandKeepCount = (primary: CataloguePrimary | undefined): number =>
-  primary?.kind === 'keep-ready' ? primary.count : primary?.kind === 'look-through' ? primary.keep.count : 0;
-/** The look-through, opened from a row tile, the row's button or the band's Look Through the Rest; its stops are fixed when it opens. */
-interface ResultWalkOpen { readonly at: string | null; readonly stops: readonly WalkStop[]; readonly opener: HTMLElement | null }
-
-/**
- * The full-size pass's `measuredBefore`: ordinals of `jobId` whose full-size row on this device reads ready. A row for
- * a result that then failed or was refused does not count, so a reload never takes it as measured.
- */
-async function measuredAtFullSize(jobId: string): Promise<ReadonlySet<number>> {
-  const [{ projectRecord }, { readinessOf }] = await Promise.all([
-    import('@/lib/automation/project/record/projectRecordHandle'), import('@/lib/automation/project/record/verifierResult')]);
-  const { rows } = await projectRecord().readResultEvidenceOfJob(jobId);
-  return new Set(rows.flatMap(row => row.stage === 'full-size' && row.ordinal !== null && readinessOf(row.verifiers) === 'ready' ? [row.ordinal] : []));
-}
 
 /**
  * The photos that need the person, pinned as the grid's first row under a small heading. `pinned` is the row's
@@ -592,6 +512,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const lastReviewCardBefore = useRef<string | null>(null);
   const exportReturnRef = useRef<ReviewExportReturn | null>(null);
   const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
+  const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
+  const catalogueOpen = catalogueProjectId === project.id;
+  const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
@@ -731,93 +654,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const photoResolvedStates = photoLookSnapshot.resolvedStates;
   const photoFixKinds = useProjectFixKinds(project);
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
-  // The newest look run on this project: its record, its full-size pass and the photos left out of its look.
-  const resultRunJob = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id));
-  // Remember this: offers, asked-again lines, active choices and the results they made (all from the record).
-  const remembered = useRememberedChoices(project, resultRunJob ?? null);
-  // "Show the 2": the grid narrowed to the results one remembered choice made, through the look filter's id set.
-  const [usualShownFix, setUsualShownFix] = useState<string | null>(null);
-  const usualShownIds = useMemo(() => usualShownFix
-    ? new Set(remembered.touches.filter(touch => touch.fixId === usualShownFix).map(touch => touch.refId)) : null,
-  [usualShownFix, remembered.touches]);
-  // Each Remember this line's own state, by look and reason: saving while the tick is written, then on or failed.
-  const [rememberStates, setRememberStates] = useState<ReadonlyMap<string, 'saving' | 'on' | 'failed'>>(() => new Map());
-  const rememberKey = (offer: Pick<RememberOfferV1, 'lookMethodId' | 'reason'>) => `${offer.lookMethodId}:${offer.reason}`;
-  const rememberOffer = useCallback((offer: RememberOfferV1) => {
-    const key = `${offer.lookMethodId}:${offer.reason}`;
-    setRememberStates(states => new Map(states).set(key, 'saving'));
-    void remembered.turnOn(offer).then(on => on, () => false)
-      .then(on => setRememberStates(states => new Map(states).set(key, on ? 'on' : 'failed')));
-  }, [remembered]);
-  // Forget: the plan from every result the choice still carries; an empty one forgets at once, otherwise the dialog asks.
-  const [commandLine, setCommandLine] = useState<'copy' | 'results' | null>(null);
-  const [forgetting, setForgetting] = useState<{ readonly choice: RememberedOverride; readonly opening: ForgetOpening;
-    readonly progress: { readonly done: number; readonly total: number } | null } | null>(null);
-  const forgetBusy = useRef(false);
-  const settleForget = useCallback(async (opening: ForgetOpening, putBack: boolean, onProgress?: (done: number, total: number) => void) => {
-    if (!actions) return;
-    const [runtime, copy] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), import('@/ui/projects/remember/forgetCopy')]);
-    const outcome = await runtime.runForget(project, actions, opening.plan, putBack, onProgress);
-    actions.showToast(copy.forgetResultSentence(outcome, putBack), outcome.forgotten ? 'info' : 'error');
-    remembered.refresh();
-    void useAutomationJobsStore.getState().refresh();
-  }, [actions, project, remembered]);
-  const startForget = useCallback((fixId: string) => {
-    const choice = remembered.active.find(entry => entry.fixId === fixId)?.override ?? null;
-    if (!actions || !choice || forgetBusy.current) return;
-    if (remembered.applying) { actions.showToast(REMEMBER_FORGET_WAIT, 'info'); return; }
-    forgetBusy.current = true;
-    void (async () => {
-      const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
-      const opening = runtime.openForget(project, fixId, touches);
-      if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
-      else setForgetting({ choice, opening, progress: null });
-    })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });
-  }, [actions, project, remembered, settleForget]);
-  const runForgetChoice = (putBack: boolean) => {
-    const current = forgetting;
-    if (!current || current.progress) return;
-    setForgetting({ ...current, progress: { done: 0, total: current.opening.plan.drafts.length + current.opening.plan.kept.length } });
-    void settleForget(current.opening, putBack, (done, total) => setForgetting(open => open ? { ...open, progress: { done, total } } : open))
-      .catch(() => actions?.showToast(REMEMBER_FORGET_FAILED, 'error'))
-      .finally(() => setForgetting(null));
-  };
-  // The need-you row's second line for one reason: the offer to remember, else the question asking an earlier answer again.
-  const needYouSecondLine = (_reason: string, row: { readonly photos: number; readonly applying: boolean;
-    readonly holds: (holdReason: string) => boolean; readonly again: (outcome: 'original' | 'omit') => void }) => {
-    const offer = remembered.offers.find(entry => row.holds(entry.reason));
-    if (offer) {
-      const active = remembered.active.find(entry => entry.reason === offer.reason);
-      return <Suspense fallback={null}><RememberLine choice={offer.override} photos={offer.photos} runs={offer.runs}
-        state={rememberStates.get(rememberKey(offer)) ?? 'offered'} onRemember={() => rememberOffer(offer)}
-        onForget={() => { if (active) startForget(active.fixId); }} /></Suspense>;
-    }
-    const asked = remembered.askAgain.find(entry => row.holds(entry.reason));
-    return asked ? <Suspense fallback={null}><AskAgainLine outcome={asked.outcome} photos={row.photos} disabled={row.applying}
-      onAgain={() => row.again(asked.outcome)} /></Suspense> : null;
-  };
-  const lookScope = useLookScope(project, resultRunJob?.plan.recipeId ?? null, photoResolvedStates);
-  // The photos left alone as every count on the page reads them: still in the project and still with no result. The
-  // record is add-only, so a photo removed since, or one a later run gave a result, stays in it; it is not left out.
-  const leftAloneIds = useMemo(() => {
-    const inProject = new Set(project.documents.map(ref => ref.id));
-    const current = [...lookScope.leftAloneIds].filter(id => inProject.has(id) && (photoResolvedStates.get(id) ?? 'none') === 'none');
-    return current.length === lookScope.leftAloneIds.size ? lookScope.leftAloneIds : new Set(current);
-  }, [lookScope.leftAloneIds, project.documents, photoResolvedStates]);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates, usualShownIds ?? leftAloneIds);
-  const showingUsualChoice = photoQuery.query.lookState === 'usual-choice';
-  useEffect(() => {
-    // The narrowed grid ends with its set: nothing left to show, or the person chose another look filter.
-    if (showingUsualChoice && (!usualShownIds || usualShownIds.size === 0)) { setUsualShownFix(null); photoQuery.change({ lookState: 'any' }); }
-    else if (!showingUsualChoice && usualShownFix !== null) setUsualShownFix(null);
-  }, [showingUsualChoice, usualShownIds, usualShownFix, photoQuery]);
-  // "Show Them" narrows the grid to the left-alone photos; once none is left alone the filter has nothing to show.
-  const showingLeftAlone = photoQuery.query.lookState === 'left-alone';
-  useEffect(() => {
-    // Only once the record has answered: on a return to the page the set is empty until then, and a saved Show Them
-    // view would be lost on every editor visit.
-    if (showingLeftAlone && lookScope.known && leftAloneIds.size === 0) photoQuery.change({ lookState: 'any' });
-  }, [showingLeftAlone, lookScope.known, leftAloneIds, photoQuery]);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -883,73 +720,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // After a Look run the grid is the result: photos that need the person pinned first, then the ready ones, then the
   // rest. A triage pick list keeps its own order. `gridDocuments` is the order the page shows (and ranges select over).
   const resultRunOrdinal = useProjectResultRunOrdinal(project.id);
-  const resultRunId = resultRunJob?.id ?? null;
-  const projectRecordView = useProjectRecord(project, resultRunId);
-  // Which ready results may join Keep N: a result waiting for its spot check, or one the record says not to join, waits.
-  const keepJoin = useKeepJoin(project, resultRunId);
-  // The run's photos by ordinal, stable while the run's targets are the same.
-  const resultRunTargetKey = (resultRunJob?.plan.projectMethod?.targets ?? []).map(target => target.documentRefId).join('\n');
-  const resultRunTargetIds = useMemo(() => resultRunTargetKey ? resultRunTargetKey.split('\n') : NO_TARGET_IDS, [resultRunTargetKey]);
-  const projectDocumentsById = useMemo(() => new Map(project.documents.map(ref => [ref.id, ref])), [project.documents]);
-  const projectPhotoOf = useCallback((id: string) => projectDocumentsById.get(id), [projectDocumentsById]);
-  // "Not This One": a Review Hold set from the grid, which Keep already skips; the record row is written behind it.
-  const setAside = useSetAside({ project, jobId: resultRunId, targetIds: resultRunTargetIds, photoOf: projectPhotoOf,
-    states: photoResolvedStates, ownStates: photoLookStates, evidence: projectRecordView.evidence });
-  const [spotCheckVersion, setSpotCheckVersion] = useState(0);
-  const spotChecks = useSpotCheckCounts({ project, jobId: resultRunId, evidence: projectRecordView.evidence, version: spotCheckVersion });
-  const [resultWalk, setResultWalk] = useState<ResultWalkOpen | null>(null);
-  // Away: the watched folder, the person's tick for it, re-shot files, room and when the person left this project.
-  const watched = useWatchedFolder(project.id);
-  const recheckWatched = useCallback(() => recheckWatchedFolder(project.id), [project.id]);
-  const unattendedTick = useUnattendedTick({ projectId: project.id, projectCreatedAt: project.createdAt }, watched?.grantId ?? null,
-    watchedFolderIdentity, recheckWatched);
-  const reshots = useReshots(project);
-  const reshotOutcome = useReshotOutcome(project.id);
-  const modelAsk = useObjectModelAsk();
-  const away = useAwayStamp(project.id);
-  // The page's last Keep, for the kept-files line: which photos, and whether it was Keep and Save.
-  const [lastKeep, setLastKeep] = useState<{ readonly ids: readonly string[]; readonly saving: boolean } | null>(null);
-  // A run nobody started that has ended gets its run-ended row while the page is open (the record says it ran unseen).
-  const projectJobsKey = useAutomationJobsStore(state => JSON.stringify(state.jobs
-    .filter(job => job.plan.target.kind === 'project' && job.plan.target.projectId === project.id)
-    .map(job => ({ id: job.id, status: job.status, updatedAt: job.updatedAt }))));
-  useEffect(() => {
-    const jobs = JSON.parse(projectJobsKey) as { id: string; status: string; updatedAt: number }[];
-    if (!jobs.length) return;
-    void settleUnattendedRuns({ projectId: project.id, projectCreatedAt: project.createdAt }, jobs, () => document.hasFocus());
-  }, [projectJobsKey, project.id, project.createdAt]);
-  // The run's ready drafts by ordinal, as one stable array: the full-size pass restarts only when a new one appears.
-  const readyOrdinalKey = (resultRunJob?.plan.projectMethod?.targets ?? [])
-    .flatMap((target, ordinal) => photoResolvedStates.get(target.documentRefId) === 'ready' ? [ordinal] : []).join(',');
-  const readyOrdinals = useMemo(() => readyOrdinalKey ? readyOrdinalKey.split(',').map(Number) : NO_ORDINALS, [readyOrdinalKey]);
-  // Keep's look rule for the whole run, read once per run and whenever the saved looks change: drafts Keep would
-  // refuse are neither measured nor counted as ready. Until it answers, the pass waits.
-  const resultRunPlan = useRef(resultRunJob?.plan);
-  resultRunPlan.current = resultRunJob?.plan;
-  const [runLookRefusal, setRunLookRefusal] = useState<{ readonly jobId: string; readonly refused: boolean } | null>(null);
-  const savedLooksSignal = waitingInputs?.looks;
-  useEffect(() => {
-    const plan = resultRunPlan.current;
-    if (!resultRunId || !plan) return undefined;
-    let live = true;
-    void import('@/lib/automation/project/jobs/projectMethodKeep')
-      .then(({ projectMethodRunLookRefusal }) => projectMethodRunLookRefusal(plan))
-      .then(refusal => refusal !== null, () => true)
-      .then(refused => { if (live) setRunLookRefusal({ jobId: resultRunId, refused }); });
-    return () => { live = false; };
-  }, [resultRunId, savedLooksSignal]);
-  const runLookKnown = runLookRefusal?.jobId === resultRunId;
-  const fullSize = useProjectFullSizePass(project, resultRunJob, readyOrdinals, {
-    recordPassed: projectRecordView.recordMeasured,
-    measuredBefore: measuredAtFullSize,
-  }, {
-    // The Looks dialog (Review and its Keep) or the band's own Keep All measure their photos themselves.
-    paused: !runLookKnown || methodsOpen !== null || keepingReady !== null || resultWalk !== null,
-    lookChanged: runLookKnown && runLookRefusal.refused,
-  });
-  // Keep N's one list: what the full-size pass passed (or every ready draft), less what may not join yet.
-  const keepSource = useMemo(() => joinable([...fullSize.keepAllOrdinals ?? readyOrdinals], keepJoin), [fullSize.keepAllOrdinals, readyOrdinals, keepJoin]);
-  const spotCheckCount = keepJoin.status === 'ready' ? readyOrdinals.filter(ordinal => keepJoin.openEach.has(ordinal)).length : 0;
+  const resultRunId = useAutomationJobsStore(state => projectResultRun(state.jobs, project.id)?.id ?? null);
   // A project Ask set paints its drafts on this grid while the page is on screen (askSetGridBridge); it takes the
   // grid's result seat ahead of a finished look run, which comes back once the set is kept or discarded.
   useEffect(() => triageResult ? undefined : hostAskSetGrid(project.id), [project.id, triageResult]);
@@ -969,45 +740,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (resultGridShown(askOrder)) return askOrder;
     }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
-    if (!resultGridShown(order)) return null;
-    // Results a remembered choice made come first among the ready ones; the first row still takes its spot checks out.
-    const ready = usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds);
-    return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
+    return resultGridShown(order) ? order : null;
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
-  // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
-  // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
-  const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
-  useEffect(() => { if (resultRunId && resultPinned.length > 0) setNeedYouRunShown(resultRunId); }, [resultRunId, resultPinned.length]);
-  const needYouMounted = resultPinned.length > 0 || (resultRunId !== null && needYouRunShown === resultRunId);
-  // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
-  const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
-  const firstRow = useFirstRow({
-    jobId: resultRunId, defined: resultGrid !== null && !askedHere && resultRunJob != null && !projectMethodReviewIsLive(resultRunJob),
-    targetIds: resultRunTargetIds, photoOf: id => visibleById.get(id), states: photoResolvedStates, evidence: projectRecordView.evidence,
-  });
-  // The windowed grid holds everything below the pinned row and the first row.
-  const windowedDocuments = useMemo(() => resultGrid
-    ? [...firstRow.rowIds.size ? resultGrid.ready.filter(ref => !firstRow.rowIds.has(ref.id)) : resultGrid.ready, ...resultGrid.rest]
-    : visibleDocuments, [resultGrid, visibleDocuments, firstRow.rowIds]);
-  const isResultReady = useCallback((id: string) => photoResolvedStates.get(id) === 'ready', [photoResolvedStates]);
-  /**
-   * Opens the look-through on the first row's walk (or, with `rest`, on the ready results not yet looked at). Returns
-   * false, and opens nothing, while the plan is unknown or no stop is left.
-   */
-  const openResultWalk = (open: { readonly at: string | null; readonly rest?: boolean; readonly opener: HTMLElement | null }): boolean => {
-    const plan = firstRow.plan;
-    if (!plan || !resultRunId || !resultRunJob || !actions || methodsOpen !== null) return false;
-    const stops = open.rest
-      ? restStops(plan, resultRunTargetIds, isResultReady, spotChecks.view?.lookedResultIds ?? NO_LOOKED, resultRunId)
-      : walkStops(plan, resultRunTargetIds, isResultReady, reason => FIRST_ROW_COPY.captions[reason]);
-    if (!stops.length) return false;
-    setResultWalk({ at: open.at, stops, opener: open.opener });
-    return true;
-  };
-  // Two raster pools are never alive at once: the Looks dialog closes the look-through.
-  useEffect(() => { if (methodsOpen !== null) setResultWalk(null); }, [methodsOpen]);
+  // The windowed grid holds everything below the pinned row.
+  const windowedDocuments = useMemo(() => resultGrid ? [...resultGrid.ready, ...resultGrid.rest] : visibleDocuments, [resultGrid, visibleDocuments]);
   const [showOriginals, setShowOriginals] = useState(false);
   const holdingOriginals = showOriginals && resultGrid !== null;
   // Holding B flips the whole grid to its originals while results are on it, like the band's Before.
@@ -1124,14 +862,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     change => void selection.undoMarks(change), selection.focusPhotos);
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
-    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || productList.open;
+    || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || catalogueOpen || productList.open;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: gridDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
   });
-  // A control that takes itself away when pressed (Not This One, Put Back, Use Originals, a finished Keep) leaves focus on the page, not on <body>.
-  useLostFocusLanding(tileCull.paneRef);
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
@@ -1202,8 +938,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useProjectEditingSession(project, openSession.sessions);
   const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
     if (ref.source.kind === 'placeholder') return;
-    // A first-row tile opens the look-through on that result, at full size, instead of the editor.
-    if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
     // The grid opens the same session it uses for the photo's live appearance.
     const shown = editSession(ref);
     const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
@@ -1309,7 +1043,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates, leftAloneIds)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)) {
       scrollToHit();
       return undefined;
     }
@@ -1438,7 +1172,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = catalogueOpen || duplicatesOpen || productList.open || photoRename.open || grid.quickLook !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -2078,8 +1812,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookStates: photoLookStates,
       hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
-      // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
-      ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
     });
   };
   const retryResult = selection.result;
@@ -2448,21 +2180,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
   const keepReadyFromBand = (jobId: string, total: number) => {
     if (!actions) return;
-    // For the run on the grid, exactly what the band counted: the drafts the grid shows ready (measured at full size
-    // while the pass works), never more than the count the pressed button named, even if one passed since it was
-    // drawn. Any other run keeps the ready drafts the record lets join, read at the press (the same rule), and at
-    // most the count its button named.
-    const counted = jobId === resultRunId ? [...keepSource].sort((a, b) => a - b).slice(0, total) : null;
-    const onlyOrdinals = counted ? new Set(counted) : undefined;
-    const signal = beginCatalogueKeepAll(project.id, counted ? counted.length : total);
+    const signal = beginCatalogueKeepAll(project.id, total);
     if (!signal) return;
-    // What the kept-files line reports on: these photos, and whether this Keep was Keep and Save.
-    if (counted) setLastKeep({ ids: counted.flatMap(ordinal => resultRunTargetIds[ordinal] ?? []), saving: savesOnKeep });
     focusCatalogueBand();
     void import('./catalogue-flow/catalogueKeepAllReady')
       .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
-        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count), onlyOrdinals, lookedAtRule: true,
-        ...(counted ? {} : { atMost: total }),
+        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count),
       }))
       .then(result => {
         const toast = catalogueKeepAllEndToast(result, signal.aborted, catalogueKeepAllProgress(project.id));
@@ -2482,9 +2205,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return true;
   } : undefined;
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
-  // Show Files beside the last export: the record's files with each photo's name now.
-  const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
-    [delivery?.record, project.documents]);
   const exportView = batchExport.view;
   const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
@@ -2507,71 +2227,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
   const runReady = runJob ? [...photoResolvedStates.values()].filter(state => state === 'ready').length : 0;
-  // The finished run on the grid, counted from the grid's own states (one source for the band, Ask, Details and Keep):
-  // its ready drafts, and how many Keep may take now (the measured ones while the full-size pass works, else all).
-  const finishedRunId = waiting?.destination.kind === 'review' && waiting.destination.section === 'ready' ? waiting.destination.jobId : null;
-  const measuredRun = !runJob && finishedRunId !== null && finishedRunId === resultRunId
-    ? { ready: readyOrdinals.length, held: resultPinned.length, stopping: false, measured: fullSize.keepAllOrdinals?.size ?? readyOrdinals.length,
-      keepable: keepSource.length, ...(spotCheckCount > 0 ? { spotCheck: spotCheckCount } : {}),
-      ...(fullSize.unavailable ? { checkedWhenKept: true } : {}) } : null;
-  const leftAloneCount = leftAloneIds.size;
-  // Keep and Save: the watched folder would write every ready photo of the run on Keep.
-  const savesOnKeep = useMemo(() => watched !== null
-    && keepAndSave(resultRunTargetIds.filter(id => photoResolvedStates.get(id) === 'ready'), watched).label === 'keep-and-save',
-  [watched, resultRunTargetIds, photoResolvedStates]);
-  // "14 new photos since Tuesday": only the new photos still waiting, and only while its numbers are the band's own.
-  const room = useRoom(project.id, runJob?.id ?? null);
-  const roomReviewJobId = runJob?.id ?? resultRunId;
-  const awayNewIds = useMemo(() => away ? newSince(project.documents, away.since, away.back) : NO_TARGET_IDS, [away, project.documents]);
-  const awayMeasured = fullSize.keepAllOrdinals;
-  const awayCounts = useMemo(() => awayNewIds.length ? awaySummary({ newIds: awayNewIds, resolvedStates: photoResolvedStates,
-    measuredIds: awayMeasured ? new Set([...awayMeasured].flatMap(ordinal => resultRunTargetIds[ordinal] ?? [])) : null }) : null,
-  [awayNewIds, photoResolvedStates, awayMeasured, resultRunTargetIds]);
-  const sinceLine = away && awayCounts && awayCounts.total > 0 ? {
-    words: sinceWords(away.since, Date.now()), total: awayCounts.total, ready: awayCounts.ready, needYou: awayCounts.needYou,
-    working: awayCounts.working + (runJob ? awayCounts.noLook : 0),
-  } : null;
-  // Details' "This run": the newest finished run's photos by state, from the same states the grid and band show, so
-  // its counts add up to the photos the run and the person's choices cover. Built once per change of those inputs.
-  const runDetailsMeasured = measuredRun?.measured ?? null;
-  const runDetails = useMemo((): RunDetailsInput | null => {
-    const targets = resultRunJob?.plan.projectMethod?.targets;
-    if (!resultRunJob || !targets?.length || projectMethodReviewIsLive(resultRunJob)) return null;
-    const counts = { ready: 0, needYou: 0, kept: 0, decided: 0 };
-    const runIds = new Set(targets.map(target => target.documentRefId));
-    for (const id of runIds) {
-      const state = photoResolvedStates.get(id) ?? 'none';
-      if (state === 'ready') counts.ready += 1;
-      else if (state === 'needs-check' || state === 'held') counts.needYou += 1;
-      else if (state === 'kept') counts.kept += 1;
-      else if (state === 'fixed') counts.decided += 1;
-    }
-    const leftAlone = [...leftAloneIds].filter(id => !runIds.has(id)).length;
-    return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
-      evidence: projectRecordView.evidence };
-  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence]);
-  // After a spot check the person changed (set aside), the band offers Look Through the Rest first, while ready results
-  // with no counted look remain. Putting the result back, or looking at the rest, returns Keep to first place.
-  const lookThroughFirst = useMemo(() => {
-    const view = spotChecks.view;
-    if (!view || !resultRunId || !firstRow.plan || setAside.count === 0) return false;
-    const resultIdOf = (ordinal: number) => `method:${resultRunId}:${ordinal}`;
-    const asideResults = new Set(resultRunTargetIds.flatMap((id, ordinal) => setAside.ids.has(id) ? [resultIdOf(ordinal)] : []));
-    if (!view.changedResultIds.some(id => asideResults.has(id))) return false;
-    return resultRunTargetIds.some((id, ordinal) => photoResolvedStates.get(id) === 'ready' && !view.lookedResultIds.has(resultIdOf(ordinal)));
-  }, [spotChecks.view, resultRunId, firstRow.plan, setAside.count, setAside.ids, resultRunTargetIds, photoResolvedStates]);
-  // What the band's one-click Export sends, kept photos and photos left alone alike: the band and Ask both name this count.
-  const deliverableExport = useMemo(() => withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates)),
-    [exportableProjectDocuments, photoLookStates]);
   const stageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel',
-      // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
-      ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
-    } : measuredRun,
-    ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
-    ...(runDetails ? { runSummary: true as const } : {}),
+      ...(runJob.batchSummary ? { done: runJob.batchSummary.processed, total: runJob.batchSummary.total } : {}),
+    } : null,
     importing: ingestPhase ? {
       label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
         : ingestProgress.total === null ? projectIngestScanning(ingestProgress.done) : projectIngestAdding(ingestProgress.done, ingestProgress.total),
@@ -2593,7 +2254,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
     withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
-    exportCount: deliverableExport.documents.length,
     delivery: hasPhotos && delivery ? {
       when: formatRecentRelativeTime(delivery.receipt.at),
       summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
@@ -2602,50 +2262,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
-    // Set-aside results sit in the pinned row but are counted on their own.
-    needYou: setAside.count ? resultPinned.filter(ref => !setAside.ids.has(ref.id)).length : resultPinned.length,
-    ...(setAside.count ? { setAside: setAside.count } : {}),
-    ...(lookThroughFirst ? { lookFirst: true } : {}),
-    ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),
-    ...(sinceLine ? { resultsHeadline: own => own.ready !== sinceLine.ready || own.needYou !== sinceLine.needYou ? own.line
-      : sinceLine.working > 0 ? SINCE_COPY.readySoFar(sinceLine.total, sinceLine.words, sinceLine.ready)
-        : SINCE_COPY.withParts(sinceLine.total, sinceLine.words, sinceLine.ready, sinceLine.needYou) } : {}),
+    needYou: resultPinned.length,
     keeping: keepingReady,
     proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
   };
   const stageModel = catalogueStage(stageInputs);
-  // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
-  const roomShown = room.full || (room.showFits && room.fits !== null);
-  const roomLine = <RoomLine room={room} projectName={id => useLibraryStore.getState().projects.find(entry => entry.id === id)?.name ?? null}
-    onMakeRoom={() => { if (roomReviewJobId) requestProjectMethodReview(project.id, roomReviewJobId); }}
-    onOpenProject={id => openProjectHub({ section: 'projects', projectId: id })} />;
-  const modelAsking = modelAsk.state === 'ask' || modelAsk.state === 'failed';
-  // One line per remembered choice that made results in the shown run (or while it is applying), Keep Own Size first.
-  const rememberedBandLines = [...remembered.active]
-    .filter(entry => entry.usedOn > 0 || remembered.applying !== null)
-    .sort((a, b) => (a.override === 'keep-size' ? 0 : 1) - (b.override === 'keep-size' ? 0 : 1))
-    .map(entry => <Suspense key={`remembered-${entry.fixId}`} fallback={<div className="min-h-7" />}><RememberedBandLine choice={entry.override} photos={entry.usedOn}
-      making={remembered.applying ? remembered.applying.total - remembered.applying.done : null}
-      changedSince={remembered.secondThoughts.get(entry.fixId) ?? 0}
-      showing={showingUsualChoice && usualShownFix === entry.fixId}
-      onShow={() => { setUsualShownFix(entry.fixId); photoQuery.change({ lookState: 'usual-choice' }); }}
-      onShowAll={() => { setUsualShownFix(null); photoQuery.change({ lookState: 'any' }); }}
-      onForget={() => startForget(entry.fixId)} /></Suspense>);
-  const bandLines = [
-    reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
-    roomShown ? <div key="room">{roomLine}</div> : null,
-    watched && watched.waiting > 0 && modelAsking ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
-    watched && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
-    ...rememberedBandLines,
-    watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
-      saving={lastKeep.saving} onRetry={recheckWatched} /> : null,
-  ].filter(line => line !== null);
-  const bandBelow = bandLines.length ? <>{bandLines}</> : null;
   // Project Ask opens on where the project stands: it reads this band and runs these same steps (askProjectStanding).
   useProvideAskProjectStanding(project.id, stageInputs, stageModel, {
     onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
-    // Ask passes the count its own step named, so its Keep N keeps N even if the band moved since Ask drew it.
-    onKeepReady: (jobId, count) => keepReadyFromBand(jobId, count ?? bandKeepCount(stageModel.primary)),
+    onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
     onShowHeld: () => {
       const first = document.querySelector<HTMLElement>('[data-project-detail] [data-need-you-row] [data-need-you-action]');
       if (first) { first.scrollIntoView?.({ block: 'nearest' }); first.focus({ preventScroll: true }); } else focusCatalogueBand();
@@ -2661,26 +2286,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;
-  // The left-alone line: what the selection would leave out of the look, or how many are left out, and the ways back.
-  const selectedForLeaveAlone = [...selection.ids].filter(id => !leftAloneIds.has(id));
-  const leftAloneLine = {
-    leftAlone: leftAloneCount,
-    selected: selectedForLeaveAlone.length,
-    selectedWithResult: selectedForLeaveAlone.filter(id => (photoResolvedStates.get(id) ?? 'none') !== 'none').length,
-    showing: showingLeftAlone,
-    total: exportableProjectDocuments.length,
-    onLeaveAlone: () => { void lookScope.leaveAlone([...selection.ids]); selection.clear(); },
-    onShow: () => photoQuery.change({ lookState: 'left-alone' }),
-    onShowAll: () => photoQuery.change({ lookState: 'any' }),
-    onUseOnThese: () => { void lookScope.useOnTheseToo([...leftAloneIds]); },
-  };
   // The floating selection bar would sit on the look's controls, so while it shows the look stays mounted but hidden
   // behind one line; Show Look reveals it for the rest of this selection.
   const [lookRevealedForSelection, setLookRevealedForSelection] = useState(false);
   useEffect(() => { if (!selectionBarVisible) setLookRevealedForSelection(false); }, [selectionBarVisible]);
-  // Only while something is selected: with Select Photos on and nothing chosen (as right after Leave Alone), the strip
-  // shows, so the person sees its count drop at once.
-  const lookHiddenForSelection = lookProposalShown && selection.ids.size > 0 && !lookRevealedForSelection;
+  const lookHiddenForSelection = lookProposalShown && selectionBarVisible && !lookRevealedForSelection;
   const lookProposalRegionRef = useRef<HTMLDivElement | null>(null);
   const showLookRef = useRef<HTMLButtonElement | null>(null);
   const focusLookOnReveal = useRef(false);
@@ -2700,7 +2310,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const quickExportKind = stageModel.stage !== 'export-problem'
     && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
   const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
-  const quickExportRejects = quickExportKind === 'export' ? deliverableExport : null;
+  const quickExportRejects = useMemo(() => {
+    if (quickExportKind !== 'export') return null;
+    return withoutCulledRejects(projectDeliverableDocuments(exportableProjectDocuments, photoLookStates));
+  }, [exportableProjectDocuments, photoLookStates, quickExportKind]);
   const quickExportDocuments = useMemo(() => {
     if (quickExportRejects) return quickExportRejects.documents;
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
@@ -2768,8 +2381,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
   // ends `lookProposalShown`.
   const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
-  // Looks… fills only while neither the band nor the suggested look has a step of its own to offer.
-  const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);
   const refusedAddFolder: ProjectOptionsAction = {
     key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder, ariaLabel: PROJECT_DETAIL_COPY.addFolderName,
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
@@ -2794,15 +2405,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
-    },
-    {
-      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
-    },
-    {
-      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
-      dataAttribute: 'data-project-command-line-results',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
     },
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -2969,7 +2571,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={selection.undoable ? () => void selection.undoMarks(selection.undoable!) : undefined} /></Suspense> : null;
   // One tile, shared by the pinned row and the windowed grid.
   // A pinned tile sits outside the grid's roving focus, so each one is its own Tab stop.
-  const renderGridTile = (ref: LibraryDocumentRef, pinned = false, size: { readonly width: number; readonly height: number } = grid.size, compact = false) => {
+  const renderGridTile = (ref: LibraryDocumentRef, pinned = false) => {
     const session = editSession(ref);
     const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
     const edited = projectDocumentHasEdits(ref, session);
@@ -3002,14 +2604,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return (
       <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
         selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id} tabStop={pinned || grid.tabStopId === ref.id}
-        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
-        triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
-        edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
-        showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
-        corner={!askResult && setAside.offered(ref.id) ? <NotThisOne tabIndex={pinned || grid.tabStopId === ref.id ? 0 : -1}
-          onPress={() => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); }} /> : undefined}
-        lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
-        usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
+        working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={grid.size.height}
+        triageReason={triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
+        edits={edits} lookState={lookState} detailsOpen={detailsOpen}
+        showProductSlot={hasProductMatches} showOriginal={holdingOriginals}
         details={detailsOpen ? (
             <div className="flex min-w-0 flex-col gap-1">
               <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
@@ -3311,8 +2909,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   };
   return (
     <div
-      // The scrollbar's lane is kept on a short page too, so the header and the band sit at one right edge in every project.
-      className="relative min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]"
+      className="relative min-h-0 flex-1 overflow-y-auto p-4"
       style={{
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
@@ -3349,23 +2946,25 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRunAutomationPreselect(null);
           setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
-      {commandLine === 'copy' ? <Suspense fallback={null}><CommandLineCard open onClose={() => setCommandLine(null)} /></Suspense> : null}
-      {commandLine === 'results' ? <Suspense fallback={null}><CommandLineResultsCard open onClose={() => setCommandLine(null)}
-        onOpenFile={actions ? () => actions.openFilePicker() : null} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
       </Suspense> : null}
-      {forgetting ? <Suspense fallback={null}><ForgetDialog choice={forgetting.choice} drafts={forgetting.opening.plan.drafts.length}
-        kept={forgetting.opening.plan.kept.length} exportedNames={forgetting.opening.exportedNames} progress={forgetting.progress}
-        onPutBack={() => runForgetChoice(true)} onForgetOnly={() => runForgetChoice(false)}
-        onCancel={() => { if (!forgetting.progress) setForgetting(null); }} /></Suspense> : null}
-      {resultWalk && resultRunJob && actions ? <Suspense fallback={null}><ResultWalk project={project} actions={actions} job={resultRunJob}
-        stops={resultWalk.stops} startAt={resultWalk.at} policyDigest={firstRow.plan?.policyDigest ?? null} evidence={projectRecordView.evidence}
-        titleOf={id => projectDocumentsById.get(id)?.title ?? id}
-        onNotThisOne={id => { const ref = projectDocumentsById.get(id); return ref ? setAside.setAside(ref) : false; }}
-        onLooked={() => setSpotCheckVersion(version => version + 1)} onClose={() => setResultWalk(null)}
-        returnFocus={resultWalk.opener} isReady={isResultReady} /></Suspense> : null}
+      {catalogueOpen ? <Suspense fallback={null}><CatalogueCheckDialog project={project}
+        onClose={() => setCatalogueProjectId(null)}
+        onSelect={ids => {
+          tileCull.cancelFocus();
+          photoQuery.clear();
+          if (triageResult) clearProjectTriage();
+          selectProjectReviewPhotos(project.id, ids);
+          if (ids[0]) revealGridPhoto(ids[0], 'nearest', { afterCommit: true, minReset: photoQueryResetRef.current + 1 });
+          setCatalogueProjectId(null);
+        }}
+        onMakeConsistent={ids => {
+          rememberDialogOpener(catalogueTriggerRef.current);
+          setCatalogueProjectId(null);
+          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids, makeConsistent: true });
+        }} /></Suspense> : null}
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
@@ -3374,7 +2973,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
-        leftAlone={{ lookId: resultRunJob?.plan.recipeId ?? null, ids: leftAloneIds, onLookUsed: id => { void lookScope.commitPending(id); } }}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,
           targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
@@ -3579,7 +3177,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, methodsRefusal)}
-                className={headerLooksFilled ? HEADER_PRIMARY : HEADER_SECONDARY}
+                className={bandFillsPrimary ? HEADER_SECONDARY : HEADER_PRIMARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
                 onBlur={() => { methodsHintAfterClose.current = false; }}
@@ -3679,6 +3277,17 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     </button>
                   </Tooltip>
                 ) : null}
+                <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
+                  <button
+                    aria-haspopup="dialog"
+                    className={TOOLBAR_GHOST}
+                    onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
+                    ref={catalogueTriggerRef}
+                    type="button"
+                  >
+                    {PROJECT_DETAIL_COPY.check}
+                  </button>
+                </Tooltip>
                 {selectionToggle}
                 <ProjectGridShortcutsButton />
               </div>
@@ -3690,19 +3299,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
       {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} /> : <CatalogueBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null} primaryDisabledReason={working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null} quickExport={quickExport}
         details={{
-          'this-run': runDetails ? <Suspense fallback={<div className="min-h-7" />}><RunSummary input={runDetails} /></Suspense> : null,
-          remembered: remembered.active.length ? <Suspense fallback={<div className="min-h-7" />}><RememberedList
-            rows={remembered.active.map(entry => ({ fixId: entry.fixId, choice: entry.override, usedOn: entry.usedOn }))}
-            onShow={fixId => { setUsualShownFix(fixId); photoQuery.change({ lookState: 'usual-choice' }); }}
-            onForget={startForget} /></Suspense> : null,
-          'spot-checks': runDetails && firstRow.mode !== 'none' ? <Suspense fallback={<div className="min-h-7" />}><SpotCheckCounts counts={spotChecks} /></Suspense> : null,
-          away: (watched && unattendedTick.on) || roomShown ? <div className="space-y-1 text-[11px] text-secondary" data-project-away-details="true">
-            {watched && unattendedTick.on ? <p className="flex flex-wrap items-center gap-2"><span>{UNATTENDED_COPY.detailsOn(watched.name)}</span>
-              <button type="button" className={RESULT_FULL_REVIEW_BUTTON} aria-disabled={unattendedTick.busy || undefined}
-                onClick={() => { if (!unattendedTick.busy) unattendedTick.onChange(false); }}>{UNATTENDED_COPY.turnOff}</button></p> : null}
-            {roomShown ? roomLine : null}
-          </div> : null,
-          'not-looked-after': runDetails ? <Suspense fallback={null}><NotLookedAfter input={runDetails} /></Suspense> : null,
           // Review is no longer the band's destination; it stays one click into Details.
           'full-review': waiting?.destination.kind === 'review' ? <button type="button" className={RESULT_FULL_REVIEW_BUTTON}
             data-catalogue-band-full-review="true" data-project-method-review-open="true"
@@ -3724,8 +3320,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
-        below={bandBelow}
-        exportFiles={exportFiles}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,
@@ -3733,9 +3327,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onStopExport: batchExport.stop,
           onExport: () => beginProjectExportReview(),
           onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
-          // Keep beside Look Through the Rest keeps the count its own label names.
-          onKeepReady: (jobId, _opener, count) => keepReadyFromBand(jobId, count),
-          onLookThrough: (_jobId, opener) => { openResultWalk({ at: null, rest: true, opener }); },
+          onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
           onStopKeep: () => stopCatalogueKeepAll(project.id),
           // The same cancel Review's Stop sends. Before the job runner has loaded there is nothing to stop here, so the
           // run opens in Review as the band's View did.
@@ -3768,9 +3360,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className="focus-ring inline-flex min-h-8 items-center rounded bg-control-fill px-2 text-secondary hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
       {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
-        modelReady={modelAsk.ready}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -3786,16 +3376,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
-        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
-        leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
-      {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
-      {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
-          All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
-      {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
-        // The line carries no side padding of its own: this seat puts its text on the strip's text edge.
-        ? <div className="px-3" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
-        : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
-          <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
+        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense></div> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" returnFocusRef={detailTitleRef} workflow={rename} />
@@ -3819,10 +3400,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
       {filterActive && (visibleDocuments.length > 0 || offerRemoveRejects) ? (
         <div
-          // The filled bar frames a group: the actions with the sentence about rejects. One export button alone is not
-          // a group, and inside the fill it read as an empty bar, so it stands on the page by itself.
-          className={`mt-2 flex flex-wrap items-center gap-2${offerRemoveRejects ? ' rounded bg-input px-2.5 py-1.5' : ''}`}
-          data-doc-batch-bar={offerRemoveRejects ? 'true' : 'lone'}
+          className="mt-2 flex flex-wrap items-center gap-2 rounded bg-input px-2.5 py-1.5"
+          data-doc-batch-bar="true"
         >
           {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -3998,21 +3577,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           />
         </Suspense>
       ) : (<>
-        {needYouMounted ? (() => {
+        {resultPinned.length > 0 ? (() => {
           const plainRow = <ProjectResultPinnedRow count={resultPinned.length} columns={`repeat(auto-fill,minmax(${grid.size.width}px,1fr))`}
             pinned={resultPinned.map(ref => renderGridTile(ref, true))} />;
           // Grouped by reason with each group's decisions once its chunk is in; the plain row holds the place until then.
-          return resultRunId ? <Suspense fallback={resultPinned.length > 0 ? plainRow : null}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
+          return resultRunId ? <Suspense fallback={plainRow}><CatalogueNeedYou project={project} jobId={resultRunId} held={resultPinned}
             runOrdinal={resultRunOrdinal} onOpenInAsk={openPhotoInAsk}
-            setAside={setAside.refs} onPutBack={refs => setAside.putBack(refs)} readyCount={bandKeepCount(stageModel.primary)}
-            renderThumb={ref => <Suspense fallback={null}><NeedYouThumb photo={ref} /></Suspense>}
-            onChoicesRecorded={remembered.refresh} secondLine={needYouSecondLine}
             renderTile={ref => <div style={{ width: grid.size.width }}>{renderGridTile(ref, true)}</div>} /></Suspense> : plainRow;
         })() : null}
-        {firstRow.mode !== 'none' ? <Suspense fallback={null}><FirstRow view={firstRow}
-          // The lazy seat drops the row's photo type; the view holds this page's photos.
-          renderTile={ref => renderGridTile(ref as LibraryDocumentRef, true, { width: FIRST_ROW_TILE, height: Math.round(FIRST_ROW_TILE * grid.size.height / grid.size.width) }, true)}
-          onLookThrough={opener => { openResultWalk({ at: null, opener }); }} /></Suspense> : null}
         <div
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}

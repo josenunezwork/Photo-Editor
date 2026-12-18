@@ -1,4 +1,3 @@
-import { askTileMayJoinKeepAll } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { ASK_SET_COPY } from './askSetCopy';
@@ -17,7 +16,7 @@ export function canKeepSetTile(tile: DraftTile & Pick<AskSetTileView, 'busyActio
 }
 
 export function canKeepSetTileInBatch(tile: CountedTile): boolean {
-  return canKeepSetTile(tile) && tile.checked && !tile.smallerVersionAvailable && askTileMayJoinKeepAll(tile);
+  return canKeepSetTile(tile) && tile.checked && !tile.smallerVersionAvailable;
 }
 
 export function isReadySetDraft(tile: DraftTile): boolean {

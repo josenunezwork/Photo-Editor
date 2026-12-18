@@ -22,17 +22,6 @@ const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttrib
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
   learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
-// The run's remembered-choices binding is proven in useRememberedChoices.test.ts; loading its record code here would
-// spend the next case's time.
-vi.mock('@/ui/projects/useRememberedChoices', async (original) => ({
-  ...(await original<typeof import('@/ui/projects/useRememberedChoices')>()),
-  bindPersonStartedRun: async () => undefined,
-}));
-// This device already has the object model: Run is not held for the model question (proven in its own test).
-vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
-  ...(await original<typeof import('@/ui/projects/away/objectModelAsk')>()),
-  objectModelReady: async () => true,
-}));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));

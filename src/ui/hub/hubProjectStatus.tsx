@@ -16,9 +16,7 @@ import {
   subscribeProjectExportActivity,
   type ProjectExportReceipt,
 } from '@/lib/library/projectExportActivity';
-import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -50,22 +48,20 @@ export type HubProjectStatusSummary = Readonly<Record<HubProjectStatusKind, numb
  * saved version still matches what that export delivered. A partial, failed, stopped or unconfirmed
  * receipt, a missing or older ledger, or any changed or new photo is not "Exported".
  */
-export function projectIsExported({ project, documents: allDocuments, receipts, heads, lookStates, sameContent }: {
+export function projectIsExported({ project, documents: allDocuments, receipts, heads, lookStates }: {
   project: Pick<LibraryProject, 'id' | 'createdAt'>;
   documents: readonly LibraryDocumentRef[];
   receipts: readonly ProjectExportReceipt[];
   heads: ProjectDeliveryHeads | null;
   /** Held and need-a-check photos are not delivered by an export, so they never take away "Exported". */
   lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
-  /** Photos that would come out the same as they were last written (`useExportRecord`); they do not take away "Exported". */
-  sameContent?: ReadonlySet<string>;
 }): boolean {
   const documents = projectDeliverableDocuments(allDocuments, lookStates);
   if (documents.length === 0 || !heads) return false;
   const latest = receipts.reduce<ProjectExportReceipt | null>((best, entry) =>
     entry.projectId === project.id && entry.projectCreatedAt === project.createdAt && (!best || entry.at > best.at) ? entry : best, null);
   if (!latest || projectExportReceiptStatus(latest) !== 'complete' || heads.receiptId !== latest.id) return false;
-  return withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(allDocuments, lookStates, heads), heads).changedOrNew, sameContent ?? new Set()).length === 0;
+  return diffProjectDeliveryState(projectDeliveryDiffDocuments(allDocuments, lookStates, heads), heads).changedOrNew.length === 0;
 }
 
 /** Waiting signals win; a project with none is "exported" only when `exported`, else idle. */
@@ -131,10 +127,9 @@ function useProjectExported(project: LibraryProject): boolean {
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
   const heads = useSyncExternalStore(subscribeExportSources, read, read);
   const { states } = useProjectPhotoLookSnapshot(project);
-  const { sameContent } = useExportRecord(project, project.documents);
   return useMemo(
-    () => projectIsExported({ project, documents: project.documents, receipts, heads, lookStates: states, sameContent }),
-    [project, receipts, heads, states, sameContent],
+    () => projectIsExported({ project, documents: project.documents, receipts, heads, lookStates: states }),
+    [project, receipts, heads, states],
   );
 }
 

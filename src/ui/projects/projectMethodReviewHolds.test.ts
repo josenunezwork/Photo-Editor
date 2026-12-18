@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { addHoldKeepingOthers, holdsHaveRoomFor, loadHolds, pruneHolds, setHold, subscribeHolds } from './projectMethodReviewHolds';
+import { loadHolds, pruneHolds, setHold, subscribeHolds } from './projectMethodReviewHolds';
 
 const project = { id: 'p', createdAt: 10 };
 const key = 'gimpshop.projectMethodReview.holds.v1:p:10';
@@ -159,26 +159,4 @@ it('tells subscribers when a hold is saved or released, and not when nothing cha
   unsubscribe();
   setHold(project, 'job', 1, 'a', true, storage);
   expect(listener).toHaveBeenCalledTimes(2);
-});
-
-it('a Hold that keeps others never pushes out another run when the list is full', () => {
-  const storage = holdStorage();
-  for (let index = 0; index < 20; index++) expect(setHold(project, `job-${index}`, 0, `photo-${index}`, true, storage)).toBe(true);
-  const before = storage.getItem(key);
-  expect(holdsHaveRoomFor(project, 'new-job', storage)).toBe(false);
-  expect(addHoldKeepingOthers(project, 'new-job', 3, 'photo-new', storage)).toBe(false);
-  expect(storage.getItem(key)).toBe(before);
-  for (let index = 0; index < 20; index++) expect(loadHolds(project, `job-${index}`, storage)).toEqual({ ok: true, holds: new Map([[0, `photo-${index}`]]) });
-  // A run already on the list has room: its Holds take no new slot.
-  expect(holdsHaveRoomFor(project, 'job-0', storage)).toBe(true);
-  expect(addHoldKeepingOthers(project, 'job-0', 4, 'photo-4', storage)).toBe(true);
-  expect(loadHolds(project, 'job-1', storage)).toEqual({ ok: true, holds: new Map([[0, 'photo-1']]) });
-});
-
-it('a Hold that keeps others is saved while the list has room', () => {
-  const storage = holdStorage();
-  expect(holdsHaveRoomFor(project, 'job', storage)).toBe(true);
-  expect(addHoldKeepingOthers(project, 'job', 2, 'photo-2', storage)).toBe(true);
-  expect(addHoldKeepingOthers(project, 'job', 2, 'photo-2', storage)).toBe(true);
-  expect(loadHolds(project, 'job', storage)).toEqual({ ok: true, holds: new Map([[2, 'photo-2']]) });
 });

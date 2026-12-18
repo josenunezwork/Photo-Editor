@@ -24,7 +24,6 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskSetReviewSurface } from './AskSetReviewSurface';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { useAskSetController } from './useAskSetController';
 
@@ -398,11 +397,9 @@ it('2a. Include on a skipped queued photo after Run 1 leaves Keep All and Run wi
     />,
   );
 
-  // Nothing is running: Keep All must stay available (not a dead Stop button), and Run must be offered for Photo 2.
+  // Nothing is running: Keep All (1) must stay available (not a dead Stop button), and Run must be offered for Photo 2.
   expect(screen.queryByRole('button', { name: COPY.stopPreparing })).toBeNull();
-  // Photo 1 is an image-engine result: it is kept from its own view, so Keep All sweeps nothing.
-  expect(screen.getByRole('button', { name: COPY.keepAll(0) })).toBeTruthy();
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keepAll(1) })).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.runEngine })).toBeTruthy();
 });
 
@@ -556,8 +553,6 @@ it('2b. chat "include #2" on a skipped queued photo after Run 1 leaves it runnab
 
   // Photo 2's note says "Waiting for the image engine. Run it above to send this photo.", so Run must be offered above.
   expect(screen.queryByRole('button', { name: COPY.stopPreparing })).toBeNull();
-  // Photo 1 is an image-engine result: it is kept from its own view, so Keep All sweeps nothing.
-  expect(screen.getByRole('button', { name: COPY.keepAll(0) })).toBeTruthy();
-  expect(screen.getByText(KEEP_JOIN_COPY.engineOpenEach)).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.keepAll(1) })).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.runEngine })).toBeTruthy();
 });

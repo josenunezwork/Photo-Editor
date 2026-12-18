@@ -13,11 +13,6 @@ import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn() }));
-// This device already has the object model: Run is not held for the model question (proven in its own test).
-vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
-  ...(await original<typeof import('@/ui/projects/away/objectModelAsk')>()),
-  objectModelReady: async () => true,
-}));
 vi.mock('./projectMethodFlow', async importOriginal => ({ ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: ports.saved }));
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: ports.readSource }));

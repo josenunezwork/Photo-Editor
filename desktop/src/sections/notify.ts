@@ -3,10 +3,9 @@
 // - `show`: an Electron `Notification`. A click brings the app window forward and sends `notify.clicked`
 //   with the tag. A second notice with the same tag replaces the first.
 // - `progress`: `{ done, total, held }` sets the Dock badge (the held count while any photo is held, else
-//   how many remain) and a menu-bar item whose title reads `640 of 3,600 · 2 need you` and whose menu has
-//   Show Window, that line and Quit GIMPshop. `null` clears both. Both are also cleared when the app window
-//   closes and when the app quits, so a crashed or closed run never leaves a stale badge. A hidden window
-//   is not closed, so the item stays while the window is hidden and is the way back to it.
+//   how many remain) and a menu-bar item whose title reads `done/total` and whose menu has Show window, a
+//   progress line and the held count. `null` clears both. Both are also cleared when the app window closes
+//   and when the app quits, so a crashed or closed run never leaves a stale badge.
 //
 // Text is counts only. The item has no icon, so no image is shipped: macOS shows the title alone.
 
@@ -24,17 +23,8 @@ export function badgeText(progress: DesktopProgress): string {
   return remaining > 0 ? String(remaining) : '';
 }
 
-const count = (value: number): string => value.toLocaleString('en-US');
-
-/** `640 of 3,600`, then `· 1 needs you` / `· 2 need you` while photos are held. */
-export function progressLabel(progress: DesktopProgress): string {
-  const base = `${count(progress.done)} of ${count(progress.total)}`;
-  if (progress.held <= 0) return base;
-  return `${base} · ${count(progress.held)} ${progress.held === 1 ? 'needs' : 'need'} you`;
-}
-
 export function trayTitle(progress: DesktopProgress): string {
-  return progressLabel(progress);
+  return `${progress.done}/${progress.total}`;
 }
 
 function focusWindow(window: AppWindowLike | null): void {
@@ -100,18 +90,16 @@ export function createSection(context: SectionContext): DesktopSection {
     if (value === null) { clearProgress(); return null; }
     watchWindow();
     try { app.dock?.setBadge(badgeText(value)); } catch { /* No Dock on this system. */ }
-    const label = progressLabel(value);
     const template = [
-      { label: 'Show Window', click: () => focusWindow(context.getWindow()) },
+      { label: 'Show window', click: () => focusWindow(context.getWindow()) },
       { type: 'separator' as const },
-      { label, enabled: false },
-      { type: 'separator' as const },
-      { label: 'Quit GIMPshop', click: () => app.quit() },
+      { label: `${value.done} of ${value.total} done`, enabled: false },
+      ...(value.held > 0 ? [{ label: `${value.held} ${value.held === 1 ? 'needs' : 'need'} a check`, enabled: false }] : []),
     ];
     try {
       if (tray === null) tray = new Tray(nativeImage.createEmpty());
       tray.setTitle(trayTitle(value));
-      tray.setToolTip(`GIMPshop: ${label}`);
+      tray.setToolTip(`GIMPshop: ${value.done} of ${value.total} done`);
       tray.setContextMenu(Menu.buildFromTemplate(template));
     } catch { /* A shell without a menu bar still shows the badge. */ }
     return null;

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RESERVE_LABEL } from '@/ui/projects/projectButtonStyles';
 import { NEED_YOU_COPY, NEED_YOU_REASON_COPY } from './needYouCopy';
 import type { NeedYouHeldPhoto, NeedYouPhotoRef } from './needYouGroups';
 import { NeedYouRow } from './NeedYouRow';
@@ -35,7 +34,7 @@ function makeHandlers() {
 }
 
 describe('NeedYouRow', () => {
-  it('renders the total heading, one line per group with its count and exactly three counted buttons, no advice paragraph, and tiles via renderTile behind the chevron', () => {
+  it('renders the total heading, one header per group with exactly three counted buttons, no advice paragraph, and tiles via renderTile', () => {
     const handlers = makeHandlers();
     const { container } = render(<NeedYouRow held={EIGHT_HELD} {...handlers} />);
 
@@ -60,29 +59,23 @@ describe('NeedYouRow', () => {
     groups.forEach((groupEl, index) => {
       const count = expectedCounts[index]!;
       const header = groupEl.querySelector<HTMLElement>('[data-need-you-group-header]')!;
-      expect(header.dataset.needYouLine).toBe(groupEl.dataset.needYouGroup);
-      expect(within(header).getByRole('heading', { level: 3, name: `${expectedLabels[index]!} · ${count}` })).toBeTruthy();
+      expect(within(header).getByRole('heading', { level: 3, name: expectedLabels[index]! })).toBeTruthy();
       expect(header.querySelector('[data-project-hold-glyph]')?.getAttribute('data-project-hold-glyph')).toBe(expectedGlyphs[index]);
 
-      const buttons = [...header.querySelectorAll<HTMLElement>('[data-need-you-action]')];
+      const buttons = within(header).getAllByRole('button');
       expect(buttons).toHaveLength(3);
       expect(buttons.map(button => button.textContent)).toEqual([
         NEED_YOU_COPY.fixWithAsk,
         `Use Originals (${count})`,
         `Leave Out (${count})`,
       ]);
-      // The line's only other button is the chevron; the tiles wait behind it.
-      expect(within(header).getAllByRole('button')).toHaveLength(4);
-      expect(groupEl.querySelectorAll('[data-need-you-tile]')).toHaveLength(0);
 
-      fireEvent.click(within(header).getByRole('button', { name: `Show photos: ${expectedLabels[index]!}` }));
-      expect(groupEl.querySelectorAll('[data-need-you-tile]')).toHaveLength(count);
-      expect(within(groupEl).getAllByTestId(/^tile-/)).toHaveLength(count);
-      if (index === 0) {
-        const firstGroupTiles = [...groupEl.querySelectorAll<HTMLElement>('[data-need-you-tile]')];
-        expect(firstGroupTiles.map(el => el.dataset.needYouTile)).toEqual(['p1', 'p3', 'p5', 'p7']);
-      }
+      const tiles = groupEl.querySelectorAll('[data-need-you-tile]');
+      expect(tiles).toHaveLength(count);
     });
+
+    const firstGroupTiles = [...groups[0]!.querySelectorAll<HTMLElement>('[data-need-you-tile]')];
+    expect(firstGroupTiles.map(el => el.dataset.needYouTile)).toEqual(['p1', 'p3', 'p5', 'p7']);
   });
 
   it('passes the first photo in run order and the reason to Fix with Ask, and all group refs to Use Originals and Leave Out', () => {
@@ -114,11 +107,8 @@ describe('NeedYouRow', () => {
     expect(container.firstChild).toBeNull();
 
     rerender(<NeedYouRow held={[{ ref: photo('a'), reason: 'would-enlarge', ordinal: 0 }]} {...handlers} />);
-    expect(screen.getByRole('heading', { level: 2, name: '1 needs you' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: '1 need you' })).toBeTruthy();
     expect(container.querySelectorAll('[data-need-you-group]')).toHaveLength(1);
-    // One photo is its own tile, with the same three buttons in their counted form.
-    expect(screen.getByTestId('tile-a')).toBeTruthy();
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
 
     rerender(
       <NeedYouRow
@@ -135,31 +125,6 @@ describe('NeedYouRow', () => {
     expect(order).toEqual(['person-or-animal', 'would-enlarge']);
   });
 
-  it('folds the reasons past three behind "3 More Reasons", then "Show Fewer", and holds the button at the wider label\'s width', () => {
-    const reasons = ['cropped-at-edge', 'busy-background', 'overlay-text', 'would-enlarge', 'logo-check', 'tone-check'] as const;
-    const held: readonly NeedYouHeldPhoto<StubPhoto>[] = reasons.flatMap((reason, index) => [
-      { ref: photo(`${reason}-a`), reason, ordinal: index * 2 },
-      { ref: photo(`${reason}-b`), reason, ordinal: index * 2 + 1 },
-    ]);
-    const { container } = render(<NeedYouRow held={held} {...makeHandlers()} />);
-    const more = () => container.querySelector<HTMLButtonElement>('[data-need-you-more]')!;
-    const label = () => more().querySelector<HTMLElement>('span')!;
-
-    expect(more().textContent).toBe('3 More Reasons');
-    expect(NEED_YOU_COPY.moreReasons(1)).toBe('1 More Reason');
-    expect(label().className).toBe(RESERVE_LABEL);
-    expect(label().dataset.reserve).toBe('Show Fewer');
-    expect(container.querySelectorAll('[data-need-you-line]')).toHaveLength(3);
-
-    fireEvent.click(more());
-    expect(more().textContent).toBe('Show Fewer');
-    expect(label().dataset.reserve).toBe('3 More Reasons');
-    expect(container.querySelectorAll('[data-need-you-line]')).toHaveLength(6);
-
-    fireEvent.click(more());
-    expect(more().textContent).toBe('3 More Reasons');
-  });
-
   it('uses aria-disabled without native disabled and blocks clicks while a decision is being applied', () => {
     const handlers = makeHandlers();
     const held: readonly NeedYouHeldPhoto<StubPhoto>[] = [
@@ -169,12 +134,11 @@ describe('NeedYouRow', () => {
 
     render(<NeedYouRow held={held} applying {...handlers} />);
 
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-action]')];
+    const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(3);
     for (const button of buttons) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
-      expect(button.disabled).toBe(false);
-      expect(button.title).toBe(NEED_YOU_COPY.busyRefusal);
+      expect((button as HTMLButtonElement).disabled).toBe(false);
       fireEvent.click(button);
     }
 

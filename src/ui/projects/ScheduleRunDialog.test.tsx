@@ -1,33 +1,23 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
-import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
-import { RUN_SCHEDULE_STORAGE_KEY, type ScheduledRun, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
-import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
-import { scheduleIdentity, setUnattended } from './away/unattended';
-import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { RUN_SCHEDULE_STORAGE_KEY, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { computeSchedulePreset, ScheduleRunDialog, startScheduledRun } from './ScheduleRunDialog';
+import { computeSchedulePreset, ScheduleRunDialog } from './ScheduleRunDialog';
 
 const fake = vi.hoisted(() => ({
   scheduler: { schedule: vi.fn((_input: ScheduleInput) => ({ id: 'new-1' })), cancel: vi.fn() },
   looks: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] as unknown[],
   failRead: false,
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
-  submit: vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-s' } })),
-  projects: [] as unknown[],
-  newIds: [] as string[],
-  policies: [] as unknown[],
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ background: { hold: vi.fn(), release: vi.fn() }, login: fake.login }),
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
-  useAutomationJobCoordinator: () => ({ submitProjectMethod: fake.submit }),
+  useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }),
 }));
 vi.mock('@/lib/platform/scheduledRunNotice', () => ({
   createScheduledRunNotifier: () => () => undefined,
@@ -42,38 +32,15 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
     if (fake.failRead) throw new Error('read failed');
     return { methods: fake.looks };
   },
-  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
-    fake.policies.push(policy);
-    return { submission: { ids, policy }, unreadable: [] };
-  },
-  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
-    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
-}));
-vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
-vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
-vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
-vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
-  readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
-}));
-vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
-vi.mock('@/state/libraryStore', () => ({
-  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
 }));
 
-const project = { id: 'p1', name: 'Project', documents: [], createdAt: 1_700_000_000_000 } as unknown as LibraryProject;
-const KEY = { projectId: 'p1', projectCreatedAt: 1_700_000_000_000 };
-const LOOK_DIGEST = 'a'.repeat(64);
-const SAVED_LOOK = { methodId: 'look-1', name: 'Clean White', versions: [{ version: { contentDigest: LOOK_DIGEST, definition: {} }, proof: {}, stale: false }] };
-let databaseSeq = 0;
-const tickSchedule = async () => { await setUnattended(KEY, await scheduleIdentity(KEY), true); };
-const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+const project = { id: 'p1', name: 'Project', documents: [] } as unknown as LibraryProject;
 const AT = new Date(2030, 0, 2, 9, 30).getTime();
 
 async function openDialog() {
   render(<ScheduleRunDialog project={project} />);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Schedule…|Scheduled/u })); });
   await act(async () => { await Promise.resolve(); });
-  await settle();
 }
 
 function chooseCustomPreset() {
@@ -84,17 +51,7 @@ const describedText = (element: HTMLElement): string =>
   (element.getAttribute('aria-describedby') ?? '').split(/\s+/u).filter(Boolean)
     .map(id => document.getElementById(id)?.textContent ?? '').join(' ');
 
-beforeEach(async () => {
-  // A read left over from the last test can make the default handle after its reset; start from a fresh one.
-  resetProjectRecordHandleForTests();
-  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
-  const database = new AutomationJobsDatabase({ databaseName: `schedule-run-${++databaseSeq}`, indexedDb: new IDBFactory() });
-  projectRecord(database);
-  await database.list();
-  fake.submit.mockClear();
-  fake.projects = [];
-  fake.newIds = [];
-  fake.policies = [];
+beforeEach(() => {
   localStorage.clear();
   fake.scheduler.schedule.mockClear();
   fake.scheduler.cancel.mockClear();
@@ -102,7 +59,7 @@ beforeEach(async () => {
   fake.failRead = false;
   fake.login = null;
 });
-afterEach(() => { cleanup(); resetProjectRecordHandleForTests(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); });
 
 describe('ScheduleRunDialog', () => {
   it('keeps Schedule Run focusable and says why when the time is empty', async () => {
@@ -150,7 +107,6 @@ describe('ScheduleRunDialog', () => {
   });
 
   it('drops the past-time message when the dialog is closed and reopened', async () => {
-    await tickSchedule();
     await openDialog();
     chooseCustomPreset();
     fireEvent.change(screen.getByLabelText(COPY.when), { target: { value: '2001-01-01T09:00' } });
@@ -160,22 +116,7 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
-  it('keeps Schedule Run unavailable until the box is ticked, and says why', async () => {
-    await openDialog();
-    const button = screen.getByRole('button', { name: COPY.schedule });
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(describedText(button)).toBe(UNATTENDED_COPY.scheduleTickFirst);
-    expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.scheduleTick }) as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(button);
-    expect(fake.scheduler.schedule).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: UNATTENDED_COPY.scheduleTick })); });
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: COPY.schedule }).getAttribute('aria-disabled')).toBeNull());
-    const rows = (await projectRecord().readEventsOfType(KEY, 'autonomy-set')).rows;
-    expect(rows).toEqual([expect.objectContaining({ actor: 'person', on: true, folderDigest: await scheduleIdentity(KEY) })]);
-  });
-
-  it('enables Schedule Run with no reason once a Look, a time and the tick are set', async () => {
-    await tickSchedule();
+  it('enables Schedule Run with no reason once a Look and a time are set', async () => {
     await openDialog();
     const button = screen.getByRole('button', { name: COPY.schedule });
     expect(button.getAttribute('aria-disabled')).toBeNull();
@@ -216,7 +157,6 @@ describe('ScheduleRunDialog', () => {
   });
 
   it('schedules using the Tomorrow quick choice card and hides the custom input until Custom… is picked', async () => {
-    await tickSchedule();
     await openDialog();
     expect(screen.queryByLabelText(COPY.when)).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(COPY.presetTomorrow, 'u') }));
@@ -275,58 +215,5 @@ describe('ScheduleRunDialog', () => {
     const nextDayPreset = computeSchedulePreset('tonight', midnightApproach);
     expect(nextDayPreset.at).toBeGreaterThan(midnightApproach);
     expect(nextDayPreset.isNextDay).toBe(true);
-  });
-});
-
-describe('a scheduled run', () => {
-  const ids = ['kept-1', 'new-1', 'new-2', 'ready-1'];
-  const entry: ScheduledRun = { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'starting' };
-  beforeEach(async () => {
-    fake.looks = [SAVED_LOOK];
-    fake.projects = [{ ...project, documents: ids.map(id => ({ id })) }];
-    fake.newIds = ['new-1', 'new-2'];
-    // The dialog hands the scheduler the newest submit.
-    await openDialog();
-  });
-
-  it('starts nothing without the tick and its row says how to let it run', async () => {
-    expect(await startScheduledRun(entry)).toBe('failed');
-    expect(fake.submit).not.toHaveBeenCalled();
-    cleanup();
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }]));
-    await openDialog();
-    expect(screen.getByText(UNATTENDED_COPY.scheduleNotTurnedOn('Clean White'))).toBeTruthy();
-  });
-
-  it('with the tick, submits only photos without a result, as device-only drafts, and records the run', async () => {
-    await tickSchedule();
-    expect(await startScheduledRun(entry)).toBe('started');
-    expect(fake.submit).toHaveBeenCalledTimes(1);
-    const submitted = (fake.submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids;
-    expect(submitted).toEqual(['new-1', 'new-2']);
-    expect(submitted).not.toContain('kept-1');
-    expect(fake.policies).toEqual([expect.objectContaining({ browserOnly: true, reviewDrafts: true })]);
-    const started = (await projectRecord().readEventsOfType(KEY, 'run-started')).rows;
-    expect(started).toEqual([expect.objectContaining({ actor: 'run', jobId: 'job-s', startedBy: 'schedule', targetCount: 2 })]);
-    expect((await projectRecord().readRunBinding('job-s')).row?.limits).toEqual({ startedBy: 'schedule', leavesDevice: false, spendCeilingMicros: 0 });
-  });
-
-  it('with the tick, a model check that fails starts nothing and never rejects', async () => {
-    await tickSchedule();
-    vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
-    expect(await startScheduledRun(entry)).toBe('failed');
-    expect(fake.submit).not.toHaveBeenCalled();
-    expect(objectModelOnDevice).not.toHaveBeenCalled();
-  });
-
-  it('with nothing new, starts nothing and its row says so', async () => {
-    await tickSchedule();
-    fake.newIds = [];
-    expect(await startScheduledRun(entry)).toBe('failed');
-    expect(fake.submit).not.toHaveBeenCalled();
-    cleanup();
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }]));
-    await openDialog();
-    expect(screen.getByText(UNATTENDED_COPY.scheduleNothingNew('Clean White'))).toBeTruthy();
   });
 });

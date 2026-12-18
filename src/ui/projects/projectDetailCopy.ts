@@ -9,6 +9,9 @@ const backUpProject = 'Back Up Project';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
+  check: 'Find Outliers…',
+  checkTooltip: 'Spot photos whose background, size, or framing stand out',
+  catalogueCheck: 'Find Outliers',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',

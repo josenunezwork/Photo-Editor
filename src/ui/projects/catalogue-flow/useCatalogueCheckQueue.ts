@@ -216,8 +216,6 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     live: Boolean(job) && !terminal,
     /** What the click-the-product rule reads beyond a row (`canPointCutoutFix`): the run's Look and the project's method photos. */
     pointCutout,
-    /** The run's Look, or null while unread: the page's Smaller Result count needs its size profile. */
-    lookDefinition,
     decide, decideGroup, decidePhotos, undo, beginAsk,
   };
 }

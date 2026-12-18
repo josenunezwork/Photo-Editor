@@ -37,7 +37,7 @@ describe('Project Ask: where the project stands, read from its page', () => {
     expect(status(view.container)).toBe('6 ready');
     expect(steps(view.container)).toEqual(['Keep 6', 'Change the look…']);
     fireEvent.click(view.getByRole('button', { name: 'Keep 6' }));
-    expect(onKeepReady).toHaveBeenCalledWith('run', 6);
+    expect(onKeepReady).toHaveBeenCalledWith('run');
     // Kept: the page's band moves on, and so does Ask, without being reopened.
     act(() => publishAskProjectStandingPage('standing', { key: 'kept', band: { ...band, withLook: 6 }, actions: { onKeepReady, onExport } }));
     expect(status(view.container)).toBe('6 photos have this look');
@@ -56,21 +56,6 @@ describe('Project Ask: where the project stands, read from its page', () => {
     expect(within(view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement).getAllByRole('button').length).toBeGreaterThanOrEqual(3);
     fireEvent.click(view.getByRole('button', { name: 'Use This Look on All 6' }));
     expect(apply).toHaveBeenCalledTimes(1);
-  });
-
-  it('says the strip\'s own words for the look: All only when the strip\'s two counts are equal', () => {
-    const look = { summary: 'White · Square', ready: true, apply: vi.fn(), settings: { name: '', request: '', margin: 0.25, background: '#ffffff', shadow: 'keep' as const } };
-    publishAskProjectStandingPage('standing', { key: 'no-look', band: { ...band, proposal: 'showing' }, actions: {} });
-    // Four of the six photos can take a look and none is left alone: the strip says All 4, and so does Ask.
-    publishAskProjectStandingLook('standing', { ...look, photoCount: 4, photoTotal: 4 });
-    const view = render(rest(true));
-    expect(steps(view.container)).toEqual(['Use This Look on All 4']);
-    // Two left alone: the total stays, the count drops, and All goes.
-    act(() => publishAskProjectStandingLook('standing', { ...look, photoCount: 2, photoTotal: 4 }));
-    expect(steps(view.container)).toEqual(['Use This Look on 2']);
-    // The same count against a new total is a new look to Ask, not an equal one.
-    act(() => publishAskProjectStandingLook('standing', { ...look, photoCount: 2, photoTotal: 2 }));
-    expect(steps(view.container)).toEqual(['Use This Look on All 2']);
   });
 
   it('pinned above a thread it keeps only the standing line and the next steps', () => {

@@ -7,7 +7,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { ProjectGridLookState } from './ProjectGridTile';
-import { loadHoldsWithAsides, setHold } from './projectMethodReviewHolds';
+import { loadHolds, setHold } from './projectMethodReviewHolds';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoFilterSummary } from './projectPhotoQueryCopy';
 import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
@@ -16,13 +16,13 @@ vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', () => ({ insta
 vi.mock('@/lib/automation/generalImage/methodProtocol', () => ({ parseStoredGeneralImageMethodVersion: () => null }));
 vi.mock('./projectMethodReviewHolds', async importOriginal => {
   const actual = await importOriginal<typeof import('./projectMethodReviewHolds')>();
-  return { ...actual, loadHoldsWithAsides: vi.fn(actual.loadHoldsWithAsides) };
+  return { ...actual, loadHolds: vi.fn(actual.loadHolds) };
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.mocked(loadHoldsWithAsides).mockClear();
+  vi.mocked(loadHolds).mockClear();
   window.localStorage.clear();
   useAutomationJobsStore.setState({ jobs: [] });
 });
@@ -49,7 +49,7 @@ it('reads a held ready result as held, returns it to ready on release, and lets 
   useAutomationJobsStore.setState({ jobs: [job(30)] });
   const { result, rerender } = renderHook(() => useProjectPhotoLookSnapshot(project));
   await waitFor(() => expect(result.current.resolvedStates.get('b')).toBe('held'));
-  expect(vi.mocked(loadHoldsWithAsides)).toHaveBeenCalledWith(project, 'job-1', expect.any(Function));
+  expect(vi.mocked(loadHolds)).toHaveBeenCalledWith(project, 'job-1');
   expect(result.current.resolvedStates.get('a')).toBe('ready');
   expect(result.current.resolvedStates.get('c')).toBe('ready');
   // The recorded states that exports and counts read never see the hold.
