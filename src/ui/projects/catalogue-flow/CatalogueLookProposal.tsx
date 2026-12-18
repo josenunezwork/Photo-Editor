@@ -600,7 +600,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready} onClick={() => void proposal.applyToAll()} type="button">
-        {COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
+        {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
         : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}

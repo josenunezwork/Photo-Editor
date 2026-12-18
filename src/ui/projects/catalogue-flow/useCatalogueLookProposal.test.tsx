@@ -246,6 +246,21 @@ describe('photos the person left alone', () => {
     expect(onLookUsed.mock.calls).toEqual([['look']]);
   });
 
+  it('keeps the counts the button named at the press while the run starts, though the left-alone photos are read again', async () => {
+    let leftAloneIds: ReadonlySet<string> = leftAlone;
+    authoring({ projectPhotoIds: many });
+    (mocks.authoring.acceptSamples as ReturnType<typeof vi.fn>).mockImplementation(async () => undefined);
+    const { result, rerender } = renderHook(() => useCatalogueLookProposal({ project, onStarted: vi.fn(), leftAloneIds }));
+    await waitFor(() => expect(mocks.authoring.tryOnSamples).toHaveBeenCalledTimes(1));
+    authoring({ trialProgress: 0 }); rerender();
+    authoring({ trialProgress: null, version, trials: ['a', 'b', 'c'].map(passed), remaining: ['a', 'b', 'c'].map(passed) }); rerender();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => { await result.current.applyToAll(); });
+    leftAloneIds = new Set(); rerender();
+    expect(result.current.committing).toBe(true);
+    expect(result.current.pressed).toEqual({ run: 164, total: 200 });
+  });
+
   it('does not record the look when the run is not submitted', async () => {
     mocks.submit.mockResolvedValue({ status: 'rejected', reason: 'no' });
     const onLookUsed = vi.fn();
