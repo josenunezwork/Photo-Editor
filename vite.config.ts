@@ -1109,6 +1109,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepClassical.ts' },
   // The project's on-device record. The page and the hub reach it only through `import()`; inside the first-use
   // project-methods root it would put that whole chunk on the hub's path.
+  // The two command-line cards under Project options; their menu copy stays with the page that reads it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/CommandLineCard.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/commandLineCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line/commandLineText.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/CommandLineResultsCard.tsx' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/commandLineResultsCopy.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/command-line-results/commandLineResultsText.ts' },
   { chunk: 'project-record', match: 'prefix', path: 'src/lib/automation/project/record/' },
   // Keep-join's record read, reached only by useKeepJoin's import() beside the record; its record-free half
   // (keepJoinPick.ts) follows the page and Ask, which import it statically.

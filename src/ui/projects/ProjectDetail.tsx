@@ -132,6 +132,8 @@ import { useKeepJoin } from './keep-join/useKeepJoin';
 import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { useProjectFullSizePass } from './catalogue-flow/useProjectFullSizePass';
 import { FIRST_ROW_COPY } from './first-row/firstRowCopy';
+import { COMMAND_LINE_MENU_COPY } from './command-line/commandLineMenuCopy';
+import { COMMAND_LINE_RESULTS_MENU_COPY } from './command-line-results/commandLineResultsMenuCopy';
 import { useRememberedChoices } from './useRememberedChoices';
 import { usualChoiceFirst } from './usualChoiceOrder';
 import type { ForgetOpening } from './remember/forgetRuntime';
@@ -322,6 +324,9 @@ const AskAgainLine = retryableSurface(async () => ({ default: (await import('@/u
 const RememberedBandLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedBandLine')).RememberedBandLine }), 'Remembered', 'inline');
 const RememberedList = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/RememberedList')).RememberedList }), 'Remembered', 'inline');
 const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/remember/ForgetDialog')).ForgetDialog }), 'Forget');
+// The two command-line cards under Project options. They know nothing of the project: no names, photos or looks.
+const CommandLineCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line/CommandLineCard')).CommandLineCard }), 'Copy the Command');
+const CommandLineResultsCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line-results/CommandLineResultsCard')).CommandLineResultsCard }), 'Command-Line Results');
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
 const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results');
 const SpotCheckCounts = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/SpotCheckCounts')).SpotCheckCounts }), 'Your spot checks', 'inline');
@@ -742,6 +747,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       .then(on => setRememberStates(states => new Map(states).set(key, on ? 'on' : 'failed')));
   }, [remembered]);
   // Forget: the plan from every result the choice still carries; an empty one forgets at once, otherwise the dialog asks.
+  const [commandLine, setCommandLine] = useState<'copy' | 'results' | null>(null);
   const [forgetting, setForgetting] = useState<{ readonly choice: RememberedOverride; readonly opening: ForgetOpening;
     readonly progress: { readonly done: number; readonly total: number } | null } | null>(null);
   const forgetBusy = useRef(false);
@@ -2061,6 +2067,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookStates: photoLookStates,
       hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
+      // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
+      ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
     });
   };
   const retryResult = selection.result;
@@ -2461,6 +2469,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return true;
   } : undefined;
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  // Show Files beside the last export: the record's files with each photo's name now.
+  const exportFiles = useMemo(() => delivery?.record ? { last: delivery.record, documents: project.documents } : null,
+    [delivery?.record, project.documents]);
   const exportView = batchExport.view;
   const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
   const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
@@ -2766,6 +2777,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
+    },
+    {
+      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
+    },
+    {
+      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
+      dataAttribute: 'data-project-command-line-results',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
     },
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
@@ -3311,6 +3331,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRunAutomationPreselect(null);
           setMethodsOpen({ reviewJobId: null, repeatGoal, ...(route === 'recipe-batch' ? { recipeAutomationId: automationId } : {}) });
         }} /></Suspense> : null}
+      {commandLine === 'copy' ? <Suspense fallback={null}><CommandLineCard open onClose={() => setCommandLine(null)} /></Suspense> : null}
+      {commandLine === 'results' ? <Suspense fallback={null}><CommandLineResultsCard open onClose={() => setCommandLine(null)}
+        onOpenFile={actions ? () => actions.openFilePicker() : null} /></Suspense> : null}
       {duplicatesOpen && duplicateReview ? <Suspense fallback={null}>
         <ProjectDuplicatesDialog project={duplicateReview} busy={working || ingestBusy}
           onClose={() => setDuplicateReview(null)} onRemove={selection.requestRemoval} />
@@ -3684,6 +3707,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div> : null,
         }}
         below={bandBelow}
+        exportFiles={exportFiles}
         handlers={{
           onOpenWaiting: openWaitingDestination,
           onDismissNewPhotos: dismissWaitingNewPhotos,
