@@ -14,9 +14,11 @@ import { useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkSt
 import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
-const SECONDARY_SAVE_CLASS = 'focus-ring inline-flex h-7 w-fit items-center rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+// Quiet words on the thread's line, not boxed buttons: the line sits among the thread's other quiet actions.
+const SECONDARY_SAVE_CLASS = `${ASK_QUIET_ACTION_CLASS} w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
 
 /** Ask's post-Keep save uses the project save path; leaving Ask or opening the hub fences publication. */
 export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasActions | null; active: boolean }>) {
@@ -130,8 +132,8 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       if (owner.current === ticket) setNoticeKey(key => key + 1); // Remount the status line so it is announced again.
     } finally { running.current = false; setBusy(false); setPressed(null); } // A successful open swaps the document and bumps owner; busy must still clear.
   };
-  // One quiet line: the sentence and its quiet buttons share a row, so a Keep moves Ask's header as little as it can.
-  return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-1.5 text-[11px] text-secondary">
+  // One quiet line in the thread's note: the sentence and its quiet actions share a row, and Ask's header never moves.
+  return <section data-ask-project-save="true" className="mt-1 grid min-w-0 gap-1 px-1 text-[11px] leading-4 text-secondary">
     {stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
