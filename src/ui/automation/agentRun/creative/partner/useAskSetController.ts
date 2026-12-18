@@ -88,7 +88,7 @@ import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 //   4. Keep and Per-Photo Undo      — One History command or one saved version per photo; non-destructive Undo.
 //   5. 100% Inspection & Point Fix  — Native-resolution Before/After and point-guided cutout without writing History.
 //   6. Follow-ups by Tile Number    — Ordinal, focus and measured follow-ups, then scope/stop/close.
-// Search for "── N." to jump. Readers that parse this file as text: none.
+// Search for "── N." to jump. Readers that parse this file as text: useAskSetController.round8.test.tsx, @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx, @/ui/projects/projectDocumentCommitRoutes.test.ts (each reads every file in its own Ask set source list).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Types and Pure Helpers ────────────────────────────────────────────────

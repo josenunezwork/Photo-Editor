@@ -437,6 +437,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`par1-parity-runtime-floor.md`](par1-parity-runtime-floor.md) | PAR1 — The Creative Partner parity floor: where 54 seconds actually goes |
 | [`br1-agent-suite-sharding.md`](br1-agent-suite-sharding.md) | BR1 — Shard the Agent Run browser suite across independent workers |
 | [`br2-default-suite-sharding.md`](br2-default-suite-sharding.md) | BR2 — Shard the default browser suite, reusing BR1's isolation machinery |
+| [`askset1-controller-split.md`](askset1-controller-split.md) | ASKSET1 — Split the Ask set controller so the set's scope rule has one owner |
 
 ## RF — reviewed refactor implementation
 
