@@ -58,6 +58,21 @@ describe('Project Ask: where the project stands, read from its page', () => {
     expect(apply).toHaveBeenCalledTimes(1);
   });
 
+  it('says the strip\'s own words for the look: All only when the strip\'s two counts are equal', () => {
+    const look = { summary: 'White · Square', ready: true, apply: vi.fn(), settings: { name: '', request: '', margin: 0.25, background: '#ffffff', shadow: 'keep' as const } };
+    publishAskProjectStandingPage('standing', { key: 'no-look', band: { ...band, proposal: 'showing' }, actions: {} });
+    // Four of the six photos can take a look and none is left alone: the strip says All 4, and so does Ask.
+    publishAskProjectStandingLook('standing', { ...look, photoCount: 4, photoTotal: 4 });
+    const view = render(rest(true));
+    expect(steps(view.container)).toEqual(['Use This Look on All 4']);
+    // Two left alone: the total stays, the count drops, and All goes.
+    act(() => publishAskProjectStandingLook('standing', { ...look, photoCount: 2, photoTotal: 4 }));
+    expect(steps(view.container)).toEqual(['Use This Look on 2']);
+    // The same count against a new total is a new look to Ask, not an equal one.
+    act(() => publishAskProjectStandingLook('standing', { ...look, photoCount: 2, photoTotal: 2 }));
+    expect(steps(view.container)).toEqual(['Use This Look on All 2']);
+  });
+
   it('pinned above a thread it keeps only the standing line and the next steps', () => {
     publishAskProjectStandingPage('standing', { key: 'ready', band: ready, actions: {} });
     const view = render(rest(true));

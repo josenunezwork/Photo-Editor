@@ -185,7 +185,7 @@ export function AskSetStartingPoints({
   const standing = useAskProjectStanding(projectId);
   const band = bandProp ?? standing?.band ?? null;
   const lookOnPage = useMemo<AskProjectLookOnPageView | null>(() => lookOnPageProp ?? (standing?.look ? { summary: standing.look.summary,
-    settings: standing.look.settings, photoCount: standing.look.photoCount, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
+    settings: standing.look.settings, photoCount: standing.look.photoCount, photoTotal: standing.look.photoTotal, ready: standing.look.ready } : null), [lookOnPageProp, standing?.look]);
   const actions = useMemo<AskProjectRestActions | undefined>(() => actionsProp ?? (standing ? { ...standing.actions,
     ...(standing.look ? { onApplyLook: standing.look.apply } : {}) } : undefined), [actionsProp, standing]);
 
