@@ -518,6 +518,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
       // sat on the too-few line with no progress for 50 s).
       : modelDownload ? COPY.downloadingModel(modelDownload)
+      // Without the model the suggestion does nothing until the question above is answered; it says so instead of "Choosing…".
+      : modelReady === false ? COPY.waitingForModel
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
