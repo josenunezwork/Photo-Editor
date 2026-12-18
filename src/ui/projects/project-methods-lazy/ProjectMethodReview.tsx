@@ -78,6 +78,8 @@ import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReview
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 import { loadHoldsWithAsides, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { useKeepJoin } from '@/ui/projects/keep-join/useKeepJoin';
+import { joinable } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
@@ -524,6 +526,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const focusedSection = useRef(false);
   // Keep Passing's record read is in flight: a second press waits for it.
   const joiningKeep = useRef(false);
+  // The record's "Keep N" answer, so the button names what a press keeps (the press reads it again).
+  const keepJoinRead = useKeepJoin(project, jobId);
   const rows = useMemo(() => deriveProjectMethodRowFreshness(rawRows, project, scope), [rawRows, project, scope]);
   const held = useMemo(() => new Set(rows.flatMap(row => row.state === 'changed'
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
@@ -1540,6 +1544,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       .map(row => row.documentRefId),
   )];
   const unseenPassing = passing.filter(ordinal => !seenReady.has(ordinal));
+  // What Keep Passing keeps: the passing results the record lets join; until the record answers, every passing one.
+  const keepPassingCount = keepJoinRead.status === 'loading' ? passing.length : joinable(passing, keepJoinRead).length;
   const unresolved = held.size + checks.length;
   const showKeepAllReady = terminal && Boolean(actions) && prepared.length > 0 && !staleLook
     && (passing.length > 0 || awaitingBulkCapacity);
@@ -2189,9 +2195,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </button>
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
-            disabled={busy || bandKeeping !== null || checkingLookVersion || passing.length === 0 || awaitingBulkCapacity}
+            disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
             onClick={event => keepAllReady(event.currentTarget)} type="button">
-            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(passing.length)}
+            {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
         })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}

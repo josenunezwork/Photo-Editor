@@ -33,7 +33,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 } }));
 // The record's "Keep N" answer, read at the press; by default every passing photo may join.
 const joined = vi.hoisted(() => vi.fn(async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals));
-vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined }));
+// The record's answer the page keeps up to date (`useKeepJoin`); by default it cannot tell, which keeps as before.
+const readJoin = vi.hoisted(() => vi.fn(async (): Promise<unknown> => { throw new Error('no record'); }));
+vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined, readKeepJoin: readJoin }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const IDS = ['a', 'b', 'c'];
@@ -111,4 +113,20 @@ it('Keep Passing keeps only the passing photos the record lets join, read at the
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(joined).toHaveBeenCalledWith(project, 'job', [0, 1, 2]);
   expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
+});
+
+it('Keep Passing names the count it will keep once the record has answered', async () => {
+  // The record says photo b was set aside on the page: the button says 2, and a press keeps those 2.
+  readJoin.mockResolvedValue({ status: 'ready', join: new Set([0, 2]), openEach: new Set(), held: new Set([1]) });
+  joined.mockImplementationOnce(async (_project, _jobId, ordinals) => ordinals.filter(ordinal => ordinal !== 1));
+  keep.mockImplementationOnce(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
+  const footer = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(3) });
+  const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(3) })).toBeNull();
+  await waitFor(() => expect((keepAll as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(keepAll);
+  await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
+  readJoin.mockReset().mockImplementation(async () => { throw new Error('no record'); });
 });
