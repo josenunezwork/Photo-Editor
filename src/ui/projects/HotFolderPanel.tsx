@@ -44,7 +44,7 @@ import { GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
-import { UnattendedTick } from './away/UnattendedTick';
+import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { startWatchRuntime } from './away/watchRuntime';
 
 // The project page's watched folder (desktop app only). A person picks the folder, the Look and the
@@ -246,36 +246,6 @@ function useHotFolderStatus(projectId: string): HotFolderStatus {
 }
 const OFF: HotFolderStatus = { kind: 'off' };
 
-/**
- * The person's tick for one watched folder, read from the record while the popover shows it. `change` is called only
- * from the box's own click; a refused write leaves the box as it was. Ticking asks the running folder to look again,
- * so photos already waiting start.
- */
-function useUnattendedTick(project: LibraryProject, grantId: string | null) {
-  const [state, setState] = useState<{ readonly grantId: string | null; readonly on: boolean | null; readonly busy: boolean; readonly failed: boolean }>(
-    { grantId: null, on: null, busy: false, failed: false });
-  useEffect(() => {
-    setState({ grantId, on: null, busy: false, failed: false });
-    if (!grantId) return;
-    let cancelled = false;
-    void watchedFolderIdentity(grantId)
-      .then(identity => readUnattended(projectKey(project), identity))
-      .then((on) => { if (!cancelled) setState(current => (current.grantId === grantId ? { ...current, on } : current)); });
-    return () => { cancelled = true; };
-  }, [project, grantId]);
-  const change = useCallback((on: boolean) => {
-    if (!grantId) return;
-    setState(current => ({ ...current, busy: true, failed: false }));
-    void watchedFolderIdentity(grantId)
-      .then(identity => setUnattended(projectKey(project), identity, on))
-      .then((saved) => {
-        setState(current => (current.grantId === grantId ? { ...current, busy: false, failed: !saved, on: saved ? on : current.on } : current));
-        if (saved && on) runningHotFolder(project.id)?.recheck();
-      });
-  }, [project, grantId]);
-  return { on: state.grantId === grantId ? state.on : null, busy: state.busy, failed: state.failed, change };
-}
-
 /** Renders nothing unless the desktop shell offers folders. */
 export function HotFolderPanel({ project }: { readonly project: LibraryProject }) {
   const folders = getPlatformHost().folders;
@@ -334,7 +304,8 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   const active = status.kind !== 'off' ? runningHotFolder(project.id)?.config ?? saved : saved;
   const isActive = Boolean(active && status.kind !== 'off');
   const tickFolder = isActive && active ? { id: active.grantId, name: active.grantName } : grant;
-  const tick = useUnattendedTick(project, open ? tickFolder?.id ?? null : null);
+  const recheck = useCallback(() => { runningHotFolder(project.id)?.recheck(); }, [project.id]);
+  const tick = useUnattendedTick(projectKey(project), open ? tickFolder?.id ?? null : null, watchedFolderIdentity, recheck);
   const canWatch = looks !== null && looks.length > 0;
   const outputName = hotFolderOutputName(output);
   const folderName = grant?.name ?? '';
@@ -510,10 +481,10 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                     ) : null}
                     <UnattendedTick
                       busy={tick.busy}
-                      failed={tick.failed}
+                      failed={tick.failed ?? false}
                       folderName={active.grantName}
                       on={tick.on}
-                      onChange={tick.change}
+                      onChange={tick.onChange}
                       variant="popover"
                     />
                     {folderGone ? (
@@ -591,10 +562,10 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                   {grant ? (
                     <UnattendedTick
                       busy={tick.busy}
-                      failed={tick.failed}
+                      failed={tick.failed ?? false}
                       folderName={grant.name}
                       on={tick.on}
-                      onChange={tick.change}
+                      onChange={tick.onChange}
                       variant="popover"
                     />
                   ) : null}

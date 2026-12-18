@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HOT_FOLDER_COPY } from '../hotFolderCopy';
+import { HOT_FOLDER_COPY } from '@/ui/projects/hotFolderCopy';
 import { UNATTENDED_COPY } from './unattendedCopy';
 import { UnattendedTick } from './UnattendedTick';
 
