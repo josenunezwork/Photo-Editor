@@ -1104,6 +1104,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepScheduler.ts' },
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepStore.ts' },
   { chunk: 'project-photo-prep', match: 'exact', path: 'src/lib/library/projectPhotoPrepClassical.ts' },
+  // The project's on-device record. The page and the hub reach it only through `import()`; inside the first-use
+  // project-methods root it would put that whole chunk on the hub's path.
+  { chunk: 'project-record', match: 'prefix', path: 'src/lib/automation/project/record/' },
   // Only the open look dialog reaches these. Unpinned, Rollup shares them with Ask command helpers in an install-precached
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
@@ -1115,6 +1118,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
+    // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
+    'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
@@ -2034,6 +2039,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
+  if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO

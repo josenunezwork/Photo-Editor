@@ -2669,3 +2669,22 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
     expect(manualChunkForPinnedSource('/repo/src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts')).toBeUndefined();
   });
 });
+
+describe('project record and the project page sections of wave 1', () => {
+  const recordFiles = readdirSync(resolve(import.meta.dirname, '..', 'src/lib/automation/project/record'))
+    .filter(file => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)).map(file => `src/lib/automation/project/record/${file}`);
+  const pageSections = ['RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts']
+    .map(file => `src/ui/projects/catalogue-flow/${file}`);
+
+  it('keeps every record file in its own on-demand chunk and the five sections with project-methods, out of Ask and the install', () => {
+    expect(recordFiles.length).toBeGreaterThan(10);
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const path of recordFiles) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-record');
+      for (const path of pageSections) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
+    }
+    // Both roots are emitted where the precache filter leaves them out (the project-methods roots' own test proves it).
+    expect(emittedChunkFileName('project-record')).toBe(emittedChunkFileName('project-photo-prep'));
+    expect(emittedChunkFileName('project-record')).not.toMatch(/^assets\//);
+    expect(emittedChunkFileName('project-methods')).not.toMatch(/^assets\//);
+  });
+});
