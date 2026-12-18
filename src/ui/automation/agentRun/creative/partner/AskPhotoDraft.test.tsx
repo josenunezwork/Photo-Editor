@@ -738,6 +738,17 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep · 2');
   });
 
+  it('names and counts only the changes a standing Keep does not already hold', () => {
+    const graph = makeGraph([
+      { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
+      { kind: 'vibrance', instanceId: 'op-vivid', scope: whole, vibrancePermille: 200, saturationPermille: 0 },
+    ]);
+    render(<AskDraftBar {...base({ name: 'More vivid', graph, keptOperations: new Set(['op-warm']) })} />);
+    expect(bar()!.querySelector('[data-ask-result-draft-part]')).toBeNull();
+    expect(bar()!.querySelector('[data-ask-draft-name]')!.textContent).not.toContain('Warmer');
+    expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
+  });
+
   it('collapses five unkept parts to "+2" in the middle and opens a small list of the hidden parts', () => {
     const graph = makeGraph([
       { kind: 'temperature', instanceId: 'op-1', scope: whole, temperaturePermille: 230, tintPermille: 0 },

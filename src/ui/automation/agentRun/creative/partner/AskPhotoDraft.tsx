@@ -259,6 +259,11 @@ export interface AskDraftBarProps {
   /** The draft on the photo; when it is one named slider the bar names it by its value ("Warmer +33%") instead. */
   readonly graph?: CreativeAssignmentGraphV1 | null;
   readonly keep: AskKeepControl;
+  /**
+   * Operation instances a standing Keep already holds. A request after a Keep builds on the kept graph, so without
+   * this the bar would name and count the kept changes again ("Brighter · White background", "Keep · 2").
+   */
+  readonly keptOperations?: ReadonlySet<string> | null;
   /** Not drawn: Keep on the bar is always "Keep". Still accepted so the surface that mounts the bar need not change. */
   readonly keepLabel?: string;
   readonly onDiscard: () => void;
@@ -300,9 +305,10 @@ export interface AskDraftBarProps {
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
-  const draftParts = keep.samePhoto ? [] : askDraftParts(graph);
-  const state = askDraftState(graph, name);
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+  const unkeptGraph = graph && keptOperations?.size ? { ...graph, operations: graph.operations.filter(op => !keptOperations.has(op.instanceId)) } : graph;
+  const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
+  const state = askDraftState(unkeptGraph, name);
   const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
   const hasAmount = strength !== null && strength !== undefined && strength !== false;
   const look = hasAmount && strengthLook ? askLookLabel(strengthLook) : null;

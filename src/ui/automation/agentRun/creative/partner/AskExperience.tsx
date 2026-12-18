@@ -846,6 +846,10 @@ export function AskExperience(props: AskExperienceProps) {
   const draftRequestWords = [...messages].reverse().find(message => message.role === 'user' && message.replyDrafted !== false
     && (currentRequestDrafted || message !== latestMessage))?.text.trim()
     || (currentRequestDrafted ? view.brief?.originalText.trim() : undefined);
+  // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
+  // back by its Undo), the bar leaves its operations out of the name and the count.
+  const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
+    && keptEdits(view.currentDraft.graph) !== lastKept.current.edits ? new Set(lastKept.current.edits.split(' ')) : null;
   const barName = showProgressive ? latestRequestWords : draftName.current ?? lastSuccessfulDescription ?? (draftRequestWords || ASK_COPY.draftBar);
   // After Keep, the thread says it: "Kept." with Undo beside it (MAGIC1 A2 item 6); after that Undo, "Undone.".
   const retainedKeep = keptUndo?.available === true && view.brief === null && !draftOnPhoto && photoQuiet;
@@ -1761,7 +1765,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onStop={composerStop} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : view.currentDraft?.graph ?? null} keep={keepControl} keptOperations={keptOperations}
         refine={deviceRefine} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
