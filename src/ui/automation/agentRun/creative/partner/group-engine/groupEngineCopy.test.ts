@@ -118,6 +118,10 @@ describe('the group engine’s words', () => {
       .toBe('Stopped. 2 photos were stopped while with the image engine. 1 photo was not sent.');
     expect(GROUP_ENGINE_COPY.stopped('person', undefined, 0, 1))
       .toBe('Stopped. 1 photo was stopped while with the image engine.');
+    expect(GROUP_ENGINE_COPY.stopped('refused', undefined, 2, 0))
+      .toBe('The image engine did not take the photos. 2 photos were not sent.');
+    expect(GROUP_ENGINE_COPY.stopped('refused', undefined, 2, 1))
+      .toBe('The image engine did not take some of the photos. 1 photo was stopped while with the image engine. 2 photos were not sent.');
     expect(GROUP_ENGINE_COPY.tooMany).toBe('More than 256 photos. Leave some out first.');
   });
 });

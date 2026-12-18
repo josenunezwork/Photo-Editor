@@ -74,7 +74,7 @@ export const GROUP_ENGINE_COPY = Object.freeze({
     switch (cause) {
       case 'two-failures': return `Stopped: two in a row did not come back.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'first-failed': return 'The first one did not come back. Nothing else was sent.';
-      case 'refused': return `The image engine did not take the photos.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
+      case 'refused': return `The image engine did not take ${stoppedWithEngine > 0 ? 'some of ' : ''}the photos.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;
       case 'approval-void': return `Stopped: ${why ? VOID_WHAT[why] : 'something'} changed after you said yes.${stoppedWithEngineSentence(stoppedWithEngine)}${stoppedWithEngine > 0 ? notSentSentence(notSent) : ' Nothing more was sent.'}`;
       case 'person':
       case 'not-right': return `Stopped.${stoppedWithEngineSentence(stoppedWithEngine)}${notSentSentence(notSent)}`;

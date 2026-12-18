@@ -43,10 +43,10 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
   };
 }
 
-function mount(view: GroupEngineCardView) {
+function mount(view: GroupEngineCardView, extra: Partial<Omit<GroupEngineCardProps, 'view'>> = {}) {
   const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(),
-    onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view'>;
-  const mounted = render(<GroupEngineCard view={view} {...handlers} />);
+    onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view' | 'hideSpent'>;
+  const mounted = render(<GroupEngineCard view={view} {...handlers} {...extra} />);
   return { ...mounted, handlers };
 }
 
@@ -351,6 +351,20 @@ describe('GroupEngineCard: stopped', () => {
     cleanup();
     mount(makeView({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 1, notSent: 11 }));
     expect(screen.getByText('1 came back. Open it to keep it.')).toBeTruthy();
+    expect(screen.queryByText(/spent/)).toBeNull();
+  });
+
+  it('omits its spent sentence when hideSpent is true so it does not conflict with the set spend line below', () => {
+    mount(makeView({ phase: 'rest-sending', cameBack: 5, notSent: 5, spentMicros: 420_000 }), { hideSpent: true });
+    expect(screen.getByRole('group', { name: '5 of 12 are back.' })).toBeTruthy();
+    expect(screen.queryByText(/spent/)).toBeNull();
+    cleanup();
+    mount(makeView({ phase: 'done', cameBack: 12, notSent: 0, spentMicros: 840_000 }), { hideSpent: true });
+    expect(screen.getByRole('group', { name: 'Made by the image engine · 12. Open each to keep it.' })).toBeTruthy();
+    expect(screen.queryByText(/spent/)).toBeNull();
+    cleanup();
+    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }), { hideSpent: true });
+    expect(screen.getByText('3 came back. Open each to keep it.')).toBeTruthy();
     expect(screen.queryByText(/spent/)).toBeNull();
   });
 });

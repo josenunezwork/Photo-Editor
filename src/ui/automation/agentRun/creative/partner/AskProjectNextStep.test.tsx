@@ -154,6 +154,39 @@ describe('readAskProjectNextStep', () => {
       held: [{ refId: 'r1', reason: SIZE }],
     });
   });
+
+  it('keeps stale-source holds counted even when their head differs from the plan head, unless explicitly settled', async () => {
+    const refs = ['r0', 'r1', 'r2', 'r3'];
+    // Every photo's live head differs from the plan-time head because that mismatch is why stale-source fired.
+    const docs = refs.map(id => ({
+      id, title: id, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}-moved` }, revisionAtAdd: 2, versions: [],
+    }));
+    useLibraryStore.setState({ projects: [{ ...PROJECT, documents: docs }] });
+    const jobWithHeads = {
+      id: 'run', createdAt: 5, plan: {
+        kind: PROJECT_METHOD_JOB_KIND, recipeId: 'look', target: { kind: 'project', projectId: PROJECT.id },
+        projectMethod: {
+          projectCreatedAt: PROJECT.createdAt,
+          targets: refs.map(documentRefId => ({
+            documentRefId, headTileDocumentId: `tile-${documentRefId}`, revisionAtAdd: 1, versionCount: 0, sourceJson: '{}',
+          })),
+        },
+      },
+    } as unknown as AutomationJobRecord;
+    const result = await readAskProjectNextStep('doc', new AbortController().signal, {
+      database: database([jobWithHeads]),
+      notes: () => [{ jobId: 'run', notes: refs.map((_, ordinal) => note('run', ordinal, 'stale-source')) }],
+      // Explicit Review decision on r1 still drops r1; r0 and r3 stay counted.
+      decisions: () => [{ jobId: 'run', ordinal: 1 }],
+      fixes: () => [],
+    });
+    expect(result).toEqual({
+      projectId: PROJECT.id, refId: 'r2',
+      step: { label: '2 more photos in this run are held for a changed photo.', jobId: 'run', remaining: 2, reason: 'stale-source' },
+      held: [{ refId: 'r0', reason: 'stale-source' }, { refId: 'r3', reason: 'stale-source' }],
+    });
+  });
 });
 
 describe('AskProjectNextStep', () => {

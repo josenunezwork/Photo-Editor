@@ -77,9 +77,12 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
   signal.throwIfAborted();
   const settledOrdinals = new Set<number>();
   for (const record of [...readDecisions(project), ...readFixes(project)]) if (record.jobId === jobId) settledOrdinals.add(record.ordinal);
+  const runNotes = readNotes(project.id).find(job => job.jobId === jobId)?.notes ?? [];
+  const staleSourceOrdinals = new Set(runNotes.filter(entry => entry.jobId === jobId && entry.holdReason === 'stale-source').map(entry => entry.ordinal));
   const refById = new Map(project.documents.map(doc => [doc.id, doc]));
   for (const [ordinal, target] of targets.entries()) {
-    if (ordinal === heldOrdinal || settledOrdinals.has(ordinal)) continue;
+    // A `stale-source` photo was held because its head already differed from the plan, so that mismatch cannot mean it was fixed later.
+    if (ordinal === heldOrdinal || settledOrdinals.has(ordinal) || staleSourceOrdinals.has(ordinal)) continue;
     const ref = refById.get(target.documentRefId);
     if (!ref) continue;
     const headChanged = target.headTileDocumentId !== undefined
@@ -87,7 +90,6 @@ export async function readAskProjectNextStep(documentId: string, signal: AbortSi
     const versionsChanged = target.versionCount !== undefined && (ref.versions?.length ?? 0) !== target.versionCount;
     if (headChanged || versionsChanged) settledOrdinals.add(ordinal);
   }
-  const runNotes = readNotes(project.id).find(job => job.jobId === jobId)?.notes ?? [];
   const step = askProjectNextStep({
     kept: true, undone: false, link: { projectId: project.id, refId: link.refId }, jobId, heldOrdinal, notes: runNotes, settledOrdinals,
   });
