@@ -9,10 +9,20 @@ type PassModule = typeof import('@/ui/projects/project-methods-lazy/projectMetho
 export interface ProjectFullSizePass {
   readonly measured: number;
   readonly total: number;
-  /** Ready drafts that passed at full size: the only ones Keep All may offer. */
+  /** Ready drafts that passed at full size. */
   readonly passedOrdinals: ReadonlySet<number>;
   /** Photos of ready drafts not yet measured; their tiles read as still working. */
   readonly pendingPhotoIds: ReadonlySet<string>;
+  /**
+   * Photos of ready drafts the ended pass could not measure (see `FullSizePassState.unmeasured`). Not ready and not
+   * working: Keep measures them itself, so they are offered to Keep, never counted as measured.
+   */
+  readonly unmeasuredPhotoIds: ReadonlySet<string>;
+  /**
+   * Keep All's `onlyOrdinals`: the passed drafts, plus the unmeasured ones once the pass has ended. Undefined for a
+   * run the pass does not measure, where Keep All keeps every ready draft as before; an empty set would keep none.
+   */
+  readonly keepAllOrdinals: ReadonlySet<number> | undefined;
 }
 
 const noSubscription = () => () => undefined;
@@ -71,14 +81,19 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
 
   return useMemo(() => {
     const passedOrdinals = new Set(readyOrdinals.filter(ordinal => state?.passed.has(ordinal)));
+    // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as working.
+    const unmeasured = new Set(state && !state.working ? readyOrdinals.filter(ordinal => state.unmeasured.has(ordinal) && !passedOrdinals.has(ordinal)) : []);
     const targets = job?.plan.projectMethod?.targets;
     const pendingPhotoIds = new Set<string>();
+    const unmeasuredPhotoIds = new Set<string>();
     if (jobId) {
       for (const ordinal of readyOrdinals) {
         const refId = targets?.[ordinal]?.documentRefId;
-        if (refId && !passedOrdinals.has(ordinal)) pendingPhotoIds.add(refId);
+        if (!refId || passedOrdinals.has(ordinal)) continue;
+        (unmeasured.has(ordinal) ? unmeasuredPhotoIds : pendingPhotoIds).add(refId);
       }
     }
-    return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds };
+    const keepAllOrdinals = jobId ? new Set([...passedOrdinals, ...unmeasured]) : undefined;
+    return { measured: passedOrdinals.size, total: readyOrdinals.length, passedOrdinals, pendingPhotoIds, unmeasuredPhotoIds, keepAllOrdinals };
   }, [job, jobId, readyOrdinals, state]);
 }

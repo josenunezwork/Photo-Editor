@@ -30,7 +30,8 @@ const job = (status = 'succeeded', reviewDrafts = true) => ({
   plan: { projectMethod: { targets: [0, 1, 2, 3].map(n => ({ documentRefId: `ref-${n}` })), ...(reviewDrafts ? { reviewDrafts: true } : {}) } },
 }) as unknown as AutomationJobRecord;
 const recordPorts = { recordPassed: vi.fn(async () => undefined), measuredBefore: vi.fn(async () => new Set<number>()) };
-const passed = (ordinals: number[]): FullSizePassState => ({ jobId: 'job-1', passed: new Set(ordinals), failed: 0, left: 4 - ordinals.length, working: true });
+const passed = (ordinals: number[], unmeasured: number[] = [], working = true): FullSizePassState =>
+  ({ jobId: 'job-1', passed: new Set(ordinals), unmeasured: new Set(unmeasured), failed: 0, left: 4 - ordinals.length, working });
 
 afterEach(() => {
   cleanup();
@@ -68,11 +69,30 @@ describe('useProjectFullSizePass', () => {
     expect(fake.start).toHaveBeenCalledTimes(1);
   });
 
+  it('stops calling a draft it could not measure working once the pass ends, and lets Keep All offer it to Keep', async () => {
+    const { result } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1, 2, 3], recordPorts));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    expect(result.current.keepAllOrdinals).toEqual(new Set());
+
+    act(() => fake.set(passed([0], [2])));
+    expect(result.current.pendingPhotoIds).toEqual(new Set(['ref-1', 'ref-2', 'ref-3']));
+    expect(result.current.unmeasuredPhotoIds).toEqual(new Set());
+    expect(result.current.keepAllOrdinals).toEqual(new Set([0]));
+
+    act(() => fake.set(passed([0, 1, 3], [2], false)));
+    expect(result.current).toMatchObject({ measured: 3, total: 4, passedOrdinals: new Set([0, 1, 3]) });
+    expect(result.current.pendingPhotoIds).toEqual(new Set());
+    expect(result.current.unmeasuredPhotoIds).toEqual(new Set(['ref-2']));
+    expect(result.current.keepAllOrdinals).toEqual(new Set([0, 1, 2, 3]));
+  });
+
   it('starts nothing and marks nothing pending for a live run or a run without review drafts', async () => {
     for (const record of [job('running'), job('succeeded', false), null]) {
       const { result, unmount } = renderHook(() => useProjectFullSizePass(project, record, [0, 1], recordPorts));
       await new Promise(resolve => setTimeout(resolve, 20));
-      expect(result.current).toMatchObject({ measured: 0, pendingPhotoIds: new Set() });
+      expect(result.current).toMatchObject({ measured: 0, pendingPhotoIds: new Set(), unmeasuredPhotoIds: new Set() });
+      // Keep All is left as it is for a run the pass does not measure: an empty set would keep nothing.
+      expect(result.current.keepAllOrdinals).toBeUndefined();
       unmount();
     }
     expect(fake.start).not.toHaveBeenCalled();

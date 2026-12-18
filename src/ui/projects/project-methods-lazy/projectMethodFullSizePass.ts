@@ -31,6 +31,12 @@ export interface FullSizePassPorts {
 export interface FullSizePassState {
   readonly jobId: string;
   readonly passed: ReadonlySet<number>;
+  /**
+   * Drafts this walk tried and got no answer for (an unavailable result, an error, a refused lock, a changed photo,
+   * a failure another writer recorded). They are neither ready nor failed; Keep measures them itself. Emptied when
+   * a new walk starts, because each is tried again.
+   */
+  readonly unmeasured: ReadonlySet<number>;
   readonly failed: number;
   readonly left: number;
   readonly working: boolean;
@@ -73,9 +79,10 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
   const { signal } = controller;
   const walk = [...new Set(ordinals)].sort((a, b) => a - b);
   const passed = new Set(states.get(jobId)?.passed ?? []);
+  const unmeasured = new Set<number>();
   let failed = 0;
   const left = () => walk.filter(ordinal => !passed.has(ordinal)).length - failed;
-  const update = (working: boolean) => publish({ jobId, passed: new Set(passed), failed, left: left(), working });
+  const update = (working: boolean) => publish({ jobId, passed: new Set(passed), unmeasured: new Set(unmeasured), failed, left: left(), working });
   update(true);
 
   const waitForTurn = async () => {
@@ -126,6 +133,7 @@ export function startFullSizePass(job: AutomationJobRecord, ordinals: readonly n
       if (signal.aborted) return;
       if (outcome === 'passed') passed.add(ordinal);
       if (outcome === 'failed') failed += 1;
+      if (outcome === null) unmeasured.add(ordinal);
       update(true);
     }
     if (running.get(jobId) === controller) running.delete(jobId);

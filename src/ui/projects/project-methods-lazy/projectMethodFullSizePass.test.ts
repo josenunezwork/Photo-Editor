@@ -112,6 +112,35 @@ describe('startFullSizePass', () => {
     expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1, 2]), left: 0 });
   });
 
+  it('names the drafts it tried and could not measure, and tries them again on the next start', async () => {
+    const job = fakeJob(4);
+    const first = ports(job, {
+      materialize: vi.fn(async (_plan, record) => {
+        if (record.ordinal === 1) return { kind: 'unavailable' } as const;
+        return record.ordinal === 2 ? needsCheck(2) : full(record);
+      }),
+      // The photo is open in the editor, so the failure could not be written.
+      recordFailed: vi.fn<Ports['recordFailed']>(async () => false),
+    });
+    startFullSizePass(job, ordinals(4), first);
+    await finished(job.id);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 3]), unmeasured: new Set([1, 2]), failed: 0, working: false });
+
+    let release: (() => void) | undefined;
+    const second = ports(job, {
+      materialize: vi.fn((_plan, record) => new Promise<ProjectMethodMaterialization>(resolve => { release = () => resolve(full(record)); })),
+    });
+    startFullSizePass(job, ordinals(4), second);
+    await vi.waitFor(() => expect(second.materialize).toHaveBeenCalledTimes(1));
+    expect(fullSizePassState(job.id)).toMatchObject({ unmeasured: new Set(), working: true });
+    release?.();
+    await vi.waitFor(() => expect(second.materialize).toHaveBeenCalledTimes(2));
+    release?.();
+    await finished(job.id);
+    expect(second.materialize.mock.calls.map(call => call[1].ordinal)).toEqual([1, 2]);
+    expect(fullSizePassState(job.id)).toMatchObject({ passed: new Set([0, 1, 2, 3]), unmeasured: new Set() });
+  });
+
   it('does not count a full result with another plan digest or one that fails validation', async () => {
     const job = fakeJob(3);
     validate.mockImplementation(async (_plan, record) => (record as ProjectMethodCandidateRecord).ordinal !== 1);
@@ -177,7 +206,7 @@ describe('startFullSizePass', () => {
     };
     walk(fullSizePassState(job.id));
     expect(typedArrays).toEqual([]);
-    expect(fullSizePassState(job.id)).toEqual({ jobId: job.id, passed: new Set([0, 1]), failed: 0, left: 0, working: false });
+    expect(fullSizePassState(job.id)).toEqual({ jobId: job.id, passed: new Set([0, 1]), unmeasured: new Set(), failed: 0, left: 0, working: false });
   });
 
   it('stop aborts the photo in flight and calls no port afterwards', async () => {
