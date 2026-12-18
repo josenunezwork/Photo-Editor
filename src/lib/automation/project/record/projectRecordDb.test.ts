@@ -7,7 +7,7 @@ import { createProjectRecordDb, type ProjectRecordDb, type ProjectRecordDbPort }
 import { unattendedTurnedOn, type NewRecordEvent, type RecordEventV1 } from './recordEvents';
 import { RECORD_INSTALL_ID } from './recordPrimitives';
 import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
-import { actionDigestOf, type RememberedFixV1 } from './rememberedFix';
+import { MAX_ACTIVE_REMEMBERED_FIXES, actionDigestOf, type RememberedFixV1 } from './rememberedFix';
 import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from './recordTestFixtures';
 
 const OTHER = { projectId: 'project-2', projectCreatedAt: 1_700_000_000_000 } as const;
@@ -55,6 +55,16 @@ describe('project record store', () => {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).put(value);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
+    });
+    db.close();
+  }
+  async function putRawMany(storeName: string, values: readonly unknown[]): Promise<void> {
+    const db = await openRaw();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      for (const value of values) tx.objectStore(storeName).put(value);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
     });
@@ -218,6 +228,14 @@ describe('project record store', () => {
     expect(after!.state).toBe('active');
     expect((await store.readEventsOfType(PROJECT, 'fix-activated')).rows).toHaveLength(1);
     expect(await store.moveRememberedFix({ project: PROJECT, id: 'missing', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'not-found' });
+  });
+
+  it('counts unreadable remembered choices toward the active cap', async () => {
+    await store.proposeRememberedFix(fixInput());
+    const newer = Array.from({ length: MAX_ACTIVE_REMEMBERED_FIXES }, (_, i) => ({ v: 2, ...PROJECT, id: `newer-${i}`, state: 'active' }));
+    await putRawMany('rememberedFixes', newer);
+    expect(await store.moveRememberedFix({ project: PROJECT, id: 'fix-1', to: 'active', by: 'person' })).toEqual({ ok: false, refusal: 'fixes-full' });
+    expect((await store.readRememberedFixes(PROJECT)).rows.map(row => row.state)).toEqual(['proposed']);
   });
 
   it('says when a read stopped at its limit', async () => {

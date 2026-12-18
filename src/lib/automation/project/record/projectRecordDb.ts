@@ -251,8 +251,10 @@ export function createProjectRecordDb(port: ProjectRecordDbPort, options: Projec
         if (!current) throw new Refused('unreadable-row');
         if (!isLegalRememberedFixMove(current.state, input.to, input.by)) throw new Refused('illegal-move');
         if (input.to === 'active') {
+          // A row this build cannot read counts as active: it may be one, and the cap must hold across builds.
           const all = await ask(store.getAll(projectRange(project)));
-          if (all.filter(value => decodeRememberedFix(value)?.state === 'active').length >= MAX_ACTIVE_REMEMBERED_FIXES) throw new Refused('fixes-full');
+          const active = all.filter(value => { const row = decodeRememberedFix(value); return row === null || row.state === 'active'; }).length;
+          if (active >= MAX_ACTIVE_REMEMBERED_FIXES) throw new Refused('fixes-full');
         }
         // The only place in the record where an existing row's value changes: `state` and `stateAt`, nothing else.
         const moved: RememberedFixV1 = { ...current, state: input.to, stateAt: options.now() };
