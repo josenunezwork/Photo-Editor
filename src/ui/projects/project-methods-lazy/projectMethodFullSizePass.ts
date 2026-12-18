@@ -1,7 +1,7 @@
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
-import { materializeProjectMethodCandidate, validateMethodCandidate, type ProjectMethodMaterialization } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { validateMethodCandidate, type ProjectMethodMaterialization } from '@/lib/automation/project/jobs/projectMethodCandidate';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodTargetCurrent, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { projectMethodRunIsLive, type ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -186,9 +186,10 @@ export function createFullSizePassPorts(projectId: string,
   return {
     ...record,
     readDraft: (jobId, ordinal) => automationJobsDatabase.readMethodCandidate(jobId, ordinal),
-    // Keep's own materialize: one worker, or the main thread where there is no worker.
+    // Keep's own materialize, in one worker. Without a worker it measures nothing: work on the main thread would
+    // freeze a page the person did not ask to wait on, so those drafts are left to Keep, which measures for itself.
     async materialize(plan, candidate, signal) {
-      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return materializeProjectMethodCandidate(plan, candidate);
+      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || signal.aborted) return { kind: 'unavailable' };
       const { ProjectMethodBatchPool: Pool } = await import('@/lib/automation/project/jobs/projectMethodBatchPool');
       pool ??= new Pool(1);
       try {

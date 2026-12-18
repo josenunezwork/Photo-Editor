@@ -16,8 +16,10 @@ After such a run finishes, the project page runs a full-size pass in the backgro
 `src/ui/projects/catalogue-flow/useProjectFullSizePass.ts`).
 
 - It walks the ready drafts in run order, one photo at a time, and materializes each with Keep's own function
-  (one batch-pool worker, or the main thread where there is no worker). It accepts a result only by Keep's own
-  test: same candidate id, same plan digest, no deferred raster, native pixels present, and
+  in one batch-pool worker. Where there is no worker it measures nothing: Keep falls back to the main thread
+  because the person pressed Keep and is waiting, but the pass would freeze a page nobody asked to wait on, so
+  those drafts are left to Keep (they read as not measured once the walk ends). It accepts a result only by
+  Keep's own test: same candidate id, same plan digest, no deferred raster, native pixels present, and
   `validateMethodCandidate`.
 - A passed draft is counted and its pixels dropped at once. The pass holds no full-size picture between photos
   and writes no pixels anywhere.
@@ -44,9 +46,10 @@ statically stays outside that folder. The command-line batch path does not impor
 
 Measuring is Keep's work done early, so a kept photo is materialized twice: once by the pass, once by Keep.
 Handing the measured picture to Keep is left to a later change. Measured with the opt-in bench in
-`projectMethodFullSizePass.test.ts` (`GIMPSHOP_FULLSIZE_BENCH=1`), using the main-thread path on the lane's
-development machine: 50 drafts at 1536×1536 took 12.5 s, about 250 ms a photo. That is a synthetic sample
-photo, so real photos with more work in the look will take longer.
+`projectMethodFullSizePass.test.ts` (`GIMPSHOP_FULLSIZE_BENCH=1`), which runs Keep's materialize on the main
+thread (the pass itself uses a worker) on the lane's development machine: 50 drafts at 1536×1536 took 12.5 s,
+about 250 ms a photo. That is a synthetic sample photo, so real photos with more work in the look will take
+longer.
 
 ## What still may not happen
 

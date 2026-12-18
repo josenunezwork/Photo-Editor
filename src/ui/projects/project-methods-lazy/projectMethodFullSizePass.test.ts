@@ -4,9 +4,10 @@ import type { ProjectMethodCandidateRecord } from '@/lib/automation/project/jobs
 import type { AutomationJobPlan, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 
 const validate = vi.hoisted(() => vi.fn(async (_plan: unknown, _record: unknown) => true));
+const mainThreadMaterialize = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/project/jobs/projectMethodCandidate', () => ({
   validateMethodCandidate: validate,
-  materializeProjectMethodCandidate: vi.fn(),
+  materializeProjectMethodCandidate: mainThreadMaterialize,
 }));
 
 const { FULL_SIZE_PASS_WAIT_MS, createFullSizePassPorts, fullSizePassState, startFullSizePass, subscribeFullSizePass } = await import('./projectMethodFullSizePass');
@@ -324,6 +325,15 @@ describe('startFullSizePass', () => {
 });
 
 describe('createFullSizePassPorts', () => {
+  it('measures nothing on the main thread where there is no worker, leaving the draft to Keep', async () => {
+    expect(typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined').toBe(true);
+    const real = createFullSizePassPorts('fullsize-project', { recordPassed: async () => undefined, measuredBefore: async () => new Set() });
+    const job = fakeJob(1);
+    const result = await real.materialize(job.plan, draft(job.id, 0), new AbortController().signal);
+    real.dispose();
+    expect(result).toEqual({ kind: 'unavailable' });
+    expect(mainThreadMaterialize).not.toHaveBeenCalled();
+  });
   it('tells the pass when a Keep All starts on this project, and is not free while it runs', async () => {
     const { beginCatalogueKeepAll, endCatalogueKeepAll } = await import('@/ui/projects/catalogue-flow/catalogueKeepAllState');
     const real = createFullSizePassPorts('fullsize-project', { recordPassed: async () => undefined, measuredBefore: async () => new Set() });
