@@ -63,7 +63,7 @@ describe('GroupEngineCard: the offer', () => {
     const approve = within(card).getByRole('button', { name: 'Try It on 12' });
     expect(primaries()).toEqual([approve]);
     fireEvent.click(approve);
-    expect(handlers.onApprove).toHaveBeenCalledTimes(1);
+    expect(handlers.onApprove.mock.calls).toEqual([[members(12).map(member => member.refId)]]);
     fireEvent.click(within(card).getByRole('button', { name: 'Not Now' }));
     expect(handlers.onNotNow).toHaveBeenCalledTimes(1);
     expect(handlers.onRelease).not.toHaveBeenCalled();

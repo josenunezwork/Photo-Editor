@@ -36,8 +36,11 @@ export interface GroupEngineRun {
   readonly locked: boolean;
   readonly card: GroupEngineCardView | null;
   readonly board: GroupEngineBoardView | null;
-  /** Call only from the card's button handler. */
-  readonly approve: () => void;
+  /**
+   * Call only from the card's button handler, with the photos the card drew; a press is ignored when the photos
+   * would differ from those (the card then draws the new ones for the next press).
+   */
+  readonly approve: (drawn?: readonly string[]) => void;
   /** "Send the Other N". Call only from the card's button handler; refused until `firstShown` reported the picture. */
   readonly release: () => void;
   /** The card's picture of the first result loaded on screen. Call only from that image's load handler. */
@@ -245,11 +248,12 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   const stillOffered = useCallback((asked: AskProjectRepeatPlan) =>
     mounted.current && latest.current.input.plan === asked && latest.current.run.phase === 'offered', []);
 
-  const approve = useCallback(() => {
+  const approve = useCallback((drawn?: readonly string[]) => {
     const { input: now, run: current } = latest.current;
     const asked = now.plan;
     if (asked?.needsConsent !== true || current.phase !== 'offered' || busy.current) return;
     const members = offeredMembers(asked, now.set.view.tiles, now.headKeyOf);
+    if (drawn && (drawn.length !== members.length || members.some((member, index) => member.refId !== drawn[index]))) return;
     const facts = groupEngineFacts({ plan: asked, members, engineCost: now.engineCost });
     if (!facts) {
       dispatch({ type: 'refused', refusal: missingGroupEngineFact(now.engineCost) ?? 'no-members' });

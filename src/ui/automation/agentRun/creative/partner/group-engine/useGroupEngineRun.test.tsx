@@ -534,6 +534,18 @@ describe('useGroupEngineRun', () => {
     expect(hook.result.current.board).toBeNull();
   });
 
+  it('an Approve press for photos other than the ones now offered sends nothing', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    const drawn = hook.result.current.card!.members.map(member => member.refId);
+    act(() => { made.patch('photo-02', { skipped: true }); made.emit(); });
+    await act(async () => { hook.result.current.approve(drawn); await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(made.log).toEqual([]);
+    expect(hook.result.current.card?.phase).toBe('offered');
+    act(() => { hook.result.current.approve(hook.result.current.card!.members.map(member => member.refId)); });
+    await waitFor(() => expect(made.startCount()).toBe(1));
+  });
+
   it('refuses without a receiver, limit or key and sends nothing', async () => {
     const made = new MadeSet(refs(3));
     const plan = consentPlan(refs(3));

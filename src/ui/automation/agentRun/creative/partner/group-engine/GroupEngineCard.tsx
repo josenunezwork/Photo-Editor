@@ -6,7 +6,8 @@ import { GROUP_ENGINE_COPY as COPY } from './groupEngineCopy';
 
 export interface GroupEngineCardProps {
   readonly view: GroupEngineCardView;
-  readonly onApprove: () => void;
+  /** Called with the photos the card drew, so the approval covers exactly what the person saw. */
+  readonly onApprove: (drawn: readonly string[]) => void;
   readonly onRelease: () => void;
   /** The first result's picture loaded on screen; the driver lets the rest go only after this. */
   readonly onFirstShown: (url: string) => void;
@@ -127,7 +128,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
           {count > 1 ? <p>{COPY.firstBeforeRest}</p> : null}
         </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>
-          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onApprove}>{COPY.approve(count)}</button> : null}
+          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => onApprove(view.members.map(member => member.refId))}>{COPY.approve(count)}</button> : null}
           {block === 'connect' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button> : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={onNotNow}>{COPY.notNow}</button>
         </div>
