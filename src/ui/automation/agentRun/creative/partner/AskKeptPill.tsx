@@ -18,6 +18,8 @@ export interface AskKeptPillProps {
   readonly onUndo?: () => void;
   /** After Undo on the pill: Redo of that same History step. */
   readonly onRedo?: () => void;
+  /** Kept: the mount's word that the Keep is undone, wherever it was undone; a remounted pill then still says so. */
+  readonly undone?: boolean;
   /** Discarded: puts the same draft back on the photo, unkept. */
   readonly onBringBack?: () => void;
   /** The pill has left (its time ran out, or Bring back was pressed); the mount can drop it. */
@@ -43,8 +45,9 @@ function focusHolds(target: Element): boolean {
  * and "Undone · Keep again" after Undo. It changes no state itself; every button is a callback. It leaves by itself
  * when its time is up, and tells the mount through `onLeave`.
  */
-export function AskKeptPill({ kind, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
-  const [undone, setUndone] = useState(false);
+export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
+  const [undone, setUndone] = useState(undoneByMount === true);
+  useEffect(() => { if (undoneByMount !== undefined) setUndone(undoneByMount); }, [undoneByMount]);
   const [gone, setGone] = useState(false);
   // Filled after mount, so a screen reader hears the word as a change to a live region, once per answer.
   const [said, setSaid] = useState(false);

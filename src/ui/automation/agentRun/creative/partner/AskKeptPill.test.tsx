@@ -36,6 +36,18 @@ describe('AskKeptPill', () => {
     expect(pill()?.dataset.askKeptPill).toBe('kept');
   });
 
+  it('a pill mounted on a Keep already undone elsewhere reads Undone with Keep again', () => {
+    const onRedo = vi.fn();
+    const rendered = render(<AskKeptPill kind="kept" undone onUndo={vi.fn()} onRedo={onRedo} />);
+    expect(pill()?.dataset.askKeptPill).toBe('undone');
+    fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.keepAgain }));
+    expect(onRedo).toHaveBeenCalledTimes(1);
+    rendered.rerender(<AskKeptPill kind="kept" undone={false} onUndo={vi.fn()} onRedo={onRedo} />);
+    expect(pill()?.dataset.askKeptPill).toBe('kept');
+    rendered.rerender(<AskKeptPill kind="kept" undone onUndo={vi.fn()} onRedo={onRedo} />);
+    expect(pill()?.dataset.askKeptPill).toBe('undone');
+  });
+
   it('leaves after 6 s and tells the mount once', () => {
     const onLeave = vi.fn();
     render(<AskKeptPill kind="kept" onLeave={onLeave} />);

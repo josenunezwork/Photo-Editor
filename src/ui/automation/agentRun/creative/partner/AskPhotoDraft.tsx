@@ -247,6 +247,8 @@ export interface AskDraftSettledControl {
   readonly kind: 'kept' | 'discarded';
   /** Remount key for each new judgement so the pill resets its timer cleanly. */
   readonly key?: string;
+  /** Kept: the Keep is undone (from the pill, the thread or Edit > Undo), so the pill offers Keep again. */
+  readonly undone?: boolean;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly onBringBack?: () => void;
@@ -438,6 +440,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, o
   const settledPill = settled ? <Suspense fallback={null}><AskKeptPill
     key={settled.key ?? settled.kind}
     kind={settled.kind}
+    undone={settled.undone}
     onUndo={settled.onUndo}
     onRedo={settled.onRedo}
     onBringBack={settled.onBringBack}

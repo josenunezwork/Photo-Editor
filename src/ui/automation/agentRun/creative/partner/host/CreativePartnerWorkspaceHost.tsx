@@ -1607,7 +1607,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     state.redo();
     const after = useEditorStore.getState();
     if (after.history.undoStack.at(-1) !== target.command || !after.document?.activeLayerId) return refuse();
-    redoableKeep.current = null;
+    // Several Keeps undone in turn: the next one down Redo is what Keep again puts back next.
+    const nextRedo = after.history.redoStack.at(-1) ?? null;
+    redoableKeep.current = nextRedo && isAskKeepCommand(nextRedo) ? { command: nextRedo, documentId: target.documentId } : null;
     settledUndoCursor.current = after.history;
     admittedDocument.current = after.document;
     conversation.generation++;
@@ -1651,8 +1653,27 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // Bring back on the discarded row and pill. Passed as Ask's typed `discardedDraft` prop, never spread loose: a stray
   // spread key compiles and draws nothing.
   const askHostHooks = { discardedDraft: discardedDraft.discarded ? { onBringBack: bringBackDraft } : null };
-  // Keep again rides beside Undo for the undone row and the kept pill; Ask draws it once its prop carries `onRedo`.
-  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); } };
+  /**
+   * A step row's Undo: the kept line's Undo, or, once that offer has moved on (a Keep above it was undone), the editor's
+   * Undo of the Ask Keep now on top of History, the same step Edit > Undo would take. Nothing else is undone.
+   */
+  const undoTopKeep = (): void => {
+    if (!keptUndo.available) {
+      const { document, history } = useEditorStore.getState(), top = history.undoStack.at(-1) ?? null;
+      if (!top || !isAskKeepCommand(top) || !document?.activeLayerId) return;
+      const receipt = askKeepReceipt(top);
+      if (!keptUndo.admitCommand(top, document.activeLayerId, receipt ? { restorable: receipt.restorable, requests: receipt.requests } : undefined)) return;
+    }
+    undoKeep(true);
+  };
+  const undoTop = undoHistory.undoStack.at(-1) ?? null, redoTop = undoHistory.redoStack.at(-1) ?? null;
+  const earlierKeepUndoable = !askKeptUndoAvailable && !engineKeepAdmitted && undoTop !== null && isAskKeepCommand(undoTop)
+    && currentDocumentRevision !== null && currentDocumentRevision !== undefined && commandPublishedForDocument(currentDocumentRevision) === undoTop;
+  // Keep again stays offered while its Keep waits on top of Redo, past the next request (which clears `undone`).
+  const keepRedoable = redoTop !== null && redoableKeep.current?.command === redoTop && redoableKeep.current.documentId === currentDocumentId;
+  // Keep again rides beside Undo for the undone row, the "Undone." line and the kept pill.
+  const keptUndoBinding = { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); }, onRedo: () => { redoKeep(); },
+    stepUndoAvailable: askKeptUndoAvailable || earlierKeepUndoable, onStepUndo: undoTopKeep };
   const takeOffEarlierKeep = (live: CreativePartnerCanvasSessionV1, input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>): boolean => {
     const current = live.client.getView();
     const { document, history: { undoStack }, deleteEffects } = useEditorStore.getState();
@@ -2774,7 +2795,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={askKeptUndoAvailable || undone ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onEngineFollowUp={generalImageOpen && engineLiveTurn ? text => engineLiveTurn.queue(text) : undefined}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: null, onStop: engineLiveTurn.stop } : null}
         hideEditorPanels={hubOpen && projectScopeId !== null}

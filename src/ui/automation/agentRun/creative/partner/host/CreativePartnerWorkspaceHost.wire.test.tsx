@@ -238,6 +238,40 @@ describe('Undo of a Keep has its Redo twin, Keep again', () => {
     expect(document!.layers.length).toBe(layers);
   });
 
+  it('Keep again stays offered past the next request while that Keep waits in Redo', async () => {
+    const { held, checked } = await kept();
+    act(() => binding()!.onUndo());
+    await waitFor(() => expect(binding()?.undone).toBe(true));
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    await waitFor(() => expect(messages().at(-1)?.text).toBe('brighter'));
+    expect(binding()?.undone ?? false).toBe(false);
+    expect(binding()?.onRedo).toBeTypeOf('function');
+    act(() => binding()!.onRedo!());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(held.command);
+  });
+
+  it('after the newest Keep is undone, the step rows offer Undo of the Ask Keep now on top of History', async () => {
+    const { held, checked } = await kept();
+    const first = held.command!;
+    act(() => { effects.props!.onInput({ type: 'submit', text: 'brighter', context: checked.inputContext }); });
+    act(() => { effects.props!.onReply?.('Brighter.', true); });
+    await waitFor(() => expect(messages().at(-1)?.unkept).toBe(true));
+    await act(async () => { await effects.props!.onKeep(checked.publicationReview!); });
+    const second = held.command!;
+    expect(second).not.toBe(first);
+    await waitFor(() => expect(binding()?.available).toBe(true));
+    act(() => binding()!.onUndo());
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(first);
+    const step = () => effects.props!.keptUndo as (Binding & { stepUndoAvailable?: boolean; onStepUndo?: () => void }) | null | undefined;
+    await waitFor(() => expect(step()?.stepUndoAvailable).toBe(true));
+    // The kept line's own Undo is not offered for it: only the step row's.
+    expect(step()?.available).toBe(false);
+    act(() => step()!.onStepUndo!());
+    const { history } = useEditorStore.getState();
+    expect(history.undoStack).not.toContain(first);
+    expect(history.redoStack.slice(-2)).toEqual([second, first]);
+  });
+
   it('Keep again refuses once anything else has replaced Redo', async () => {
     const { held } = await kept();
     act(() => binding()!.onUndo());
