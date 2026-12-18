@@ -415,14 +415,15 @@ describe('useGroupEngineRun', () => {
   it('the sink gets one sent per member sent and one spent at the end', async () => {
     const made = new MadeSet(refs(5));
     made.auto = () => 'ok';
-    made.engineSpend = { assignmentId: 'a', allowanceMicros: 0, settledMicros: 50_000, heldMicros: 0, unconfirmedMicros: 0,
-      unmatchedMicros: 2_000, remainingMicros: 1_348_000, calls: [] };
-    made.emit();
     const sent: string[] = [];
     const spent: unknown[] = [];
     const hook = mount(made, consentPlan(refs(5)), { sent: input => { sent.push(input.refId); expect(input).toMatchObject({ sentTo: 'Engine / model', whole: false }); },
       spent: input => { spent.push(input); } });
     const first = await approveAndShowFirst(made, hook);
+    // The set's assignment was new at approval (no spend known then): all of it is the group's.
+    made.engineSpend = { assignmentId: 'a', allowanceMicros: 0, settledMicros: 50_000, heldMicros: 0, unconfirmedMicros: 0,
+      unmatchedMicros: 2_000, remainingMicros: 1_348_000, calls: [] };
+    act(() => { made.emit(); });
     act(() => { hook.result.current.release(); });
     await waitFor(() => expect(hook.result.current.card?.phase).toBe('done'));
     expect(sent).toHaveLength(5);
@@ -456,6 +457,37 @@ describe('useGroupEngineRun', () => {
     expect(made.startCount()).toBe(2);
     expect(sent).toEqual([first]);
     expect(hook.result.current.card).toMatchObject({ stop: { cause: 'refused' }, notSent: 5 });
+  });
+
+  it('spent counts only the group, waits for calls still out after a Stop, and is corrected upward, never down', async () => {
+    const made = new MadeSet(refs(6));
+    const ledger = (settled: number, held: number, unconfirmed = 0) => ({ assignmentId: 'a', allowanceMicros: 0, settledMicros: settled,
+      heldMicros: held, unconfirmedMicros: unconfirmed, unmatchedMicros: 0, remainingMicros: 1_000_000, calls: [] });
+    // The set's assignment had already cost 30,000 before this group was approved (an earlier run of the same set).
+    made.engineSpend = ledger(30_000, 0);
+    made.emit();
+    const spent: { settledMicros: number; ended: string; photos: number }[] = [];
+    const hook = mount(made, consentPlan(refs(6)), { sent: () => undefined, spent: input => { spent.push(input); } });
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    act(() => { made.engineSpend = ledger(70_000, 40_000); made.emit(); });
+    act(() => { hook.result.current.stopHere('not-right'); });
+    await waitFor(() => expect(hook.result.current.card?.phase).toBe('stopped'));
+    // Calls are still held after the Stop: no row yet, so the board never shows the lower figure.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(spent).toEqual([]);
+    act(() => { made.engineSpend = ledger(100_000, 0, 5_000); made.emit(); });
+    await waitFor(() => expect(spent).toHaveLength(1));
+    expect(spent[0]).toMatchObject({ settledMicros: 75_000, ended: 'stopped', photos: 3 });
+    expect(hook.result.current.card?.spentMicros).toBe(75_000);
+    // A late settlement raises it: a corrected row. A lower reading writes nothing.
+    act(() => { made.engineSpend = ledger(110_000, 0); made.emit(); });
+    await waitFor(() => expect(spent).toHaveLength(2));
+    expect(spent[1]).toMatchObject({ settledMicros: 80_000 });
+    act(() => { made.engineSpend = ledger(90_000, 0); made.emit(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(spent).toHaveLength(2);
   });
 
   it('unmounting in first-shown drops the run; a new plan object starts at offered with nothing sent', async () => {
