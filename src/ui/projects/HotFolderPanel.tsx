@@ -228,10 +228,17 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
   }
 }
 
-/** A run nobody started never starts the look model's download: a look that needs it runs only once it is here. */
+/**
+ * A run nobody started never starts the look model's download: a look that needs it runs only once it is here. A
+ * check that fails (its code did not load) reads as not ready, so nothing starts and the photos keep waiting.
+ */
 async function lookModelReady(definition: GeneralImageMethodDefinition): Promise<boolean> {
-  const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
-  return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+  try {
+    const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
+    return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+  } catch {
+    return false;
+  }
 }
 
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {

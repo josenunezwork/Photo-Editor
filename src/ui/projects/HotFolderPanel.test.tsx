@@ -9,6 +9,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { savedFor } from './away/keptFiles';
 import { answerReshot, pendingReshots, replacePort, reshotKey, resetReshotsForTests } from './away/reshot';
+import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
 import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
@@ -58,7 +59,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
 }));
-vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: async () => false, objectModelOnDevice: async () => false }));
+vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
 vi.mock('@/state/libraryStore', () => ({
   useLibraryStore: Object.assign(() => undefined, {
     getState: () => ({ projects: fake.projects }),
@@ -350,6 +351,14 @@ describe('a watched folder\'s run', () => {
     expect(await events('run-started')).toEqual([expect.objectContaining({ actor: 'run', jobId: 'job-1', startedBy: 'watch-folder', targetCount: 20, lookContentDigest: LOOK_DIGEST })]);
     const { row } = await projectRecord().readRunBinding('job-1');
     expect(row?.limits).toEqual({ startedBy: 'watch-folder', leavesDevice: false, spendCeilingMicros: 0 });
+  });
+
+  it('with the tick, a model check that fails starts nothing and the photos keep waiting', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
+    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
+    expect(objectModelOnDevice).not.toHaveBeenCalled();
   });
 
   it('runs only the photos without a result and answers started when none are new', async () => {

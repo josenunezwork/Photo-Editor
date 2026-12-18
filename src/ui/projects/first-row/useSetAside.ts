@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
-import { loadHolds, setAsideHold, subscribeHolds } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides, setAsideHold, subscribeHolds } from '@/ui/projects/projectMethodReviewHolds';
 import { putResultBack, setAsideIds, setResultAside, type ProjectRecordHolder, type SetAsidePorts } from './setAside';
 
 export interface SetAsideView<T> {
@@ -57,8 +57,8 @@ export function useSetAside<T extends { readonly id: string }>(input: {
   useEffect(() => subscribeHolds(() => setRevision(value => value + 1)), []);
   const loaded = useMemo(() => {
     void revision; // A saved Hold changes only device storage, so the revision alone triggers the re-read.
-    return jobId ? loadHolds(projectKey, jobId) : null;
-  }, [jobId, projectKey, revision]);
+    return jobId ? loadHoldsWithAsides(projectKey, jobId, ordinal => targetIds[ordinal]) : null;
+  }, [jobId, projectKey, revision, targetIds]);
   const readable = loaded?.ok === true;
   const holds = loaded?.ok ? loaded.holds : NO_HOLDS;
 

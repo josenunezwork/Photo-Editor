@@ -127,6 +127,15 @@ export function openSettingsScript(): string {
   return `window.dispatchEvent(new Event('${OPEN_SETTINGS_EVENT}')); true`;
 }
 
+/** The window events the page's run presence listens for (the same strings as in src/automationRuntime/AutomationJobCoordinatorProvider.tsx). */
+export const QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
+export const QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
+
+/** A fixed script, no input: tells the page the work sheet's Quit Anyway was chosen, or taken back. */
+export function quitAnswerScript(answered: boolean): string {
+  return `window.dispatchEvent(new Event('${answered ? QUIT_ANSWERED_EVENT : QUIT_WITHDRAWN_EVENT}')); true`;
+}
+
 /**
  * The View menu. Not Electron's `viewMenu` role: that adds Reload (which an unsaved page refuses) and
  * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
@@ -187,15 +196,19 @@ export { unsavedChangesMessage, type UnloadKind } from './stayAlive';
  *
  * `beforeQuit` runs first on every quit. With work on (`reason()` is `work`) it shows the work sheet
  * itself, so a hold the page does not also refuse unload for is asked about too: Cancel prevents the
- * quit and leaves nothing marked; Quit Anyway lets the page's later refusal through without a second
- * sheet, so the work sheet itself says unsaved edits are lost (main cannot tell whether the page refuses
- * for a run or for edits). `windowClose` records a close; `willPreventUnload` shows one sheet and lets the unload go
- * ahead only on "… Anyway". A Cancel clears every mark, so a later close is asked about as a close
- * and is hidden again while work is on.
+ * quit and leaves nothing marked. On Quit Anyway it tells the page (`answerPage`), whose run then stops
+ * refusing the unload, and quits again (`quit`). A refusal that still comes is for unsaved edits (or from
+ * a page that could not be told), so it gets the same unsaved-changes sheet as a quit with no work on:
+ * Quit Anyway, or Cancel to go back and save. `windowClose` records a close; `willPreventUnload` shows
+ * one sheet and lets the unload go ahead only on "… Anyway". A Cancel clears every mark and takes the
+ * answer back from the page, so a later close is asked about as a close and is hidden again while work is on.
  */
 export function createUnloadGuard(deps: {
   confirm: (kind: UnloadKind, reason: AliveReason | null) => boolean;
   reason?: () => AliveReason | null;
+  /** Tells the page the work sheet was answered (true) or that the quit was cancelled (false). */
+  answerPage?: (answered: boolean) => Promise<unknown>;
+  quit?: () => void;
 }): {
   beforeQuit: (event?: { preventDefault: () => void }) => void;
   windowClose: () => void;
@@ -209,9 +222,16 @@ export function createUnloadGuard(deps: {
   return {
     beforeQuit: (event) => {
       if (quitting) return;
-      if (reason() === 'work') {
+      if (reason() === 'work' && !workQuitConfirmed) {
         if (!deps.confirm('quit', 'work')) { event?.preventDefault(); return; }
         workQuitConfirmed = true;
+        const { answerPage, quit } = deps;
+        if (answerPage && quit) {
+          // The page hears the answer before any window is asked to unload; the second quit skips this sheet.
+          event?.preventDefault();
+          void answerPage(true).catch(() => undefined).then(() => { quit(); });
+          return;
+        }
       }
       quitting = true;
     },
@@ -219,9 +239,10 @@ export function createUnloadGuard(deps: {
     willPreventUnload: (event) => {
       const kind: UnloadKind = quitting ? 'quit' : closing ? 'close' : 'reload';
       closing = false;
-      if (kind === 'quit' && workQuitConfirmed) { event.preventDefault(); return; }
-      if (deps.confirm(kind, reason())) { event.preventDefault(); return; }
+      // After the work sheet, a refusal is for unsaved edits: the sheet a quit with no work on shows.
+      if (deps.confirm(kind, kind === 'quit' && workQuitConfirmed ? null : reason())) { event.preventDefault(); return; }
       quitting = false;
+      if (workQuitConfirmed) void deps.answerPage?.(false).catch(() => undefined);
       workQuitConfirmed = false;
     },
     isQuitting: () => quitting,
@@ -412,6 +433,12 @@ async function run(): Promise<void> {
   const keptAliveBy = (): AliveReason | null => aliveReason(sections.sections.values());
   const unloadGuard = createUnloadGuard({
     reason: keptAliveBy,
+    answerPage: async (answered) => {
+      const target = window;
+      if (target === null || target.isDestroyed()) return;
+      await target.webContents.executeJavaScript(quitAnswerScript(answered), true);
+    },
+    quit: () => app.quit(),
     confirm: (kind, reason) => {
       const options = quitSheet({ reason, kind });
       const parent = window !== null && !window.isDestroyed() ? window : null;

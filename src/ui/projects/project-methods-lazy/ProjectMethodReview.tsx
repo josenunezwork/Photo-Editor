@@ -77,7 +77,8 @@ import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './Pr
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
-import { loadHolds, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { useKeepJoin } from '@/ui/projects/keep-join/useKeepJoin';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
@@ -300,7 +301,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const loadedRows = useRef<{ rows: readonly ProjectMethodResultRow[]; targets: typeof targets } | null>(null);
   const [holds, setHolds] = useState(() => {
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     return { documents: saved.ok ? saved.holds : new Map<number, string>(), unreadable: !saved.ok };
   });
   const [unsavedHolds, setUnsavedHolds] = useState<ReadonlySet<number>>(() => new Set());
@@ -524,6 +525,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const focusedSection = useRef(false);
   // Keep Passing's record read is in flight: a second press waits for it.
   const joiningKeep = useRef(false);
+  // The record's "Keep N" answer as the page keeps it up to date: each new answer makes Keep Passing read its count again.
+  const keepJoinRead = useKeepJoin(project, jobId);
   const rows = useMemo(() => deriveProjectMethodRowFreshness(rawRows, project, scope), [rawRows, project, scope]);
   const held = useMemo(() => new Set(rows.flatMap(row => row.state === 'changed'
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
@@ -1413,7 +1416,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       .then(({ keepJoinOrdinals }) => keepJoinOrdinals({ id: project.id, createdAt: project.createdAt }, jobId, ordinals))
       .then(joined => { if (current) setJoinablePassing({ key: joinReadKey, count: joined.length }); }, () => undefined);
     return () => { current = false; };
-  }, [jobId, joinReadKey, project.createdAt, project.id, unheldPassingKey]);
+    // `keepJoinRead` changes when the record answers again (a set-aside or Keep on the page): read the count again then.
+  }, [jobId, joinReadKey, keepJoinRead, project.createdAt, project.id, unheldPassingKey]);
   const keepPassingCount = joinablePassing?.key === joinReadKey ? joinablePassing.count
     : unheldPassingKey ? unheldPassingKey.split(',').length : 0;
   const enabledLatestCapabilityIds = useMemo(() => {
@@ -1533,7 +1537,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
     // Another tab can finish saving a Hold after this Review computed its bulk selection.
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     setHolds(current => current.unreadable === !saved.ok ? current : { ...current, unreadable: !saved.ok });
     if (!saved.ok) return;
     const unheld = passing.filter(ordinal => {
@@ -1721,7 +1725,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const holdDiffering = (ordinals: readonly number[]) => {
     // Another tab can finish saving a Hold after this Review ranked the section, as Keep All Ready re-reads.
-    const saved = loadHolds(project, jobId);
+    const saved = loadHoldsWithAsides(project, jobId, ordinal => targets?.[ordinal]?.documentRefId);
     setHolds(current => current.unreadable === !saved.ok ? current : { ...current, unreadable: !saved.ok });
     if (!saved.ok) return;
     for (const ordinal of ordinals) {

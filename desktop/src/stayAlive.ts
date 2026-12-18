@@ -51,15 +51,16 @@ export function unsavedChangesMessage(kind: UnloadKind): UnloadSheet {
 
 /**
  * The sheet for a quit while photos are being worked on; any other unload keeps the unsaved-changes sheet.
- * Its Quit Anyway also lets the page's own unsaved-edits refusal through, and main cannot tell whether
- * the page has unsaved edits, so this one sheet names the edits too.
+ * Unsaved edits are asked about after it, on the unsaved-changes sheet, as on a quit with no work on. The
+ * awake hold behind `work` may be a run, a waiting schedule or an export, which main cannot tell apart, so the
+ * words promise no pause and no resume: an export is cut, not paused.
  */
 export function quitSheet(input: { readonly reason: AliveReason | null; readonly kind: UnloadKind }): UnloadSheet {
   if (input.reason !== 'work' || input.kind !== 'quit') return unsavedChangesMessage(input.kind);
   return {
     type: 'warning',
     message: 'Photos are still being worked on',
-    detail: 'If you quit now, the run pauses and waits for you, and any unsaved edits are lost. What the run has made so far stays on this device.',
+    detail: 'If you quit now, the work stops where it is. What has been made so far stays on this device.',
     buttons: ['Quit Anyway', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

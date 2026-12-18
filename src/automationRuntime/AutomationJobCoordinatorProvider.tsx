@@ -491,6 +491,14 @@ export interface RunPresenceEnvironment {
   readonly observeTitle?: (onChange: () => void) => () => void;
 }
 
+/**
+ * Window events from the desktop app (the same strings as in desktop/src/main.ts). Answered: the person chose Quit
+ * Anyway on the desktop sheet about work in progress, so the run no longer refuses the unload and only unsaved edits
+ * still ask. Withdrawn: that quit was cancelled, and the run refuses again.
+ */
+export const DESKTOP_QUIT_ANSWERED_EVENT = 'gimpshop-desktop-quit-answered';
+export const DESKTOP_QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
+
 export interface RunPresence {
   /** `null`: nothing runs in this tab. A number: a run is working here (`-1` when its progress is unknown). */
   update(progress: number | null): void;
@@ -508,7 +516,13 @@ export interface RunPresence {
 export function createRunPresence(environment: RunPresenceEnvironment): RunPresence {
   let progress = null as number | null;
   let stopObserving = null as (() => void) | null;
+  let quitAnswered = false;
+  const onQuitAnswered = (): void => { quitAnswered = true; };
+  const onQuitWithdrawn = (): void => { quitAnswered = false; };
+  environment.window.addEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
+  environment.window.addEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+    if (quitAnswered) return;
     event.preventDefault();
     // Chromium before 119 and Safari still need returnValue to show the prompt.
     event.returnValue = '';
@@ -542,6 +556,8 @@ export function createRunPresence(environment: RunPresenceEnvironment): RunPrese
       applyTitle();
     },
     dispose() {
+      environment.window.removeEventListener(DESKTOP_QUIT_ANSWERED_EVENT, onQuitAnswered);
+      environment.window.removeEventListener(DESKTOP_QUIT_WITHDRAWN_EVENT, onQuitWithdrawn);
       if (progress !== null) stop();
     },
   };

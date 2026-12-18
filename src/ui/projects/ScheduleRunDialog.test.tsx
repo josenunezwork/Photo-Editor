@@ -7,6 +7,7 @@ import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
 import { RUN_SCHEDULE_STORAGE_KEY, type ScheduledRun, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
+import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
 import { scheduleIdentity, setUnattended } from './away/unattended';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
@@ -54,7 +55,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
 }));
-vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: async () => false, objectModelOnDevice: async () => false }));
+vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
 vi.mock('@/state/libraryStore', () => ({
   useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
 }));
@@ -308,6 +309,14 @@ describe('a scheduled run', () => {
     const started = (await projectRecord().readEventsOfType(KEY, 'run-started')).rows;
     expect(started).toEqual([expect.objectContaining({ actor: 'run', jobId: 'job-s', startedBy: 'schedule', targetCount: 2 })]);
     expect((await projectRecord().readRunBinding('job-s')).row?.limits).toEqual({ startedBy: 'schedule', leavesDevice: false, spendCeilingMicros: 0 });
+  });
+
+  it('with the tick, a model check that fails starts nothing and never rejects', async () => {
+    await tickSchedule();
+    vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
+    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(fake.submit).not.toHaveBeenCalled();
+    expect(objectModelOnDevice).not.toHaveBeenCalled();
   });
 
   it('with nothing new, starts nothing and its row says so', async () => {

@@ -34,7 +34,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 // The record's "Keep N" answer, read at the press; by default every passing photo may join.
 const everyOrdinal = async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals;
 const joined = vi.hoisted(() => vi.fn(async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals));
-vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined }));
+// The record's answer the page keeps up to date (`useKeepJoin`); by default it cannot tell, which keeps as before.
+const readJoin = vi.hoisted(() => vi.fn(async (): Promise<unknown> => { throw new Error('no record'); }));
+vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({ keepJoinOrdinals: joined, readKeepJoin: readJoin }));
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const IDS = ['a', 'b', 'c'];
@@ -122,4 +124,18 @@ it('Keep Passing is refused when the record lets none of the passing photos join
   await screen.findByRole('region', { name: COPY.readySection(3) });
   const keepAll = await footer.findByRole('button', { name: COPY.keepPassing(0) });
   expect((keepAll as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('Keep Passing reads its count again when the record answers anew (a set-aside made on the page)', async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  readJoin.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+  const footer = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(3) });
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(3) })).toBeTruthy();
+  // Photo b is set aside on the page; the record's next answer makes the button read again and name 2.
+  joined.mockImplementation(async (_project, _jobId, ordinals) => ordinals.filter(ordinal => ordinal !== 1));
+  await waitFor(() => expect(readJoin).toHaveBeenCalled());
+  answer({ status: 'ready', join: new Set([0, 2]), openEach: new Set(), held: new Set([1]) });
+  expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toBeTruthy();
+  readJoin.mockReset().mockImplementation(async () => { throw new Error('no record'); });
 });

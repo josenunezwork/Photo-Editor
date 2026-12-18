@@ -19,6 +19,7 @@ import {
   createStopThenQuitHandler,
   createUnloadGuard,
   createWindowCloseHandler,
+  quitAnswerScript,
   showHiddenWindow,
   stopSectionsWithin,
   unsavedChangesMessage,
@@ -334,6 +335,53 @@ function aliveApp(options: { answer: boolean; pageRefuses?: boolean }) {
   };
 }
 
+/**
+ * Cmd+Q as main.ts wires it, with a page that refuses unload for a run until it is told the work sheet was answered,
+ * and for unsaved edits always. `quit` from the guard is Electron's `app.quit()`: it starts the quit again.
+ */
+async function toldQuit(options: { answers: boolean[]; edits: boolean }) {
+  const awake = createAwakeSection({} as never, { blocker: { start: () => 1, stop: () => undefined }, onWindowClosed: () => undefined });
+  (awake.handlers['awake.hold'] as unknown as () => { id: string })();
+  const reason = (): AliveReason | null => aliveReason([awake]);
+  const sheets: Array<ReturnType<typeof quitSheet>> = [];
+  const told: boolean[] = [];
+  let answered = false;
+  let requested = 0;
+  const guard = createUnloadGuard({
+    reason,
+    confirm: (kind, why) => { sheets.push(quitSheet({ reason: why, kind })); return options.answers.shift() ?? false; },
+    answerPage: async (answer) => { answered = answer; told.push(answer); },
+    quit: () => { requested += 1; },
+  });
+  const onClose = createWindowCloseHandler({ reason, isQuitting: guard.isQuitting, hide: () => undefined, notify: () => undefined, windowClose: guard.windowClose });
+  const unloads = (): boolean => {
+    if (!options.edits && answered) return true;
+    const refusal = event();
+    guard.willPreventUnload(refusal);
+    return refusal.preventDefault.mock.calls.length > 0;
+  };
+  const attempt = (): 'quit' | 'cancelled' | 'asked-page' => {
+    const before = requested;
+    const beforeQuit = event();
+    guard.beforeQuit(beforeQuit);
+    if (beforeQuit.preventDefault.mock.calls.length > 0) return requested > before || told.length > 0 ? 'asked-page' : 'cancelled';
+    const closing = event();
+    onClose(closing);
+    if (closing.preventDefault.mock.calls.length > 0) return 'cancelled';
+    return unloads() ? 'quit' : 'cancelled';
+  };
+  let result = attempt();
+  if (result === 'asked-page') {
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(requested).toBe(1);
+    result = attempt();
+  }
+  return {
+    result, sheets, told,
+    close(): 'hidden' | 'closed' { const closing = event(); onClose(closing); return closing.preventDefault.mock.calls.length > 0 ? 'hidden' : 'closed'; },
+  };
+}
+
 describe('the app stays alive while a run works', () => {
   it('a close with a live hold is prevented and hides the window; the notice shows once a launch', () => {
     const app = aliveApp({ answer: false, pageRefuses: true });
@@ -352,11 +400,11 @@ describe('the app stays alive while a run works', () => {
     expect(app.log).toEqual(['close']);
   });
 
-  it('Cmd+Q with a live hold shows the work sheet and quits on Quit Anyway, with no second sheet from the page', () => {
+  it('Cmd+Q with a live hold shows the work sheet; a page that could not be told then gets the unsaved-changes sheet', () => {
     const app = aliveApp({ answer: true, pageRefuses: true });
     app.hold();
     expect(app.quit()).toBe(true);
-    expect(app.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' })]);
+    expect(app.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' }), unsavedChangesMessage('quit')]);
     expect(app.sheets[0]!.message).toBe('Photos are still being worked on');
     expect(app.log).toEqual(['close', 'quit']);
   });
@@ -386,19 +434,33 @@ describe('the app stays alive while a run works', () => {
     expect(app.log).not.toContain('hide');
   });
 
-  it('Cmd+Q with a live hold and unsaved edits asks about the edits before anything quits', () => {
-    // The page refuses unload for the run and for the edits alike; Quit Anyway on the work sheet lets that
-    // refusal through, so the one sheet shown must name the edits.
-    const quits = aliveApp({ answer: true, pageRefuses: true });
-    quits.hold();
-    expect(quits.quit()).toBe(true);
-    expect(quits.sheets).toHaveLength(1);
-    expect(quits.sheets[0]!.detail).toMatch(/unsaved edits are lost/u);
-    const cancels = aliveApp({ answer: false, pageRefuses: true });
-    cancels.hold();
-    expect(cancels.quit()).toBe(false);
-    expect(cancels.sheets.map(sheet => sheet.detail)).toEqual([expect.stringMatching(/unsaved edits are lost/u)]);
-    expect(cancels.log).toEqual(['quit-cancelled']);
+  it('Cmd+Q with a live hold and unsaved edits gives the same choice as with no run: Quit Anyway or Cancel to save', async () => {
+    const quits = await toldQuit({ answers: [true, true], edits: true });
+    expect(quits.result).toBe('quit');
+    expect(quits.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' }), unsavedChangesMessage('quit')]);
+    expect(quits.told).toEqual([true]);
+
+    const cancels = await toldQuit({ answers: [true, false], edits: true });
+    expect(cancels.result).toBe('cancelled');
+    expect(cancels.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' }), unsavedChangesMessage('quit')]);
+    // The page's run refuses the unload again, and a later close still hides while the run works.
+    expect(cancels.told).toEqual([true, false]);
+    expect(cancels.close()).toBe('hidden');
+  });
+
+  it('tells the page with the event names its run listens for', () => {
+    // Literal copies of DESKTOP_QUIT_*_EVENT in src/automationRuntime/AutomationJobCoordinatorProvider.tsx.
+    expect(quitAnswerScript(true)).toBe("window.dispatchEvent(new Event('gimpshop-desktop-quit-answered')); true");
+    expect(quitAnswerScript(false)).toBe("window.dispatchEvent(new Event('gimpshop-desktop-quit-withdrawn')); true");
+  });
+
+  it('Cmd+Q with a live hold and no unsaved edits shows only the work sheet, as before', async () => {
+    const quits = await toldQuit({ answers: [true], edits: false });
+    expect(quits.result).toBe('quit');
+    expect(quits.sheets).toEqual([quitSheet({ reason: 'work', kind: 'quit' })]);
+    const cancels = await toldQuit({ answers: [false], edits: false });
+    expect(cancels.result).toBe('cancelled');
+    expect(cancels.told).toEqual([]);
   });
 
   it('with unsaved edits and no work on, the quit sheet is the unsaved-changes sheet', () => {
