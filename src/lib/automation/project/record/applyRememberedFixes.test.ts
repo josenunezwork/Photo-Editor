@@ -61,12 +61,17 @@ interface World {
   refuseAppendFor?: ReadonlySet<number>;
   /** Ordinals resolve does not promote (another tab got there first). */
   notPromoted?: ReadonlySet<number>;
+  /** Forget pressed: after this many marks, or while resolve runs. */
+  forgetAfterMarks?: number;
+  forgetDuringResolve?: boolean;
 }
 
 function portsOf(world: World) {
   const log: string[] = [];
   const resolveCalls: { override: RememberedOverride; ordinals: readonly number[] }[] = [];
   const appended: NewRecordEvent[] = [];
+  const holds: string[] = [];
+  const forget = () => { world.fixes = world.fixes.map(fix => ({ ...fix, state: 'forgotten' as const })); };
   let seq = world.events.reduce((max, event) => Math.max(max, event.seq), 0);
   const ports: ApplyPorts = {
     db: {
@@ -77,6 +82,7 @@ function portsOf(world: World) {
         log.push(`append:${(event as { ordinal?: number }).ordinal}`);
         if (event.type === 'choice-made' && world.refuseAppendFor?.has(event.ordinal)) return { ok: false, refusal: 'illegal-row' };
         appended.push(event);
+        if (world.forgetAfterMarks !== undefined && appended.length >= world.forgetAfterMarks) forget();
         const row = { ...event, v: 1, seq: ++seq, at: 30, installId: 'c'.repeat(32) } as RecordEventV1;
         world.events.push(row);
         return { ok: true, value: row };
@@ -88,10 +94,12 @@ function portsOf(world: World) {
     resolve: async (_jobId, override, ordinals) => {
       log.push(`resolve:${ordinals.join(',')}`);
       resolveCalls.push({ override, ordinals: [...ordinals] });
+      if (world.forgetDuringResolve) forget();
       return ordinals.filter(ordinal => !world.notPromoted?.has(ordinal));
     },
+    hold: (jobId, ordinal, refId) => { holds.push(`${jobId}:${ordinal}:${refId}`); return true; },
   };
-  return { ports, log, resolveCalls, appended };
+  return { ports, log, resolveCalls, appended, holds };
 }
 
 const held = (ordinal: number, reason: string = TOO_SMALL, refId = `ref-${ordinal}`): HeldItem => ({ ordinal, refId, failureTokens: [reason] });
@@ -267,6 +275,39 @@ describe('applying after the run', () => {
     });
   }
 
+  for (const startedBy of ['watch-folder', 'schedule'] as const) {
+    it(`a ${startedBy} run makes no draft with a remembered override`, async () => {
+      const fix = await fixRow({});
+      const binding = await bindingOf([bound(fix)], { startedBy, leavesDevice: false, spendCeilingMicros: 0 });
+      const world: World = { binding, fixes: [fix], events: [], held: [held(0), held(1)], kept: new Set(), decided: new Set() };
+      const { outcome, appended, resolveCalls } = run(world);
+      expect(await outcome).toEqual({ status: 'nothing-bound', applied: [], skipped: 0 });
+      expect(appended).toEqual([]);
+      expect(resolveCalls).toEqual([]);
+    });
+
+    it(`a binding that says 'person' is not trusted when the record says the run was started by ${startedBy}`, async () => {
+      const fix = await fixRow({});
+      const started = {
+        ...PROJECT, v: 1, seq: 1, at: 5, installId: 'c'.repeat(32), actor: 'run', refId: null, jobId: JOB, type: 'run-started',
+        lookMethodId: LOOK, lookContentDigest: H('3'), targetCount: 2, startedBy,
+      } as RecordEventV1;
+      const world: World = { binding: await bindingOf([bound(fix)]), fixes: [fix], events: [started], held: [held(0)], kept: new Set(), decided: new Set() };
+      const { outcome, appended, resolveCalls } = run(world);
+      expect(await outcome).toEqual({ status: 'nothing-bound', applied: [], skipped: 0 });
+      expect(appended).toEqual([]);
+      expect(resolveCalls).toEqual([]);
+    });
+  }
+
+  it('a person-started run that may send a photo makes no remembered draft', async () => {
+    const fix = await fixRow({});
+    const binding = await bindingOf([bound(fix)], { startedBy: 'person', leavesDevice: { recipient: 'r', what: 'crop' }, spendCeilingMicros: 0 });
+    const { outcome, appended } = run({ binding, fixes: [fix], events: [], held: [held(0)], kept: new Set(), decided: new Set() });
+    expect((await outcome).status).toBe('nothing-bound');
+    expect(appended).toEqual([]);
+  });
+
   it('a person-started run with use-original not confirmed applies nothing', async () => {
     const fix = await fixRow({ action: { kind: 'use-original' } });
     const world: World = { binding: await bindingOf([bound(fix, false)]), fixes: [fix], events: [], held: [held(0)], kept: new Set(), decided: new Set() };
@@ -339,6 +380,29 @@ describe('applying after the run', () => {
     };
     const { outcome } = run(world);
     expect((await outcome).applied.map(entry => entry.ordinal)).toEqual([0]);
+  });
+
+  it('Forget pressed between marks: no photo is marked or drafted after it', async () => {
+    const fix = await fixRow({});
+    const world: World = {
+      binding: await bindingOf([bound(fix)]), fixes: [fix], events: [], held: [held(0), held(1), held(2)], kept: new Set(), decided: new Set(), forgetAfterMarks: 1,
+    };
+    const { outcome, appended, resolveCalls, holds } = run(world);
+    // The one draft made was made after its choice was forgotten, so it is held, not counted.
+    expect(await outcome).toEqual({ status: 'applied', applied: [], skipped: 3 });
+    expect(appended.map(event => (event as { ordinal: number }).ordinal)).toEqual([0]);
+    expect(resolveCalls).toEqual([{ override: 'keep-size', ordinals: [0] }]);
+    expect(holds).toEqual([`${JOB}:0:ref-0`]);
+  });
+
+  it('Forget pressed while drafts are made: every draft that arrives afterwards is held and none is counted', async () => {
+    const fix = await fixRow({});
+    const world: World = {
+      binding: await bindingOf([bound(fix)]), fixes: [fix], events: [], held: [held(0), held(1)], kept: new Set(), decided: new Set(), forgetDuringResolve: true,
+    };
+    const { outcome, holds } = run(world);
+    expect(await outcome).toEqual({ status: 'applied', applied: [], skipped: 2 });
+    expect(holds).toEqual([`${JOB}:0:ref-0`, `${JOB}:1:ref-1`]);
   });
 
   it('stops when aborted, with nothing written after', async () => {

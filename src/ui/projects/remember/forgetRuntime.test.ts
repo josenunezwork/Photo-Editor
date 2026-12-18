@@ -164,6 +164,25 @@ describe('the Hold port with the real Holds list', () => {
     expect(mocks.keep.mock.calls[0]![1]).toEqual([0, 1, 3, 5, 6, 7, 8, 9]);
   });
 
+  it('Put Back with the Holds list full of other runs keeps every one of them and counts nothing it could not hold', async () => {
+    const { setHold, loadHolds } = await import('@/ui/projects/projectMethodReviewHolds');
+    const { openForget, runForget } = await import('./forgetRuntime');
+    // The person's own Holds on 20 other runs: the list is full.
+    for (let index = 0; index < 20; index++) expect(setHold({ id: 'project', createdAt: 1 }, `other-${index}`, 0, `own-${index}`, true)).toBe(true);
+    const { plan } = openForget(project, 'fix-1', [
+      { fixId: 'fix-1', jobId: 'run', ordinal: 2, refId: 'photo-2', now: 'draft' },
+      { fixId: 'fix-1', jobId: 'run', ordinal: 4, refId: 'photo-4', now: 'kept' },
+    ]);
+    const outcome = await runForget(project, actions, plan, true);
+    expect(outcome).toEqual({ forgotten: true, putBack: 0, notPutBack: [
+      { refId: 'photo-4', why: 'not-saved', now: 'kept' }, { refId: 'photo-2', why: 'not-saved', now: 'draft' },
+    ] });
+    expect(mocks.undo).not.toHaveBeenCalled();
+    for (let index = 0; index < 20; index++) {
+      expect(loadHolds({ id: 'project', createdAt: 1 }, `other-${index}`)).toEqual({ ok: true, holds: new Map([[0, `own-${index}`]]) });
+    }
+  });
+
   it('answers false when the Holds list cannot be saved', async () => {
     const { forgetPorts } = await import('./forgetRuntime');
     const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('quota'); });

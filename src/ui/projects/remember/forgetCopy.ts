@@ -28,8 +28,9 @@ export const FORGET_COPY = {
   forgottenNow: 'Forgotten. It is not used from now on.',
   /** Forget Only, or a choice that changed nothing, when the choice itself could not be turned off. */
   notForgotten: 'This choice could not be forgotten. Press Forget again.',
-  /** The photos went back, but the choice could not be turned off afterwards. */
-  putBackNotForgotten: 'The photos were put back, but this choice could not be forgotten. Press Forget again.',
+  /** Some or all photos went back, but the choice could not be turned off afterwards. Counts only those that went. */
+  putBackNotForgotten: (count: number) =>
+    `${countNoun(count, 'photo')} ${count === 1 ? 'was' : 'were'} put back, but this choice could not be forgotten. Press Forget again.`,
   title: (choice: ForgetChoice) => `Forget “${CHOICE_NAMES[choice]}”?`,
   changed: (count: number) => `It changed ${countNoun(count, 'photo')}.`,
   /** Null for none: a line with a count of 0 is left out. */
@@ -69,7 +70,7 @@ function stayedSentences(notPutBack: ForgetOutcome['notPutBack']): string[] {
 
 /** The line the page shows after Forget and Put Back or Forget Only. */
 export function forgetResultSentence(outcome: ForgetOutcome, putBackAsked: boolean): string {
-  if (!outcome.forgotten) return putBackAsked && outcome.putBack > 0 ? FORGET_COPY.putBackNotForgotten : FORGET_COPY.notForgotten;
+  if (!outcome.forgotten) return putBackAsked && outcome.putBack > 0 ? FORGET_COPY.putBackNotForgotten(outcome.putBack) : FORGET_COPY.notForgotten;
   if (!putBackAsked) return FORGET_COPY.forgottenNow;
   const went = outcome.putBack === 0 ? 'No photo was put back.'
     : `${countNoun(outcome.putBack, 'photo')} ${outcome.putBack === 1 ? 'was' : 'were'} put back.`;

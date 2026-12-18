@@ -71,12 +71,14 @@ export function loadHolds(project: ProjectIdentity, jobId: string, storage?: Hol
 }
 
 function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStorage | undefined,
-  update: (holds: Map<number, string>) => boolean): boolean {
+  update: (holds: Map<number, string>) => boolean, evict = true): boolean {
   try {
     const store = storage ?? window.localStorage;
     const key = storageKey(project, jobId);
     const jobs = readJobs(store, key);
     const holds = jobs.get(jobId) ?? new Map<number, string>();
+    // A new run on a full list would push out the oldest run's Holds; a caller that may not do that is refused.
+    if (!evict && !jobs.has(jobId) && jobs.size >= MAX_JOBS) return false;
     if (!update(holds)) return true;
 
     jobs.delete(jobId);
@@ -110,6 +112,29 @@ export function setHold(project: ProjectIdentity, jobId: string, ordinal: number
     holds.set(ordinal, documentRefId);
     return true;
   });
+}
+
+/**
+ * Holds one draft without ever pushing out another run's Holds: false when the list is full of other runs, or when it
+ * could not be saved. For a writer the person did not aim at those runs (Forget's Put Back).
+ */
+export function addHoldKeepingOthers(project: ProjectIdentity, jobId: string, ordinal: number, documentRefId: string, storage?: HoldStorage): boolean {
+  if (!isOrdinal(ordinal) || !isId(documentRefId)) return false;
+  return updateHolds(project, jobId, storage, holds => {
+    if (holds.get(ordinal) === documentRefId) return false;
+    holds.set(ordinal, documentRefId);
+    return true;
+  }, false);
+}
+
+/** Whether this run's Holds can be saved without pushing out another run's: it has Holds already, or the list has room. */
+export function holdsHaveRoomFor(project: ProjectIdentity, jobId: string, storage?: HoldStorage): boolean {
+  try {
+    const jobs = readJobs(storage ?? window.localStorage, storageKey(project, jobId));
+    return jobs.has(jobId) || jobs.size < MAX_JOBS;
+  } catch {
+    return false;
+  }
 }
 
 export function pruneHolds(project: ProjectIdentity, jobId: string, keepOrdinals: ReadonlySet<number>, storage?: HoldStorage): boolean {

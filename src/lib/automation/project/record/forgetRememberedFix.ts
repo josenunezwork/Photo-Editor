@@ -36,8 +36,18 @@ export interface ForgetPorts {
   readonly db: Pick<ProjectRecordDb, 'moveRememberedFix' | 'appendEvent' | 'readEventsOfPhoto'>;
   /** Review's Undo for these ordinals of one run. One entry per ordinal tried. */
   readonly undoKept: (jobId: string, ordinals: readonly number[], onProgress: (done: number) => void) => Promise<readonly ForgetUndoResult[]>;
-  /** Holds a draft on this device. False when the Holds list could not be saved. */
+  /**
+   * Holds a draft on this device. False when the Holds list could not be saved, or when saving it would push out
+   * another run's Holds: Put Back never drops a Hold, the person's own included.
+   */
   readonly hold: (jobId: string, ordinal: number, refId: string) => boolean;
+  /** Whether a Hold for this run can be saved without pushing out another run's. Asked before that run's Undo. */
+  readonly holdRoom: (jobId: string) => boolean;
+  /**
+   * This choice's drafts as the record holds them now, read again just before the choice is turned off: drafts the
+   * remembered-choice applier finished after the dialog opened are put back too. Empty when they cannot be read.
+   */
+  readonly draftsNow: (fixId: string) => Promise<readonly ForgetTouch[]>;
 }
 export interface ForgetOutcome {
   readonly forgotten: boolean;
@@ -116,6 +126,15 @@ export async function forgetRememberedFix(input: {
 
   for (const [jobId, touches] of byRun(plan.kept)) {
     const before = done;
+    let room = false;
+    try { room = ports.holdRoom(jobId); } catch { room = false; }
+    if (!room) {
+      // An Undo whose Hold cannot be saved would leave a draft in the ready set: these stay kept, untouched.
+      for (const touch of touches) notPutBack.push({ refId: touch.refId, why: 'not-saved', now: 'kept' });
+      done = before + touches.length;
+      tell();
+      continue;
+    }
     let results: readonly ForgetUndoResult[] = [];
     try {
       results = await ports.undoKept(jobId, touches.map(touch => touch.ordinal), tried => {
@@ -141,6 +160,16 @@ export async function forgetRememberedFix(input: {
     hold(touch);
     done += 1;
     tell();
+  }
+  // Drafts that arrived while this worked; the applier holds any that arrive after the choice is turned off.
+  const planned = new Set([...plan.drafts, ...plan.kept].map(touch => `${touch.jobId}\n${touch.ordinal}`));
+  let late: readonly ForgetTouch[] = [];
+  try { late = await ports.draftsNow(plan.fixId); } catch { late = []; }
+  for (const touch of late) {
+    const key = `${touch.jobId}\n${touch.ordinal}`;
+    if (touch.now !== 'draft' || planned.has(key)) continue;
+    planned.add(key);
+    hold(touch);
   }
   return { forgotten: await forget(putBack), putBack, notPutBack };
 }

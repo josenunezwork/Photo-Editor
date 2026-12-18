@@ -81,6 +81,21 @@ describe('resolveGroupOnPage', () => {
   });
 });
 
+describe('resolveGroupOnPage when the entry stops part way', () => {
+  for (const error of [new Error('gone'), new DOMException('Aborted', 'AbortError')]) {
+    it(`counts the drafts made before a ${error.name} as made`, async () => {
+      const ports = fakePorts(
+        [{ ordinal: 1, status: 'skipped' }, { ordinal: 2, status: 'skipped' }],
+        [{ ordinal: 1, status: 'succeeded', methodResult: {} }, { ordinal: 2, status: 'skipped' }],
+        vi.fn(async () => { throw error; }),
+      );
+      expect(await resolveGroupOnPage({ project, jobId: 'job-1', choice: 'keep-size', ordinals: [1, 2] }, ports))
+        .toEqual({ requested: 2, promoted: [1], stillNeedYou: 1 });
+      expect(ports.refresh).toHaveBeenCalledOnce();
+    });
+  }
+});
+
 async function smallSource(identity: string, productHeight: number): Promise<LocalMethodSource> {
   // The made look targets 32x32 with a 0.1 margin: an 18 px product fills 70% of its band (keep-size eligible),
   // a 10 px product 39% (not eligible).

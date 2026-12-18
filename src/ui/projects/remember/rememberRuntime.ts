@@ -26,6 +26,7 @@ import type {
 import type { LibraryProject } from '@/lib/library/types';
 import { createProjectMethodGroupDecisions, type GroupDecisionRead } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type LoadedFixes } from '@/ui/projects/projectMethodFixes';
+import { addHoldKeepingOthers } from '@/ui/projects/projectMethodReviewHolds';
 
 export type { AskAgainV1, LedgerInput, RememberedOverride, RememberedTouchV1, RememberOfferV1 };
 
@@ -74,23 +75,57 @@ export interface RememberDeps {
   readonly fixLedger: (project: LibraryProject) => LoadedFixes;
   readonly reviewLedger: (projectId: string, jobId: string) => ReadonlyMap<number, ReviewLedgerEntry>;
   readonly resolve: (project: LibraryProject, ...rest: Parameters<ApplyPorts['resolve']>) => ReturnType<ApplyPorts['resolve']>;
+  /** Whether the run's look can ask for the object model. True when the stored version cannot say. */
+  readonly runNeedsObjectModel: (job: AutomationJobRecord) => Promise<boolean>;
+  /** Whether this browser's cache holds the object model. Never fetches. */
+  readonly objectModelOnDevice: () => Promise<boolean>;
   readonly now: () => number;
+}
+
+type SubjectEvidence = typeof import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject').browserProjectMethodSubjectEvidence;
+
+/**
+ * The subject port the applier may use: before any call that could ask for the object model, the model must already
+ * be in this browser's cache. When it is not, the whole resolve is stopped (`stop`), so nothing downloads the 176 MB
+ * model and no draft is made without the subject; the photos stay needing the person.
+ */
+export function cachedModelSubjectEvidence(inner: SubjectEvidence, needsModel: (definition: Parameters<SubjectEvidence>[0]) => Promise<boolean>,
+  onDevice: () => Promise<boolean>, stop: () => void): SubjectEvidence {
+  return async (definition, source, signal, options) => {
+    if (!source.evidence && await needsModel(definition) && !await onDevice()) {
+      stop();
+      throw new DOMException('The object model is not on this device.', 'AbortError');
+    }
+    return inner(definition, source, signal, options);
+  };
 }
 
 /**
  * Review's own group entry, called with Review closed. Photos are read without a permission prompt: nobody pressed
- * anything, so a photo that cannot be read quietly stays needing the person.
+ * anything, so a photo that cannot be read quietly stays needing the person. The object model is only ever read from
+ * this browser's cache: nobody pressed anything, so nothing may start its download.
  */
 async function resolveInReview(project: LibraryProject, ...[jobId, override, ordinals, signal, onProgress]: Parameters<ApplyPorts['resolve']>): Promise<readonly number[]> {
-  const [{ resolveNeedCheckGroupInReview }, { browserProjectMethodSubjectEvidence }, { readSourceWithoutPrompt }] = await Promise.all([
+  const [{ resolveNeedCheckGroupInReview }, { browserProjectMethodSubjectEvidence }, { readSourceWithoutPrompt }, model] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodReviewResolve'),
     import('@/ui/projects/project-methods-lazy/projectMethodBrowserSubject'),
     import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
+    import('@/ui/projects/away/objectModelAsk'),
   ]);
-  await resolveNeedCheckGroupInReview({
-    jobId, project, database: automationJobsDatabase, readSource: readSourceWithoutPrompt,
-    subjectEvidence: browserProjectMethodSubjectEvidence, override, ordinals, signal, onProgress,
-  });
+  const controller = new AbortController();
+  const follow = () => controller.abort(signal?.reason);
+  if (signal?.aborted) follow();
+  else signal?.addEventListener('abort', follow, { once: true });
+  try {
+    await resolveNeedCheckGroupInReview({
+      jobId, project, database: automationJobsDatabase, readSource: readSourceWithoutPrompt,
+      subjectEvidence: cachedModelSubjectEvidence(browserProjectMethodSubjectEvidence, model.lookNeedsObjectModel, model.objectModelOnDevice,
+        () => controller.abort(new DOMException('The object model is not on this device.', 'AbortError'))),
+      override, ordinals, signal: controller.signal, onProgress,
+    });
+  } finally {
+    signal?.removeEventListener('abort', follow);
+  }
   const wanted = new Set(ordinals);
   const { items } = await automationJobsDatabase.listItems(jobId);
   return items.filter(item => wanted.has(item.ordinal) && item.status === 'succeeded' && item.methodResult).map(item => item.ordinal);
@@ -104,6 +139,18 @@ export function realRememberDeps(): RememberDeps {
     fixLedger: project => loadFixes(project),
     reviewLedger: (projectId, jobId) => readReviewLedger(projectId, jobId),
     resolve: resolveInReview,
+    runNeedsObjectModel: async job => {
+      try {
+        const [{ parseStoredGeneralImageMethodVersion }, { lookNeedsObjectModel }] = await Promise.all([
+          import('@/lib/automation/generalImage/methodProtocol'), import('@/ui/projects/away/objectModelAsk'),
+        ]);
+        const version = parseStoredGeneralImageMethodVersion(JSON.parse(job.plan.projectMethod?.versionJson ?? 'null'));
+        return version ? await lookNeedsObjectModel(version.definition) : true;
+      } catch {
+        return true;
+      }
+    },
+    objectModelOnDevice: async () => (await import('@/ui/projects/away/objectModelAsk')).objectModelOnDevice(),
     now: Date.now,
   };
 }
@@ -244,7 +291,10 @@ export async function readRememberedState(input: {
   const ledgerInput: LedgerInput = { lookMethodId, events: choices, lookOfJob, fixes, now: deps.now() };
   const shownBinding = bindings.get(job.id);
   const resultOf = await readResultOf(deps, project, [job.id], choices);
-  const touches = port.rememberedTouches({ events: choices, bindings: new Map(shownBinding ? [[job.id, shownBinding]] : []), resultOf });
+  // Only active choices: a forgotten one's drafts (put back, or left by Forget Only) no longer carry "Your usual choice".
+  const activeIds = new Set(fixes.filter(fix => fix.state === 'active').map(fix => fix.id));
+  const touches = port.rememberedTouches({ events: choices, bindings: new Map(shownBinding ? [[job.id, shownBinding]] : []), resultOf })
+    .filter(touch => activeIds.has(touch.fixId));
   const active = fixes.flatMap(fix => fix.state === 'active' && fix.scope.kind === 'hold-reason' && fix.scope.lookMethodId === lookMethodId
     && fix.action.kind === 'override' && isOverride(fix.action.override)
     ? [{ fixId: fix.id, reason: fix.scope.reason, override: fix.action.override, usedOn: touches.filter(touch => touch.fixId === fix.id).length }]
@@ -303,7 +353,10 @@ export async function applyAfterRun(project: LibraryProject, jobId: string,
   options: { readonly signal?: AbortSignal; readonly onProgress?: (done: number, total: number) => void } = {},
   deps: RememberDeps = realRememberDeps()): Promise<ApplyOutcome> {
   const { job } = await deps.jobs.load(jobId);
-  if (!isLookRunOf(job, project)) return { status: 'no-binding', applied: [], skipped: 0 };
+  // The stored plan must say itself that the run stays on this device, whatever the binding says.
+  if (!isLookRunOf(job, project) || job.plan.projectMethod?.browserOnly !== true) return { status: 'no-binding', applied: [], skipped: 0 };
+  // Nobody pressed anything: a look that can ask for the object model runs only when the model is already here.
+  if (await deps.runNeedsObjectModel(job) && !await deps.objectModelOnDevice()) return { status: 'model-not-on-device', applied: [], skipped: 0 };
   const ports: ApplyPorts = {
     db: deps.db,
     heldItems: async id => heldItemsOf((await deps.jobs.listItems(id)).items),
@@ -321,6 +374,7 @@ export async function applyAfterRun(project: LibraryProject, jobId: string,
         ...fixes.fixes.filter(fix => fix.jobId === id).map(fix => fix.ordinal)]);
     },
     resolve: (...args) => deps.resolve(project, ...args),
+    hold: (id, ordinal, refId) => addHoldKeepingOthers({ id: project.id, createdAt: project.createdAt }, id, ordinal, refId),
   };
   return applyRememberedAfterRun({ project: keyOf(project), jobId, signal: options.signal, onProgress: options.onProgress }, ports);
 }

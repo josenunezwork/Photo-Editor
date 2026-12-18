@@ -3,7 +3,10 @@ import type { LookVersionUse } from './lookVersionUse';
 export interface LookVersionFacts {
   /** Undo restores a photo kept with a version after that version was deleted by hand. */
   readonly undoStillWorks: boolean;
-  /** A draft made with a deleted version can still be kept (unless a newer saved version of other content refuses it, as before). */
+  /**
+   * A draft made with a deleted version can still be kept, when no newer saved version of other content exists (one
+   * that does makes Keep refuse it, delete or not).
+   */
   readonly draftsStillKeepable: boolean;
 }
 
@@ -28,7 +31,9 @@ function keptSentence(subject: 'they' | 'it' | 'the-kept', one: boolean, undo: b
   return undo ? `${head}, and Undo still works on ${pronoun}.` : `${head}. Undo will no longer work on ${pronoun}.`;
 }
 
-function draftSentence(subject: 'they' | 'the-drafts', one: boolean, keepable: boolean): string {
+/** Null when nothing true can be said: see `newestContent` on `lookVersionDeleteText`. */
+function draftSentence(subject: 'they' | 'the-drafts', one: boolean, keepable: boolean, newestContent: boolean): string | null {
+  if (keepable && !newestContent) return null;
   const head = subject === 'the-drafts' ? (one ? 'The draft' : 'The drafts') : one ? 'It' : 'They';
   return `${head} can ${keepable ? 'still' : 'no longer'} be kept.`;
 }
@@ -37,26 +42,30 @@ function draftSentence(subject: 'they' | 'the-drafts', one: boolean, keepable: b
  * The Looks dialog's confirmation before a version is deleted by hand: what was made with it, and what deleting it
  * costs. `use` is null when this device could not read which photos were made with it. Blocked only while an
  * unfinished run uses the version.
+ *
+ * `newestContent` is true only when no newer saved version of the look has other content. Otherwise Keep already
+ * refuses this version's drafts, whatever the delete does, so the confirmation says nothing about keeping them.
  */
 export function lookVersionDeleteText(name: string, version: number, use: LookVersionUse | null,
-  facts: LookVersionFacts): { readonly text: string; readonly blocked: boolean } {
+  facts: LookVersionFacts, newestContent: boolean): { readonly text: string; readonly blocked: boolean } {
   const what = `${name}, version ${version}`;
   const ask = `Delete ${what}?`;
   if (use === null) return { text: `${ask} This device could not read which photos were made with it. ${END}`, blocked: false };
   if (use.running) return { text: `A run is using ${what} now. Delete it after the run finishes.`, blocked: true };
   const { kept, drafts: draftCount } = use;
   if (kept <= 0 && draftCount <= 0) return { text: `${ask} No photo in this project was made with it. ${END}`, blocked: false };
-  const parts: string[] = [ask];
+  const parts: (string | null)[] = [ask];
   if (kept > 0 && draftCount > 0) {
     parts.push(`${keptPhotos(kept)} and ${drafts(draftCount)} were made with it.`,
-      keptSentence('the-kept', kept === 1, facts.undoStillWorks), draftSentence('the-drafts', draftCount === 1, facts.draftsStillKeepable));
+      keptSentence('the-kept', kept === 1, facts.undoStillWorks), draftSentence('the-drafts', draftCount === 1, facts.draftsStillKeepable, newestContent));
   } else if (kept > 0) {
     parts.push(`${keptPhotos(kept)} ${kept === 1 ? 'was' : 'were'} made with it.`, keptSentence(kept === 1 ? 'it' : 'they', kept === 1, facts.undoStillWorks));
   } else {
-    parts.push(`${drafts(draftCount)} ${draftCount === 1 ? 'was' : 'were'} made with it.`, draftSentence('they', draftCount === 1, facts.draftsStillKeepable));
+    parts.push(`${drafts(draftCount)} ${draftCount === 1 ? 'was' : 'were'} made with it.`,
+      draftSentence('they', draftCount === 1, facts.draftsStillKeepable, newestContent));
   }
   parts.push(NO_MORE_USE, END);
-  return { text: parts.join(' '), blocked: false };
+  return { text: parts.filter((part): part is string => part !== null).join(' '), blocked: false };
 }
 
 /** The line shown after a look changes: how many kept photos would be run again with the newest version. */

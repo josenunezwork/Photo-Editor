@@ -115,10 +115,16 @@ export interface ApplyPorts {
    */
   readonly resolve: (jobId: string, override: RememberedOverride, ordinals: readonly number[], signal?: AbortSignal,
     onProgress?: (done: number, total: number) => void) => Promise<readonly number[]>;
+  /**
+   * Review's Holds list, for a draft that arrived after its choice was forgotten: it goes back under "need you" the way
+   * Forget's Put Back sends it. False when the Hold could not be saved.
+   */
+  readonly hold: (jobId: string, ordinal: number, refId: string) => boolean;
 }
 
 export interface ApplyOutcome {
-  readonly status: 'applied' | 'no-binding' | 'nothing-bound' | 'stopped';
+  /** 'model-not-on-device' is the page runtime's: the look can ask for the object model and it is not in this browser. */
+  readonly status: 'applied' | 'no-binding' | 'nothing-bound' | 'stopped' | 'model-not-on-device';
   readonly applied: readonly { readonly fixId: string; readonly ordinal: number }[];
   /**
    * Photos that were candidates but hold no remembered draft (the mark could not be written, or resolve did not
@@ -127,12 +133,12 @@ export interface ApplyOutcome {
   readonly skipped: number;
 }
 
-/** Every 'choice-made' event of the project, read page by page so a long record is never cut short. */
-async function choiceEventsOf(db: ApplyPorts['db'], project: ProjectKeyV1): Promise<readonly RecordEventV1[]> {
+/** Every event of one type in the project, read page by page so a long record is never cut short. */
+async function eventsOfType(db: ApplyPorts['db'], project: ProjectKeyV1, type: 'choice-made' | 'run-started'): Promise<readonly RecordEventV1[]> {
   const out: RecordEventV1[] = [];
   let afterSeq = 0;
   for (;;) {
-    const read = await db.readEventsOfType(project, 'choice-made', { afterSeq });
+    const read = await db.readEventsOfType(project, type, { afterSeq });
     out.push(...read.rows);
     const last = read.rows[read.rows.length - 1];
     if (!read.truncated || !last || last.seq <= afterSeq) return out;
@@ -159,6 +165,13 @@ export async function applyRememberedAfterRun(input: {
     || binding.projectId !== project.projectId || binding.projectCreatedAt !== project.projectCreatedAt) {
     return { status: 'no-binding', applied: [], skipped: 0 };
   }
+  // Only a run a person started that stays on this device: checked here from the binding and from the record's own
+  // 'run-started' rows, whatever wrote the binding. A watched-folder or scheduled run never uses a remembered choice.
+  if (binding.limits.startedBy !== 'person' || binding.limits.leavesDevice !== false) return { status: 'nothing-bound', applied: [], skipped: 0 };
+  const starts = await eventsOfType(ports.db, project, 'run-started');
+  if (starts.some(event => event.type === 'run-started' && event.jobId === jobId && event.startedBy !== 'person')) {
+    return { status: 'nothing-bound', applied: [], skipped: 0 };
+  }
   const current = new Map((await ports.db.readRememberedFixes(project)).rows.map(fix => [fix.id, fix] as const));
   let skipped = 0;
   const usable: { readonly fix: RunBoundFixV1; readonly reason: ContextHoldReason; readonly override: RememberedOverride }[] = [];
@@ -170,7 +183,7 @@ export async function applyRememberedAfterRun(input: {
     if (rememberedFixRefusal(fix.scope, fix.action) !== null) continue;
     if (fix.action.kind === 'use-original' || fix.action.kind === 'leave-out') {
       // Only ever confirmed by a person for a run a person started, and even then no port applies it this wave.
-      if (fix.confirmedThisRun === true && binding.limits.startedBy === 'person') skipped += 1;
+      if (fix.confirmedThisRun === true) skipped += 1;
       continue;
     }
     if (fix.scope.kind !== 'hold-reason' || fix.action.kind !== 'override' || !isRememberedOverride(fix.action.override)) continue;
@@ -179,7 +192,7 @@ export async function applyRememberedAfterRun(input: {
   if (usable.length === 0) return { status: 'nothing-bound', applied: [], skipped };
 
   const [held, kept, decided, events] = await Promise.all([
-    ports.heldItems(jobId), ports.keptRefIds(), ports.decidedOrdinals(jobId), choiceEventsOf(ports.db, project),
+    ports.heldItems(jobId), ports.keptRefIds(), ports.decidedOrdinals(jobId), eventsOfType(ports.db, project, 'choice-made'),
   ]);
   const marked = new Set(events.filter(event => event.type === 'choice-made' && event.jobId === jobId)
     .map(event => (event as Extract<RecordEventV1, { type: 'choice-made' }>).ordinal));
@@ -196,12 +209,23 @@ export async function applyRememberedAfterRun(input: {
   let done = 0;
   input.onProgress?.(0, total);
   const applied: { fixId: string; ordinal: number }[] = [];
+  // Read again before each photo and after each resolve: Forget may be pressed while this works (in this tab or another).
+  const stillActive = async (fix: RunBoundFixV1) => {
+    const row = (await ports.db.readRememberedFixes(project)).rows.find(candidate => candidate.id === fix.id);
+    return row?.state === 'active' && row.actionDigest === fix.actionDigest;
+  };
   try {
     for (const plan of plans) {
       signal?.throwIfAborted();
       const written: number[] = [];
+      let forgotten = false;
       for (const item of plan.photos) {
         signal?.throwIfAborted();
+        if (forgotten || !await stillActive(plan.fix)) {
+          forgotten = true;
+          skipped += 1;
+          continue;
+        }
         const appended = await ports.db.appendEvent({
           projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'remembered', refId: item.refId, jobId,
           type: 'choice-made', ordinal: item.ordinal, reason: plan.reason, outcome: plan.override,
@@ -212,9 +236,16 @@ export async function applyRememberedAfterRun(input: {
       const base = done + plan.photos.length - written.length;
       const promoted = written.length === 0 ? new Set<number>() : new Set(await ports.resolve(jobId, plan.override, written, signal,
         step => input.onProgress?.(base + step, total)));
+      // Forgotten while its drafts were being made: they go back under "need you" and are not counted as applied.
+      const forgottenSince = promoted.size > 0 && !await stillActive(plan.fix);
+      const refOf = new Map(plan.photos.map(item => [item.ordinal, item.refId] as const));
       for (const ordinal of written) {
-        if (promoted.has(ordinal)) applied.push({ fixId: plan.fix.id, ordinal });
-        else skipped += 1;
+        if (!promoted.has(ordinal)) skipped += 1;
+        else if (!forgottenSince) applied.push({ fixId: plan.fix.id, ordinal });
+        else {
+          try { ports.hold(jobId, ordinal, refOf.get(ordinal)!); } catch { /* A Hold that cannot be saved leaves it a draft. */ }
+          skipped += 1;
+        }
       }
       done += plan.photos.length;
       input.onProgress?.(done, total);

@@ -5,7 +5,7 @@ import type { LookVersionUse } from './lookVersionUse';
 const TRUE: LookVersionFacts = { undoStillWorks: true, draftsStillKeepable: true };
 const FALSE: LookVersionFacts = { undoStillWorks: false, draftsStillKeepable: false };
 const use = (kept: number, drafts: number, running = false): LookVersionUse => ({ kept, drafts, running });
-const text = (u: LookVersionUse | null, facts = TRUE) => lookVersionDeleteText('Catalogue White', 4, u, facts).text;
+const text = (u: LookVersionUse | null, facts = TRUE, newestContent = true) => lookVersionDeleteText('Catalogue White', 4, u, facts, newestContent).text;
 
 describe('lookVersionDeleteText', () => {
   it('says what the tests of a hand delete showed', () => {
@@ -41,11 +41,20 @@ describe('lookVersionDeleteText', () => {
     expect(text(use(0, 14), FALSE)).toContain('They can no longer be kept.');
   });
 
+  it('says nothing about keeping drafts of a version a newer saved version of other content has replaced', () => {
+    // Keep already refuses those drafts (stale-look), so "still" would be untrue whatever the delete does.
+    expect(text(use(0, 3), TRUE, false)).toBe('Delete Catalogue White, version 4? 3 drafts were made with it. '
+      + 'You won’t be able to use this version again. This cannot be undone.');
+    expect(text(use(2, 1), TRUE, false)).toBe('Delete Catalogue White, version 4? 2 kept photos and 1 draft were made with it. The kept photos stay '
+      + 'as they are, and Undo still works on them. You won’t be able to use this version again. This cannot be undone.');
+    expect(text(use(0, 3), FALSE, false)).toContain('They can no longer be kept.');
+  });
+
   it('blocks only while a run uses the version', () => {
-    expect(lookVersionDeleteText('Catalogue White', 4, use(212, 14, true), TRUE))
+    expect(lookVersionDeleteText('Catalogue White', 4, use(212, 14, true), TRUE, true))
       .toEqual({ text: 'A run is using Catalogue White, version 4 now. Delete it after the run finishes.', blocked: true });
     for (const u of [use(0, 0), use(212, 0), use(212, 14), use(0, 3), null]) {
-      expect(lookVersionDeleteText('Catalogue White', 4, u, TRUE).blocked).toBe(false);
+      expect(lookVersionDeleteText('Catalogue White', 4, u, TRUE, false).blocked).toBe(false);
     }
   });
 
@@ -67,7 +76,7 @@ it('no string speaks of proofs, staleness, steps, rules, checks or per cents', (
   const all: string[] = [LOOK_CHANGE_COPY.line(1), LOOK_CHANGE_COPY.line(1472), LOOK_CHANGE_COPY.goBack];
   for (const facts of [TRUE, FALSE, { undoStillWorks: true, draftsStillKeepable: false }, { undoStillWorks: false, draftsStillKeepable: true }]) {
     for (const u of [use(0, 0), use(1, 0), use(5, 0), use(1, 1), use(5, 5), use(0, 1), use(0, 5), use(1, 1, true), null]) {
-      all.push(lookVersionDeleteText('Catalogue White', 4, u, facts).text);
+      for (const newest of [true, false]) all.push(lookVersionDeleteText('Catalogue White', 4, u, facts, newest).text);
     }
   }
   for (const line of all) expect(line).not.toMatch(/proof|proven|stale|step|rule|check|%|per ?cent/i);

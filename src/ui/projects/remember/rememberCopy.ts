@@ -34,7 +34,8 @@ export const REMEMBER_COPY = Object.freeze({
   offer: (choice: RememberChoice, photos: number, runs: number) =>
     `You chose ${CHOICE_NAME[choice]} for ${countNoun(photos, 'photo')} over ${countNoun(runs, 'run')}.`,
   rememberThis: 'Remember this',
-  remembered: 'Remembered. Used from the next run on photos that are too small.',
+  /** A choice is used only on runs started from this page that stay on this device (the run's binding), never on others. */
+  remembered: 'Remembered. Used on photos that are too small, in runs you start here on this device.',
   failed: 'Couldn’t remember this. Nothing changed.',
   forget: 'Forget',
 

@@ -74,7 +74,7 @@ describe('the words of Remember this', () => {
 
   it('says what happens after the tick, and when it could not be saved', () => {
     expect(COPY.rememberThis).toBe('Remember this');
-    expect(COPY.remembered).toBe('Remembered. Used from the next run on photos that are too small.');
+    expect(COPY.remembered).toBe('Remembered. Used on photos that are too small, in runs you start here on this device.');
     expect(COPY.failed).toBe('Couldn’t remember this. Nothing changed.');
     expect(COPY.forget).toBe('Forget');
   });
