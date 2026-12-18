@@ -130,6 +130,21 @@ describe('useProjectFullSizePass', () => {
     expect(fake.start).toHaveBeenCalledTimes(1);
   });
 
+  it('measures nothing, and stops, for a run whose look changed since it ran', async () => {
+    const stop = vi.fn();
+    fake.start.mockImplementationOnce(() => ({ stop }));
+    let lookChanged = false;
+    const { result, rerender } = renderHook(() => useProjectFullSizePass(project, job(), [0, 1], recordPorts, { lookChanged }));
+    await waitFor(() => expect(fake.start).toHaveBeenCalledTimes(1));
+    lookChanged = true;
+    rerender();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ measured: 0, pendingPhotoIds: new Set(), unmeasuredPhotoIds: new Set() });
+    expect(result.current.keepAllOrdinals).toBeUndefined();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fake.start).toHaveBeenCalledTimes(1);
+  });
+
   it('stops the pass and frees its worker when the page goes away', async () => {
     const stop = vi.fn();
     fake.start.mockImplementationOnce(() => ({ stop }));

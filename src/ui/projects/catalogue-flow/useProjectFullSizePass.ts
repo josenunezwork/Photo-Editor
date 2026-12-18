@@ -31,6 +31,11 @@ export interface ProjectFullSizePassOptions {
    * own Keep All. The pass then waits, and gives up a photo in flight, as it does for the page's Keep All.
    */
   readonly paused?: boolean;
+  /**
+   * True when the run's saved look has changed since it ran (a rename aside), worked out by the page from the looks
+   * it reads. Keep will refuse those drafts, so the pass does not measure them and reports nothing for the run.
+   */
+  readonly lookChanged?: boolean;
 }
 
 const noSubscription = () => () => undefined;
@@ -43,7 +48,7 @@ const noSubscription = () => () => undefined;
  */
 export function useProjectFullSizePass(project: LibraryProject, job: AutomationJobRecord | null, readyOrdinals: readonly number[],
   ports: Pick<FullSizePassPorts, 'recordPassed' | 'measuredBefore'>, options: ProjectFullSizePassOptions = {}): ProjectFullSizePass {
-  const eligible = !!job?.plan.projectMethod?.reviewDrafts && !projectMethodReviewIsLive(job) && readyOrdinals.length > 0;
+  const eligible = !!job?.plan.projectMethod?.reviewDrafts && !projectMethodReviewIsLive(job) && readyOrdinals.length > 0 && !options.lookChanged;
   const jobId = eligible ? job!.id : null;
   const [pass, setPass] = useState<PassModule | null>(null);
   const portsRef = useRef(ports);

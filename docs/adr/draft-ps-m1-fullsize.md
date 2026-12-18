@@ -36,6 +36,9 @@ After such a run finishes, the project page runs a full-size pass in the backgro
   photo in flight as soon as one of those starts (its worker is ended, so its memory is free for Keep). That photo
   is not counted as failed; it is measured again once the machine is free. The page can also pause the pass for
   full-size work the pass cannot see, such as Review open for a hand Keep (`paused`).
+- A run whose saved look changed since it ran (a rename aside) is not measured: Keep would refuse its drafts as
+  made with an earlier look, so measuring them would spend the time and call them ready. The page says so
+  (`lookChanged`), from the saved looks it already reads, with the same rule Keep applies.
 - Only drafts that passed count as ready; the rest show as still working while the walk runs. Keep is unchanged:
   it still materializes and checks for itself, and keeping one photo by hand works at any time.
 
