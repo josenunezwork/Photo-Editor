@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { KEPT_FILES_WAIT_MS, keptFilePort, type KeptFilesFolder } from './keptFiles';
 import { KEPT_FILES_COPY as COPY } from './keptFilesCopy';
 import { KeptFilesLine } from './KeptFilesLine';
@@ -76,6 +77,45 @@ describe('KeptFilesLine', () => {
     render(line({ undoneIds: ids(13) }));
     fireEvent.click(screen.getByRole('button', { name: COPY.showInFinder }));
     expect(host.reveal).toHaveBeenCalledWith({ grantId: 'grant-1', path: 'GIMPshop output/mug-0.png' });
+  });
+
+  it('Show reads Hide while the list is open, and names the list only while it is there', () => {
+    write(13);
+    render(line({ undoneIds: ids(13) }));
+    const show = screen.getByRole('button', { name: COPY.show });
+    expect(show.getAttribute('aria-expanded')).toBe('false');
+    expect(show.hasAttribute('aria-controls')).toBe(false);
+    fireEvent.click(show);
+    const hide = screen.getByRole('button', { name: COPY.hide });
+    expect(hide).toBe(show);
+    expect(hide.textContent).toBe('Hide');
+    expect(hide.getAttribute('aria-expanded')).toBe('true');
+    expect(hide.getAttribute('aria-controls')).toBe(screen.getByRole('list').id);
+    // The wider word is reserved, so the swap does not move the buttons beside it.
+    expect(hide.querySelector('[data-reserve]')?.getAttribute('data-reserve')).toBe(COPY.show);
+    fireEvent.click(hide);
+    expect(show.textContent).toBe('Show');
+    expect(show.getAttribute('aria-expanded')).toBe('false');
+    expect(show.hasAttribute('aria-controls')).toBe(false);
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('orders the buttons by weight: Try Again leads when files are missing, Undo comes last', () => {
+    vi.useFakeTimers();
+    host.reveal = vi.fn(async () => ({ ok: true, value: undefined }));
+    write(11);
+    const partly = render(line());
+    act(() => { vi.advanceTimersByTime(KEPT_FILES_WAIT_MS); });
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.tryAgain, COPY.show, COPY.showInFinder]);
+    expect(screen.getByRole('button', { name: COPY.tryAgain }).className).toBe(SECONDARY);
+    partly.unmount();
+    act(() => write(13));
+    const onUndo = vi.fn();
+    render(line({ onUndo }));
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.show, COPY.showInFinder, COPY.undo]);
+    for (const button of screen.getAllByRole('button')) expect(button.className).toBe(GHOST);
+    fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
   });
 
   it('shows nothing after a plain Keep', () => {

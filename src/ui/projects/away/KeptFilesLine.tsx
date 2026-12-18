@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { GHOST } from '@/ui/projects/projectButtonStyles';
+import { BAND_LINE, GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import {
   KEPT_FILES_WAIT_MS,
   keptFilesState,
@@ -65,26 +65,34 @@ export function KeptFilesLine({ project, folder, keptIds, undoneIds, saving, onR
     : state.kind === 'partly-saved' ? COPY.partlySaved(state.done, state.count, outputName)
       : COPY.stillThere(state.count, outputName);
 
+  const canReveal = Boolean(reveal && grantId && shown[0]);
+  const canUndo = state.kind === 'saved' && Boolean(onUndo);
+  const hasControls = state.kind === 'partly-saved' || shown.length > 0 || canReveal || canUndo;
+
+  // The line is first drawn only after the quiet wait or the last file, so it arrives rather than appears.
   return (
-    <div className="flex flex-col gap-1 text-[12px] text-secondary">
-      <div className="flex flex-wrap items-center gap-1">
+    <div className="mo-reveal flex flex-col gap-1 text-[12px] text-secondary">
+      <div className={`${BAND_LINE} flex-wrap gap-y-1`}>
         <p aria-live="polite" className="min-w-0">{text}</p>
-        {state.kind === 'saved' && onUndo && <button className={GHOST} onClick={onUndo} type="button">{COPY.undo}</button>}
-        {state.kind === 'partly-saved' && <button className={GHOST} onClick={onRetry} type="button">{COPY.tryAgain}</button>}
-        {shown.length > 0 && (
-          <button aria-controls={listId} aria-expanded={open} className={GHOST} onClick={() => setOpen(value => !value)} type="button">
-            {COPY.show}
-          </button>
-        )}
-        {reveal && grantId && shown[0] && (
-          <button className={GHOST} type="button"
-            onClick={() => { void reveal({ grantId, path: shown[0]!.output }).catch(() => undefined); }}>
-            {COPY.showInFinder}
-          </button>
-        )}
+        {/* By weight: the one thing left to do leads; Undo, which takes the Keep back, sits last. */}
+        {hasControls && <span className="ml-auto flex shrink-0 items-center gap-1">
+          {state.kind === 'partly-saved' && <button className={SECONDARY} onClick={onRetry} type="button">{COPY.tryAgain}</button>}
+          {shown.length > 0 && (
+            <button aria-controls={open ? listId : undefined} aria-expanded={open} className={GHOST} onClick={() => setOpen(value => !value)} type="button">
+              <span className={RESERVE_LABEL} data-reserve={COPY.show}>{open ? COPY.hide : COPY.show}</span>
+            </button>
+          )}
+          {reveal && grantId && shown[0] && (
+            <button className={GHOST} type="button"
+              onClick={() => { void reveal({ grantId, path: shown[0]!.output }).catch(() => undefined); }}>
+              {COPY.showInFinder}
+            </button>
+          )}
+          {state.kind === 'saved' && onUndo && <button className={GHOST} onClick={onUndo} type="button">{COPY.undo}</button>}
+        </span>}
       </div>
       {open && (
-        <ul aria-label={COPY.filesIn(outputName)} className="max-h-40 overflow-y-auto rounded bg-control-fill px-3 py-2 text-primary" id={listId}>
+        <ul aria-label={COPY.filesIn(outputName)} className="mo-reveal max-h-40 overflow-y-auto rounded bg-control-fill px-3 py-2 text-primary" id={listId}>
           {shown.map(file => <li className="truncate" key={file.documentId}>{baseName(file.output)}</li>)}
         </ul>
       )}
