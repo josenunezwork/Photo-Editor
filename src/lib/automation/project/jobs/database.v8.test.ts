@@ -108,6 +108,13 @@ async function expectOldRowsKept(factory: IDBFactory, name: string, version: num
     for (const store of STORES_AT[version]!) {
       expect(await getAll(db, store)).toEqual([OLD_ROWS[store]]);
       expect(indexNamesOf(db, store)).toEqual(OLD_STORES[store]!.indexes.map(([index]) => index).sort());
+      const shape = OLD_STORES[store]!;
+      const objectStore = db.transaction(store).objectStore(store);
+      expect(objectStore.keyPath).toEqual(shape.keyPath);
+      for (const [index, keyPath, unique] of shape.indexes) {
+        expect(objectStore.index(index).keyPath).toEqual(keyPath);
+        expect(objectStore.index(index).unique).toBe(unique);
+      }
     }
   } finally { db.close(); }
 }
@@ -197,6 +204,29 @@ describe('automation jobs database v8: the project record stores', () => {
       expect(Array.from(again.objectStoreNames)).toEqual(stores);
       expect(await getAll(again, AUTOMATION_JOBS_STORE)).toEqual([OLD_ROWS[AUTOMATION_JOBS_STORE]]);
     } finally { again.close(); }
+  });
+
+  it('runs the upgrade again over an existing v8 database, as the next bump will, and keeps every row', async () => {
+    await seedLegacy(factory, name, 7);
+    await new AutomationJobsDatabase({ databaseName: name, indexedDb: factory }).list();
+    const v8 = await openRaw(factory, name);
+    const stores = Array.from(v8.objectStoreNames);
+    const meta = { key: 'install', v: 1, installId: 'c'.repeat(32), createdAt: 1 };
+    await new Promise<void>((resolve, reject) => {
+      const tx = v8.transaction('recordMeta', 'readwrite');
+      tx.objectStore('recordMeta').put(meta);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    v8.close();
+    await new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, openDatabase: databaseName => factory.open(databaseName, 9) }).list();
+    const v9 = await openRaw(factory, name, 9);
+    try {
+      expect(v9.version).toBe(9);
+      expect(Array.from(v9.objectStoreNames)).toEqual(stores);
+      for (const store of STORES_AT[7]!) expect(await getAll(v9, store)).toEqual([OLD_ROWS[store]]);
+      expect(await getAll(v9, 'recordMeta')).toEqual([meta]);
+    } finally { v9.close(); }
   });
 
   it('opens a project record transaction only over project record stores', () => {
