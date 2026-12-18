@@ -712,7 +712,7 @@ it('version pruning never deletes a version referenced by a staged job or a kept
   const heldByRuns = async () => Promise.all(saved.slice(2, -1).map(async (version, index) => {
     const job = structuredClone(await methodJob());
     return { ...job, id: `held-${index}`, status: 'running' as const,
-      plan: { ...job.plan, projectMethod: { ...job.plan.projectMethod!, versionJson: JSON.stringify(version) } } };
+      plan: { ...job.plan, projectMethod: { ...job.plan.projectMethod!, versionJson: JSON.stringify(version) } } } as typeof job;
   }));
 
   // Stage a v2 job (unkept Ready candidate) so v2 is ALSO referenced!
