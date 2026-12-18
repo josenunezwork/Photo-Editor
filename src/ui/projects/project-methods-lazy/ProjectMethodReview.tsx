@@ -86,7 +86,6 @@ import { useRovingResultSection } from './useRovingResultSection';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { contextPreselectMoreItem, ProjectMethodContextSuggestions, useContextPreselect } from './ProjectMethodContextSuggestions';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1457,7 +1456,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
   const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
-  const preselect = useContextPreselect(project.id, jobId, checks);
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
   const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
@@ -1908,7 +1906,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
     ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
-    ...(terminal && preselect.offered ? [{ ...contextPreselectMoreItem(preselect, busy), disabledReason }] : []),
     ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy, disabledReason,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
@@ -2050,8 +2047,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
       </h4>
-      <ProjectMethodContextSuggestions busy={busy} jobId={jobId} lookId={job?.plan.recipeId} onResolve={(override, ordinals) => void resolveGroup(override, ordinals)}
-        project={project} rows={checks} switchOn={preselect.on} terminal={terminal} />
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
