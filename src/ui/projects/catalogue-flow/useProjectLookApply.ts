@@ -9,6 +9,8 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
+import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
+import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
 
 // Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
 // of ProjectMethodsDialog unchanged so the project page can start the same run with no dialog mounted. The host
@@ -81,6 +83,14 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       return null;
     }
     if (!live.current) return null;
+    // A look that needs the on-device object model runs only once the model is here, coming, or its download is
+    // allowed: the run never starts the 176 MB download itself. The page's own line asks.
+    const model = await import('@/ui/projects/away/objectModelAsk');
+    if (await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady())) {
+      if (live.current) setMessage(OBJECT_MODEL_ASK_COPY.ask(model.objectModelMegabytes()));
+      return null;
+    }
+    if (!live.current) return null;
     const retryMessage = scope.retryMessage?.() ?? null;
     if (retryMessage) { setMessage(retryMessage); return null; }
     setMessage(null);
@@ -99,6 +109,8 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       signal.throwIfAborted();
       const result = await coordinator.submitProjectMethod(submission);
       if (result.status === 'conflict') throw new Error('conflict');
+      // A run the person started here, on this device, may use their remembered choices; any other run binds none.
+      await bindPersonStartedRun(project, result.job.id, browserOnly === true);
       return { jobId: result.job.id, unreadable };
     });
   };

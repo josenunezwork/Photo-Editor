@@ -8,7 +8,7 @@ import { unattendedTurnedOn, type NewRecordEvent, type RecordEventV1 } from './r
 import { RECORD_INSTALL_ID } from './recordPrimitives';
 import type { PhotoFeaturesV1, PhotoLatestV1, RunBindingV1 } from './recordStores';
 import { MAX_ACTIVE_REMEMBERED_FIXES, actionDigestOf, type RememberedFixV1 } from './rememberedFix';
-import { EVENT_EXAMPLES, H, PROJECT, testEvidence } from './recordTestFixtures';
+import { EVENT_EXAMPLES, H, PROJECT, testBasis, testEvidence } from './recordTestFixtures';
 
 const OTHER = { projectId: 'project-2', projectCreatedAt: 1_700_000_000_000 } as const;
 const WRITE_METHODS = new Set(['add', 'put', 'delete', 'clear']);
@@ -282,6 +282,23 @@ describe('project record store', () => {
     expect(first.ok && RECORD_INSTALL_ID.test(first.value)).toBe(true);
     expect(second).toEqual(first);
     expect(await getAllRaw('recordMeta')).toHaveLength(1);
+  });
+
+  it('reads one run\'s evidence by job, both stages in ordinal order, and counts an unreadable row', async () => {
+    const full = { stage: 'full-size' as const };
+    for (const row of [
+      testEvidence({ refId: 'ref-2', resultId: 'method:job-1:1', ordinal: 1, basis: { ...testBasis(), place: { ...PROJECT, refId: 'ref-2', replacementEpoch: 0 } }, ...full }),
+      testEvidence({ refId: 'ref-2', resultId: 'method:job-1:1', ordinal: 1, basis: { ...testBasis(), place: { ...PROJECT, refId: 'ref-2', replacementEpoch: 0 } } }),
+      testEvidence(),
+      testEvidence({ ...full }),
+      testEvidence({ jobId: 'job-2', resultId: 'method:job-2:0' }),
+    ]) expect((await store.writeResultEvidence(row)).ok).toBe(true);
+    await putRaw('resultEvidence', { ...testEvidence({ refId: 'ref-3', resultId: 'method:job-1:2', ordinal: 2 }), v: 2 });
+    const read = await store.readResultEvidenceOfJob('job-1');
+    expect(read.rows.map(r => `${r.ordinal}:${r.stage}`)).toEqual(['0:draft', '0:full-size', '1:draft', '1:full-size']);
+    expect(read.unreadable).toBe(1);
+    expect(read.truncated).toBe(false);
+    expect((await store.readResultEvidenceOfJob('job-3')).rows).toEqual([]);
   });
 
   it('offers no way to delete, clear, remove or prune', () => {

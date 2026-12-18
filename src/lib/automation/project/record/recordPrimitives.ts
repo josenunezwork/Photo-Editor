@@ -1,5 +1,5 @@
 /**
- * Shared validators, key shape and digest domains for the project record stores (ADR draft-ps-contracts). Pure: no
+ * Shared validators, key shape and digest domains for the project record stores (ADR 0294). Pure: no
  * storage and no import from a file under the look digest guard, so the id and hash patterns are copies, not imports.
  */
 import type { CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';

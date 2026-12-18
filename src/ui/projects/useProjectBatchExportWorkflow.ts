@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
 import { batchExportBaseName } from '@/lib/library/batchExportNames';
+import { exportContentKeysFromRecord, writeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
+import { teeProjectExport } from '@/lib/library/exportRecord/exportTee';
 import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -175,8 +177,18 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const receiptId = newProjectExportReceiptId();
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
+    // The record of which files went out (ADR 0307): a tee on the export's own hand-offs, written after it settles.
+    const recordDb = () => import('@/lib/automation/project/record/projectRecordHandle').then(m => m.projectRecord());
+    const projectKey = { projectId: targetId, projectCreatedAt: createdAt };
+    const tee = teeProjectExport(deps);
+    const contentAtStart = exportContentKeysFromRecord(recordDb)(projectKey, documents).catch(() => new Map<string, string | null>());
+    const projectPhotoIds = liveProject.documents.map(ref => ref.id);
     // Written now, or held for an archive saved later (several presets in one ZIP); built now either way.
     const record = (write: () => void, receipt?: ProjectExportReceipt) => { if (recordHold) recordHold.hold(write, receipt); else write(); };
+    const writeRecord = (outcome: 'completed' | 'stopped' | 'unconfirmed', result: ControlledProjectExportResult | null) => record(() => {
+      void writeExportRecord({ port: recordDb, project: projectKey, receiptId, destination: deps.delivery?.kind ?? 'downloads', outcome,
+        projectPhotoIds, askedIds: documents.map(ref => ref.id), result, tee, contentKeys: contentAtStart });
+    });
     // One local receipt per attempt, written at settlement and before any departure return.
     const recordReceipt = (outcome: ProjectExportActivityOutcome, counts: { requested: number; failed: number; unrequested: number }) => {
       if (receiptRecorded) return;
@@ -188,9 +200,10 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let reportProgress = onProgress;
     // The last name handed to Downloads, for the saved line's Show in Finder; a folder delivery never sets it.
     let lastDownloadName = null as string | null;
-    const runDeps: ProjectExportDeps = deps.download
-      ? { ...deps, download: (file: File, fileName: string) => { deps.download?.(file, fileName); lastDownloadName = fileName; } }
-      : deps;
+    const teed = tee.deps;
+    const runDeps: ProjectExportDeps = teed.download
+      ? { ...teed, download: (file: File, fileName: string) => { teed.download?.(file, fileName); lastDownloadName = fileName; } }
+      : teed;
     // A ZIP saved by this run (not held for a later archive) lands in Downloads under the project's name.
     if (deps.delivery?.kind === 'zip' && !recordHold) lastDownloadName = `${batchExportBaseName(targetName)}.zip`;
     const attempt: ExportOwner = {
@@ -302,6 +315,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
         record(() => { recordProjectDeliveryHeads(heads); });
       }
+      writeRecord(result.termination, result);
       noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
@@ -317,6 +331,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
       const { requested, failed } = settledCounts;
       recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
+      writeRecord('unconfirmed', null);
       noticeAway({ outcome: 'unconfirmed', exported: requested, toCheck: failed });
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null, pace: null,

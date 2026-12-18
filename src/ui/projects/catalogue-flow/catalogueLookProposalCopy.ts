@@ -4,12 +4,15 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   region: 'Suggested look',
   title: 'A look for these photos',
-  /** The one primary: save the look and start it on every photo it covers. */
-  applyToAll: (count: number) => `Use This Look on All ${count}`,
+  /**
+   * The one primary: save the look and start it on the photos it covers. `count` is those photos and `total` every
+   * photo it could cover; "All" is said only when nothing is left out, so the button never promises more than it runs.
+   */
+  applyTo: (count: number, total: number) => count === total ? `Use This Look on All ${count}` : `Use This Look on ${count}`,
   /** Opens Ask beside the grid with the look attached: the one place to type a change. */
   changeWithAsk: 'Change with Ask',
-  /** Under the primary, in small type: the samples are a preview and no photo has been touched. */
-  untilUsed: 'Nothing changes until you use it',
+  /** Under the primary, in small type: using the look only makes drafts; a photo changes when its draft is kept. */
+  untilKept: 'Nothing changes until you keep.',
   /** Opens the one-click changes and the exact numbers as a second row under the strip. */
   adjust: 'Adjust',
   notNow: 'Not Now',
@@ -37,6 +40,8 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   otherSizes: (count: number) => count === 1 ? '1 photo is a different size. It stays at its own size and waits for your check.'
     : `${countNoun(count, 'photo')} are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
+  /** The page's line above asks before the look model is fetched; the suggestion goes on once it is answered. */
+  waitingForModel: 'Waiting for your answer about the download above.',
   /** The first look on this device fetches its model once; the size is the download's own total, in decimal MB. */
   downloadingModel: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
     `Downloading the look model (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,

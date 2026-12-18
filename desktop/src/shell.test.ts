@@ -88,9 +88,15 @@ describe('webPreferences', () => {
       experimentalFeatures: false,
       navigateOnDragDrop: false,
       spellcheck: false,
+      backgroundThrottling: false,
       devTools: false,
     });
     expect(Object.isFrozen(prefs)).toBe(true);
+  });
+
+  it('never throttles a hidden window: the value is exactly false', () => {
+    const prefs = createWebPreferences({ preload: '/x/preload.js', devTools: true });
+    expect(prefs.backgroundThrottling).toBe(false);
   });
 });
 

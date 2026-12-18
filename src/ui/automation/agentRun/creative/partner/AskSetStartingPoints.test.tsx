@@ -196,7 +196,7 @@ describe('AskSetStartingPoints', () => {
     const buttons = within(view.container.querySelector('[data-ask-project-rest-steps]') as HTMLElement).getAllByRole('button');
     expect(buttons.map(btn => btn.textContent)).toEqual(['Keep 192', 'Show the 8', 'Change the look…']);
     fireEvent.click(buttons[0]!);
-    expect(actions.onKeepReady).toHaveBeenCalledWith('job-ready');
+    expect(actions.onKeepReady).toHaveBeenCalledWith('job-ready', 192);
     fireEvent.click(buttons[1]!);
     expect(actions.onShowHeld).toHaveBeenCalledWith('job-ready');
     fireEvent.click(buttons[2]!);

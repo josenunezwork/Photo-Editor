@@ -302,3 +302,15 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0293 | [Draft — Raise the first-use bundle ceilings](0293-draft-raise-the-first-use-bundle-ceilings.md) |
 | 0294 | [A project keeps its own record on the device: seven empty stores in the runs database](0294-a-project-keeps-its-own-record-on-the-device-seven-empty.md) |
 | 0295 | [Ask's own Keep again is Ask's Redo: the Keep comes back kept, with its Undo](0295-ask-s-own-keep-again-is-ask-s-redo-the-keep-comes-back-kept.md) |
+| 0296 | [Results the keep worker builds itself reach the project record](0296-results-the-keep-worker-builds-itself-reach-the-project.md) |
+| 0297 | [Draft ADR: measure review drafts at full size before calling them ready](0297-draft-adr-measure-review-drafts-at-full-size-before-calling.md) |
+| 0298 | [A look run writes its first rows into the project record, and a deleted project takes its record with it](0298-a-look-run-writes-its-first-rows-into-the-project-record-and.md) |
+| 0299 | [Keep refuses a draft made before the look was changed](0299-keep-refuses-a-draft-made-before-the-look-was-changed.md) |
+| 0300 | [The person chooses which photos a look covers, and the record remembers it](0300-the-person-chooses-which-photos-a-look-covers-and-the-record.md) |
+| 0301 | [Draft ADR: Keep Own Size and Smaller Result from the project page](0301-draft-adr-keep-own-size-and-smaller-result-from-the-project.md) |
+| 0302 | [Forget a remembered choice, and Forget and Put Back](0302-forget-a-remembered-choice-and-forget-and-put-back.md) |
+| 0303 | [Draft ADR: twelve versions of a look, never dropped while in use, and what deleting one costs](0303-draft-adr-twelve-versions-of-a-look-never-dropped-while-in.md) |
+| 0304 | [Draft ADR: remembered choices are turned on by a tick, bound at run start, and used only for drafts](0304-draft-adr-remembered-choices-are-turned-on-by-a-tick-bound.md) |
+| 0305 | [One approval per group sends project photos to the image engine, first one before the rest](0305-one-approval-per-group-sends-project-photos-to-the-image.md) |
+| 0306 | [The project record says which photos went to the image engine, and what it cost](0306-the-project-record-says-which-photos-went-to-the-image.md) |
+| 0307 | [Each export is written to the project's record: which files went out, by name](0307-each-export-is-written-to-the-project-s-record-which-files.md) |

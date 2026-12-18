@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
+import { COMMAND_LINE_COPY } from './command-line/commandLineCopy';
+import { COMMAND_LINE_RESULTS_COPY } from './command-line-results/commandLineResultsCopy';
 import { describe, expect, it, vi } from 'vitest';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
@@ -92,7 +94,8 @@ describe('Project header menus: one place to add photos', () => {
     renderDetail(project('project-1', []));
     expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.add })).toBeNull();
     expect(await optionsHooks(user)).toEqual([
-      'data-project-match-product-list', 'data-project-find-duplicates', 'data-project-automation-open', 'data-project-run-automation',
+      'data-project-match-product-list', 'data-project-find-duplicates',
+      'data-project-command-line-copy', 'data-project-command-line-results', 'data-project-automation-open', 'data-project-run-automation',
       'data-project-recipe-history', 'data-project-archive', 'data-project-ingest-add-files',
       'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
       'name:Rename Project…', 'name:Color Label', 'data-project-detail-delete',
@@ -115,5 +118,17 @@ describe('Project header menus: one place to add photos', () => {
     const items = await addMenuItems(user);
     await user.click(items[0]!);
     expect(opened).toBe(1);
+  });
+
+  it('Copy the Command… and Open Command-Line Results… each open their own card from Options', async () => {
+    const user = userEvent.setup();
+    renderDetail(project('project-1', [versionedDocument()]));
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click((await screen.findAllByRole('menuitem')).find(item => item.hasAttribute('data-project-command-line-copy'))!);
+    expect(await screen.findByRole('dialog', { name: COMMAND_LINE_COPY.title })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    await user.click((await screen.findAllByRole('menuitem')).find(item => item.hasAttribute('data-project-command-line-results'))!);
+    expect(await screen.findByRole('dialog', { name: COMMAND_LINE_RESULTS_COPY.title })).toBeTruthy();
   });
 });

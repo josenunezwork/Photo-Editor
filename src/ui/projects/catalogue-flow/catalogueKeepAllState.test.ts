@@ -64,3 +64,22 @@ describe('catalogueKeepAllEndToast', () => {
     expect(catalogueKeepAllEndToast({ requested: 8, kept: 6 }, false, null)).toEqual({ message: COPY.keptSome(6, 8), tone: 'error' });
   });
 });
+
+describe('catalogueKeepAllEndToast with drafts Keep left', () => {
+  it('names drafts of an earlier look version with the way back, as news', () => {
+    expect(catalogueKeepAllEndToast({ requested: 10, kept: 6, earlierLook: 4, editorUpdated: 0 }, false, null))
+      .toEqual({ message: COPY.keptWithEarlierLook(6, 4), tone: 'info' });
+    expect(COPY.keptWithEarlierLook(6, 4)).toBe('Kept 6. 4 were made with an earlier version of the look. Use the look on them again.');
+  });
+
+  it('names drafts of an earlier editor apart from a changed look', () => {
+    expect(catalogueKeepAllEndToast({ requested: 10, kept: 0, earlierLook: 0, editorUpdated: 10 }, false, null))
+      .toEqual({ message: COPY.keptWithEarlierEditor(0, 10), tone: 'info' });
+    expect(COPY.keptWithEarlierEditor(0, 10)).not.toMatch(/changed the look/);
+  });
+
+  it('keeps the plain end toasts when nothing was left for those reasons', () => {
+    expect(catalogueKeepAllEndToast({ requested: 4, kept: 4, earlierLook: 0, editorUpdated: 0 }, false, null))
+      .toEqual({ message: COPY.keptAll(4), tone: 'info' });
+  });
+});

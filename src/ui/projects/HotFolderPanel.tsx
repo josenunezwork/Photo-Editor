@@ -16,6 +16,7 @@ import {
   type HotFolderDeps,
   type HotFolderStatus,
 } from '@/lib/automation/project/hotFolder/hotFolder';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
@@ -41,6 +42,12 @@ import {
 } from '@/ui/primitives/dialogParts';
 import { GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
+import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
+import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
+import { keptFilePort } from './away/keptFiles';
+import { replacePort, reshotPort } from './away/reshot';
+import { startWatchRuntime } from './away/watchRuntime';
 
 // The project page's watched folder (desktop app only). A person picks the folder, the Look and the
 // output folder name, then starts watching. Nothing renders in a browser: there is no `host.folders`.
@@ -111,29 +118,44 @@ async function untouchedProjectCopy(file: File, documents: readonly LibraryDocum
   return match ? documents?.find(ref => ref.id === match.docId) ?? null : null;
 }
 
-/** The real collaborators: the existing import path and the existing Look run entry, loaded on first use. */
-function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, methodId: string,
-  submit: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod']): HotFolderDeps {
+const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
+
+/**
+ * The real collaborators: the existing import path and the existing Look run entry, loaded on first use. A watched
+ * folder's run is one nobody started, so `runLook` asks the unattended gate first: without the person's tick for this
+ * folder the photos wait.
+ */
+export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, methodId: string,
+  submit: ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'], grantId: string): HotFolderDeps {
   let ingestable = null as ((name: string) => boolean) | null;
   void import('@/lib/library/bulkIngest').then(({ isIngestableFileName }) => { ingestable = isIngestableFileName; });
+  const addPhoto: HotFolderDeps['addPhoto'] = async (file) => {
+    const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+    const store = useLibraryStore.getState();
+    const written: LibraryDocumentRef[] = [];
+    const summary = await ingestFilesToProject([{ file }], projectId,
+      { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
+      { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
+    const ref = written[0];
+    if (ref) {
+      return { kind: 'added', documentId: ref.id, head: headOf(ref) };
+    }
+    if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
+    // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
+    const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
+    return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
+  };
   return {
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
-    async addPhoto(file) {
-      const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
-      const store = useLibraryStore.getState();
-      const written: LibraryDocumentRef[] = [];
-      const summary = await ingestFilesToProject([{ file }], projectId,
-        { addDocumentToProject: store.addDocumentToProject, addDocumentsToProject: store.addDocumentsToProject },
-        { existingDocuments: currentProject(projectId)?.documents, onWritten: entries => { for (const entry of entries) written.push(entry.ref); } });
-      const ref = written[0];
-      if (ref) {
-        return { kind: 'added', documentId: ref.id, head: headOf(ref) };
-      }
-      if ((summary.alreadyInProject ?? 0) === 0) return { kind: 'failed' };
-      // Already there untouched (for example added just before the app closed): find which photo, so it still gets the Look.
-      const existing = await untouchedProjectCopy(file, currentProject(projectId)?.documents);
-      return existing ? { kind: 'already-in-project', documentId: existing.id, head: headOf(existing) } : { kind: 'failed' };
+    addPhoto,
+    // A file that comes back with new contents waits for the person's Replace or Add as New Photo.
+    reshot: reshotPort(projectId),
+    replacePhoto: (documentId, file) => replacePort({ id: projectId }, addPhoto)(documentId, file),
+    // Each written file is remembered for the page's kept-files line and the project's delivery record.
+    onWritten(written) {
+      const project = currentProject(projectId);
+      if (project) keptFilePort(project)(written);
     },
     async runLook(documentIds) {
       const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
@@ -146,9 +168,19 @@ function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, metho
       const saved = await readSavedProjectMethods(projectId);
       const entry = saved?.methods.find(method => method.methodId === methodId)?.versions.at(-1);
       if (!project || !entry || entry.stale) return 'failed';
-      const ids = documentIds.filter(id => project.documents.some(ref => ref.id === id));
-      if (!ids.length) return 'failed';
-      // The same policy as applying a Look to photos it has not covered yet: on this device, drafts to review.
+      const candidates = documentIds.filter(id => project.documents.some(ref => ref.id === id));
+      if (!candidates.length) return 'failed';
+      const newIds = await photosWithoutLook(project, methodId, entry.version.contentDigest);
+      if (!newIds) return 'not-turned-on';
+      // The person already ran the look on all of them: nothing starts, and their kept files are still written.
+      if (!candidates.some(id => newIds.has(id))) return 'started';
+      const gate = await unattendedStart({
+        project: projectKey(project), startedBy: 'watch-folder', identity: await watchedFolderIdentity(grantId),
+        targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
+      });
+      if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
+      const ids = gate.targets;
+      // On this device, drafts to review: the reason a run nobody started cannot send or pay.
       const outcome = await startProjectMethodRun(projectId, ids.length, async (progress, signal) => {
         const { submission, unreadable } = await projectMethodRunSubmission(project, entry.version, entry.proof, ids, readSource, progress, {
           browserOnly: true,
@@ -161,6 +193,12 @@ function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, metho
         if (result.status === 'conflict') throw new Error('conflict');
         return { jobId: result.job.id, unreadable };
       });
+      if (outcome?.state === 'submitted') {
+        await bindUnattendedRun({
+          project: projectKey(project), jobId: outcome.jobId, lookMethodId: methodId, lookContentDigest: entry.version.contentDigest,
+          limits: gate.limits, targetCount: ids.length,
+        });
+      }
       return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
     },
     photoHead(documentId) {
@@ -176,10 +214,37 @@ function hotFolderDeps(folders: PlatformFoldersSection, projectId: string, metho
   };
 }
 
+/** Photos of the project with no result for this look version, or null when that cannot be read (nothing starts). */
+async function photosWithoutLook(project: LibraryProject, methodId: string, contentDigest: string): Promise<ReadonlySet<string> | null> {
+  try {
+    const [{ readProjectMethodCoverage }, { automationJobsDatabase }] = await Promise.all([
+      import('@/lib/automation/project/jobs/projectMethodCoverage'),
+      import('@/lib/automation/project/jobs/database'),
+    ]);
+    const coverage = await readProjectMethodCoverage(project, [{ methodId, contentDigest }], automationJobsDatabase);
+    return new Set(coverage.get(methodId)?.newPhotoIds ?? []);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A run nobody started never starts the look model's download: a look that needs it runs only once it is here. A
+ * check that fails (its code did not load) reads as not ready, so nothing starts and the photos keep waiting.
+ */
+async function lookModelReady(definition: GeneralImageMethodDefinition): Promise<boolean> {
+  try {
+    const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
+    return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
+  } catch {
+    return false;
+  }
+}
+
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.waiting !== b.waiting) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -234,9 +299,6 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
     return () => { live.current = false; };
   }, []);
 
-  // Results kept from a hot-folder run are written out when the project changes.
-  useEffect(() => useLibraryStore.subscribe(() => { void runningHotFolder(project.id)?.collectKept(); }), [project.id]);
-
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -259,6 +321,9 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
 
   const active = status.kind !== 'off' ? runningHotFolder(project.id)?.config ?? saved : saved;
   const isActive = Boolean(active && status.kind !== 'off');
+  const tickFolder = isActive && active ? { id: active.grantId, name: active.grantName } : grant;
+  const recheck = useCallback(() => { runningHotFolder(project.id)?.recheck(); }, [project.id]);
+  const tick = useUnattendedTick(projectKey(project), open ? tickFolder?.id ?? null : null, watchedFolderIdentity, recheck);
   const canWatch = looks !== null && looks.length > 0;
   const outputName = hotFolderOutputName(output);
   const folderName = grant?.name ?? '';
@@ -306,9 +371,16 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
   };
 
   const start = async (config: HotFolderConfig) => {
+    const earlier = runningHotFolder(project.id)?.config ?? saved;
     saveHotFolder(storage(), config);
     setSaved(config);
-    await switchOnHotFolder(config, hotFolderDeps(folders, project.id, config.methodId, coordinator.submitProjectMethod));
+    // A tick belongs to one folder: watching another turns the earlier one's off, so going back asks again.
+    if (earlier && earlier.grantId !== config.grantId) {
+      const earlierIdentity = await watchedFolderIdentity(earlier.grantId);
+      if (await readUnattended(projectKey(project), earlierIdentity)) await setUnattended(projectKey(project), earlierIdentity, false);
+    }
+    startWatchRuntime();
+    await switchOnHotFolder(config, hotFolderDeps(folders, project.id, config.methodId, coordinator.submitProjectMethod, config.grantId));
   };
 
   const startFromForm = () => {
@@ -420,8 +492,19 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                     <p className="text-[12px] leading-5 text-secondary">
                       {status.kind === 'paused'
                         ? COPY.paused(status.reason, active.grantName, active.outputSubfolder)
-                        : runningLookName ? COPY.watching(active.grantName, runningLookName) : COPY.watchingNoLook(active.grantName)}
+                        : runningLookName && tick.on ? UNATTENDED_COPY.folderOn(active.grantName, runningLookName) : COPY.watchingNoLook(active.grantName)}
                     </p>
+                    {tick.on === false && status.waiting > 0 ? (
+                      <p className="text-[12px] leading-5 text-primary">{UNATTENDED_COPY.waiting(status.waiting)}</p>
+                    ) : null}
+                    <UnattendedTick
+                      busy={tick.busy}
+                      failed={tick.failed ?? false}
+                      folderName={active.grantName}
+                      on={tick.on}
+                      onChange={tick.onChange}
+                      variant="popover"
+                    />
                     {folderGone ? (
                       <div className="pt-0.5">
                         <button
@@ -493,6 +576,16 @@ function HotFolderPanelBody({ folders, project }: { readonly folders: PlatformFo
                   </div>
                   {blocked === COPY.chooseFolderFirst ? (
                     <p className="text-[11px] leading-4 text-muted" id={reasonId}>{blocked}</p>
+                  ) : null}
+                  {grant ? (
+                    <UnattendedTick
+                      busy={tick.busy}
+                      failed={tick.failed ?? false}
+                      folderName={grant.name}
+                      on={tick.on}
+                      onChange={tick.onChange}
+                      variant="popover"
+                    />
                   ) : null}
                 </div>
 

@@ -1,0 +1,18 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+/**
+ * The words of the one question asked before the look model's first download on this device. The size is always the
+ * pinned file's own (see `objectModelMegabytes`), never typed here. While the download runs, the page shows the
+ * suggested look's existing download line, so this file has no per cent.
+ */
+export const OBJECT_MODEL_ASK_COPY = {
+  /** The look on screen needs the model and it is not on this device yet. */
+  ask: (megabytes: number) => `This look needs a ${megabytes} MB download, once.`,
+  /** New photos arrived by themselves; the run waits for the person instead of downloading. */
+  waiting: (count: number, megabytes: number) =>
+    `${countNoun(count, 'new photo')} ${count === 1 ? 'is' : 'are'} waiting. The look needs a ${megabytes} MB download first.`,
+  download: 'Download',
+  failed: 'The download didn’t finish.',
+  offline: 'The download needs a connection.',
+  tryAgain: 'Try Again',
+} as const;

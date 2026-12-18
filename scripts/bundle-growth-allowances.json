@@ -1,4 +1,12 @@
 {
   "schemaVersion": 1,
-  "allowances": []
+  "allowances": [
+    {
+      "baseCommit": "0f276fcab600793c69ff2f822def3dad01d3c089",
+      "date": "2026-12-18",
+      "group": "precache",
+      "maxGrowthGzipBytes": 48000,
+      "reason": "Project record, remembered-choice, away and export-record lines install with the project page so it works offline (ADRs 0294-0307)."
+    }
+  ]
 }

@@ -150,6 +150,10 @@ describe('project method proof and Save', () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     const { context, proof, project, sources, version } = await provenOnSamples();
     expect(await saveProvenProjectMethod(project.id, context, proof)).toBe('saved');
+    // Kept before the successor below is saved: a newer saved version with other content refuses an older draft.
+    const history = await methodJobTestSetup();
+    await history.coordinator.runNext();
+    expect(await keepProjectMethodResults('method-job', [0], { database: history.database, ...history.publication })).toEqual(['kept']);
     const stale = await staleSampleTestLook(version, proof);
     const budget = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
     const stored = (await rows()).find(row => typeof row === 'object' && row !== null && 'evidence' in row) as {
@@ -193,9 +197,6 @@ describe('project method proof and Save', () => {
     });
     expect((await readProjectLookLabels([project.id])).get(project.id)).toMatchObject([{ stale: false }]);
 
-    const history = await methodJobTestSetup();
-    await history.coordinator.runNext();
-    expect(await keepProjectMethodResults('method-job', [0], { database: history.database, ...history.publication })).toEqual(['kept']);
     const coverage = await readProjectMethodCoverage(history.project, [next!.methodId], history.database);
     expect(coverage.get(next!.methodId)?.kept).toBe(1);
   });

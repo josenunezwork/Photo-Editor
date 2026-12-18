@@ -60,12 +60,13 @@ import { hasOtherProjectMethods, openProjectLookFile, prepareImportedProjectLook
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
+import { readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
 const LazyProjectMethodTeachStep = __AGENTIC_PROVIDERS__
   ? lazy(() => import('./ProjectMethodTeachStep'))
   : null;
-const LazyProjectContextLearnedPanel = lazy(() => import('./ProjectContextLearnedPanel'));
 import { ProjectMethodMixedSizesPrompt, ProjectMethodUncoveredSizeGroups } from './ProjectMethodSizeGroups';
 import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } from './projectMethodKeepHost';
 import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, type ProjectMethodSizeGroup } from './projectMethodSizing';
@@ -128,8 +129,16 @@ export interface ProjectMethodsDialogProps {
   readonly onSelectPhotos?: (photoIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
   readonly onReviewJob?: (jobId: string | null, nextTargetPhotoIds?: readonly string[] | null) => void;
+  /**
+   * The photos the person left out of a look on the project page: chosen under `lookId`, or before any look exists
+   * (`lookId` null). A run of that look (any look, for a choice made before one existed) leaves them out of its
+   * whole-project, new and waiting scopes and its label says so; `onLookUsed` then writes a choice made before the look
+   * existed under the look it was used with, as the page's own suggested look does.
+   */
+  readonly leftAlone?: { readonly lookId: string | null; readonly ids: ReadonlySet<string>; readonly onLookUsed?: (lookId: string) => void };
   readonly onClose: () => void;
 }
+const NO_LEFT_ALONE: ReadonlySet<string> = new Set();
 type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
 
 /**
@@ -254,7 +263,7 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
  */
 const RUN_STATUS_TARGETS = ['[data-project-method-run-status]', '[data-project-method-band]', '[data-project-methods-open]'] as const;
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -478,18 +487,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const ids = raw.filter(id => arrivals?.has(id) && (!newPhotoLimit || newPhotoLimit.has(id)));
     return ids.length ? ids : undefined;
   }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
-  const runNewPhotoIds = useMemo(
-    () => runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined,
-    [newPhotoIdsFor, runTarget],
-  );
+  // The photos this run leaves alone, as the project page counts them (see `leftAlone`).
+  const runLeftAlone = useMemo((): ReadonlySet<string> => leftAlone && leftAlone.ids.size && runTarget
+    && (leftAlone.lookId === null || leftAlone.lookId === runTarget.version.methodId) ? leftAlone.ids : NO_LEFT_ALONE, [leftAlone, runTarget]);
+  const withoutLeftAlone = useCallback((ids: readonly string[]) => runLeftAlone.size ? ids.filter(id => !runLeftAlone.has(id)) : ids, [runLeftAlone]);
+  const runNewPhotoIds = useMemo(() => {
+    const ids = runTarget ? newPhotoIdsFor(runTarget.version.methodId) : undefined;
+    const kept = ids && withoutLeftAlone(ids);
+    return kept?.length ? kept : undefined;
+  }, [newPhotoIdsFor, runTarget, withoutLeftAlone]);
+  const runProjectIds = useMemo(() => withoutLeftAlone(projectPhotoIds), [projectPhotoIds, withoutLeftAlone]);
   const waitingPhotoIdsFor = useCallback((methodId: string): readonly string[] => {
     if (fixedScope) return [];
     const arrivals = arrivalsFor(methodId);
     return coverage?.get(methodId)?.newPhotoIds.filter(id => (newPhotos?.waitingToTry || !arrivals?.has(id)) && (!newPhotoLimit || newPhotoLimit.has(id))) ?? [];
   }, [arrivalsFor, coverage, fixedScope, newPhotoLimit, newPhotos?.waitingToTry]);
   const runWaitingIds = useMemo(
-    () => runTarget ? waitingPhotoIdsFor(runTarget.version.methodId) : [],
-    [waitingPhotoIdsFor, runTarget],
+    () => runTarget ? withoutLeftAlone(waitingPhotoIdsFor(runTarget.version.methodId)) : [],
+    [waitingPhotoIdsFor, runTarget, withoutLeftAlone],
   );
   useEffect(() => {
     if (!pendingAutoNewScope.current || !coverage || !runTarget) return;
@@ -561,8 +576,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (effectiveRunScope === 'size-choice' && runSizeChoiceIds) return runSizeChoiceIds;
     if (effectiveRunScope === 'group' && runMatchingGroupIds?.length) return runMatchingGroupIds;
     if (effectiveRunScope === 'selection' && selectedRunIds.length) return selectedRunIds;
-    return projectPhotoIds;
-  }, [scopedRunIds, effectiveRunScope, runAffectedIds, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
+    return runProjectIds;
+  }, [scopedRunIds, effectiveRunScope, runAffectedIds, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, runProjectIds]);
   const runProgress = start?.state === 'reading' ? start : null;
   const runScopeOptions: { scope: RunScope; label: string }[] = [];
   if (view === 'run' && runTarget && !runProgress && !scopedRunIds) {
@@ -580,7 +595,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     if (selectedRunIds.length) runScopeOptions.push({ scope: 'selection', label: COPY.runSelection(selectedRunIds.length) });
     if (!runSizeChoiceIds || runOutsideSizeChoice > 0) {
-      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice) : COPY.runProject(projectPhotoIds.length);
+      const leftOut = projectPhotoIds.length - runProjectIds.length;
+      const label = runSizeChoiceIds ? COPY.runProjectIncludingOutside(projectPhotoIds.length, runOutsideSizeChoice)
+        : leftOut > 0 ? COPY.runProjectLeavingAlone(runProjectIds.length, leftOut) : COPY.runProject(projectPhotoIds.length);
       runScopeOptions.push({ scope: 'project', label });
     }
   }
@@ -656,6 +673,31 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   }, [fixedScope, newPhotoLimit, projectSizeSplit.groups, savedLooks]);
   const [renaming, setRenaming] = useState<{ method: SavedProjectMethod; name: string } | null>(null);
   const [deleting, setDeleting] = useState<GeneralImageMethodVersion | null>(null);
+  // What deleting the version would cost: undefined while it is read, null when the runs could not be read.
+  const [deleteUse, setDeleteUse] = useState<LookVersionUse | null | undefined>(undefined);
+  useEffect(() => {
+    if (!deleting) { setDeleteUse(undefined); return undefined; }
+    let live = true;
+    setDeleteUse(undefined);
+    void readLookVersionUse(project.id, deleting.methodId).then(use => {
+      if (live) setDeleteUse(use ? use.get(deleting.contentDigest) ?? { kept: 0, drafts: 0, running: false } : null);
+    });
+    return () => { live = false; };
+  }, [deleting, project.id]);
+  // A newer saved version with other content already makes Keep refuse this version's drafts.
+  const deletingNewestContent = !deleting || !(saved ?? []).some(method => method.methodId === deleting.methodId
+    && method.versions.some(entry => entry.version.version > deleting.version && entry.version.contentDigest !== deleting.contentDigest));
+  const deleteNote = deleting && deleteUse !== undefined
+    ? lookVersionDeleteText(deleting.definition.name, deleting.version, deleteUse, LOOK_VERSION_FACTS, deletingNewestContent) : null;
+  // Delete reads the runs again at the press: a run started while the confirmation was open refuses it.
+  const confirmDelete = (target: GeneralImageMethodVersion) => {
+    void readLookVersionUse(project.id, target.methodId).then(use => {
+      const now = use?.get(target.contentDigest);
+      if (now?.running) { setDeleteUse(now); return undefined; }
+      setDeleting(null);
+      return deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); });
+    });
+  };
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const exportingLook = useRef(false);
@@ -1015,6 +1057,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const leaveAfterSubmit = useRef(false);
   const run = async (watchHere = false) => {
     if (!runTarget || runTarget.stale || runProgress) return;
+    // A choice made on the page before any look existed now belongs to this look, as when the page's own look is used.
+    if (leftAlone?.lookId === null && runLeftAlone.size) {
+      leftAlone.onLookUsed?.(runTarget.version.methodId);
+    }
     await applyLook(runTarget, runIds, {
       fixedScope: Boolean(fixedScope),
       applyingUncoveredPhotos: Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting'))),
@@ -1567,11 +1613,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           donorSize={savedGroupState.donor.size} groups={savedGroupState.uncovered}
           onStartGroup={group => startGroupFromDonor(group, savedGroupState.donor.settings)} /> : null}
         {renaming && !savedLooks?.some(method => method.methodId === renaming.method.methodId) ? renameForm(false) : null}
-        {/* What It Has Learned: collapsed; reads nothing until opened. */}
-        {!newPhotoLimit && !fixedScope && savedLooks?.length ? <Suspense fallback={null}>
-          <LazyProjectContextLearnedPanel project={project} looks={savedLooks.map(method => ({
-            lookId: method.methodId, name: method.name, savedAt: method.versions.at(-1)?.savedAt }))} />
-        </Suspense> : null}
       </section></div> : null}
 
       {view === 'other-projects' ? <ProjectMethodOtherProjectsView busy={proofBusy} failed={otherLooksFailed} looks={otherLooks}
@@ -1952,10 +1993,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
     </div>
-    {deleting ? <Dialog description={COPY.deleteConfirm(deleting.definition.name, deleting.version)} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
+    {deleting ? <Dialog description={deleteNote?.text ?? ''} icon={Trash2} onOpenChange={open => { if (!open) setDeleting(null); }} open role="alertdialog" title={COPY.deleteTitle} tone="danger">
       <div className="flex justify-end gap-2 pt-3">
         <button className={CONFIRM_CANCEL_BUTTON_CLASS} onClick={() => setDeleting(null)} type="button">{COPY.cancel}</button>
-        <button className={CONFIRM_DANGER_BUTTON_CLASS} onClick={() => { const target = deleting; setDeleting(null); void deleteProjectMethodVersion(project.id, target).then(() => { onLooksChanged?.(); return reload(); }); }} type="button">{COPY.deleteAction}</button>
+        <button className={CONFIRM_DANGER_BUTTON_CLASS} data-project-method-delete-confirm="true" disabled={!deleteNote || deleteNote.blocked} onClick={() => { confirmDelete(deleting); }} type="button">{COPY.deleteAction}</button>
       </div>
     </Dialog> : null}
     {proofSheetMethod ? (

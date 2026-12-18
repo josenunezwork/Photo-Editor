@@ -117,6 +117,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/segmentation/localObjectSubject.ts',
   'src/lib/segmentation/objectSegmentationPort.ts',
   'src/lib/segmentation/salientObjectModel.ts',
+  'src/lib/segmentation/salientObjectModelFacts.ts',
   'src/lib/automation/spatial/localSegmentation.ts',
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
