@@ -8,7 +8,7 @@ import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMe
 import { measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import type { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { checkUndoneProjectMethodSource, type ProjectMethodKeepPorts, type ProjectMethodKeepRefusal, type ProjectMethodStagedSnapshot } from '@/lib/automation/project/jobs/projectMethodKeep';
-import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, ProjectMethodNotPublishedError, projectMethodSource, type ProjectMethodCandidateRecord, type ProjectMethodScope, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { createCurrentProjectReader, loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
@@ -32,6 +32,23 @@ import { createProjectMethodKeepPool, createProjectMethodKeepWorker, projectMeth
 import type { ProjectMethodKeepWork, ProjectMethodKeepWorkResult } from './projectMethodKeep.worker';
 
 export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null;
+
+/** One result Keep's full-size pass has measured, before Keep decides. Told to the project record; never awaited. */
+export interface ProjectMethodFullSizeResult {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly receipt: ProjectMethodCandidateRecord['receipt'];
+  readonly reviewOverride?: ProjectMethodCandidateRecord['reviewOverride'];
+}
+let fullSizeListener: ((result: ProjectMethodFullSizeResult) => void) | null = null;
+/** Sets the one listener (the project page's record) and returns its removal. The listener must not block. */
+export function onFullSizeResult(listener: (result: ProjectMethodFullSizeResult) => void): () => void {
+  fullSizeListener = listener;
+  return () => { if (fullSizeListener === listener) fullSizeListener = null; };
+}
+function tellFullSizeResult(result: ProjectMethodFullSizeResult): void {
+  try { fullSizeListener?.(result); } catch { /* A record write never reaches Keep. */ }
+}
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
@@ -284,6 +301,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
     const draftDigest = read?.items.get(ordinal)?.methodResult?.payloadDigest;
     if (!job || !draftDigest || signal?.aborted) return undefined;
     const prepared = await reviewRasters.take(job.plan, { jobId, ordinal, payloadDigest: draftDigest });
+    if (prepared?.kind === 'full') tellFullSizeResult({ jobId, ordinal, receipt: prepared.record.receipt, reviewOverride: prepared.record.reviewOverride });
     return prepared?.kind === 'full' ? { draftDigest, plan: job.plan, record: prepared.record } : undefined;
   });
   // Query-only: a background Keep never asks; a refused, missing or host-less read keeps the photo on the editor path.
