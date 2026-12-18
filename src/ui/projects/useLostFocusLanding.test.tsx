@@ -94,6 +94,22 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).not.toBe(band);
   });
 
+  it('counts the first turn from the loss, not from an earlier change that armed the look', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { root, get, band } = page();
+    get('[data-put-back]').focus();
+    // A late seat redraws part of the page, which arms the landing's look.
+    root.append(document.createElement('p'));
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_SETTLE_MS - 10);
+    // Just before that look is due the control leaves, and the page's own hand-off comes a frame later.
+    get('[data-line]').remove();
+    const neighbour = get('[data-project-photo-target="d"]');
+    setTimeout(() => { if (document.activeElement === document.body) neighbour.focus(); }, 16);
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_SETTLE_MS + 50);
+    expect(document.activeElement).toBe(neighbour);
+    expect(document.activeElement).not.toBe(band);
+  });
+
   it('lands after a dialog closes only when the control that opened it has gone', async () => {
     const { get, band } = page();
     const dialog = () => { const node = document.createElement('div'); node.innerHTML = '<button>Keep</button>'; document.body.append(node); return node; };
