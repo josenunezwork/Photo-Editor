@@ -1751,7 +1751,7 @@ it.each(['more-than-one-product', 'no-subject', 'too-large'] as const)('uses onl
 describe('set starting points', () => {
 
   // The set's start (its contents are proj-rest's, tested in AskSetStartingPoints.test) shows only for a set, before a request.
-  it('shows no set starting points without a set, during set review, or after a request', async () => {
+  it('shows no set starting points without a set or during set review, and only the pinned standing row after a request', async () => {
     const view = noSource();
     const mounted = render(<AskExperience {...props({ view })} />);
     expect(mounted.container.querySelector('[data-ask-set-start]')).toBeNull();
@@ -1760,7 +1760,8 @@ describe('set starting points', () => {
     mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet setReviewOpen />);
     expect(mounted.container.querySelector('[data-ask-set-start]')).toBeNull();
     mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
-    expect(mounted.container.querySelector('[data-ask-set-start]')).toBeNull();
+    await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-start]')?.getAttribute('data-ask-set-start')).toBe('pinned'));
+    expect(mounted.container.querySelector('[data-ask-set-start="true"]')).toBeNull();
   });
 
   it.each(ASK_SET_STARTERS.slice(1).map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {
