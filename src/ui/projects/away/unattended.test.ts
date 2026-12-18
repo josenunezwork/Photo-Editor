@@ -117,6 +117,14 @@ describe('the run rows', () => {
     expect(row).toMatchObject({ jobId: 'job-1', limits, fixes: [], scope: null, createdAt: 7 });
   });
 
+  it('binds no remembered choice to a run nobody started, even when a caller passes some', async () => {
+    const fix = { fixId: 'fix-1', reason: 'source-enlargement-required', override: 'keep-size' };
+    const input = { project: PROJECT, jobId: 'job-2', lookMethodId: 'look-1', lookContentDigest: LOOK_DIGEST, limits, targetCount: 1, fixes: [fix] };
+    await bindUnattendedRun(input as Parameters<typeof bindUnattendedRun>[0]);
+    const { row } = await projectRecord().readRunBinding('job-2');
+    expect(row).toMatchObject({ jobId: 'job-2', fixes: [] });
+  });
+
   it('never writes a second binding for the same job', async () => {
     const input = { project: PROJECT, jobId: 'job-1', lookMethodId: 'look-1', lookContentDigest: LOOK_DIGEST, limits, targetCount: 1 };
     await bindUnattendedRun(input);

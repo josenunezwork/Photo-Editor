@@ -94,10 +94,10 @@ export async function unattendedStart(input: {
 }
 
 /**
- * Records a run nobody started once its job exists: one `run-started` (actor 'run') and the job's one binding. A
- * binding is write-once per job, so a later writer (remembered choices) passes its `fixes` here rather than writing a
- * second row. Either write may be refused; the run is left as it is and a reader treats a missing binding as the
- * narrowest limits.
+ * Records a run nobody started once its job exists: one `run-started` (actor 'run') and the job's one binding. The
+ * binding names no remembered choice: those are used only on runs a person starts on this device, so an unattended
+ * binding always writes `fixes: []`, whatever a caller passes. Either write may be refused; the run is left as it is
+ * and a reader treats a missing binding as the narrowest limits.
  */
 export async function bindUnattendedRun(input: {
   readonly project: ProjectKeyV1;
@@ -106,7 +106,6 @@ export async function bindUnattendedRun(input: {
   readonly lookContentDigest: Sha256Hex;
   readonly limits: UnattendedLimits;
   readonly targetCount: number;
-  readonly fixes?: readonly RunBoundFixV1[];
   readonly now?: number;
 }): Promise<{ readonly started: boolean; readonly bound: boolean }> {
   try {
@@ -115,7 +114,7 @@ export async function bindUnattendedRun(input: {
       ...input.project, actor: 'run', refId: null, jobId: input.jobId, type: 'run-started',
       lookMethodId: input.lookMethodId, lookContentDigest: input.lookContentDigest, targetCount: input.targetCount, startedBy: input.limits.startedBy,
     });
-    const fixes = input.fixes ?? [];
+    const fixes: readonly RunBoundFixV1[] = [];
     const bound = await db.writeRunBinding({
       v: 1, jobId: input.jobId, projectId: input.project.projectId, projectCreatedAt: input.project.projectCreatedAt,
       lookMethodId: input.lookMethodId, lookContentDigest: input.lookContentDigest, limits: input.limits, fixes,
