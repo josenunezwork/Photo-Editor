@@ -7,7 +7,8 @@ import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
 import type { useAskSetController } from './useAskSetController';
 
-const AskSetRuntime = retryableSurface(async () => ({ default: (await import('./AskSetRuntime')).AskSetRuntime }), 'Set Review', 'inline');
+const loadRuntime = () => import('./AskSetRuntime');
+const AskSetRuntime = retryableSurface(async () => ({ default: (await loadRuntime()).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
 /** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
 export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
@@ -45,6 +46,8 @@ export function useDeferredAskSet(options: {
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, repeat: plan, settle }));
+    // Set code that cannot load starts nothing: the surface's boundary says so, and the offer comes back.
+    loadRuntime().catch(() => { setState({ open: false, onGrid: false }); settle(false); });
   }), []);
   const handleFollowUp = useCallback(async (text: string, onAccepted?: () => AskSetReplyHandler | void) =>
     controllerRef.current?.handleFollowUp(text, onAccepted) ?? false, []);

@@ -1117,8 +1117,9 @@ export function useAskSetController(options: {
   const sessionProjectIdRef = useRef<string | null>(null);
   const sessionStartedInProjectRef = useRef(false);
   /**
-   * The photo a repeat was pressed beside, while the editor (hub closed) showed it. The repeat set belongs to that
-   * photo: the editor showing any other photo retires it, even while Ask's stale project scope still names the project.
+   * The photo a repeat was pressed beside, while the editor (hub closed) showed it. The editor showing a photo of no
+   * project or of another project retires the repeat set, even while Ask's stale project scope still names its project.
+   * Closing the photo or showing another photo of the same project keeps it, so a group run under way is not lost.
    */
   const repeatBesideDocRef = useRef<string | null>(null);
   const scopeRef = useRef<AskActiveScope>(scope);
@@ -1203,7 +1204,9 @@ export function useAskSetController(options: {
       stableLinkedProjectIdRef.current = linkedProjectId;
     }
     const besideDocId = repeatBesideDocRef.current;
-    if (!transient && besideDocId !== null && !editor.hubOpen && editor.document?.id !== besideDocId) return null;
+    const shownId = editor.document?.id ?? null;
+    if (!transient && besideDocId !== null && !editor.hubOpen && shownId !== null && shownId !== besideDocId
+      && getProjectDocumentLink(shownId)?.projectId !== sessionProjectIdRef.current) return null;
     return resolveLiveSetProjectId({
       hubOpen: transient ? true : editor.hubOpen,
       hasOpenPhoto: !transient && editor.document !== null,
@@ -1510,14 +1513,21 @@ export function useAskSetController(options: {
   // effect rehearsal and a hot reload clean up and set up again in the same commit. Aborting there killed the set the
   // runtime had just started (its start effect runs once per request) without ending its new-set window: nothing
   // showed, and every later press heard "The new set is being prepared".
+  // A step the preparation took in that microtask is undone with it (an image it made is revoked), and `liveRef`
+  // (false from the cleanup on) keeps a repeat that finishes after unmount from speaking or opening the hub.
   const mountGenerationRef = useRef(0);
+  const liveRef = useRef(false);
+  const setLive = useCallback((live: boolean) => { liveRef.current = live; }, []);
   const abortPrepIfUnmounted = useCallback((generation: number) => {
-    if (mountGenerationRef.current === generation) prepAbortRef.current?.abort();
-  }, []);
+    if (mountGenerationRef.current !== generation) return;
+    prepAbortRef.current?.abort();
+    revokeAllUrls();
+  }, [revokeAllUrls]);
   useEffect(() => {
     const generation = ++mountGenerationRef.current;
-    return () => { queueMicrotask(() => abortPrepIfUnmounted(generation)); };
-  }, [abortPrepIfUnmounted]);
+    setLive(true);
+    return () => { setLive(false); queueMicrotask(() => abortPrepIfUnmounted(generation)); };
+  }, [abortPrepIfUnmounted, setLive]);
 
   const resolveLiveTileSource = useCallback(
     async (
@@ -4925,6 +4935,8 @@ export function useAskSetController(options: {
         say(COPY.replyRepeatNotStarted);
         return null;
       }
+      // Unmounted meanwhile: Ask is gone, so nothing is said and the hub is not opened.
+      if (!liveRef.current) return null;
       if (reviewRevisionRef.current === revisionBefore) {
         // Ended before its photos showed. A newer request owns the window and speaks for itself; otherwise this one
         // was stopped (Stop, close, leaving the project), and a window an abort left open is ended here.
@@ -5069,7 +5081,8 @@ export function useAskSetController(options: {
     }
     const boundProjectId = sessionProjectIdRef.current;
     const besideDocId = repeatBesideDocRef.current;
-    if (boundProjectId !== null && !transient && besideDocId !== null && !observedHubOpen && observedDocId !== besideDocId) {
+    if (boundProjectId !== null && !transient && besideDocId !== null && !observedHubOpen && observedDocId !== null
+      && observedDocId !== besideDocId && getProjectDocumentLink(observedDocId)?.projectId !== boundProjectId) {
       retire();
     } else if (boundProjectId !== null) {
       const targetId = resolveLiveSetProjectId({

@@ -172,3 +172,27 @@ it.each([
   expect(document.querySelector('[data-ask-set-review]')).toBeNull();
   expect(transport.clients).toBe(0);
 });
+
+it.each([
+  ['the photo is closed', false],
+  ['the editor shows another photo of the same project', true],
+] as const)('the repeat set stays when %s, so a group run under way is not lost', { timeout: 30_000 }, async (_, sameProjectPhoto) => {
+  const offer = await renderAndPress();
+  await userEvent.click(offer);
+  await waitFor(() => expect(card()).not.toBeNull(), { timeout: 5_000 });
+
+  if (sameProjectPhoto) {
+    const sibling = createBlankDocument(360, 360, 'Jar 3');
+    rememberProjectDocumentLink(sibling.id, { projectId: project.id, refId: 'photo-3', projectCreatedAt: project.createdAt });
+    act(() => { showInEditor(sibling); });
+  } else {
+    act(() => {
+      useEditorStore.setState({ document: null });
+      useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+    });
+  }
+  for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+  expect(card()).not.toBeNull();
+  expect(replies).toEqual([ASK_SET_REVIEW_COPY.replyNeedsEngine]);
+  expect(transport.clients).toBe(0);
+});
