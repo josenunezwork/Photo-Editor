@@ -27,9 +27,35 @@ let visitVersion = 0;
 const EMPTY: ReadonlySet<string> = new Set();
 
 const keyOf = (project: LibraryProject) => `${project.id}\u0000${project.createdAt}`;
+
+/**
+ * The choice made before the look exists also lives in this tab's session storage, so a reload keeps it until the look
+ * is used (and written to the record) or the tab closes. Only photo ids; never required: a blocked store holds it for
+ * the visit only.
+ */
+const PENDING_PREFIX = 'gimpshop.lookScope.pending.v1:';
+function readPending(key: string): ReadonlySet<string> {
+  try {
+    const parsed: unknown = JSON.parse(sessionStorage.getItem(PENDING_PREFIX + key) ?? '[]');
+    return Array.isArray(parsed) && parsed.length && parsed.every(id => typeof id === 'string') ? new Set(parsed as string[]) : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+function writePending(key: string, pending: ReadonlySet<string>): void {
+  try {
+    if (pending.size) sessionStorage.setItem(PENDING_PREFIX + key, JSON.stringify([...pending]));
+    else sessionStorage.removeItem(PENDING_PREFIX + key);
+  } catch { /* Held for this visit only. */ }
+}
+function setPending(key: string, visit: VisitScope, pending: ReadonlySet<string>): void {
+  visit.pending = pending;
+  writePending(key, pending);
+}
+
 function visitOf(key: string): VisitScope {
   let visit = visits.get(key);
-  if (!visit) visits.set(key, visit = { pending: EMPTY, heldChoices: new Map() });
+  if (!visit) visits.set(key, visit = { pending: readPending(key), heldChoices: new Map() });
   return visit;
 }
 function changed(): void {
@@ -39,8 +65,9 @@ function changed(): void {
 const subscribeVisits = (listener: () => void) => { visitListeners.add(listener); return () => { visitListeners.delete(listener); }; };
 const readVisitVersion = () => visitVersion;
 
-/** Forgets every page-held choice. Tests only. */
-export function resetLookScopeForTests(): void {
+/** Forgets every page-held choice, and the session copy unless `reload` (which is what a page reload forgets). Tests only. */
+export function resetLookScopeForTests(options: { readonly reload?: boolean } = {}): void {
+  if (!options.reload) for (const key of visits.keys()) writePending(key, EMPTY);
   visits.clear();
   changed();
 }
@@ -96,10 +123,10 @@ export function useLookScope(
 
   const leftAloneIds = useMemo(() => {
     void version; // The page-held store changes in place; its version alone triggers the re-read.
-    const visit = visits.get(key);
-    if (!lookMethodId) return visit?.pending ?? EMPTY;
+    const visit = visitOf(key);
+    if (!lookMethodId) return visit.pending;
     const out = new Set(recorded?.key === key && recorded.look === lookMethodId ? recorded.ids : EMPTY);
-    for (const [id, decision] of visit?.heldChoices.get(lookMethodId) ?? []) {
+    for (const [id, decision] of visit.heldChoices.get(lookMethodId) ?? []) {
       if (decision === 'leave') out.add(id);
       else out.delete(id);
     }
@@ -113,7 +140,7 @@ export function useLookScope(
     if (!taken.length) return 0;
     const visit = visitOf(key);
     if (!lookMethodId) {
-      visit.pending = new Set([...visit.pending, ...taken]);
+      setPending(key, visit, new Set([...visit.pending, ...taken]));
       changed();
       return taken.length;
     }
@@ -129,7 +156,7 @@ export function useLookScope(
     if (!back.length) return 0;
     const visit = visitOf(key);
     if (!lookMethodId) {
-      visit.pending = new Set([...visit.pending].filter(id => !back.includes(id)));
+      setPending(key, visit, new Set([...visit.pending].filter(id => !back.includes(id))));
       changed();
       return back.length;
     }
@@ -141,11 +168,11 @@ export function useLookScope(
   }, [key, leftAloneIds, lookMethodId, project]);
 
   const commitPending = useCallback(async (usedLookId: string) => {
-    const visit = visits.get(key);
-    const pending = [...visit?.pending ?? []];
-    if (!visit || !pending.length) return;
+    const visit = visitOf(key);
+    const pending = [...visit.pending];
+    if (!pending.length) return;
     // Cleared before the write, so a second call (or a second run of the same look) writes nothing again.
-    visit.pending = EMPTY;
+    setPending(key, visit, EMPTY);
     holdForVisit(visit, usedLookId, pending, 'leave');
     changed();
     await writeChoice(project, usedLookId, pending, 'leave');

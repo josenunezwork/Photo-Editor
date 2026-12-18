@@ -480,6 +480,24 @@ describe('ProjectDetail: photos left out of the look', () => {
     expect(mocks.runIds).toEqual(all.slice(36));
   });
 
+  it('keeps the choice made before the first run across a reload, until the look is used', async () => {
+    const all = ids(6);
+    await mount(projectOf(all));
+    await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on All 6'));
+    act(() => selectProjectReviewPhotos(project.id, all.slice(0, 2)));
+    await waitFor(() => expect(line()?.textContent).toContain('2 selected.'));
+    fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
+    await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
+    // A reload: the page and its in-memory choices are gone; the tab's session is not.
+    cleanup();
+    resetLookScopeForTests({ reload: true });
+    await mount(project);
+    await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
+    expect(line()?.textContent).toContain('2 photos are left alone.');
+    fireEvent.click(strip()!);
+    expect(mocks.runIds).toEqual(all.slice(2));
+  });
+
   it('shows exactly the 36 with Show Them, and Use the Look on These Too brings them back and resets the filter', async () => {
     const all = ids(40);
     await mount(projectOf(all));
