@@ -111,4 +111,39 @@ describe('generalImageSessionSetup (ADR 0097)', () => {
     expect(store.getOffer()).toBeNull();
     expect(window.location.hash).toBe('#project-hub');
   });
+
+  it('drops an older stored setup when a fresh #engine= offer is already stored on load, while preserving a legacy opt-out', async () => {
+    const olderSetup = { ...setup, pairingAddress: 'http://127.0.0.1:48732#' + '11'.repeat(32) };
+    const freshToken = '22'.repeat(32);
+    sessionStorage.setItem('gimpshop.generalImage.engine', JSON.stringify(olderSetup));
+    sessionStorage.setItem('gimpshop.generalImage.engineOffer', freshToken);
+    const store = await fresh();
+    expect(store.getOffer()).toBe(freshToken);
+    expect(store.get()).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engine')).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engineOffer')).toBe(freshToken);
+    const { usePaidImageGenerationPreference } = await import('@/lib/shell/paidImageGenerationPreference');
+    expect(usePaidImageGenerationPreference.getState().choice).toBe(false);
+  });
+
+  it('drops an active setup when offer() or consumeOfferFromLocation() supplies a fresh token', async () => {
+    const freshToken = '33'.repeat(32);
+    const store = await fresh();
+    store.set(withImageService);
+    store.offer(freshToken);
+    expect(store.getOffer()).toBe(freshToken);
+    expect(store.get()).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engine')).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engineOffer')).toBe(freshToken);
+
+    const linkToken = '44'.repeat(32);
+    store.set(withImageService);
+    window.history.replaceState(null, '', '/#engine=' + linkToken);
+    expect(store.consumeOfferFromLocation()).toBe(true);
+    expect(window.location.hash).toBe('');
+    expect(store.getOffer()).toBe(linkToken);
+    expect(store.get()).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engine')).toBeNull();
+    expect(sessionStorage.getItem('gimpshop.generalImage.engineOffer')).toBe(linkToken);
+  });
 });

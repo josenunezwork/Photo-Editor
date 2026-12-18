@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3ddeb72fb93f4ee9992cf99a063d94b12b85b95e",
-  "editorRevision": "3ddeb72fb93f4ee9992cf99a063d94b12b85b95e",
+  "qualifiedBase": "0b98ac9777b10910b371dcc43447d721ac74a5d3",
+  "editorRevision": "0b98ac9777b10910b371dcc43447d721ac74a5d3",
   "files": [
     {
       "path": "index.html",
@@ -14191,8 +14191,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.ts",
-      "sha256": "a6f40d3a5ecb1bbd3ccd959f9fcc10dae6f72901aa2b40cf73330f60a80d890d",
-      "bytes": 8072
+      "sha256": "3e9c581f61d47cd8161ba292ffafee300bfc928d71970238bdb7a8a32449abe4",
+      "bytes": 8498
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts",
@@ -14386,8 +14386,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
-      "sha256": "43b45ec008a36626a570153f718fe2d0783e82fe00084bbc104c6ab9be15367f",
-      "bytes": 7823
+      "sha256": "d246c18021706189d1c6641e3d4d68af31146b5c516d4ef38db9e069ab1a6b5c",
+      "bytes": 8270
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts",
