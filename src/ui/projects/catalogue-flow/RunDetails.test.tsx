@@ -9,7 +9,7 @@ import { NotLookedAfter, RunSummary, type RunDetailsInput } from './RunDetails';
 afterEach(cleanup);
 
 const MADE_HERE = 'Made on this computer. Nothing was sent. Nothing was paid for.';
-const FULL_SIZE = 'Drafts are measured at full size after they are made. Only one that has passed counts as ready.';
+const FULL_SIZE = 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.';
 /** The whole list, in the order and the words the person reads. */
 const ALL_19 = [
   'Whether the whole product is still there', 'small text on the product', 'true colour', 'the picture’s size',

@@ -21,7 +21,7 @@ export const RUN_DETAILS_COPY = {
   leftAlone: CATALOGUE_BAND_COPY.leftAlone,
   /** Shown only when every result of the run has a stored row and every row says it was made on the device. */
   madeHere: 'Made on this computer. Nothing was sent. Nothing was paid for.',
-  fullSize: 'Drafts are measured at full size after they are made. Only one that has passed counts as ready.',
+  fullSize: 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.',
   /** Closes the short form of the not-looked-after list. */
   andMore: (count: number) => `and ${count.toString()} more`,
   show: 'Show',
