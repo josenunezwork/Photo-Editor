@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { Tooltip } from '@/ui/primitives/Tooltip';
+import { BAND_LINE, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { ProjectLineGlyph } from '@/ui/projects/projectHoldGlyphs';
 import { ROOM_LIMIT_BYTES, roomFor, roomJobsFrom, type RoomState } from './room';
 import { ROOM_COPY as COPY } from './roomCopy';
 
@@ -40,6 +42,9 @@ export function useRoom(projectId: string, runJobId: string | null): RoomState {
   }, [jobs, projectId, ready, runJobId]);
 }
 
+// A sentence and its one control; a long sentence may push the control to a second line.
+const ROW = `${BAND_LINE} flex-wrap gap-y-1`;
+
 export interface RoomLineProps {
   readonly room: RoomState;
   readonly projectName: (projectId: string) => string | null | undefined;
@@ -56,18 +61,22 @@ export function RoomLine({ room, projectName, onMakeRoom, onOpenProject }: RoomL
 
   const largest = room.others[0] ?? null;
   const largestName = largest ? projectName(largest.projectId)?.trim() || null : null;
+  const openLabel = largestName ? COPY.openProject(largestName) : null;
   const othersRow = largest ? (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-room-others="true">
+    <div className={ROW} data-room-others="true">
       <p className="min-w-0 tabular-nums">{COPY.others(largestName, room.others.length, room.othersBytes)}</p>
-      {largestName && onOpenProject ? (
-        <button
-          type="button"
-          className={GHOST}
-          data-room-open-project={largest.projectId}
-          onClick={() => onOpenProject(largest.projectId)}
-        >
-          {COPY.openProject(largestName)}
-        </button>
+      {openLabel && onOpenProject ? (
+        // A project's name can be any length: the label is cut at 16rem so it cannot push the line, and the tooltip has all of it.
+        <Tooltip content={openLabel} side="top">
+          <button
+            type="button"
+            className={`${GHOST} ml-auto`}
+            data-room-open-project={largest.projectId}
+            onClick={() => onOpenProject(largest.projectId)}
+          >
+            <span className="max-w-[16rem] truncate">{openLabel}</span>
+          </button>
+        </Tooltip>
       ) : null}
     </div>
   ) : null;
@@ -75,10 +84,13 @@ export function RoomLine({ room, projectName, onMakeRoom, onOpenProject }: RoomL
   if (room.full) {
     return (
       <div className="space-y-1 text-[12px] text-secondary" data-room-line="full">
-        <p className="text-primary" role="status">{COPY.paused}</p>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          {room.waiting > 0 ? <p className="min-w-0 tabular-nums">{COPY.waiting(room.waiting)}</p> : <span />}
-          <button type="button" className={SECONDARY} data-room-make-room="true" onClick={onMakeRoom}>
+        <div className="flex items-center gap-1.5">
+          <ProjectLineGlyph kind="alert" className="text-warn" />
+          <p className="text-primary" role="status">{COPY.paused}</p>
+        </div>
+        <div className={ROW}>
+          {room.waiting > 0 ? <p className="min-w-0 tabular-nums">{COPY.waiting(room.waiting)}</p> : null}
+          <button type="button" className={`${SECONDARY} ml-auto`} data-room-make-room="true" onClick={onMakeRoom}>
             {COPY.makeRoom}
           </button>
         </div>
