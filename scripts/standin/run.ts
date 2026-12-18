@@ -117,7 +117,9 @@ async function main(options: FlowOptions): Promise<number> {
     say(`stopped: dev server and stand-in engine; page port ${flow.pagePort.toString()} ${ports.pagePortFree ? 'free' : 'STILL ANSWERING'}, engine port ${flow.enginePort.toString()} ${ports.enginePortFree ? 'free' : 'STILL ANSWERING'}`);
     return ports.pagePortFree && ports.enginePortFree ? code : 1;
   })();
-  for (const signal of signals) process.once(signal, () => { void finish(1).then(() => process.exit(130)); });
+  // `on`, not `once`: a second Ctrl-C while stopping must not fall to the default action and leave the dev server's
+  // detached group running; repeats wait for the same stop.
+  for (const signal of signals) process.on(signal, () => { void finish(1).then(() => process.exit(130)); });
   try {
     if (options.check) {
       const failures = await selfCheck(flow);

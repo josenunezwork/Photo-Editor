@@ -10,7 +10,7 @@ import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/cl
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
 import { REPLAY_ENGINE_ID } from '../generalImageWorker/replayService';
-import { StandinPortBusyError, startStandinEngine, type StandinEngine } from './backend';
+import { STANDIN_IMAGE_SERVICE_NAME, StandinPortBusyError, startStandinEngine, type StandinEngine } from './backend';
 import { readStandinJournal, standinReportedMicros, standinSentPhotos, taskIdsOf } from './journal';
 import { loadStandinScenario, parseStandinScenario, type StandinScenario } from './scenario';
 
@@ -106,7 +106,12 @@ describe('the page client against the stand-in engine', () => {
 
   async function runFlow(engine: StandinEngine, needsLook: boolean) {
     const client = pageClient(engine);
-    expect((await client.status(new AbortController().signal)).workerId).toBe(REPLAY_ENGINE_ID);
+    const status = await client.status(new AbortController().signal);
+    expect(status.workerId).toBe(REPLAY_ENGINE_ID);
+    // The page reads the image service as the stand-in ("Goes to: …, stand-in"); the planner keeps a real provider id,
+    // the only kind the page's routing parser accepts.
+    expect(status.imageService).toMatchObject({ provider: STANDIN_IMAGE_SERVICE_NAME, model: STANDIN_IMAGE_SERVICE_NAME });
+    expect(status.modelRouting.plannerProvider).toBe('openai');
     const host = createLargeDocumentHost(photo.width, photo.height, photo.rgba);
     const capture = (await host.port.capture(new AbortController().signal))!;
     const controller = createGeneralImageTaskController(client, host.port);

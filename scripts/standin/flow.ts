@@ -148,10 +148,17 @@ export async function startStandinFlow(
     await engine.close().catch(() => undefined);
     throw error;
   }
-  writeFileSync(files.session, `${JSON.stringify({
-    scenario: scenario.name, pageUrl: page.url, pagePort, enginePort, pagePid: page.pid, runPid: process.pid,
-    journal: files.journal, pageRecord: files.page, startedAt: new Date().toISOString(),
-  }, null, 2)}\n`, 'utf8');
+  try {
+    writeFileSync(files.session, `${JSON.stringify({
+      scenario: scenario.name, pageUrl: page.url, pagePort, enginePort, pagePid: page.pid, runPid: process.pid,
+      journal: files.journal, pageRecord: files.page, startedAt: new Date().toISOString(),
+    }, null, 2)}\n`, 'utf8');
+  } catch (error) {
+    // Nothing started here may outlive a failed start.
+    await page.stop().catch(() => undefined);
+    await engine.close().catch(() => undefined);
+    throw error;
+  }
   let stopped: Promise<Readonly<{ pagePortFree: boolean; enginePortFree: boolean }>> | null = null;
   const stop = () => stopped ??= (async () => {
     await page.stop().catch(() => undefined);

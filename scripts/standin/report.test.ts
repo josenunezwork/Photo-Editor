@@ -73,6 +73,13 @@ describe('the scripted run report', () => {
     expect(report.ok).toBe(false);
   });
 
+  it('fails when no photo went out between approval and release', () => {
+    const journal = goodJournal().filter(line => line.taskId !== 'g1');
+    const report = computeFlowReport(goodPage(), journal, [ledger(['g2', 'g3'], 33_000)]);
+    expect(report.sentBeforeRelease).toMatchObject({ value: 0, ok: false });
+    expect(report.ok).toBe(false);
+  });
+
   it('fails when the card names the kept photo or a finished one, or misses one', () => {
     const withKept = goodPage({ cardNames: [nameOf('h0'), ...HELD.slice(2).map(nameOf)] });
     expect(computeFlowReport(withKept, goodJournal(), [ledger([], 0)]).named).toMatchObject({ value: 5, ok: false });
@@ -125,5 +132,6 @@ describe('the scripted run report', () => {
     expect(moneyIn('Reserved $0.02 · Spent $1,204.50 · Remaining $3.00', /Spent\s/)).toBe('$1,204.50');
     expect(moneyIn('nothing here')).toBeNull();
     expect(pageSpent({ card: '$0.011 spent', setLine: 'Reserved $0.02 · Spent $0.033 · Remaining $0.30' })).toBe('$0.033');
+    expect(pageSpent({ card: null, setLine: 'Stand-in engine, nothing is charged · Reserved $0.00 · Spent $0.055 · Remaining $0.345' })).toBe('$0.055');
   });
 });

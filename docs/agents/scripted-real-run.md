@@ -19,15 +19,21 @@ By hand only. It is not part of `verify`, a gate, a lane's checks or CI.
   stand-in picture it was sent from the pixels themselves (each picture's backdrop colour carries its number).
 - **The page seed** (`scripts/standin/pageSeed.ts`). It draws plain product pictures in code, makes a project from
   them, saves a look proved on three of them, and runs that look on the device. The too-small pictures are held by
-  the runner's own size rule, and the run writes its holds and notes itself. Nothing is written by hand.
+  the runner's own size rule, and the run writes its holds and notes itself; no hold or note is written by hand.
+  It is not a person's Apply, though. It saves the look and submits the run by direct calls, not through the Looks
+  or Apply screens. It runs the look on the device only, and it skips the question about the on-device object
+  model that Apply would ask. It also adds a project named "Stand-in held run" to the dev page's library (the
+  browser storage of that page address, which is your own dev library when the page runs on port 5173). Delete it
+  from the library afterwards if you do not want it there.
 - **The page helper** (`scripts/standin/pageRun.ts`). The dev server serves it to the page, and an agent with a
   browser tool loads it by URL. It reads the page and presses the page's own buttons. It records when approve,
   release, Stop and Keep All were pressed, what the card listed, which photos changed across Keep All, the money
   the page showed, and which ledger the page asked about.
 
 On screen, the stand-in names itself: the engine chip's tip, the engine's send card, the group card and the set's
-spend line all say "Stand-in engine". A real engine's wording is unchanged. The send card still lists the planner
-and image-service names under that line; for the stand-in they are a test fixture's names, and nothing goes to them.
+spend line all say "Stand-in engine". A real engine's wording is unchanged. The send card and the group card still
+list recipients: the image service shows as "stand-in", but the planner shows a real provider id (openai), because
+the page accepts only real planner ids. Nothing goes to either.
 
 ## The one fix that starts it
 
@@ -38,6 +44,11 @@ for a person who asks for it: Ask opens the engine's send card with those words,
 person would. `scripts/standin/askRoute.test.ts` checks that no earlier rule in Ask's send path takes these words,
 and that a kept engine fix gives the offer for the other held photos. Requests that place the product in a new scene
 are refused before sending, and requests that need a marked area ask for one, so neither works here.
+
+Ask's send button may need two clicks: in the real run, the first click only changed the hint under the text box
+("On this device") and the second opened the send card. The steps say to click once more if the card does not
+appear within a few seconds. Do not assume which photo comes first, either here or in the group; in the real run the
+first photo shown was the third tile.
 
 Each wait in the page helper (`standinFlow.until(...)`) returns within about 30 seconds, with `ok` and what the page
 shows, because a browser tool gives up on a page script after about 45 seconds. Call it again to wait longer.
@@ -54,10 +65,11 @@ The command starts the stand-in engine and an engine build of the dev server (`V
 ports 5173 and 48732 only when nothing answers there; otherwise the OS picks free ones, and the page is built to
 call the engine's port. It never stops anything it did not start. Everything for one run goes in
 `.tmp/standin/<time>/`: the journal, the pairing link (owner-only file, never printed), the steps, the page record
-and the report.
+and the report. `--out <dir>` picks another folder, but only inside the repo's git-ignored `.tmp/`, so the pairing
+link never lands in a tracked or shared place.
 
 It does not open a browser. It prints numbered steps (also saved as `steps.txt`) for an agent with a browser tool:
-navigate to the pairing link, load the page helper, seed, open the first held photo, make and keep one fix with Ask,
+navigate to the pairing link, load the page helper, seed, open a held photo, make and keep one fix with Ask,
 open the offer, approve, wait for the first, release, Stop, press Keep All, and save the helper's record as
 `page.json`. The command then reads its own journal and ledger, prints the report, writes `report.json`, and stops
 the engine and the dev server. It does the same on a failure, a timeout (30 minutes by default) or Ctrl-C. The

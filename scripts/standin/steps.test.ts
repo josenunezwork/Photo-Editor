@@ -14,8 +14,8 @@ describe('the scripted run options', () => {
   });
 
   it('reads every option, after a bare --', () => {
-    expect(parseFlowArguments(['--', '--scenario', 'refusal', '--page-port', '5199', '--engine-port', '48740', '--out', 'runs/a', '--timeout-min', '2.5', '--check'], NOW, '/repo'))
-      .toEqual({ scenario: 'refusal', pagePort: 5199, enginePort: 48740, out: '/repo/runs/a', timeoutMs: 150_000, check: true });
+    expect(parseFlowArguments(['--', '--scenario', 'refusal', '--page-port', '5199', '--engine-port', '48740', '--out', '.tmp/runs/a', '--timeout-min', '2.5', '--check'], NOW, '/repo'))
+      .toEqual({ scenario: 'refusal', pagePort: 5199, enginePort: 48740, out: '/repo/.tmp/runs/a', timeoutMs: 150_000, check: true });
   });
 
   it('refuses unknown flags, missing values, bad ports, equal ports, held-out folders and bad timeouts', () => {
@@ -26,6 +26,13 @@ describe('the scripted run options', () => {
     expect(() => parseFlowArguments(['--page-port', '6000', '--engine-port', '6000'])).toThrow(/must differ/);
     expect(() => parseFlowArguments(['--out', '/x/heldout/run'])).toThrow(/held-out/);
     expect(() => parseFlowArguments(['--timeout-min', '0'])).toThrow(/timeout/);
+  });
+
+  it('refuses a run folder outside the repo\'s .tmp/, where the pairing link would be tracked or shared', () => {
+    for (const out of ['runs/a', '.tmp', '.tmp/../runs', '/elsewhere/run', '/repo/.tmpx/run']) {
+      expect(() => parseFlowArguments(['--out', out], NOW, '/repo'), out).toThrow(/inside the repo's \.tmp/);
+    }
+    expect(parseFlowArguments(['--out', '/repo/.tmp/standin/mine'], NOW, '/repo').out).toBe('/repo/.tmp/standin/mine');
   });
 
   it('keeps every file of a run inside its folder', () => {
@@ -61,6 +68,9 @@ describe('the numbered steps', () => {
     expect(text).toContain(GROUP_ENGINE_COPY.standIn);
     expect(text).toContain('Send with photo');
     expect(text).toContain("look.offer.kind is 'needs-consent'");
+    expect(text).toContain('click send once more');
+    expect(text).toContain('Stand-in held run');
+    expect(text).not.toMatch(/first held photo|photo #1|standin-01/);
   });
 
   it('never put the pairing token in a step, and say not to press Return', () => {

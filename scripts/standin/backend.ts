@@ -44,10 +44,17 @@ interface TaskState {
   asked: boolean;
 }
 
-/** The status the real service checks its routing policy against, marked as the replay engine for the page. */
+/** What the stand-in calls its image service, so the page's "Goes to" lists it as the stand-in, not a provider. */
+export const STANDIN_IMAGE_SERVICE_NAME = 'stand-in';
+
+/**
+ * The status the real service checks its routing policy against, marked as the replay engine for the page. Its image
+ * service is named the stand-in. The planner provider cannot be: the page accepts only real planner provider ids in a
+ * routing policy, so it keeps the test policy's.
+ */
 export function standinStatus(): GeneralImageWorkerStatus {
   const { imageVariants: _retired, ...status } = candidateFixtureStatus;
-  return { ...status, workerId: REPLAY_ENGINE_ID };
+  return { ...status, workerId: REPLAY_ENGINE_ID, imageService: { ...status.imageService, provider: STANDIN_IMAGE_SERVICE_NAME, model: STANDIN_IMAGE_SERVICE_NAME } };
 }
 
 function receiptFor(request: GeneralImageModelRequest, costMicros: number): GeneralImageModelReceipt {

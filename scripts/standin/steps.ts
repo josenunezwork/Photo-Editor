@@ -7,7 +7,7 @@
  * navigate, one click or one short script. Every count that matters is taken from the stand-in's journal, not from the
  * page; the page record only says when the person-side presses happened and what the page showed.
  */
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 
 export const FLOW_DEFAULT_PAGE_PORT = 5173;
 export const FLOW_DEFAULT_ENGINE_PORT = 48732;
@@ -63,6 +63,10 @@ export function parseFlowArguments(args: readonly string[], now: Date = new Date
   const stamp = now.toISOString().replace(/[:.]/g, '-');
   const outText = values.get('--out') ?? join('.tmp', 'standin', stamp);
   if (/holdout|heldout/i.test(outText)) throw new Error('--out may not name a held-out folder.');
+  const out = isAbsolute(outText) ? outText : resolve(cwd, outText);
+  // The run folder holds the pairing link: keep it inside the repo's git-ignored .tmp/, never a tracked or shared place.
+  const insideTmp = relative(resolve(cwd, '.tmp'), out);
+  if (insideTmp === '' || insideTmp.startsWith('..') || isAbsolute(insideTmp)) throw new Error('--out must be a folder inside the repo\'s .tmp/ (it holds the pairing link).');
   const minutes = Number(values.get('--timeout-min') ?? DEFAULT_TIMEOUT_MINUTES);
   if (!Number.isFinite(minutes) || minutes <= 0 || minutes > MAX_TIMEOUT_MINUTES) throw new Error(`--timeout-min must be more than 0 and at most ${MAX_TIMEOUT_MINUTES.toString()}.`);
   const pagePort = port('--page-port', values.get('--page-port') ?? String(FLOW_DEFAULT_PAGE_PORT));
@@ -71,7 +75,7 @@ export function parseFlowArguments(args: readonly string[], now: Date = new Date
   return {
     scenario: values.get('--scenario') ?? 'default',
     pagePort, enginePort,
-    out: isAbsolute(outText) ? outText : resolve(cwd, outText),
+    out,
     timeoutMs: Math.round(minutes * 60_000),
     check: switches.has('--check'),
   };
@@ -108,9 +112,9 @@ export function flowSteps(context: FlowStepContext): string[] {
   return [
     `Read the link in ${context.linkFile} (it holds the pairing token: do not paste it anywhere else) and navigate the browser to it. The page must be ${context.pageUrl} (127.0.0.1, not localhost).`,
     `Run in the page: \`window.standinFlow = await import('${helper}'); await standinFlow.begin()\`. It must return ok: true (the driver is ready, the build is agentic, the origin is right). If its engineState is not 'replay', open the engine from Ask (the engine chip in Ask's header, or the engine setup Ask shows on arrival), connect, keep the default sharing and spending choices and confirm, until \`standinFlow.look().engineState\` is 'replay'. The engine chip's tip must read "Stand-in engine".`,
-    `Run: \`await standinFlow.seed(${FLOW_HELD.toString()}, ${FLOW_READY.toString()})\`. It usually takes a few seconds. It must return mode 'real-run', ${FLOW_HELD.toString()} held photos and ${FLOW_READY.toString()} finished ones, all held for one reason. The journal is still empty: the on-device run never calls the engine.`,
-    `Run: \`await standinFlow.openHeld()\`. The first held photo opens with Ask open.`,
-    `Click into Ask's text box and type exactly "${FLOW_REQUEST}" (it names the image engine; plain words such as "Make the photo a little warmer." are drafted on the device and give no group offer). Click Ask's send button once; do not press Return (a scripted Return does not send). The page must now show the image engine's send card: \`await standinFlow.until('send-card')\` returns ok: true, and the card says "Stand-in engine: nothing leaves this computer and nothing is charged." above its recipients (the planner and image-service names under it are the stand-in's fixture names). If instead a draft bar such as "Warmer" appears, the words went to the device: undo it and retype the request exactly.`,
+    `Run: \`await standinFlow.seed(${FLOW_HELD.toString()}, ${FLOW_READY.toString()})\`. It usually takes a few seconds. It must return mode 'real-run', ${FLOW_HELD.toString()} held photos and ${FLOW_READY.toString()} finished ones, all held for one reason. The journal is still empty: the on-device run never calls the engine. The seed runs the look on the device only and skips the question about the on-device object model that a person's Apply would ask; it adds a project named "Stand-in held run" to this page's library.`,
+    `Run: \`await standinFlow.openHeld()\`. A held photo opens with Ask open. No step depends on which photo comes first, here or in the group (in a real run the first photo shown was the third tile).`,
+    `Click into Ask's text box and type exactly "${FLOW_REQUEST}" (it names the image engine; plain words such as "Make the photo a little warmer." are drafted on the device and give no group offer). Click Ask's send button; do not press Return (a scripted Return does not send). If the send card does not appear within a few seconds, click send once more: the first click may only switch the hint under the text box ("On this device") without sending. The page must now show the image engine's send card: \`await standinFlow.until('send-card')\` returns ok: true, and the card says "Stand-in engine: nothing leaves this computer and nothing is charged." above its recipients (under it the planner shows a real provider id, openai, because the page accepts only those; nothing goes to it). If instead a draft bar such as "Warmer" appears, the words went to the device: undo it and retype the request exactly.`,
     `Click the send card's main button, Send with photo (\`await standinFlow.press('send-with-photo')\` does the same click). The page must show the engine working, then its result on the photo: \`await standinFlow.until('engine-draft')\` returns ok: true within about 30 seconds (call it again if it returns ok: false while the engine still shows as working). The run's journal now has its first lines (one photo sent). If the page answers with a refusal or asks you to mark an area instead, stop: that is a finding, not a step to work around.`,
     `Click Keep on the result bar over the photo (\`await standinFlow.press('keep-draft')\`). The result is kept as one change in History, and Ask offers to try the same on the other held photos: \`await standinFlow.until('offer')\` returns ok: true, its look.offer.kind is 'needs-consent' and its text says the other ${(FLOW_HELD - 1).toString()}.`,
     `Run \`await standinFlow.press('save')\`, then \`await standinFlow.until('offer')\` again: the photo is saved to the project and the offer is still there.`,
