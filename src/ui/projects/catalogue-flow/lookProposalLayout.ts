@@ -34,6 +34,8 @@ export const PROJECT_PAGE_CHROME_ABOVE_LOOK = 300;
 export const PROJECT_GRID_DEFAULT_ROW = 140 + 30;
 /** The gap between the strip and the first row of photos. */
 export const LOOK_PANEL_GAP_BELOW = 8;
+/** The one line under the strip that says how many photos the look leaves alone; shown only while it has something to say. */
+export const LEFT_ALONE_LINE_HEIGHT = 28;
 
 const clamp = (min: number, value: number, max: number) => Math.min(max, Math.max(min, value));
 const PANEL_SLOPE = (LOOK_PANEL_HEIGHT.tall - LOOK_PANEL_HEIGHT.short) / (LOOK_PANEL_HEIGHT.tallWindow - LOOK_PANEL_HEIGHT.shortWindow);
@@ -47,11 +49,13 @@ export interface LookProposalLayout {
   readonly roomForPhotos: number;
 }
 
-export function lookProposalLayout(viewport: { readonly width: number; readonly height: number }): LookProposalLayout {
+export function lookProposalLayout(viewport: { readonly width: number; readonly height: number },
+  options: { /** The left-alone line is showing under the strip. */ readonly leftAloneLine?: boolean } = {}): LookProposalLayout {
   const frameEdge = Math.round(clamp(LOOK_FRAME_EDGE.min, viewport.height * LOOK_FRAME_EDGE.viewportShare, LOOK_FRAME_EDGE.max));
   const panelHeight = Math.round(clamp(LOOK_PANEL_HEIGHT.short,
     LOOK_PANEL_HEIGHT.short + (viewport.height - LOOK_PANEL_HEIGHT.shortWindow) * PANEL_SLOPE, LOOK_PANEL_HEIGHT.tall));
-  return { frameEdge, panelHeight, roomForPhotos: viewport.height - PROJECT_PAGE_CHROME_ABOVE_LOOK - panelHeight - LOOK_PANEL_GAP_BELOW };
+  return { frameEdge, panelHeight, roomForPhotos: viewport.height - PROJECT_PAGE_CHROME_ABOVE_LOOK - panelHeight - LOOK_PANEL_GAP_BELOW
+    - (options.leftAloneLine ? LEFT_ALONE_LINE_HEIGHT : 0) };
 }
 
 /** The frame edge as CSS, the same clamp as `lookProposalLayout`. */
